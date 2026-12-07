@@ -1,0 +1,77 @@
+package org.bobine.app
+
+import java.util.Locale
+import kotlin.math.log2
+
+/** The largest pinch zoom, four times the picture. */
+const val MAX_ZOOM = 4f
+
+/** What the app sets on mpv, kept apart from the player so the tests can read it. */
+object MpvOptions {
+    /**
+     * Subtitles placed on the screen, not on the picture. When the picture is larger than the
+     * screen (Fill, a zoom), the picture's edges are off screen; mpv tells libass that the screen
+     * starts inside the picture, and with these options libass places the subtitles in the screen:
+     * - `sub-use-margins`: plain text subtitles (SRT) placed in the screen, the picture's black bands
+     *   included, never under the picture's off-screen edge.
+     * - `sub-ass-force-margins`: the same for ASS dialogue. Lines an ASS file positions itself
+     *   (signs, `\pos`) still follow the picture, as on the desktop.
+     * - `blend-subtitles=no`: subtitles drawn at the screen's resolution over the picture, not
+     *   blended into it, which would crop them with the picture.
+     */
+    val subtitlesOnScreen: List<Pair<String, String>> = listOf(
+        "sub-use-margins" to "yes",
+        "sub-ass-force-margins" to "yes",
+        "blend-subtitles" to "no",
+    )
+
+    /** Set once, before the player starts. */
+    fun initial(): List<Pair<String, String>> = listOf(
+        // mpv's OpenGL renderer on the SurfaceView: it decodes, scales and draws the subtitles.
+        "vo" to "gpu",
+        "gpu-context" to "android",
+        // MediaCodec into the renderer without a copy (an AImageReader the GPU reads), so the
+        // subtitles are still drawn by mpv over the hardware-decoded picture; where that fails, the
+        // copy back to memory, still on the hardware decoder.
+        "hwdec" to "mediacodec,mediacodec-copy",
+        // libass finds the phone's fonts through fontconfig (`fontsConf`).
+        "sub-font-provider" to "fontconfig",
+        // The last frame stays at the end, instead of a black screen.
+        "keep-open" to "yes",
+        // The app draws its own controls: no mpv messages over the picture.
+        "osd-level" to "0",
+    )
+
+    /** The properties of a fit mode and a zoom (1 is none), set whenever either changes. */
+    fun view(mode: FitMode, zoom: Float): List<Pair<String, String>> {
+        val videoZoom = number(log2(zoom.coerceIn(1f, MAX_ZOOM).toDouble()))
+        return when (mode) {
+            FitMode.Fit -> listOf("keepaspect" to "yes", "panscan" to "0.0", "video-zoom" to videoZoom)
+            FitMode.Fill -> listOf("keepaspect" to "yes", "panscan" to "1.0", "video-zoom" to videoZoom)
+            // mpv ignores the zoom when it does not keep the aspect.
+            FitMode.Stretch -> listOf("keepaspect" to "no", "panscan" to "0.0", "video-zoom" to "0.0")
+        }
+    }
+
+    /**
+     * The fontconfig file libass reads: the phone's own fonts (Roboto for plain subtitles, Noto
+     * for every other script), indexed once into the app's cache. Fonts an ASS file embeds come
+     * first, as anywhere.
+     */
+    fun fontsConf(cacheDir: String): String = """
+        <?xml version="1.0"?>
+        <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+        <fontconfig>
+          <dir>/system/fonts</dir>
+          <dir>/product/fonts</dir>
+          <cachedir>$cacheDir</cachedir>
+          <alias>
+            <family>sans-serif</family>
+            <prefer><family>Roboto</family><family>Noto Sans</family></prefer>
+          </alias>
+        </fontconfig>
+    """.trimIndent() + "\n"
+
+    /** A number as mpv reads it, whatever the phone's language (never `0,5`). */
+    fun number(value: Double): String = String.format(Locale.ROOT, "%.3f", value)
+}
