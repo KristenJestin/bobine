@@ -1,0 +1,90 @@
+package org.bobine.app
+
+import android.content.Context
+import android.system.Os
+import android.view.Surface
+import dev.jdtech.mpv.MPVLib
+import dev.jdtech.mpv.MPVLib.MpvFormat
+import java.io.File
+
+/**
+ * [Mpv] on libmpv, through the AAR's `MPVLib` (THIRD-PARTY-NOTICES.md). One per film: made when
+ * the player opens, [destroy]ed when it closes. Called from the main thread; its observer is
+ * called on mpv's own thread.
+ */
+class LibMpv(context: Context, fontsConf: File) : Mpv {
+    private val lib: MPVLib
+    private var attached = false
+    private var destroyed = false
+
+    init {
+        // fontconfig reads its file when libass first starts it: set before mpv exists.
+        Os.setenv("FONTCONFIG_FILE", fontsConf.absolutePath, true)
+        lib = MPVLib.create(context)
+        MpvOptions.initial().forEach { (name, value) -> lib.setOptionString(name, value) }
+        lib.init()
+    }
+
+    override fun setProperty(name: String, value: String) {
+        if (!destroyed) lib.setPropertyString(name, value)
+    }
+
+    override fun command(vararg args: String) {
+        if (!destroyed) lib.command(arrayOf(*args))
+    }
+
+    override fun getString(name: String): String? = if (destroyed) null else lib.getPropertyString(name)
+
+    override fun getInt(name: String): Int? = if (destroyed) null else lib.getPropertyInt(name)
+
+    override fun getBoolean(name: String): Boolean? = if (destroyed) null else lib.getPropertyBoolean(name)
+
+    /** [observedProperties], each in the type mpv gives it, passed to [onProperty]. */
+    fun observe(onProperty: (String, Any?) -> Unit) {
+        lib.addObserver(object : MPVLib.EventObserver {
+            override fun eventProperty(property: String) = onProperty(property, null)
+            override fun eventProperty(property: String, value: Long) = onProperty(property, value)
+            override fun eventProperty(property: String, value: Double) = onProperty(property, value)
+            override fun eventProperty(property: String, value: Boolean) = onProperty(property, value)
+            override fun eventProperty(property: String, value: String) = onProperty(property, value)
+            override fun event(eventId: Int) {}
+        })
+        observedProperties.forEach { lib.observeProperty(it, format(it)) }
+    }
+
+    /** The SurfaceView's surface, as mpv's Android rendering context takes it (`--wid`). */
+    fun attach(surface: Surface) {
+        if (destroyed) return
+        lib.attachSurface(surface)
+        lib.setOptionString("force-window", "yes")
+        lib.setPropertyString("vo", "gpu")
+        attached = true
+    }
+
+    /** `--android-surface-size`: mpv is told, the surface does not say it itself. */
+    fun resize(width: Int, height: Int) = setProperty("android-surface-size", "${width}x$height")
+
+    /** The surface is going away (the app left the screen): mpv stops drawing into it first. */
+    fun detach() {
+        if (destroyed || !attached) return
+        lib.setPropertyString("vo", "null")
+        lib.setOptionString("force-window", "no")
+        lib.detachSurface()
+        attached = false
+    }
+
+    fun destroy() {
+        if (destroyed) return
+        detach()
+        destroyed = true
+        lib.destroy()
+    }
+
+    private fun format(property: String): Int = when (property) {
+        "pause" -> MpvFormat.MPV_FORMAT_FLAG
+        "time-pos", "duration" -> MpvFormat.MPV_FORMAT_DOUBLE
+        "hwdec-current", "video-format" -> MpvFormat.MPV_FORMAT_STRING
+        "track-list" -> MpvFormat.MPV_FORMAT_NONE
+        else -> MpvFormat.MPV_FORMAT_INT64
+    }
+}

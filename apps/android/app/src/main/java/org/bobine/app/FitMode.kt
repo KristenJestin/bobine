@@ -11,5 +11,5 @@ enum class FitMode(val label: String) {
     /** The screen filled, the picture distorted. */
     Stretch("Stretch");
 
-    fun next(): FitMode = this
+    fun next(): FitMode = entries[(ordinal + 1) % entries.size]
 }

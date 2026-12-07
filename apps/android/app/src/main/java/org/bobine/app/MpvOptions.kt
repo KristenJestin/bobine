@@ -40,7 +40,7 @@ object MpvOptions {
         "keep-open" to "yes",
         // The app draws its own controls: no mpv messages over the picture.
         "osd-level" to "0",
-    )
+    ) + subtitlesOnScreen
 
     /** The properties of a fit mode and a zoom (1 is none), set whenever either changes. */
     fun view(mode: FitMode, zoom: Float): List<Pair<String, String>> {
@@ -50,7 +50,7 @@ object MpvOptions {
             FitMode.Fill -> listOf("keepaspect" to "yes", "panscan" to "1.0", "video-zoom" to videoZoom)
             // mpv ignores the zoom when it does not keep the aspect.
             FitMode.Stretch -> listOf("keepaspect" to "no", "panscan" to "0.0", "video-zoom" to "0.0")
-        }
+        } + subtitlesOnScreen
     }
 
     /**

@@ -38,12 +38,14 @@ class Playback(private val mpv: Mpv, private val documents: Documents) {
 
     /** The film plays from its descriptor, which mpv closes when it is done with it. */
     fun open(uri: Uri) {
-        TODO("open $uri")
+        mpv.command("loadfile", descriptorUrl(documents.open(uri)))
     }
 
     /** An `.srt` or `.ass` beside the film, shown at once. */
     fun addSubtitle(uri: Uri) {
-        TODO("add $uri")
+        val title = documents.name(uri) ?: "Subtitle file"
+        mpv.command("sub-add", descriptorUrl(documents.open(uri)), "select", title)
+        refreshTracks()
     }
 
     fun togglePause() = mpv.setProperty("pause", if (current.value.paused) "no" else "yes")
