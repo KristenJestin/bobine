@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The brand's ground (`fond` of the Bobine brand). -->
+    <color name="ink">#14120f</color>
+    <color name="ic_launcher_background">#14120f</color>
+</resources>
