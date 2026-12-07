@@ -58,3 +58,34 @@ jobs:
       - run: cargo test --locked
       # The rollback to plain GPUI must keep building (see `fast` in Cargo.toml).
       - run: cargo check --no-default-features --locked
+
+  # The Android app (`apps/android/`): its unit tests, then the debug APK, kept as the run's
+  # artifact `bobine-android.apk` to install on a phone. Gradle's downloads are cached; only `dev`
+  # writes the cache, a pull request reads it.
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.cache/bobine-android
+          key: gradle-${{ hashFiles('apps/android/**/*.gradle.kts', 'apps/android/gradle.sh') }}
+          restore-keys: gradle-
+      - run: apps/android/ci.sh
+        env:
+          APK_OUT: ${{ runner.temp }}/apk
+      - uses: actions/cache/save@v4
+        if: github.ref == 'refs/heads/dev'
+        continue-on-error: true
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.cache/bobine-android
+          key: gradle-${{ hashFiles('apps/android/**/*.gradle.kts', 'apps/android/gradle.sh') }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bobine-android.apk
+          path: ${{ runner.temp }}/apk/bobine-android.apk
+          retention-days: 14
