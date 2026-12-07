@@ -20,7 +20,7 @@ class LibMpv(context: Context, fontsConf: File) : Mpv {
     init {
         // fontconfig reads its file when libass first starts it: set before mpv exists.
         Os.setenv("FONTCONFIG_FILE", fontsConf.absolutePath, true)
-        lib = MPVLib.create(context)
+        lib = MPVLib.create(context) ?: error("libmpv did not start")
         MpvOptions.initial().forEach { (name, value) -> lib.setOptionString(name, value) }
         lib.init()
     }
