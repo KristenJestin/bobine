@@ -968,6 +968,9 @@ impl Downloads {
                 self.server
                     .fetch(file, have, validator.as_deref(), &mut sink)
                     .map_err(failed)?;
+                // Flushed here, off the table's lock, which the window reads on every frame: a
+                // large file on a slow disk takes long.
+                self.disk.sync(&part).map_err(written)?;
             }
             self.complete(id, &folder, (!swapped).then_some(part.as_path()))?;
         }
@@ -1013,9 +1016,9 @@ impl Downloads {
         .map_err(written)
     }
 
-    /// The file of a download is complete in `part`: it takes its name, and the new file of an
-    /// update takes the old one's place, the manifest its marks. No part: the new file already
-    /// took its name, before a crash.
+    /// The file of a download is complete in `part`, its bytes on the disk: it takes its name,
+    /// and the new file of an update takes the old one's place, the manifest its marks. No part:
+    /// the new file already took its name, before a crash.
     fn complete(&self, id: &str, folder: &Path, part: Option<&Path>) -> Result<(), State> {
         let mut table = self.table();
         let kept = table.items.get_mut(id).ok_or(State::Done)?;
@@ -1041,7 +1044,6 @@ impl Downloads {
         // The new file is in place, then the manifest names it, then the old one goes: a crash
         // at any point leaves the manifest naming a file there.
         if let Some(part) = part {
-            self.disk.sync(part).map_err(written)?;
             rename(part, &new).map_err(written)?;
         }
         if *kept != done {
