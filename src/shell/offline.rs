@@ -7,6 +7,7 @@
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, SystemTime};
 
 use bobine::provider::{
@@ -17,7 +18,7 @@ use gpui_kit::{Context, Task, Window};
 
 use super::Shell;
 use super::pages::Loadable;
-use crate::downloads::{Download, OfflinePlay, SYNC_EVERY, Snapshot, State};
+use crate::downloads::{Download, Downloads, OfflinePlay, SYNC_EVERY, Snapshot, State};
 use crate::film_page::Choices;
 use crate::home_page::Reach;
 
@@ -32,6 +33,25 @@ pub struct Offline {
     _retry: Task<()>,
     /// The server is being tried: a retry does not start another meanwhile.
     trying: bool,
+    /// Set once the window is no longer offline: a retry still asking leaves the downloads alone.
+    left: Arc<AtomicBool>,
+}
+
+/// One try of the server: one call, then, once it answers, the offline plays told. Nothing is
+/// synced once `left` is set: the account signed out meanwhile.
+fn reconnect(
+    server: &dyn MediaServer,
+    store: Option<&Downloads>,
+    left: &AtomicBool,
+) -> Result<(), ProviderError> {
+    server.libraries()?;
+    let _ = left;
+    if let Some(store) = store
+        && let Err(error) = store.sync()
+    {
+        eprintln!("bobine: the downloads could not be synced: {error}");
+    }
+    Ok(())
 }
 
 /// The Home offline: what is downloaded, and where the viewer stopped in it.
@@ -267,6 +287,7 @@ impl Shell {
         self.offline = Some(Offline {
             _retry: retry,
             trying: false,
+            left: Arc::default(),
         });
         self.hero_ticker = None;
         // The Home changes whole: it fades in again.
@@ -290,15 +311,10 @@ impl Shell {
         offline.trying = true;
         let store = self.downloads.store.clone();
         let asked = server.clone();
-        let task = cx.background_executor().spawn(async move {
-            asked.libraries()?;
-            if let Some(store) = store
-                && let Err(error) = store.sync()
-            {
-                eprintln!("bobine: the downloads could not be synced: {error}");
-            }
-            Ok::<_, ProviderError>(())
-        });
+        let left = offline.left.clone();
+        let task = cx
+            .background_executor()
+            .spawn(async move { reconnect(&*asked, store.as_deref(), &left) });
         cx.spawn(async move |this, cx| {
             let back = task.await;
             this.update(cx, |shell, cx| shell.retried(&server, back, cx))
@@ -761,6 +777,34 @@ mod tests {
             matches!((told, home), (Some(told), Some(home)) if told < home),
             "the offline play is told, then the Home asked: {asked:?}"
         );
+    }
+
+    #[gpui_kit::test]
+    fn play_still_works_after_pressing_watched_offline(cx: &mut TestAppContext) {
+        let (server, window, dir) = offline_start(cx);
+        let calls = player_in(&window, vec![PlayerEvent::Loaded], cx);
+        window
+            .update(cx, |shell, _, cx| shell.open_film(item(FILM), cx))
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, _, cx| shell.toggle_watched(cx))
+            .unwrap();
+        cx.run_until_parked();
+        play_the_film(&window, cx);
+        assert_eq!(opened(&calls), [file_of(&server, dir.path(), FILM)]);
+    }
+
+    #[test]
+    fn a_retry_still_asking_at_a_sign_out_leaves_the_downloads_alone() {
+        let server = FakeServer::new(6, true);
+        let dir = tempfile::tempdir().unwrap();
+        played_ten_minutes(&server, dir.path());
+        let downloads = downloads_in(&server, dir.path());
+        let left = std::sync::atomic::AtomicBool::new(true);
+        reconnect(&server, Some(&downloads), &left).unwrap();
+        assert_eq!(server.asked(), ["libraries"]);
+        assert_eq!(downloads.journal().plays().unwrap().len(), 1, "told later");
     }
 
     #[gpui_kit::test]

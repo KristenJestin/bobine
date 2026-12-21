@@ -48,7 +48,7 @@ impl Shell {
     /// Asks the server what came in since the last check, and the posters of the series that
     /// gained an episode, written to the cache. Not while a check of these is still asking: after
     /// a suspend, the server may answer slower than a quarter of an hour.
-    fn check_new_episodes(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn check_new_episodes(&mut self, cx: &mut Context<Self>) {
         let Some(asked) = self.account() else {
             return;
         };
@@ -275,6 +275,34 @@ mod tests {
         later(cx);
         later(cx);
         assert_eq!(told(&notifier).len(), 1, "told once");
+    }
+
+    #[gpui_kit::test]
+    fn the_new_episode_check_runs_again_after_reconnecting(cx: &mut TestAppContext) {
+        let server = FakeServer::new(6, true);
+        let (window, notifier) = start(&server, None, cx);
+        server.state.lock().unwrap().down = true;
+        window
+            .update(cx, |shell, _, cx| {
+                let down = bobine::provider::ProviderError::Unreachable("down".into());
+                shell.home_failed(&down, cx);
+                // Offline, the check asks nothing.
+                shell.check_new_episodes(cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        server.state.lock().unwrap().down = false;
+        cx.executor().advance_clock(crate::shell::offline::RETRY);
+        cx.run_until_parked();
+        add(&server, "series-1-s1-e4", 150);
+        window
+            .update(cx, |shell, _, cx| {
+                assert!(!shell.is_offline(), "back online");
+                shell.check_new_episodes(cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        assert_eq!(told(&notifier).len(), 1);
     }
 
     #[gpui_kit::test]

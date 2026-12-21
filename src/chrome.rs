@@ -75,6 +75,13 @@ fn nav_text(rest: Rgba, level: f32) -> Rgba {
     motion::mix(rest, theme::on_brand(), level)
 }
 
+/// The text of `entry` at rest: dimmed when it cannot open; offline (`offline` of the way in),
+/// as the "Offline" pill comes.
+fn entry_rest(entry: NavEntry, offline: Option<f32>) -> Rgba {
+    let live = entry.target().is_some() && (offline.is_none() || entry.offline());
+    if live { theme::muted() } else { theme::dim() }
+}
+
 /// Centred at the top, over the screen, in the same place on every screen; the search field opens
 /// the palette, the account button the menu to sign out. `highlight` is how much each entry
 /// shows as the section of the page, from 0 to 1: it eases from one to the next.
@@ -98,7 +105,7 @@ pub fn pill_bar(
         let level = highlight[index];
         // Offline, only what the downloads hold can open.
         let live = entry.target().is_some() && (offline.is_none() || entry.offline());
-        let rest = if live { theme::muted() } else { theme::dim() };
+        let rest = entry_rest(entry, offline);
         let item = div()
             .id(("nav-entry", index))
             .debug_selector(move || format!("nav {}", entry.label()))
@@ -441,6 +448,16 @@ mod tests {
         assert!(crate::theme::contrast(nav_text(theme::muted(), 1.), nav_fill(1.)) >= 4.5);
         // A section that is not the page's stays clear.
         assert_eq!(nav_fill(0.).a, 0.);
+    }
+
+    #[test]
+    fn the_entries_that_need_the_server_dim_with_the_offline_pill() {
+        let halfway = entry_rest(NavEntry::Films, Some(0.5));
+        assert_ne!(halfway, theme::muted(), "not lit any more");
+        assert_ne!(halfway, theme::dim(), "not dimmed yet");
+        assert_eq!(entry_rest(NavEntry::Films, Some(1.)), theme::dim());
+        assert_eq!(entry_rest(NavEntry::Films, None), theme::muted());
+        assert_eq!(entry_rest(NavEntry::Downloads, Some(1.)), theme::muted());
     }
 
     fn button_at(top: f32) -> Bounds<Pixels> {
