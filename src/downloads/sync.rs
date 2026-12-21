@@ -24,18 +24,23 @@
 //! made since is counted alone.
 //!
 //! **Each finished download** is checked with what planned it: gone from the server, it is kept
-//! and marked `gone`; its file replaced, it is marked `update`; its title, images, segments and
-//! thumbnails are refreshed, and with them its watched state and resume point.
+//! and marked `gone`; its file replaced, it is marked `update`; its title, images, segments,
+//! thumbnails and subtitles are refreshed, and with them its watched state and resume point. A
+//! download whose file is complete but whose extras failed after it (an update's, most often) is
+//! checked too: the check brings them, and it is finished.
 
 use std::io;
 use std::sync::PoisonError;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use bobine::provider::{ClockOffset, Film, ItemId, MediaSource, ProviderError, Title, UserData};
+use bobine::provider::{
+    ClockOffset, DownloadKind, Film, ItemId, MediaSource, ProviderError, Title, UserData,
+};
 
 use super::{
-    DownloadError, Downloads, Journal, Manifest, Next, OfflinePlay, Sending, Snapshot, State,
-    image_name, journal_lock, offline, tile_name, write_file,
+    DownloadError, Downloads, Journal, Manifest, Memory, Next, OfflinePlay, Sending, Snapshot,
+    State, SubtitleFile, image_name, journal_lock, offline, subtitle_name, subtitles_of, tile_name,
+    write_file,
 };
 
 /// How often the downloads are checked while the app runs.
@@ -188,17 +193,33 @@ impl Downloads {
         for play in &plays {
             halts(self.tell(&play.item, clock))?;
         }
-        let done: Vec<Manifest> = self
+        let to_check: Vec<Manifest> = self
             .table()
             .items
             .values()
-            .filter(|manifest| manifest.state == State::Done)
+            .filter(|manifest| self.to_check(manifest))
             .cloned()
             .collect();
-        for manifest in &done {
+        for manifest in &to_check {
             halts(self.check(manifest))?;
         }
         Ok(())
+    }
+
+    /// A download is checked once its file is complete and no newer one comes: finished, or
+    /// stopped after its file (what comes after it, failed, is fetched again by the check).
+    fn to_check(&self, manifest: &Manifest) -> bool {
+        match manifest.state {
+            State::Done => true,
+            State::Failed(_) | State::Paused(_) => {
+                manifest.next.is_none()
+                    && self
+                        .folder(manifest.item())
+                        .join(manifest.media_name())
+                        .is_file()
+            }
+            State::Queued | State::Downloading => false,
+        }
     }
 
     /// Tells the server the offline play of `item`, its date read on the server's clock when its
@@ -276,13 +297,18 @@ impl Downloads {
             .versions()
             .iter()
             .any(|version| version.id == manifest.source);
-        // The version downloaded gone, another takes its place.
-        let update = !kept_version
-            || match self.server.download_plan(item, &manifest.source) {
-                Ok(plan) => plan.version != manifest.version,
-                Err(ProviderError::NotFound) => true,
+        let plan = match kept_version {
+            true => match self.server.download_plan(item, &manifest.source) {
+                Ok(plan) => Some(plan),
+                Err(ProviderError::NotFound) => None,
                 Err(error) => return Err(error),
-            };
+            },
+            false => None,
+        };
+        // The version downloaded gone, or its file changed: another takes its place.
+        let update = plan
+            .as_ref()
+            .is_none_or(|plan| plan.version != manifest.version);
         // A play not told yet is newer than what the server holds: the watched state and resume
         // point stay as the download has them.
         let untold = self
@@ -294,6 +320,26 @@ impl Downloads {
         let segments = self.server.media_segments(item)?;
         let trickplay = self.server.trickplay(item, &manifest.source)?;
         let folder = self.folder(item);
+        // The kept file's subtitles, fetched when they are not all there: an update's, when what
+        // came after its file failed. A file replaced on the server keeps the ones it has.
+        let subtitles = match plan.filter(|_| !update) {
+            Some(plan) if subtitles_of(&plan) != manifest.subtitles => {
+                for file in &plan.files {
+                    let DownloadKind::Subtitle { index, format } = &file.kind else {
+                        continue;
+                    };
+                    let mut sink = Memory(Vec::new());
+                    self.server.fetch(file, 0, None, &mut sink)?;
+                    let name = subtitle_name(&SubtitleFile {
+                        index: *index,
+                        format: format.clone(),
+                    });
+                    write_file(&folder.join(name), &sink.0).map_err(storage)?;
+                }
+                Some(subtitles_of(&plan))
+            }
+            _ => None,
+        };
         if trickplay != manifest.trickplay {
             for (layout, tile) in trickplay
                 .iter()
@@ -327,6 +373,13 @@ impl Downloads {
             kept.update = update;
             kept.segments = segments;
             kept.trickplay = trickplay;
+            if let Some(subtitles) = subtitles {
+                kept.subtitles = subtitles;
+            }
+            // Everything is there now; one queued again meanwhile is the run's.
+            if matches!(kept.state, State::Failed(_) | State::Paused(_)) {
+                kept.state = State::Done;
+            }
         })
         .map_err(storage)
     }

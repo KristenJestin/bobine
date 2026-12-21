@@ -215,6 +215,15 @@ impl Manifest {
     }
 }
 
+/// The complete file's name once the newer file being downloaded, if any, took its place.
+fn done_name(manifest: &Manifest) -> String {
+    let mut done = manifest.clone();
+    if let Some(next) = &manifest.next {
+        done.container = next.container.clone();
+    }
+    done.media_name()
+}
+
 /// A subtitle's file in the item's folder.
 pub fn subtitle_name(subtitle: &SubtitleFile) -> PathBuf {
     Path::new("subtitles").join(format!("{}.{}", subtitle.index, safe(&subtitle.format)))
@@ -882,56 +891,74 @@ impl Downloads {
                 Some(next) => (&next.version, next.validator.clone()),
                 None => (&manifest.version, manifest.validator.clone()),
             };
-            if plan.version != *version {
-                // Another file than the part's: start again.
-                let _ = fs::remove_file(&part);
+            // Another file than the part's: start again.
+            let stale = plan.version != *version;
+            if stale {
                 validator = None;
             }
-            let have = fs::metadata(&part).map_or(0, |part| part.len());
-            if self
-                .room(plan.size.unwrap_or(0).saturating_sub(have))
-                .is_err()
-            {
-                return Err(State::Paused(Halt::NoRoom));
-            }
+            // The update's part was started (its validator kept) and is gone: only the swap takes
+            // it, which a crash cut before the manifest followed. The new file is in place.
+            let swapped = manifest.next.as_ref().is_some_and(|next| {
+                !stale
+                    && next.validator.is_some()
+                    && !part.exists()
+                    && fs::metadata(folder.join(done_name(&manifest)))
+                        .is_ok_and(|file| next.size.is_none_or(|size| file.len() == size))
+            });
+            // Forgotten in the manifest before the part goes, so that a validator kept always
+            // names a part there or a file swapped in.
             self.update(id, |kept| match kept.next.as_mut() {
                 Some(next) => {
                     next.size = plan.size;
                     next.version = plan.version.clone();
                     next.container = plan.container.clone();
+                    next.validator = validator.clone();
                 }
                 None => {
                     kept.size = plan.size;
                     kept.version = plan.version.clone();
                     kept.container = plan.container.clone();
+                    kept.validator = validator.clone();
                 }
             })
             .map_err(written)?;
-            let file = fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(&part)
-                .map_err(written)?;
-            let started = |validator: Option<String>| {
-                self.update(id, |kept| match kept.next.as_mut() {
-                    Some(next) => next.validator = validator,
-                    None => kept.validator = validator,
-                })
-            };
-            let mut sink = Part {
-                file,
-                stop: &self.stop,
-                started: &started,
-            };
-            let file = plan
-                .files
-                .iter()
-                .find(|file| file.kind == DownloadKind::Media)
-                .ok_or(State::Failed(ProviderError::NotFound.to_string()))?;
-            self.server
-                .fetch(file, have, validator.as_deref(), &mut sink)
-                .map_err(failed)?;
-            self.complete(id, &folder, &part)?;
+            if stale {
+                let _ = fs::remove_file(&part);
+            }
+            let have = fs::metadata(&part).map_or(0, |part| part.len());
+            if !swapped {
+                if self
+                    .room(plan.size.unwrap_or(0).saturating_sub(have))
+                    .is_err()
+                {
+                    return Err(State::Paused(Halt::NoRoom));
+                }
+                let file = fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(&part)
+                    .map_err(written)?;
+                let started = |validator: Option<String>| {
+                    self.update(id, |kept| match kept.next.as_mut() {
+                        Some(next) => next.validator = validator,
+                        None => kept.validator = validator,
+                    })
+                };
+                let mut sink = Part {
+                    file,
+                    stop: &self.stop,
+                    started: &started,
+                };
+                let file = plan
+                    .files
+                    .iter()
+                    .find(|file| file.kind == DownloadKind::Media)
+                    .ok_or(State::Failed(ProviderError::NotFound.to_string()))?;
+                self.server
+                    .fetch(file, have, validator.as_deref(), &mut sink)
+                    .map_err(failed)?;
+            }
+            self.complete(id, &folder, (!swapped).then_some(part.as_path()))?;
         }
         for file in &plan.files {
             let DownloadKind::Subtitle { index, format } = &file.kind else {
@@ -976,8 +1003,9 @@ impl Downloads {
     }
 
     /// The file of a download is complete in `part`: it takes its name, and the new file of an
-    /// update takes the old one's place, the manifest its marks.
-    fn complete(&self, id: &str, folder: &Path, part: &Path) -> Result<(), State> {
+    /// update takes the old one's place, the manifest its marks. No part: the new file already
+    /// took its name, before a crash.
+    fn complete(&self, id: &str, folder: &Path, part: Option<&Path>) -> Result<(), State> {
         let mut table = self.table();
         let kept = table.items.get_mut(id).ok_or(State::Done)?;
         let mut done = kept.clone();
@@ -987,8 +1015,12 @@ impl Downloads {
             done.version = next.version;
             done.container = next.container;
             done.validator = next.validator;
-            // The new file's subtitles are listed once they come.
+            // The new file's subtitles are listed once they come; the old one's segments and
+            // thumbnails do not mark the new one, and the next sync fetches them if what comes
+            // after the file fails.
             done.subtitles = Vec::new();
+            done.segments = Vec::new();
+            done.trickplay = None;
             done.update = false;
         }
         let (old, new) = (
@@ -997,7 +1029,9 @@ impl Downloads {
         );
         // The new file is in place, then the manifest names it, then the old one goes: a crash
         // at any point leaves the manifest naming a file there.
-        replace(part, &new).map_err(written)?;
+        if let Some(part) = part {
+            replace(part, &new).map_err(written)?;
+        }
         if *kept != done {
             save(folder, &done).map_err(written)?;
             *kept = done;
