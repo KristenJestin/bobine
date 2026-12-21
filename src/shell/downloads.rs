@@ -10,10 +10,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bobine::provider::{Episode, ItemId, Title};
-use gpui_kit::{Context, ScrollHandle};
+use gpui_kit::{Context, ScrollHandle, Window};
 
 use super::Shell;
+use super::pages::Origin;
 use crate::downloads::{Disk, Download, DownloadError, Downloads, Snapshot, State};
+use crate::film_page;
+use crate::home_page::{self, Reach};
 use crate::motion::Glide;
 use crate::navigation::{NavEntry, Screen};
 
@@ -207,6 +210,38 @@ impl Shell {
     /// The Downloads page, from the pill bar or Alt+7.
     pub fn open_downloads_page(&mut self, cx: &mut Context<Self>) {
         self.select(NavEntry::Downloads, cx);
+    }
+
+    /// "Play" on a download of the Downloads page: its file plays, and the server is told as for
+    /// any play.
+    pub fn play_download(&mut self, item: ItemId, window: &mut Window, cx: &mut Context<Self>) {
+        if self.home.busy {
+            self.forget_click();
+            return;
+        }
+        let (Some(server), Some(store)) = (self.server.clone(), self.downloads.store.clone())
+        else {
+            return;
+        };
+        self.home.busy = true;
+        let task = cx.background_executor().spawn(async move {
+            home_page::start_download(
+                &store,
+                &item,
+                Reach::Online(server),
+                film_page::From::Resume,
+            )
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let started = task.await;
+            this.update_in(cx, |shell, window, cx| {
+                shell.file_started(Origin::Home, started, None, false, window, cx);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
     }
 
     /// The film page's Download: the version chosen on its chip. Once queued, the button opens

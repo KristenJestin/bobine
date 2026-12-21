@@ -338,6 +338,25 @@ fn line(
 
     let item = download.item.clone();
     let mut buttons: Vec<Stateful<Div>> = Vec::new();
+    if matches!(state, State::Done) {
+        let item = item.clone();
+        buttons.push(
+            small_button(
+                SharedString::from(format!("download-play {id}")),
+                IconName::Play,
+                "Play",
+                window,
+                cx,
+            )
+            .debug_selector({
+                let id = id.clone();
+                move || format!("download-play {id}")
+            })
+            .on_click(cx.listener(move |shell, _, window, cx| {
+                shell.play_download(item.clone(), window, cx)
+            })),
+        );
+    }
     if matches!(state, State::Queued | State::Downloading) {
         let item = item.clone();
         buttons.push(
