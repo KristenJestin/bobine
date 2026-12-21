@@ -209,8 +209,8 @@ impl Http {
         self.token.as_ref()
     }
 
-    /// How far the server's clock is from the machine's, as the last answer that gave a date to
-    /// trust said. An answer without one says nothing of the clock: the last reading stays.
+    /// How far the server's clock is from the machine's, as the last API answer that gave a date
+    /// to trust said. An answer without one says nothing of the clock: the last reading stays.
     pub fn clock_offset(&self) -> Option<ClockOffset> {
         *self.clock.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -241,7 +241,10 @@ impl Http {
         url
     }
 
-    fn checked(
+    /// An answer of the API itself, whose `Date` is read for the server's clock. Images, tiles
+    /// and files are not: a cache in front of the server can answer them with the date it kept
+    /// them, hours old.
+    fn answered(
         &self,
         what: &str,
         sent: Result<Response<ureq::Body>, ureq::Error>,
@@ -256,6 +259,14 @@ impl Http {
         {
             *self.clock.lock().unwrap_or_else(PoisonError::into_inner) = Some(offset);
         }
+        Self::checked(what, Ok(response))
+    }
+
+    fn checked(
+        what: &str,
+        sent: Result<Response<ureq::Body>, ureq::Error>,
+    ) -> Result<Response<ureq::Body>, ProviderError> {
+        let response = sent.map_err(|e| transport(what, e))?;
         let code = response.status().as_u16();
         if (200..300).contains(&code) {
             Ok(response)
@@ -285,7 +296,7 @@ impl Http {
             .get(&self.url(path, query))
             .header("Authorization", &self.authorization())
             .call();
-        Self::json(what, self.checked(what, sent)?)
+        Self::json(what, self.answered(what, sent)?)
     }
 
     /// An image, which gets the longer image timeout.
@@ -303,7 +314,7 @@ impl Http {
             .timeout_global(Some(self.image_timeout))
             .build()
             .call();
-        self.checked(what, sent)?
+        Self::checked(what, sent)?
             .body_mut()
             .with_config()
             .limit(32 * 1024 * 1024)
@@ -336,7 +347,7 @@ impl Http {
             .timeout_recv_response(Some(TIMEOUT))
             .build()
             .call();
-        self.checked(what, sent)
+        Self::checked(what, sent)
     }
 
     /// Posts a JSON body; the answer is read as JSON.
@@ -373,7 +384,7 @@ impl Http {
             .post(&self.url(path, query))
             .header("Authorization", &self.authorization())
             .send_json(body);
-        self.checked(what, sent)
+        self.answered(what, sent)
     }
 
     /// Posts without a body; the answer is not read.
@@ -388,7 +399,7 @@ impl Http {
             .post(&self.url(path, query))
             .header("Authorization", &self.authorization())
             .send_empty();
-        self.checked(what, sent).map(drop)
+        self.answered(what, sent).map(drop)
     }
 
     pub fn delete(
@@ -402,7 +413,7 @@ impl Http {
             .delete(&self.url(path, query))
             .header("Authorization", &self.authorization())
             .call();
-        self.checked(what, sent).map(drop)
+        self.answered(what, sent).map(drop)
     }
 }
 
