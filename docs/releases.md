@@ -152,7 +152,11 @@ alpha, built from the head commit, not from GitHub's merge commit):
 **Cleanups**, workflows of their own (a failure there never fails a push run of `dev`):
 
 - `alpha-cleanup.yml` deletes every alpha of a branch, with their tags, when the branch is
-  deleted. It shares the branch's `publish` concurrency group.
+  deleted (a merged pull request deletes its branch). It shares the branch's `publish`
+  concurrency group. Every six hours and by hand it also sweeps: each alpha's slug names its
+  branch back (`feat-46-packages` is `feat/46-packages`), and the alphas of a branch GitHub no
+  longer knows go, left by a deletion that failed or stopped at its cap. Each run deletes at most
+  thirty, two seconds apart.
 - `beta-cleanup.yml` keeps the **last ten betas of each version** and deletes the older with their
   tags, every six hours and by hand, at most thirty per run, two seconds apart. A release and an
   alpha are never named by it. Pruning moves no number: versions count commits, not tags.
