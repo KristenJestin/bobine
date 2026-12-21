@@ -169,11 +169,16 @@ alpha, built from the head commit, not from GitHub's merge commit):
 **Cleanups**, workflows of their own (a failure there never fails a push run of `dev`):
 
 - `alpha-cleanup.yml` deletes every alpha of a branch, with their tags, when the branch is
-  deleted (a merged pull request deletes its branch). It shares the branch's `publish`
-  concurrency group. Every six hours and by hand it also sweeps: each alpha's slug names its
-  branch back (`feat-46-packages` is `feat/46-packages`), and the alphas of a branch GitHub no
-  longer knows go, left by a deletion that failed or stopped at its cap. Each run deletes at most
-  thirty, two seconds apart.
+  deleted (a merged pull request deletes its branch). Every six hours and by hand it also
+  sweeps: each alpha's slug names its branch back (`feat-46-packages` is `feat/46-packages`), and
+  the alphas of a branch GitHub no longer knows go, left by a deletion that failed or stopped at
+  its cap. **A branch must answer 404 twice**, ten seconds apart, before its alphas go: one 404
+  deletes nothing (`sweep_keeps_alphas_when_the_branch_answers_once`), and any other answer of
+  the API fails the run and deletes nothing more. Each run deletes at most thirty, two seconds
+  apart. The deletion and the sweep are in one concurrency group, so two never delete the same
+  release; only one run waits behind the one running, and a deletion replaced in that queue is
+  the next sweep's. The group is not `publish`'s: `publish` reads its branch's tip right before it
+  writes, and an alpha it publishes just after a deletion is the sweep's to delete.
 - `beta-cleanup.yml` keeps the **last ten betas of each version** and deletes the older with their
   tags, every six hours and by hand, at most thirty per run, two seconds apart. A release and an
   alpha are never named by it. Pruning moves no number: versions count commits, not tags.

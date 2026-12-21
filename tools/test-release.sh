@@ -491,6 +491,7 @@ the_pull_request_checker_comes_from_the_base() {
     on { print }
   ' <<<"$publish")
   expect_in "the checker is the one checked out" "release-tag.sh" "$checkout"
+  # shellcheck disable=SC2016
   expect_in "it is taken from the pull request's base" 'ref: ${{ github.event.pull_request.base.sha ||' "$checkout"
   # A push or a run started by hand has no base: the commit the run is on, already merged.
   expect_in "a push has its own commit" 'github.sha }}' "$checkout"
@@ -503,6 +504,96 @@ the_pull_request_checker_comes_from_the_base() {
   ' <<<"$publish")
   expect_in "the step is the checker's" "release-tag.sh" "$checker"
   expect_not_in "the checker's step has no token" "TOKEN" "$checker"
+}
+
+# --- .github/workflows/alpha-cleanup.yml -------------------------------------------------------
+
+# step_script <workflow> <job> <step>: the `run:` of a step, as the runner would write it to a file.
+step_script() {
+  job_of "$1" "$2" | awk -v step="- name: $3" '
+    index($0, step) { on = 1; next }
+    on == 1 && /run: \|$/ { on = 2; next }
+    on == 2 && /^          / { sub(/^          /, ""); print; next }
+    on == 2 && /^ *$/ { print ""; next }
+    on == 2 { exit }
+  '
+}
+
+# The sweep's script run against a fake `gh`, which leaves what it deleted in $sweep_deleted. The
+# answers about a branch are a file, one answer a line, one line used per ask (the last one stays):
+# `404`, `200` or `502`.
+sweep_dir=
+sweep_deleted=
+sweep_setup() { # <release>...
+  sweep_dir=$(mktemp -d "$work/sweep.XXXXXX")
+  mkdir -p "$sweep_dir/bin" "$sweep_dir/tmp"
+  printf '%s\n' "$@" >"$sweep_dir/releases"
+  cat >"$sweep_dir/bin/gh" <<'FAKE'
+#!/bin/sh
+here=$(dirname "$0")/..
+case "$1 $2" in
+  "release list") cat "$here/releases" ;;
+  "release delete") echo "$3" >>"$here/deleted" ;;
+  "api repos/"*)
+    file=$here/answers.$(echo "${2#*/branches/}" | tr / _)
+    [ -f "$file" ] || { echo "gh: no answer (HTTP 502)" >&2; exit 1; }
+    answer=$(head -n 1 "$file")
+    [ "$(wc -l <"$file")" -le 1 ] || sed -i 1d "$file"
+    case $answer in
+      200) exit 0 ;;
+      404) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
+      *) echo "gh: Bad Gateway (HTTP 502)" >&2; exit 1 ;;
+    esac
+    ;;
+  *) exit 2 ;;
+esac
+FAKE
+  chmod 755 "$sweep_dir/bin/gh"
+}
+answers() { # <branch> <answer>...
+  local branch=$1
+  shift
+  printf '%s\n' "$@" >"$sweep_dir/answers.${branch//\//_}"
+}
+sweep() {
+  step_script "$root/.github/workflows/alpha-cleanup.yml" sweep \
+    "Delete the alphas of branches that no longer exist" >"$sweep_dir/script"
+  [ -s "$sweep_dir/script" ] || fail "the sweep's script was not found in alpha-cleanup.yml"
+  local status=0
+  PATH="$sweep_dir/bin:$PATH" GITHUB_REPOSITORY=owner/repo RUNNER_TEMP="$sweep_dir/tmp" \
+    PAUSE=0 RECHECK_PAUSE=0 MAX_DELETIONS=30 bash -e "$sweep_dir/script" >"$sweep_dir/out" 2>&1 || status=$?
+  sweep_deleted=$(cat "$sweep_dir/deleted" 2>/dev/null || true)
+  return "$status"
+}
+
+# GitHub answers 404 for a branch that exists now and then: its alphas are not deleted on one.
+sweep_keeps_alphas_when_the_branch_answers_once() {
+  sweep_setup v0.3.0-alpha.feat-a.1 v0.3.0-alpha.feat-a.2 v0.3.0-alpha.fix-b.1 \
+    v0.3.0-alpha.feat-c.1 v0.3.0-beta.4 v0.3.0
+  answers feat/a 404 200
+  answers fix/b 404 404
+  answers feat/c 200
+  sweep || fail "the sweep failed: $(cat "$sweep_dir/out")"
+  expect "only the branch that answered 404 twice loses its alphas" v0.3.0-alpha.fix-b.1 "$sweep_deleted"
+}
+
+sweep_deletes_nothing_when_the_second_answer_is_an_error() {
+  sweep_setup v0.3.0-alpha.feat-a.1 v0.3.0-alpha.fix-b.1
+  answers feat/a 404 502
+  answers fix/b 404 404
+  local status=0
+  sweep || status=$?
+  [ "$status" != 0 ] || fail "the sweep succeeded on an error of the API"
+  expect "nothing is deleted after an error" "" "$sweep_deleted"
+}
+
+# `forget` and `sweep` in one group: two at once would delete the same release twice.
+forget_and_sweep_share_one_concurrency_group() {
+  local forget in_sweep
+  forget=$(job_of "$root/.github/workflows/alpha-cleanup.yml" forget | sed -n 's/^ *group: //p')
+  in_sweep=$(job_of "$root/.github/workflows/alpha-cleanup.yml" sweep | sed -n 's/^ *group: //p')
+  [ -n "$forget" ] || fail "forget has no concurrency group"
+  expect "the same group" "$forget" "$in_sweep"
 }
 
 # --- install.sh (the root one, which downloads a release) ---------------------------------------
@@ -609,6 +700,9 @@ scenarios=(
   the_shape_check_warns_on_a_feature_without_a_note
   publish_takes_only_the_shape_its_event_gives
   the_pull_request_checker_comes_from_the_base
+  sweep_keeps_alphas_when_the_branch_answers_once
+  sweep_deletes_nothing_when_the_second_answer_is_an_error
+  forget_and_sweep_share_one_concurrency_group
   install_sh_installs_each_channel_and_an_exact_version
   install_sh_beta_takes_a_newer_stable
   install_sh_refuses_a_wrong_sum_and_a_missing_version
