@@ -908,13 +908,14 @@ impl Downloads {
                 validator = None;
             }
             // The update's part was started (its validator kept) and is gone: only the swap takes
-            // it, which a crash cut before the manifest followed. The new file is in place.
+            // it, which a crash cut before the manifest followed. The new file is in place, which
+            // only its size tells from the old one in the same container.
             let swapped = manifest.next.as_ref().is_some_and(|next| {
                 !stale
                     && next.validator.is_some()
                     && !part.exists()
                     && fs::metadata(folder.join(done_name(&manifest)))
-                        .is_ok_and(|file| next.size.is_none_or(|size| file.len() == size))
+                        .is_ok_and(|file| next.size.is_some_and(|size| file.len() == size))
             });
             // Forgotten in the manifest before the part goes, so that a validator kept always
             // names a part there or a file swapped in.
