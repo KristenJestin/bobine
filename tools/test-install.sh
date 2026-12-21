@@ -71,11 +71,13 @@ run_install "$home" "" "$good" >/dev/null 2>&1
 check "without PREFIX it installs under HOME/.local" test -x "$home/.local/bin/bobine"
 
 # --- a second install while the old binary runs ----------------------------------------------------------
-# A real running executable: a copy of `sleep`, which a plain overwrite would refuse (ETXTBSY).
+# A real running executable, which a plain overwrite would refuse (ETXTBSY): a copy of the shell.
+# Not a copy of `sleep`: on the Rust coreutils it is a multi-call binary that picks its tool from
+# the name it runs under, and exits at once as `bobine`. A shell does not care about its name.
 prefix=$work/prefix3 home=$work/home3
 mkdir -p "$prefix/bin" "$home"
-cp "$(command -v sleep)" "$prefix/bin/bobine"
-"$prefix/bin/bobine" 60 &
+cp "$(command -v sh)" "$prefix/bin/bobine"
+"$prefix/bin/bobine" -c 'while :; do sleep 1; done' &
 running=$!
 old_inode=$(stat -c %i "$prefix/bin/bobine")
 run_install "$home" "$prefix" "$good" >"$work/second.out" 2>&1
