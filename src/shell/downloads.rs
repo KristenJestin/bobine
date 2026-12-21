@@ -71,6 +71,16 @@ impl DownloadsState {
         }
     }
 
+    /// Nothing of the account before: no store, no list, no row. What the timer is doing stays,
+    /// so that a second sign in does not start a second one.
+    fn forget(&mut self) {
+        let fresh = DownloadsState::new(self.root.take(), self.disk.clone());
+        *self = Self {
+            polling: self.polling,
+            ..fresh
+        };
+    }
+
     /// The download of `item`, if there is one.
     pub fn of(&self, item: &ItemId) -> Option<&Download> {
         self.listed.iter().find(|download| &download.item == item)
@@ -161,8 +171,7 @@ impl Shell {
     /// The downloads of the account signed in: what a crash cut short comes again.
     pub(super) fn open_downloads(&mut self, cx: &mut Context<Self>) {
         let state = &mut self.downloads;
-        let fresh = DownloadsState::new(state.root.clone(), state.disk.clone());
-        *state = fresh;
+        state.forget();
         let (Some(root), Some(server)) = (&state.root, self.server.clone()) else {
             return;
         };
