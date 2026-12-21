@@ -12,8 +12,9 @@ use crate::navigation::Screen;
 /// How long the query must stay unchanged before the server is asked.
 pub const DEBOUNCE: Duration = Duration::from_millis(250);
 
-/// The most results of one group the server is asked for.
-pub const PER_GROUP: u32 = 5;
+/// The most results of one group the server is asked for: enough for a whole franchise, which
+/// the list then scrolls through.
+pub const PER_GROUP: u32 = 30;
 
 /// A group's heading and a result's row have a fixed height: the view lays them out by hand, so
 /// the selected row can be found, scrolled to and highlighted without measuring anything.
@@ -84,6 +85,23 @@ pub const LIST_MAX: f32 = 500.;
 pub fn list_height(viewport: f32, discover: bool) -> f32 {
     let line = if discover { DISCOVER_HEIGHT } else { 0. };
     (viewport - PANEL_TOP - CHROME - line).clamp(ROW_HEIGHT, LIST_MAX)
+}
+
+/// The closest matches first inside a group: a name that starts with the query before one that
+/// only contains it, then the older year first. The sort is stable, so equals keep the server's
+/// order.
+fn ranked(mut results: SearchResults, query: &str) -> SearchResults {
+    let query = query.to_lowercase();
+    let later = |name: &str| !name.to_lowercase().starts_with(&query);
+    let year = |year: Option<i32>| year.unwrap_or(i32::MAX);
+    results
+        .films
+        .sort_by_key(|f| (later(&f.title), year(f.year)));
+    results
+        .series
+        .sort_by_key(|s| (later(&s.title), year(s.year)));
+    results.people.sort_by_key(|p| later(&p.name));
+    results
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -250,7 +268,7 @@ impl Palette {
         }
         match answer {
             Ok(results) => {
-                self.results = results;
+                self.results = ranked(results, &self.query);
                 self.status = Status::Found;
                 self.selected = 0;
             }
