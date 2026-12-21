@@ -15,7 +15,7 @@ use gpui_kit::{Context, ScrollHandle};
 use super::Shell;
 use crate::downloads::{Disk, Download, DownloadError, Downloads, Snapshot, State};
 use crate::motion::Glide;
-use crate::navigation::NavEntry;
+use crate::navigation::{NavEntry, Screen};
 
 /// How often the downloads are read while one is queued or coming.
 const POLL: Duration = Duration::from_millis(500);
@@ -186,7 +186,7 @@ impl Shell {
             return;
         };
         if self.downloads.of(&detail.film.id).is_some() {
-            self.open_downloads_page(cx);
+            self.show_downloads_page(cx);
             return;
         }
         let Some(source) = choices.source(&detail.versions).map(|s| s.id.clone()) else {
@@ -199,7 +199,7 @@ impl Shell {
     /// An episode's Download: its first version, as "Download season" takes.
     pub fn download_episode(&mut self, episode: Episode, cx: &mut Context<Self>) {
         if self.downloads.of(&episode.item.id).is_some() {
-            self.open_downloads_page(cx);
+            self.show_downloads_page(cx);
             return;
         }
         let Some(source) = episode.versions.first().map(|s| s.id.clone()) else {
@@ -207,6 +207,17 @@ impl Shell {
         };
         let on = episode.series.clone();
         self.queue_download(on, move |store| store.queue_episode(&episode, &source), cx);
+    }
+
+    /// The Downloads page over the film or series page it is asked from: Back returns there.
+    fn show_downloads_page(&mut self, cx: &mut Context<Self>) {
+        if self.navigator.current() == Screen::Downloads {
+            return;
+        }
+        self.forward.clear();
+        self.navigator.open(Screen::Downloads);
+        self.refresh_downloads(cx);
+        cx.notify();
     }
 
     /// "Download season" on the series page: each of its episodes not downloaded yet.
