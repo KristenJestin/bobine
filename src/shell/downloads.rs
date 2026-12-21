@@ -937,4 +937,24 @@ mod tests {
         let mut visual = drawn(&window, cx);
         assert!(visual.debug_bounds("palette-downloads").is_none());
     }
+
+    #[gpui_kit::test]
+    fn a_refusal_is_forgotten_when_its_page_is_left(cx: &mut TestAppContext) {
+        let server = FakeServer::new(6, true);
+        let (window, _dir) = start(&server, 1_000_000_000, cx);
+        open_film(&window, OTHER_FILM, cx);
+        let mut visual = drawn(&window, cx);
+        click(&mut visual, "film-download");
+        let mut visual = drawn(&window, cx);
+        assert!(visual.debug_bounds("download-refused").is_some());
+
+        window.update(cx, |shell, _, cx| shell.go_back(cx)).unwrap();
+        open_film(&window, OTHER_FILM, cx);
+        let mut visual = drawn(&window, cx);
+        assert!(visual.debug_bounds("film-download").is_some());
+        assert!(
+            visual.debug_bounds("download-refused").is_none(),
+            "the film page is a new visit"
+        );
+    }
 }
