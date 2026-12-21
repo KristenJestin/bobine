@@ -583,7 +583,7 @@ mod tests {
         assert_eq!(headings, ["Movies", "Series"]);
         assert_eq!(
             titles(&palette),
-            ["Le Dernier Hiver", "Hivernage", "Hiver blanc"]
+            ["Le Dernier Hiver", "Hiver blanc", "Hivernage"]
         );
     }
 
@@ -613,8 +613,9 @@ mod tests {
         assert_eq!(palette.selected(), 0);
         assert_eq!(palette.key("down"), Key::Moved);
         assert_eq!(palette.key("down"), Key::Moved);
-        // The third result is in the second group.
-        assert!(matches!(palette.selected_hit(), Some(Hit::Series(s)) if s.title == "Hiver blanc"));
+        // The third result is in the second group: of the two series starting with the query,
+        // the older one comes first.
+        assert!(matches!(palette.selected_hit(), Some(Hit::Series(s)) if s.title == "Hivernage"));
         assert_eq!(palette.key("up"), Key::Moved);
         assert_eq!(palette.selected(), 1);
     }
@@ -640,7 +641,7 @@ mod tests {
         );
         palette.key("down");
         assert!(
-            matches!(palette.key("enter"), Key::Open(Hit::Series(s)) if s.title == "Hivernage")
+            matches!(palette.key("enter"), Key::Open(Hit::Series(s)) if s.title == "Hiver blanc")
         );
         search(
             &mut palette,
