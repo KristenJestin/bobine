@@ -172,12 +172,26 @@ impl Shell {
         );
     }
 
+    /// The palette's "Downloads": the page opens, as from the pill bar.
+    pub fn search_on_downloads(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_search(window, cx);
+        self.open_downloads_page(cx);
+    }
+
     /// A key while the palette is open: the arrows, Enter and Escape are its own.
     pub fn search_key(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         let view = self.search_list_height(window);
         let Some(state) = &mut self.search else {
             return;
         };
+        // Enter with no result to open goes to the page the line offers.
+        if key == "enter"
+            && state.palette.selected_hit().is_none()
+            && super::offers_downloads(state.input.read(cx).text())
+        {
+            self.search_on_downloads(window, cx);
+            return;
+        }
         match state.palette.key(key) {
             Key::Moved => state.reveal(view, Instant::now()),
             Key::Open(hit) => self.open_hit(hit, window, cx),
@@ -199,8 +213,11 @@ impl Shell {
 
     /// The tallest the list of results may be in this window.
     pub fn search_list_height(&self, window: &Window) -> f32 {
-        let room = f32::from(window.viewport_size().height) - search::PANEL_TOP - search::CHROME;
-        room.clamp(search::ROW_HEIGHT, search::LIST_MAX)
+        // The Discover line is there for every query once a request server is set up.
+        search::list_height(
+            f32::from(window.viewport_size().height),
+            self.seerr.client.is_some(),
+        )
     }
 
     pub fn open_hit(&mut self, hit: Hit, window: &mut Window, cx: &mut Context<Self>) {

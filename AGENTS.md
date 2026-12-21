@@ -33,6 +33,15 @@ tools/commit-message.sh --range origin/dev..HEAD
 git config core.hooksPath .githooks     # once per clone: the commit-msg and pre-commit hooks
 ```
 
+The Android app (`apps/android/`, see its `README.md`) builds with Gradle, on CI only (the `android`
+job, whose artifact `bobine-android.apk` is the APK to try on a phone):
+
+```
+apps/android/gradle.sh :app:testDebugUnitTest   # the unit tests
+apps/android/gradle.sh :app:assembleDebug       # the debug APK
+APK_OUT=<folder> apps/android/ci.sh             # CI's job, from the repository's root
+```
+
 ## Principles
 
 ### 1. Think before coding
@@ -126,7 +135,8 @@ git config core.hooksPath .githooks     # once per clone: the commit-msg and pre
   characters at most, starts lowercase, has no final period, and the type is one of feat, fix,
   refactor, test, docs, chore, build, ci, perf. `tools/commit-message.sh` is the judge (the
   `commit-msg` hook and CI run it).
-- Scopes: `provider`, `jellyfin`, `library`, `player`, `video`, `gui`, `search`, `repo`, `ci`.
+- Scopes: `provider`, `jellyfin`, `library`, `player`, `video`, `gui`, `search`, `android`, `repo`,
+  `ci`.
 - **Pull requests are merged by squash only.** The title is a plain Angular subject. The
   description is written in the first person as the maintainer and ends with `Closes #<n>`.
 
