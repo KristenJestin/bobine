@@ -20,7 +20,7 @@ pub use keyring::MemoryStore;
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
@@ -197,6 +197,12 @@ pub trait MediaServer: Send + Sync {
         validator: Option<&str>,
         sink: &mut dyn Sink,
     ) -> Result<Fetched, ProviderError>;
+
+    /// The user's state of an item as the server holds it. `NotFound` when the item is gone.
+    fn user_data(&self, item: &ItemId) -> Result<UserData, ProviderError>;
+    /// Writes the user's state of an item, dated `data.last_played`, as given: what an offline
+    /// play tells the server once it is back. `Ok` only once the server took it.
+    fn set_user_data(&self, item: &ItemId, data: &UserData) -> Result<(), ProviderError>;
 }
 
 /// The trailers of a film or a series, as its page learns them.
@@ -723,6 +729,17 @@ pub struct Fetched {
 /// halfway would otherwise lose.
 pub trait Sink: std::io::Write {
     fn start(&mut self, fetched: &Fetched) -> std::io::Result<()>;
+}
+
+/// The user's state of an item: where they stopped, whether they watched it, how many times, and
+/// when they last played it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UserData {
+    pub position: Duration,
+    pub played: bool,
+    pub play_count: u32,
+    /// UTC; none when never played.
+    pub last_played: Option<SystemTime>,
 }
 
 /// What the server converts: a version, from where the viewer was, with the tracks they chose.

@@ -8,7 +8,7 @@ use crate::provider::{
 };
 use serde::Deserialize;
 use std::collections::HashMap;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 /// Jellyfin counts time in ticks of 100 ns.
 pub fn duration(ticks: i64) -> Duration {
@@ -82,6 +82,18 @@ pub fn date_ticks(date: &str) -> Option<i64> {
     let days = era * 146_097 + of_cycle - 719_468;
     let seconds = days * 86_400 + hour * 3_600 + minute * 60 + second - offset;
     Some(seconds * 10_000_000 + fraction)
+}
+
+/// The time of a date as Jellyfin writes it; none when it cannot be read or is before 1970.
+#[allow(dead_code)] // Red first: used once #136 is done.
+pub fn time_of(_date: &str) -> Option<SystemTime> {
+    todo!("#136")
+}
+
+/// A time as Jellyfin writes a date, in UTC: `2026-10-17T12:00:00.0000000Z`.
+#[allow(dead_code)] // Red first: used once #136 is done.
+pub fn date_text(_time: SystemTime) -> String {
+    todo!("#136")
 }
 
 #[derive(Deserialize)]

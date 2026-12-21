@@ -42,6 +42,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::images;
 
+mod sync;
+
 /// What must stay free on the disk beyond a download's size.
 pub const MARGIN: u64 = 2 << 30;
 
@@ -176,6 +178,20 @@ pub struct Manifest {
     pub gone: bool,
     /// The server holds a newer file (set by the sync, #136).
     pub update: bool,
+    /// The newer file being downloaded beside the kept one, which it replaces once complete.
+    #[serde(default)]
+    pub next: Option<Next>,
+}
+
+/// The server's new file of a download, while it comes: the version and the marks the
+/// manifest takes once it is complete.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Next {
+    pub source: MediaSourceId,
+    pub size: Option<u64>,
+    pub version: String,
+    pub container: Option<String>,
+    pub validator: Option<String>,
 }
 
 impl Manifest {
@@ -707,6 +723,7 @@ impl Downloads {
             state: State::Queued,
             gone: false,
             update: false,
+            next: None,
         };
         save(&self.folder(manifest.item()), &manifest)
             .map_err(|e| DownloadError::Disk(e.kind()))?;

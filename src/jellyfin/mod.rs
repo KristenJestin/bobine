@@ -16,7 +16,8 @@ use crate::provider::{
     Library, LocalTime, MediaServer, MediaSourceId, NewEpisode, Page, PersonTitles, Play,
     PlayMethod, PlaySessionId, Playback, PlaybackReport, Playlist, PlaylistEntry, ProviderError,
     SearchResults, Season, Segment, Series, SeriesDetail, ServerInfo, Sink, StreamUrl, Title,
-    TmdbIndex, Token, TokenStore, TranscodeRequest, Trickplay, WatchHistory, Watched, WatchedKind,
+    TmdbIndex, Token, TokenStore, TranscodeRequest, Trickplay, UserData, WatchHistory, Watched,
+    WatchedKind,
 };
 use account::{AccountFile, Login};
 use dto::{
@@ -1490,6 +1491,14 @@ impl MediaServer for Jellyfin {
             )));
         }
         Ok(fetched)
+    }
+
+    fn user_data(&self, _item: &ItemId) -> Result<UserData, ProviderError> {
+        todo!("#136")
+    }
+
+    fn set_user_data(&self, _item: &ItemId, _data: &UserData) -> Result<(), ProviderError> {
+        todo!("#136")
     }
 }
 
