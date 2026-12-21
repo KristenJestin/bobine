@@ -9,6 +9,7 @@ mod episodes;
 mod home;
 mod keys;
 mod lists;
+mod offline;
 mod pages;
 mod palette;
 mod playlists;

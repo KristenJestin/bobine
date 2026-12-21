@@ -174,6 +174,8 @@ pub struct Record {
     pub most_fetches_at_once: usize,
     /// Every user's data the server took, in order.
     pub user_data_sets: Vec<(ItemId, UserData)>,
+    /// Every request the session made, by the name of its call, answered or not.
+    pub asked: Vec<&'static str>,
 }
 
 /// A change asked of a playlist.
@@ -338,6 +340,8 @@ pub struct State {
     pub download_container: Option<String>,
     /// The films the server lets nobody download.
     pub not_downloadable: Vec<ItemId>,
+    /// The server cannot be reached at all: every request fails as unreachable.
+    pub down: bool,
 }
 
 impl State {
@@ -877,6 +881,7 @@ impl FakeServer {
                 user_data_unknown: false,
                 download_container: None,
                 not_downloadable: Vec::new(),
+                down: false,
             })),
             info: ServerInfo {
                 id: "server-1".into(),
@@ -896,6 +901,23 @@ impl FakeServer {
 
     fn state(&self) -> std::sync::MutexGuard<'_, State> {
         self.state.lock().unwrap()
+    }
+
+    /// A request reaches the server, or fails as unreachable while it is down: either way it is
+    /// written down, so a test counts what was asked.
+    fn knock(&self, call: &'static str) -> Result<(), ProviderError> {
+        let mut state = self.state();
+        state.record.asked.push(call);
+        if state.down {
+            return Err(ProviderError::Unreachable("the server is down".into()));
+        }
+        Ok(())
+    }
+
+    /// The requests made so far, by the name of their call.
+    #[cfg(test)]
+    pub fn asked(&self) -> Vec<&'static str> {
+        self.state().record.asked.clone()
     }
 
     #[cfg(test)]
@@ -1067,6 +1089,7 @@ impl MediaServer for FakeServer {
     }
 
     fn libraries(&self) -> Result<Vec<Library>, ProviderError> {
+        self.knock("libraries")?;
         Ok(vec![
             Library {
                 id: ItemId("series".into()),
@@ -1082,6 +1105,7 @@ impl MediaServer for FakeServer {
     }
 
     fn filter_choices(&self, _: &ItemId) -> Result<FilterChoices, ProviderError> {
+        self.knock("filter_choices")?;
         let mut genres: Vec<String> = GENRES.iter().map(|g| (*g).into()).collect();
         genres.sort();
         Ok(FilterChoices {
@@ -1091,6 +1115,7 @@ impl MediaServer for FakeServer {
     }
 
     fn films(&self, _: &ItemId, query: &FilmQuery) -> Result<Page<Film>, ProviderError> {
+        self.knock("films")?;
         let (items, total) = select(&self.state().films, query, |film| Facts {
             title: film.title.clone(),
             year: film.year,
@@ -1102,6 +1127,7 @@ impl MediaServer for FakeServer {
     }
 
     fn continue_watching(&self) -> Result<Vec<Title>, ProviderError> {
+        self.knock("continue_watching")?;
         let state = self.state();
         state.reachable()?;
         let films = state.films.iter().filter(|f| f.resume.is_some());
@@ -1114,6 +1140,7 @@ impl MediaServer for FakeServer {
     }
 
     fn film(&self, film: &ItemId) -> Result<FilmDetail, ProviderError> {
+        self.knock("film")?;
         let found = self.find(film)?;
         self.state().record.film_pages.push(film.clone());
         let others = self.state().films.clone();
@@ -1163,6 +1190,7 @@ impl MediaServer for FakeServer {
     }
 
     fn collection_of(&self, film: &ItemId) -> Result<Option<Collection>, ProviderError> {
+        self.knock("collection_of")?;
         if film.0 != FILM {
             return Ok(None);
         }
@@ -1175,6 +1203,7 @@ impl MediaServer for FakeServer {
     }
 
     fn play(&self, film: &ItemId, source: &MediaSourceId) -> Result<Playback, ProviderError> {
+        self.knock("play")?;
         let external_subtitles = self.external_subtitles(film, source)?;
         let mut state = self.state();
         state.record.plays.push((film.clone(), source.clone()));
@@ -1192,6 +1221,7 @@ impl MediaServer for FakeServer {
     }
 
     fn report_started(&self, report: &PlaybackReport) -> Result<(), ProviderError> {
+        self.knock("report_started")?;
         self.state()
             .record
             .reports
@@ -1200,6 +1230,7 @@ impl MediaServer for FakeServer {
     }
 
     fn report_progress(&self, report: &PlaybackReport) -> Result<(), ProviderError> {
+        self.knock("report_progress")?;
         self.state()
             .record
             .reports
@@ -1208,6 +1239,7 @@ impl MediaServer for FakeServer {
     }
 
     fn report_stopped(&self, report: &PlaybackReport) -> Result<(), ProviderError> {
+        self.knock("report_stopped")?;
         let delay = self.state().stop_delay;
         std::thread::sleep(delay);
         let mut guard = self.state();
@@ -1233,6 +1265,7 @@ impl MediaServer for FakeServer {
     }
 
     fn set_watched(&self, film: &ItemId, watched: bool) -> Result<(), ProviderError> {
+        self.knock("set_watched")?;
         let mut guard = self.state();
         let state = &mut *guard;
         state.record.watched.push((film.clone(), watched));
@@ -1256,6 +1289,7 @@ impl MediaServer for FakeServer {
     }
 
     fn image(&self, image: &ImageRef, width: u32) -> Result<Vec<u8>, ProviderError> {
+        self.knock("image")?;
         let (delay, fails) = {
             let mut state = self.state();
             let asked_before = state.record.images.iter().any(|(i, _)| i == image);
@@ -1277,6 +1311,8 @@ impl MediaServer for FakeServer {
     }
 
     fn logout(&self) -> Result<(), ProviderError> {
+        // As the real one: a server that does not answer does not keep the token in the keyring.
+        self.state().record.asked.push("logout");
         let delay = self.state().logout_delay;
         std::thread::sleep(delay);
         let mut state = self.state();
@@ -1290,6 +1326,7 @@ impl MediaServer for FakeServer {
     }
 
     fn series(&self, _: &ItemId, query: &FilmQuery) -> Result<Page<Series>, ProviderError> {
+        self.knock("series")?;
         let state = self.state();
         let counted: Vec<Series> = state
             .series
@@ -1307,6 +1344,7 @@ impl MediaServer for FakeServer {
     }
 
     fn series_detail(&self, series: &ItemId) -> Result<SeriesDetail, ProviderError> {
+        self.knock("series_detail")?;
         let state = self.state();
         let found = state
             .series
@@ -1346,6 +1384,7 @@ impl MediaServer for FakeServer {
     }
 
     fn seasons(&self, series: &ItemId) -> Result<Vec<Season>, ProviderError> {
+        self.knock("seasons")?;
         let state = self.state();
         let mut seasons: Vec<Season> = Vec::new();
         for episode in state.episodes.iter().filter(|e| &e.series == series) {
@@ -1365,6 +1404,7 @@ impl MediaServer for FakeServer {
     }
 
     fn episodes(&self, series: &ItemId, season: &ItemId) -> Result<Vec<Episode>, ProviderError> {
+        self.knock("episodes")?;
         let state = self.state();
         Ok(state
             .episodes
@@ -1375,6 +1415,7 @@ impl MediaServer for FakeServer {
     }
 
     fn title(&self, item: &ItemId) -> Result<Title, ProviderError> {
+        self.knock("title")?;
         self.state().record.titles.push(item.clone());
         self.state().reachable()?;
         if let Some(episode) = self.episode(item) {
@@ -1393,6 +1434,7 @@ impl MediaServer for FakeServer {
     /// Like Jellyfin's Next Up: the episode started, else the one after the last watched, across
     /// seasons; the first when none was watched; none once the last was. Specials are left out.
     fn next_up(&self, series: &ItemId) -> Result<Option<Episode>, ProviderError> {
+        self.knock("next_up")?;
         let state = self.state();
         let episodes: Vec<&Episode> = state
             .episodes
@@ -1412,6 +1454,7 @@ impl MediaServer for FakeServer {
         Ok(episodes.get(after).map(|e| (*e).clone()))
     }
     fn search(&self, query: &str, per_group: u32) -> Result<SearchResults, ProviderError> {
+        self.knock("search")?;
         let delay = {
             let mut state = self.state();
             state.record.searches.push(query.to_string());
@@ -1451,6 +1494,7 @@ impl MediaServer for FakeServer {
     /// Like Jellyfin: the next episode of each series the user has begun, never one of a
     /// series they have not touched, started episodes included.
     fn next_episodes(&self, limit: u32) -> Result<Vec<Episode>, ProviderError> {
+        self.knock("next_episodes")?;
         let begun: Vec<ItemId> = {
             let state = self.state();
             state.reachable()?;
@@ -1474,6 +1518,7 @@ impl MediaServer for FakeServer {
 
     /// Like Jellyfin asked for unplayed ones: the newest first, the played left out.
     fn new_episodes(&self, start: u32, limit: u32) -> Result<Page<NewEpisode>, ProviderError> {
+        self.knock("new_episodes")?;
         let mut state = self.state();
         state.record.new_episode_asks += 1;
         let mut found: Vec<NewEpisode> = state
@@ -1507,6 +1552,7 @@ impl MediaServer for FakeServer {
     }
 
     fn latest(&self, library: &ItemId, limit: u32) -> Result<Vec<Title>, ProviderError> {
+        self.knock("latest")?;
         let state = self.state();
         let limit = limit as usize;
         Ok(match library.0.as_str() {
@@ -1529,6 +1575,7 @@ impl MediaServer for FakeServer {
     /// The films and the series the user has not finished, one of each in turn, the second
     /// with its title as a logo.
     fn featured(&self, limit: u32) -> Result<Vec<Feature>, ProviderError> {
+        self.knock("featured")?;
         let state = self.state();
         let films = state
             .films
@@ -1577,6 +1624,7 @@ impl MediaServer for FakeServer {
     }
 
     fn person_titles(&self, person: &ItemId) -> Result<PersonTitles, ProviderError> {
+        self.knock("person_titles")?;
         let state = self.state();
         let n = state
             .people
@@ -1603,6 +1651,7 @@ impl MediaServer for FakeServer {
     }
 
     fn collections(&self) -> Result<Vec<CollectionCard>, ProviderError> {
+        self.knock("collections")?;
         let state = self.state();
         let mut cards: Vec<CollectionCard> = (0..COLLECTION_NAMES.len())
             .map(|n| {
@@ -1624,6 +1673,7 @@ impl MediaServer for FakeServer {
     }
 
     fn collection_poster(&self, id: &ItemId) -> Result<Option<ImageRef>, ProviderError> {
+        self.knock("collection_poster")?;
         {
             let mut state = self.state();
             state.collection_posters_asked.push(id.clone());
@@ -1639,6 +1689,7 @@ impl MediaServer for FakeServer {
     }
 
     fn collection(&self, id: &ItemId) -> Result<CollectionDetail, ProviderError> {
+        self.knock("collection")?;
         let state = self.state();
         (0..COLLECTION_NAMES.len())
             .map(|n| collection(&state, n))
@@ -1647,6 +1698,7 @@ impl MediaServer for FakeServer {
     }
 
     fn favourites(&self) -> Result<Vec<Favourite>, ProviderError> {
+        self.knock("favourites")?;
         let mut state = self.state();
         state.record.list_loads += 1;
         let mut found: Vec<Favourite> = state
@@ -1671,6 +1723,7 @@ impl MediaServer for FakeServer {
     }
 
     fn set_favourite(&self, item: &ItemId, favourite: bool) -> Result<(), ProviderError> {
+        self.knock("set_favourite")?;
         let delay = self.state().favourite_delay;
         std::thread::sleep(delay);
         let mut state = self.state();
@@ -1692,6 +1745,7 @@ impl MediaServer for FakeServer {
     }
 
     fn playlists(&self, first: Option<usize>) -> Result<Vec<Playlist>, ProviderError> {
+        self.knock("playlists")?;
         let mut state = self.state();
         state.record.playlists_listed += 1;
         let mut found: Vec<Playlist> = state
@@ -1714,6 +1768,7 @@ impl MediaServer for FakeServer {
     }
 
     fn playlist(&self, playlist: &ItemId) -> Result<Vec<PlaylistEntry>, ProviderError> {
+        self.knock("playlist")?;
         let mut state = self.state();
         state.record.playlist_reads.push(playlist.clone());
         if state.unreadable_playlists.contains(playlist) {
@@ -1728,6 +1783,7 @@ impl MediaServer for FakeServer {
     }
 
     fn create_playlist(&self, name: &str, item: &ItemId) -> Result<(ItemId, usize), ProviderError> {
+        self.knock("create_playlist")?;
         let mut state = self.state();
         Self::change_playlist(&mut state, PlaylistCall::Create(name.into(), item.clone()))?;
         state.playlists_made += 1;
@@ -1747,6 +1803,7 @@ impl MediaServer for FakeServer {
     }
 
     fn add_to_playlist(&self, playlist: &ItemId, item: &ItemId) -> Result<usize, ProviderError> {
+        self.knock("add_to_playlist")?;
         let mut state = self.state();
         Self::change_playlist(
             &mut state,
@@ -1774,6 +1831,7 @@ impl MediaServer for FakeServer {
         playlist: &ItemId,
         entry: &EntryId,
     ) -> Result<(), ProviderError> {
+        self.knock("remove_from_playlist")?;
         let mut state = self.state();
         Self::change_playlist(
             &mut state,
@@ -1793,6 +1851,7 @@ impl MediaServer for FakeServer {
         _film: &ItemId,
         _source: &MediaSourceId,
     ) -> Result<Option<Trickplay>, ProviderError> {
+        self.knock("trickplay")?;
         Ok(self.state().trickplay)
     }
 
@@ -1803,6 +1862,7 @@ impl MediaServer for FakeServer {
         trickplay: &Trickplay,
         tile: u32,
     ) -> Result<Vec<u8>, ProviderError> {
+        self.knock("trickplay_tile")?;
         let delay = self.state().tile_delay;
         std::thread::sleep(delay);
         let mut state = self.state();
@@ -1815,6 +1875,7 @@ impl MediaServer for FakeServer {
     }
 
     fn transcode(&self, request: &TranscodeRequest) -> Result<Playback, ProviderError> {
+        self.knock("transcode")?;
         let mut external_subtitles = self.external_subtitles(&request.film, &request.source)?;
         // The fake's embedded subtitles are all text: the server extracts the one chosen.
         external_subtitles.extend(request.subtitle_track.map(|index| ExternalSubtitle {
@@ -1837,12 +1898,14 @@ impl MediaServer for FakeServer {
     }
 
     fn media_segments(&self, item: &ItemId) -> Result<Vec<Segment>, ProviderError> {
+        self.knock("media_segments")?;
         let mut state = self.state();
         state.record.segment_asks.push(item.clone());
         Ok(state.segments.clone())
     }
 
     fn tmdb_index(&self) -> Result<TmdbIndex, ProviderError> {
+        self.knock("tmdb_index")?;
         let mut state = self.state();
         state.record.tmdb_indexes += 1;
         if let Some(error) = state.tmdb_index_error.clone() {
@@ -1860,6 +1923,7 @@ impl MediaServer for FakeServer {
     }
 
     fn local_trailer(&self, item: &ItemId) -> Result<StreamUrl, ProviderError> {
+        self.knock("local_trailer")?;
         let mut state = self.state();
         state.record.trailer_asks.push(item.clone());
         if let Some(error) = state.trailer_error.clone() {
@@ -1869,6 +1933,7 @@ impl MediaServer for FakeServer {
     }
 
     fn watch_history(&self) -> Result<WatchHistory, ProviderError> {
+        self.knock("watch_history")?;
         let mut state = self.state();
         state.record.histories += 1;
         if let Some(error) = state.history_error.clone() {
@@ -1882,6 +1947,7 @@ impl MediaServer for FakeServer {
         item: &ItemId,
         source: &MediaSourceId,
     ) -> Result<DownloadPlan, ProviderError> {
+        self.knock("download_plan")?;
         let versions = match self.episode(item) {
             Some(episode) => episode.versions,
             None => self.film(item)?.versions,
@@ -1926,6 +1992,7 @@ impl MediaServer for FakeServer {
         validator: Option<&str>,
         sink: &mut dyn Sink,
     ) -> Result<Fetched, ProviderError> {
+        self.knock("fetch")?;
         let (bytes, etag, delay) = {
             let mut state = self.state();
             state
@@ -1987,6 +2054,7 @@ impl MediaServer for FakeServer {
     }
 
     fn user_data(&self, item: &ItemId) -> Result<UserData, ProviderError> {
+        self.knock("user_data")?;
         let mut state = self.state();
         state.reachable()?;
         if state.user_data_unknown {
@@ -2008,6 +2076,7 @@ impl MediaServer for FakeServer {
     }
 
     fn set_user_data(&self, item: &ItemId, data: &UserData) -> Result<(), ProviderError> {
+        self.knock("set_user_data")?;
         let mut state = self.state();
         state.reachable()?;
         if let Some(refusal) = state.user_data_refusal.clone() {

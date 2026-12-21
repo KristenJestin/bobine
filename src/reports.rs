@@ -26,6 +26,10 @@ enum Kind {
 /// Where the reports of a playback go.
 pub enum To {
     Server(Arc<dyn MediaServer>),
+    /// The server, and the journal for what it does not take: a server that drops mid-film, or
+    /// a session that expires, loses no play.
+    #[cfg_attr(not(test), allow(dead_code))]
+    ServerOrJournal(Arc<dyn MediaServer>, Journal),
     /// The server cannot be reached: the journal keeps the play until it is told.
     Journal(Journal),
 }
@@ -71,7 +75,7 @@ impl Reporting {
             }
             for (kind, report) in receiver {
                 let sent = match &to {
-                    To::Server(server) => match kind {
+                    To::Server(server) | To::ServerOrJournal(server, _) => match kind {
                         Kind::Started => server.report_started(&report),
                         Kind::Progress => server.report_progress(&report),
                         Kind::Stopped | Kind::Ended => server.report_stopped(&report),
@@ -259,19 +263,7 @@ mod tests {
                 "Le Dernier Hiver".into(),
                 None,
             );
-            let reporting = Reporting::start(
-                Arc::new(server.clone()),
-                PlaybackReport {
-                    session: PlaySessionId("session-1".into()),
-                    film: ItemId(FILM.into()),
-                    source: MediaSourceId("source-4k".into()),
-                    position: Duration::from_secs(start),
-                    paused: false,
-                    audio_track: Some(2),
-                    subtitle_track: Some(4),
-                    method: bobine::provider::PlayMethod::DirectPlay,
-                },
-            );
+            let reporting = Reporting::start(Arc::new(server.clone()), report(start));
             Self {
                 server,
                 session,
@@ -293,6 +285,56 @@ mod tests {
             self.reporting.finish(&self.session).join().unwrap();
             self.server.reports()
         }
+    }
+
+    /// The report of a playback planned to start `start` seconds in.
+    fn report(start: u64) -> PlaybackReport {
+        PlaybackReport {
+            session: PlaySessionId("session-1".into()),
+            film: ItemId(FILM.into()),
+            source: MediaSourceId("source-4k".into()),
+            position: Duration::from_secs(start),
+            paused: false,
+            audio_track: Some(2),
+            subtitle_track: Some(4),
+            method: bobine::provider::PlayMethod::DirectPlay,
+        }
+    }
+
+    #[test]
+    fn a_report_the_server_does_not_take_mid_film_goes_to_the_journal() {
+        let mut f = Fixture::new();
+        let dir = tempfile::tempdir().unwrap();
+        let downloads = crate::downloads::Downloads::open(
+            dir.path(),
+            Arc::new(f.server.clone()),
+            crate::fake::FakeDisk::with(1 << 40),
+        )
+        .unwrap();
+        let journal = downloads.journal();
+        f.reporting = Reporting::to(
+            To::ServerOrJournal(Arc::new(f.server.clone()), downloads.journal()),
+            report(0),
+        );
+        f.after(0, vec![PlayerEvent::Loaded, PlayerEvent::Position(60.)]);
+        // The server drops in the middle of the film, once it heard the start.
+        for _ in 0..200 {
+            if !f.server.reports().is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        f.server.state.lock().unwrap().down = true;
+        f.after(1, vec![PlayerEvent::Position(1200.)]);
+        let reports = f.finish();
+        assert!(
+            matches!(reports.as_slice(), [Report::Started(_)]),
+            "only the start reached the server: {reports:?}"
+        );
+        let plays = journal.plays().unwrap();
+        assert_eq!(plays.len(), 1, "{plays:?}");
+        assert_eq!(plays[0].item, ItemId(FILM.into()));
+        assert_eq!(plays[0].position, Duration::from_secs(1200));
     }
 
     fn summary(reports: &[Report]) -> Vec<(&'static str, u64, bool)> {

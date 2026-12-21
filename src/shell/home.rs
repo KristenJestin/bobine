@@ -67,6 +67,9 @@ pub struct HomePage {
     pub busy: bool,
     /// How many times the page was asked: an answer to an older ask is not shown.
     asked: Asks,
+    /// The rows from the downloads, while the server cannot be reached.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub offline: Option<super::offline::OfflineHome>,
 }
 
 impl Default for HomePage {
@@ -84,6 +87,7 @@ impl Default for HomePage {
             gesture: scroll::Gesture::default(),
             busy: false,
             asked: Asks::default(),
+            offline: None,
         }
     }
 }
