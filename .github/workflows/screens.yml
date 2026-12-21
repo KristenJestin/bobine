@@ -35,7 +35,7 @@ jobs:
             sway grim jq imagemagick ffmpeg mesa-vulkan-drivers libgl1-mesa-dri libegl1 \
             fonts-dejavu-core gdb
       # A crash's core is kept where tools/screens.sh reads its backtrace.
-      - run: sudo sysctl -w kernel.core_pattern=/tmp/core.%e.%p
+      - run: sudo sysctl -w kernel.core_pattern=/tmp/bobine-core.%p
       # Only a run by hand saves the build; a pull request reads it.
       - uses: Swatinem/rust-cache@v2
         with:

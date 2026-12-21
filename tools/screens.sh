@@ -158,7 +158,7 @@ run() {
   grep -E '^[A-Z]+ ' "$log" >> "$out/lines.txt"
   # A crash leaves a core where CI points them (screens.yml): its backtrace goes in the log.
   local core
-  for core in /tmp/core.bobine.*; do
+  for core in /tmp/bobine-core.*; do
     [ -e "$core" ] || continue
     gdb -q -batch -ex 'thread apply all bt' "$binary" "$core" >> "$log" 2>&1
     rm -f "$core"
