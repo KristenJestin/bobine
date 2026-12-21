@@ -384,6 +384,56 @@ the_shape_check_warns_on_a_feature_without_a_note() {
   expect_not_in "the title is never echoed" "injected" "$out"
 }
 
+# --- .github/scripts/release-tag.sh -------------------------------------------------------------
+
+# release_check <event> <branch> <channel> <version> [<tag>]: the status of the check `publish`
+# runs before writing anything.
+release_check() {
+  EVENT_NAME=$1 BRANCH=$2 CHANNEL=$3 VERSION=$4 TAG=${5:-v$4} \
+    bash "$root/.github/scripts/release-tag.sh" >/dev/null 2>&1
+}
+# accepted <what> <args>... / refused <what> <args>...
+accepted() {
+  local what=$1
+  shift
+  release_check "$@" || fail "$what was refused: $*"
+}
+refused() {
+  local what=$1
+  shift
+  ! release_check "$@" || fail "$what was published: $*"
+}
+
+publish_takes_only_the_shape_its_event_gives() {
+  accepted "a beta on a push to dev" push dev beta 0.3.0-beta.7
+  accepted "a release on a push to main" push main stable 0.3.0
+  accepted "a release when Release starts the run on main" workflow_dispatch main stable 1.0.0
+  accepted "an alpha of its branch" pull_request feat/46-packages alpha 0.3.0-alpha.feat-46-packages.2
+  accepted "an alpha of a fix" pull_request fix/9-X alpha 0.2.1-alpha.fix-9-X.12
+  # A broken version.sh on a branch: what it computes is not what the event publishes.
+  refused "a stable from a pull request" pull_request feat/46-packages alpha 0.3.0
+  refused "a stable called alpha" pull_request feat/46-packages stable 0.3.0
+  refused "a beta from a pull request" pull_request feat/46-packages alpha 0.3.0-beta.7
+  refused "another branch's alpha" pull_request feat/46-packages alpha 0.3.0-alpha.feat-47-x.2
+  refused "an alpha whose slug is longer" pull_request feat/46 alpha 0.3.0-alpha.feat-46-packages.2
+  refused "an alpha of a branch with a dot" pull_request feat/a.b alpha 0.3.0-alpha.feat-a-b.1
+  refused "an alpha of a branch that is not feat or fix" pull_request ci/155-x alpha 0.3.0-alpha.ci-155-x.1
+  refused "a stable from dev" push dev stable 0.3.0
+  refused "a stable called beta on dev" push dev beta 0.3.0
+  refused "an alpha on dev" push dev beta 0.3.0-alpha.dev.3
+  refused "a beta zero" push dev beta 0.3.0-beta.0
+  refused "a beta on main" push main stable 0.3.0-beta.7
+  refused "a stable called beta on main" push main beta 0.3.0
+  refused "a run started by hand elsewhere" workflow_dispatch dev beta 0.3.0-beta.7
+  refused "a push to another branch" push feat/46-packages alpha 0.3.0-alpha.feat-46-packages.2
+  refused "a leading zero" push main stable 0.03.0
+  refused "something after it" push main stable "0.3.0 extra"
+  refused "a line after it" push main stable $'0.3.0\n0.2.0'
+  refused "a tag that is not the version" push main stable 0.3.0 v0.2.0
+  refused "a tag without its v" push main stable 0.3.0 0.3.0
+  refused "an empty version" push dev beta ""
+}
+
 # --- install.sh (the root one, which downloads a release) ---------------------------------------
 
 # A release of a fake `bobine` that says its version, served by a local HTTP server standing for
@@ -485,6 +535,7 @@ scenarios=(
   a_note_from_an_outside_author_is_not_used
   the_changelog_of_a_beta_counts_from_the_last_release
   the_shape_check_warns_on_a_feature_without_a_note
+  publish_takes_only_the_shape_its_event_gives
   install_sh_installs_each_channel_and_an_exact_version
   install_sh_beta_takes_a_newer_stable
   install_sh_refuses_a_wrong_sum_and_a_missing_version
@@ -524,7 +575,7 @@ done
 if command -v shellcheck >/dev/null 2>&1; then
   current=shellcheck
   shellcheck "$root/tools/version.sh" "$root/tools/changelog.sh" "$root/tools/test-release.sh" \
-    "$root/.github/scripts/pr-note.sh" "$root/install.sh" || fail "shellcheck is not clean"
+    "$root/.github/scripts/pr-note.sh" "$root/.github/scripts/release-tag.sh" "$root/install.sh" || fail "shellcheck is not clean"
 else
   echo "skip: shellcheck is not installed"
 fi

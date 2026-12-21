@@ -136,8 +136,14 @@ alpha, built from the head commit, not from GitHub's merge commit):
   (`tools/package.sh`) and writes the notes: the version, the channel, the commit, how to install
   it with the `install.sh` of that very commit, then the changelog.
 - **`publish`**, once `verify` passed on that commit (on `main`, here or on `dev`), runs none of
-  the branch's code: only `gh`, naming the files it uploads. Right before writing, it reads the
-  branch's tip again: a branch moved on, or deleted, publishes nothing. Then: on `main`, the
+  the build's code: only `gh`, naming the files it uploads, after
+  `.github/scripts/release-tag.sh`, run without the token. That script does not trust the version
+  `build` computed with the branch's `tools/version.sh` beyond the one shape the event gives: on a
+  pull request from `feat/<name>`, `X.Y.Z-alpha.feat-<name>.N`; on a push to `dev`,
+  `X.Y.Z-beta.N`; on `main`, `X.Y.Z`; the tag `v` and that version. Anything else fails the run
+  and publishes nothing, so a broken branch cannot publish a release tag that the versions would
+  then count from (`publish_takes_only_the_shape_its_event_gives`). Right before writing, it
+  reads the branch's tip again: a branch moved on, or deleted, publishes nothing. Then: on `main`, the
   release `vX.Y.Z` marked latest; on `dev`, the pre-release `vX.Y.Z-beta.N`; for a feature
   branch's pull request, the pre-release `vX.Y.Z-alpha.<branch>.N`, never latest. A version
   already published is left as it is; a release left as a draft is made again. The files go with
