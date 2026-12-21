@@ -54,9 +54,12 @@ for HEAD and its branch by default):
 (`BOBINE_BUILD_VERSION`, `BOBINE_BUILD_CHANNEL`, read by `build.rs`).
 
 **From the former numbering.** Until this pipeline a beta was numbered by the run of its workflow
-(`0.2.1-beta.25`). The first beta computed from the commits is `0.3.0-beta.4` (a `feat` since
-`v0.2.0`), above it; `tools/test-release.sh` holds that on a copy of the history
-(`the_next_beta_is_above_the_last_published_one`).
+(`0.2.1-beta.25`, then `.27` and `.28`, published by the former workflow while this one was
+reviewed). The first beta computed from the commits counts every first-parent commit of `dev`
+since `v0.2.0` and is a `0.3.0` (a `feat` since `v0.2.0`), so above every `0.2.1-beta.*` whatever
+its number: on `dev` as it was before this pipeline's squash, `0.3.0-beta.6`, so its squash
+publishes `0.3.0-beta.7`, and one more for each squash merged before it. `tools/test-release.sh`
+holds the order on a copy of the history's shape (`the_next_beta_is_above_the_last_published_one`).
 
 ## Releasing
 
@@ -180,20 +183,33 @@ another place of the releases' API, for the tests.
 
 ## GitHub settings
 
-The workflows cannot set these; the maintainer does, once, in the repository's settings (rulesets):
+The workflows cannot set these; the maintainer does, in the repository's settings. On the day
+this pipeline was merged, none was set: no ruleset, no branch protection, merge commits off
+(squash only), release immutability off.
 
-- **`main`**: force-push and deletion blocked, **and pull requests not required**: it moves
-  forward by `Release` alone, with the workflow's token, which a personal repository cannot give a
-  bypass.
-- **`dev`**: pull requests required (with `verify`, `commit-messages`, `install-script` and
-  `shape`), squash only, no force-push, no deletion. Merge commits are allowed once, for the record
-  of "Before the first release", then turned off again.
-- **Tags `v*`, but the alphas' and the betas'**: a ruleset on `refs/tags/v*`, excluding
-  `refs/tags/v*-alpha.*` and `refs/tags/v*-beta.*`, that lets nobody update or delete them. The
-  exclusions are the tags the cleanups delete. **Creating a tag is not restricted**: CI creates
-  every release's tag.
-- **Releases**: *Settings → General → Releases → Enable release immutability*.
-- **Bypass**: the repository's admin (the maintainer) only.
+**Any time, the sooner the better** (*Settings → Rules → Rulesets → New branch ruleset*,
+bypass: the repository's admin only):
+
+1. **`dev`**: target `dev`; *Restrict deletions*, *Block force pushes*, *Require a pull request
+   before merging* (merge method: squash), *Require status checks to pass* with `verify`,
+   `commit-messages`, `install-script` and `shape`.
+
+**Before the first `Release` run, in this order**:
+
+2. **The record of the former releases** ("Before the first release" above): *Settings →
+   General → Pull Requests → Allow merge commits* on, the record's pull request merged with
+   *Create a merge commit*, then *Allow merge commits* off again.
+3. **`main`**: a branch ruleset targeting `main` with *Restrict deletions* and *Block force pushes*
+   only. **Not** *Require a pull request*: `main` moves forward by `Release` alone, with the
+   workflow's token, which a personal repository cannot add to a bypass list.
+4. **The release tags**: a tag ruleset targeting `refs/tags/v*` and excluding
+   `refs/tags/v*-alpha.*` and `refs/tags/v*-beta.*`, with *Restrict updates* and *Restrict
+   deletions*. **Not** *Restrict creations*: CI creates every release's tag. The exclusions are
+   the tags the cleanups delete.
+5. **Releases**: *Settings → General → Releases → Enable release immutability*.
+
+None of them is needed for the betas and alphas to publish; 3 and 4 keep a release from being
+moved or deleted, and `release.yml` refuses to move `main` until 2 is done.
 
 ## What only a real push proves
 
