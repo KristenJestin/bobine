@@ -28,7 +28,7 @@ pub enum To {
     Server(Arc<dyn MediaServer>),
     /// The server, and the journal for what it does not take: a server that drops mid-film, or
     /// a session that expires, loses no play.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[allow(dead_code)]
     ServerOrJournal(Arc<dyn MediaServer>, Journal),
     /// The server cannot be reached: the journal keeps the play until it is told.
     Journal(Journal),

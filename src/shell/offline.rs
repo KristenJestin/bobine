@@ -379,12 +379,17 @@ mod tests {
             .unwrap();
         cx.run_until_parked();
         window
-            .update(cx, |shell, _, cx| {
+            .update(cx, |shell, _, _| {
                 assert!(shell.downloads.of(&item(FILM)).is_some());
-                shell.toggle_account_menu(cx);
             })
             .unwrap();
         let mut visual = drawn(&window, cx);
+        let at = visual
+            .debug_bounds("nav-account")
+            .expect("the account button")
+            .center();
+        visual.simulate_click(at, gpui_kit::Modifiers::none());
+        visual.run_until_parked();
         assert!(
             visual.debug_bounds("sign-out-remove").is_some(),
             "the menu offers to remove them"
