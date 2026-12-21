@@ -1180,17 +1180,14 @@ mod download_tests {
     #[test]
     fn a_refused_play_resumes_from_the_later_position() {
         let at = |seconds| Some(Duration::from_secs(seconds));
-        let journaled = |f: &Fixture, seconds| {
-            f.downloads
-                .journal()
-                .record(crate::downloads::OfflinePlay {
-                    item: ItemId(FILM.into()),
-                    position: Duration::from_secs(seconds),
-                    played: false,
-                    play_count: 0,
-                    at: std::time::SystemTime::now(),
-                })
-                .unwrap();
+        // An offline play the server has not heard of, through the real path: the journal's
+        // entry is not built by hand.
+        let journaled = |f: &Fixture, seconds: f64| {
+            let started = f.start(Reach::Offline);
+            f.play(
+                started,
+                vec![vec![PlayerEvent::Loaded, PlayerEvent::Position(seconds)]],
+            );
         };
         let on_server = |f: &Fixture, resume| {
             let mut state = f.server.state.lock().unwrap();
@@ -1201,7 +1198,7 @@ mod download_tests {
         };
         // The server holds the later position (another screen went on): it wins.
         let f = downloaded();
-        journaled(&f, 600);
+        journaled(&f, 600.);
         on_server(&f, at(900));
         assert_eq!(
             f.start(f.online()).started.plan.start,
@@ -1209,7 +1206,7 @@ mod download_tests {
         );
         // The journal holds it (an offline play the server has not heard of): it wins.
         let f = downloaded();
-        journaled(&f, 600);
+        journaled(&f, 600.);
         on_server(&f, at(300));
         assert_eq!(
             f.start(f.online()).started.plan.start,
