@@ -30,11 +30,13 @@
 //! checked too: the check brings them, and it is finished.
 
 use std::io;
+use std::path::Path;
 use std::sync::PoisonError;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use bobine::provider::{
-    ClockOffset, DownloadKind, Film, ItemId, MediaSource, ProviderError, Title, UserData,
+    ClockOffset, DownloadKind, DownloadPlan, Film, ItemId, MediaSource, ProviderError, Title,
+    UserData,
 };
 
 use super::{
@@ -321,22 +323,19 @@ impl Downloads {
         let trickplay = self.server.trickplay(item, &manifest.source)?;
         let folder = self.folder(item);
         // The kept file's subtitles, fetched when they are not all there: an update's, when what
-        // came after its file failed. A file replaced on the server keeps the ones it has.
+        // came after its file failed. A file replaced on the server keeps the ones it has. One
+        // that fails waits for the next sync, and the rest of the check goes on.
+        let mut whole = true;
         let subtitles = match plan.filter(|_| !update) {
             Some(plan) if subtitles_of(&plan) != manifest.subtitles => {
-                for file in &plan.files {
-                    let DownloadKind::Subtitle { index, format } = &file.kind else {
-                        continue;
-                    };
-                    let mut sink = Memory(Vec::new());
-                    self.server.fetch(file, 0, None, &mut sink)?;
-                    let name = subtitle_name(&SubtitleFile {
-                        index: *index,
-                        format: format.clone(),
-                    });
-                    write_file(&folder.join(name), &sink.0).map_err(storage)?;
+                match self.subtitles(&folder, &plan) {
+                    Ok(()) => Some(subtitles_of(&plan)),
+                    Err(error @ ProviderError::Unreachable(_)) => return Err(error),
+                    Err(_) => {
+                        whole = false;
+                        None
+                    }
                 }
-                Some(subtitles_of(&plan))
             }
             _ => None,
         };
@@ -377,11 +376,28 @@ impl Downloads {
                 kept.subtitles = subtitles;
             }
             // Everything is there now; one queued again meanwhile is the run's.
-            if matches!(kept.state, State::Failed(_) | State::Paused(_)) {
+            if whole && matches!(kept.state, State::Failed(_) | State::Paused(_)) {
                 kept.state = State::Done;
             }
         })
         .map_err(storage)
+    }
+
+    /// Fetches the subtitles `plan` lists into `folder`.
+    fn subtitles(&self, folder: &Path, plan: &DownloadPlan) -> Result<(), ProviderError> {
+        for file in &plan.files {
+            let DownloadKind::Subtitle { index, format } = &file.kind else {
+                continue;
+            };
+            let mut sink = Memory(Vec::new());
+            self.server.fetch(file, 0, None, &mut sink)?;
+            let name = subtitle_name(&SubtitleFile {
+                index: *index,
+                format: format.clone(),
+            });
+            write_file(&folder.join(name), &sink.0).map_err(storage)?;
+        }
+        Ok(())
     }
 
     /// The title of a download as the server shows it now.
