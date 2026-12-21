@@ -14,6 +14,7 @@ use super::pages::{Chip, Loadable, Origin, route_wheel};
 use super::{Film as Playing, Shell};
 use crate::favourite::{self, ListPage, Toggle};
 use crate::film_page::{self, Carried, Choices, From};
+use crate::home_page::{self, Played};
 use crate::menu::Menus;
 use crate::motion::{self, Presence};
 use crate::navigation::Screen;
@@ -438,14 +439,33 @@ impl Shell {
         };
         let quality = self.settings.default_quality.for_player();
         let asked = plan.clone();
-        let task = cx
-            .background_executor()
-            .spawn(async move { series_page::open_episode(&*server, &episode, &asked, quality) });
+        let downloads = self.downloads.store.clone();
+        let task = cx.background_executor().spawn(async move {
+            // A downloaded episode plays from its file, online too.
+            let item = episode.item.id.clone();
+            let played =
+                home_page::from_file_or(downloads.as_deref(), &server, &item, From::Resume, || {
+                    series_page::open_episode(&*server, &episode, &asked, quality)
+                });
+            match played {
+                Played::Stream((opened, after)) => (Played::Stream(opened), after),
+                Played::File(file) => (
+                    Played::File(file),
+                    series_page::following(&*server, &episode).ok().flatten(),
+                ),
+            }
+        });
         cx.spawn_in(window, async move |this, cx| {
-            let (opened, after) = task.await;
+            let (played, after) = task.await;
             this.update_in(cx, |shell, window, cx| {
                 let after = after.map(Next::Episode);
-                shell.start_playback(origin, plan, opened, playing, after, seamless, window, cx);
+                match played {
+                    Played::Stream(opened) => shell
+                        .start_playback(origin, plan, opened, playing, after, seamless, window, cx),
+                    Played::File(file) => {
+                        shell.file_started(origin, file, after, seamless, window, cx)
+                    }
+                }
                 cx.notify();
             })
             .ok();

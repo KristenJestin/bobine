@@ -151,22 +151,18 @@ pub fn start_from(
 const OFFLINE_SESSION: &str = "offline";
 
 /// Whether the server can be reached for the playback of a download.
-#[allow(
-    dead_code,
-    reason = "played from the shell once offline mode (#137) wires downloads in"
-)]
 pub enum Reach {
     Online(Arc<dyn MediaServer>),
     /// Nothing is asked of the server.
+    #[allow(
+        dead_code,
+        reason = "the app starts with no server once offline mode (#137) lands: only Online plays today"
+    )]
     Offline,
 }
 
 /// A download's playback, ready for the player: where its reports go, and the download, whose
 /// segments and thumbnails the player shows.
-#[allow(
-    dead_code,
-    reason = "played from the shell once offline mode (#137) wires downloads in"
-)]
 pub struct StartedDownload {
     pub started: Started,
     pub reports: To,
@@ -174,11 +170,8 @@ pub struct StartedDownload {
 }
 
 /// Opens the playback of the download of `item` from its file. Online, the server opens a playback
-/// session for it as for any other and hears its reports; offline, the journal does.
-#[allow(
-    dead_code,
-    reason = "played from the shell once offline mode (#137) wires downloads in"
-)]
+/// session for it as for any other and hears its reports; offline, the journal does, and so does
+/// it when the server, reached, cannot open the session: the file plays all the same.
 pub fn start_download(
     downloads: &Downloads,
     item: &ItemId,
@@ -266,6 +259,59 @@ pub fn start_download(
         },
         reports,
         local,
+    })
+}
+
+/// What a "Play" starts: the file of the title's download when it has one, else what the server
+/// streams.
+pub enum Played<S> {
+    Stream(S),
+    File(Result<StartedDownload, StartError>),
+}
+
+/// The file of the download of `item` when there is one finished, as the server is told, else
+/// what `stream` starts. Off the window's thread: both block on the server.
+pub fn from_file_or<S>(
+    downloads: Option<&Downloads>,
+    server: &Arc<dyn MediaServer>,
+    item: &ItemId,
+    from: film_page::From,
+    stream: impl FnOnce() -> S,
+) -> Played<S> {
+    match downloads.filter(|downloads| downloads.local(item).is_some()) {
+        Some(downloads) => Played::File(start_download(
+            downloads,
+            item,
+            Reach::Online(server.clone()),
+            from,
+        )),
+        None => Played::Stream(stream()),
+    }
+}
+
+/// `start_from`, unless what `target` plays is downloaded: then its file plays. A series plays
+/// its next episode, which is the one looked for in the downloads.
+pub fn start_or_download(
+    server: &Arc<dyn MediaServer>,
+    downloads: Option<&Downloads>,
+    target: &PlayTarget,
+    from: film_page::From,
+    quality: Quality,
+) -> Played<Result<Started, StartError>> {
+    let target = match target {
+        PlayTarget::Series(series) => match series_page::next_to_play(&**server, series) {
+            Ok(Some(episode)) => PlayTarget::Episode(Box::new(episode)),
+            Ok(None) => return Played::Stream(Err(StartError::NothingToPlay)),
+            Err(error) => return Played::Stream(Err(error.into())),
+        },
+        other => other.clone(),
+    };
+    let item = match &target {
+        PlayTarget::Film(id) | PlayTarget::Series(id) => id.clone(),
+        PlayTarget::Episode(episode) => episode.item.id.clone(),
+    };
+    from_file_or(downloads, server, &item, from, || {
+        start_from(&**server, &target, from, quality)
     })
 }
 

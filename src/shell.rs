@@ -355,6 +355,8 @@ pub struct Playback {
     seek: SeekPreview,
     /// What the server converts when the file does not play; `None` for a local file.
     fallback: Option<Fallback>,
+    /// The download whose file plays, which holds its thumbnails and its skips.
+    pub local: Option<Arc<crate::downloads::Local>>,
     notice_fade: Fade,
     notice_shown: bool,
     /// "This quality could not be started."
@@ -668,6 +670,7 @@ impl Shell {
             skip_label: None,
             seek: SeekPreview::new(),
             fallback: None,
+            local: None,
             notice_fade: Fade::new(motion::quick()),
             notice_shown: false,
             refusal_fade: Fade::new(motion::quick()),

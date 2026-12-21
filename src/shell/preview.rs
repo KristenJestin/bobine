@@ -154,6 +154,25 @@ impl Shell {
         );
     }
 
+    /// A download plays: its thumbnails are the tiles it holds, and nothing is asked of the
+    /// server.
+    pub(super) fn load_downloaded_trickplay(&mut self) {
+        let Some(playback) = &mut self.playback else {
+            return;
+        };
+        let Some(local) = &playback.local else {
+            return;
+        };
+        playback.seek.target = Some(Target {
+            film: local.manifest.item().clone(),
+            source: local.manifest.source.clone(),
+        });
+        playback.seek.thumbnails = match local.trickplay() {
+            Some(trickplay) => Thumbnails::Ready(Tiles::new(trickplay, BUDGET)),
+            None => Thumbnails::None,
+        };
+    }
+
     fn trickplay_known(
         &mut self,
         target: &Target,
@@ -259,6 +278,7 @@ impl Shell {
         ) else {
             return;
         };
+        let local = playback.local.clone();
         let Some(tiles) = playback.seek.thumbnails.tiles_mut() else {
             return;
         };
@@ -269,12 +289,17 @@ impl Shell {
             let svg = cx.svg_renderer();
             let (film, source) = (target.film.clone(), target.source.clone());
             let target = target.clone();
+            let local = local.clone();
             self.ask(
                 cx,
                 move |server| {
-                    let bytes = server
-                        .trickplay_tile(&film, &source, &trickplay, tile)
-                        .ok()?;
+                    // A download's tiles are on its disk.
+                    let bytes = match local {
+                        Some(local) => local.tile(tile).ok()?,
+                        None => server
+                            .trickplay_tile(&film, &source, &trickplay, tile)
+                            .ok()?,
+                    };
                     let format = images::format(&bytes)?;
                     Arc::new(Image::from_bytes(format, bytes))
                         .to_image_data(svg)

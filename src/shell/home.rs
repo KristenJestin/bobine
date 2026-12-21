@@ -16,7 +16,7 @@ use super::pages::{Loadable, Origin, route_wheel};
 use super::{Film as Playing, Shell};
 use crate::grid::{Grid, Listed};
 use crate::hero::{self, Carousel};
-use crate::home_page::{self, Asks, ListKind, PlayTarget, StartError};
+use crate::home_page::{self, Asks, ListKind, PlayTarget, Played, StartError};
 use crate::navigation::Screen;
 use crate::scroll;
 
@@ -520,9 +520,16 @@ impl Shell {
         self.home.busy = true;
         self.notify_hero(cx);
         let quality = self.settings.default_quality.for_player();
-        let task = cx
-            .background_executor()
-            .spawn(async move { home_page::start(&*server, &target, quality) });
+        let downloads = self.downloads.store.clone();
+        let task = cx.background_executor().spawn(async move {
+            home_page::start_or_download(
+                &server,
+                downloads.as_deref(),
+                &target,
+                crate::film_page::From::Resume,
+                quality,
+            )
+        });
         cx.spawn_in(window, async move |this, cx| {
             let started = task.await;
             this.update_in(cx, |shell, window, cx| {
@@ -537,13 +544,13 @@ impl Shell {
 
     pub(super) fn home_started(
         &mut self,
-        started: Result<home_page::Started, StartError>,
+        started: Played<Result<home_page::Started, StartError>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.notify_hero(cx);
         match started {
-            Ok(started) => {
+            Played::Stream(Ok(started)) => {
                 let playing = Playing {
                     title: started.title,
                     subtitle: Some(started.subtitle),
@@ -561,11 +568,12 @@ impl Shell {
                     cx,
                 );
             }
-            Err(StartError::Server(error)) => {
+            Played::File(file) => self.file_started(Origin::Home, file, None, false, window, cx),
+            Played::Stream(Err(StartError::Server(error))) => {
                 let said = self.failed(error, cx);
                 self.tried(&Origin::Home, Some(said), cx);
             }
-            Err(StartError::NothingToPlay) => {
+            Played::Stream(Err(StartError::NothingToPlay)) => {
                 self.tried(&Origin::Home, Some("Nothing to play for this title."), cx);
             }
         }
