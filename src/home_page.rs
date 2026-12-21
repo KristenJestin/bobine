@@ -1092,6 +1092,26 @@ mod download_tests {
     }
 
     #[test]
+    fn an_online_play_the_server_refuses_falls_back_to_the_journal() {
+        let f = downloaded();
+        f.server.state.lock().unwrap().play_error = Some(ProviderError::Unreachable("test".into()));
+        let started = f.start(f.online());
+        // The file plays all the same, as when nothing can be reached.
+        assert!(started.started.opened.is_ok(), "the file plays");
+        f.play(
+            started,
+            vec![vec![PlayerEvent::Loaded, PlayerEvent::Position(600.)]],
+        );
+        assert_eq!(f.loaded_url(), f.folder.join("media.mkv").to_string_lossy());
+        // What it reports is kept for the server, not sent to it.
+        let plays = f.downloads.journal().plays().unwrap();
+        assert_eq!(plays.len(), 1);
+        assert_eq!(plays[0].item, ItemId(FILM.into()));
+        assert_eq!(plays[0].position, Duration::from_secs(600));
+        assert!(f.server.reports().is_empty());
+    }
+
+    #[test]
     fn an_offline_play_writes_the_journal_and_asks_nothing_of_the_server() {
         let f = downloaded();
         let before = std::time::SystemTime::now();

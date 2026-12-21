@@ -52,6 +52,14 @@ impl SeekPreview {
         }
     }
 
+    /// Whether the picture of `tile` is here, for a test of where the tiles came from.
+    #[cfg(test)]
+    pub fn has_tile(&self, tile: u32) -> bool {
+        self.thumbnails
+            .tiles()
+            .is_some_and(|tiles| tiles.get(tile).is_some())
+    }
+
     /// The tile under the pointer, while the bar is hovered or dragged.
     fn pointer_tile(&self, duration: f64) -> Option<u32> {
         let tiles = self.thumbnails.tiles()?;
