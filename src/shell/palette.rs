@@ -172,12 +172,26 @@ impl Shell {
         );
     }
 
+    /// The palette's "Downloads": the page opens, as from the pill bar.
+    pub fn search_on_downloads(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_search(window, cx);
+        self.open_downloads_page(cx);
+    }
+
     /// A key while the palette is open: the arrows, Enter and Escape are its own.
     pub fn search_key(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         let view = self.search_list_height(window);
         let Some(state) = &mut self.search else {
             return;
         };
+        // Enter with no result to open goes to the page the line offers.
+        if key == "enter"
+            && state.palette.selected_hit().is_none()
+            && super::offers_downloads(state.input.read(cx).text())
+        {
+            self.search_on_downloads(window, cx);
+            return;
+        }
         match state.palette.key(key) {
             Key::Moved => state.reveal(view, Instant::now()),
             Key::Open(hit) => self.open_hit(hit, window, cx),

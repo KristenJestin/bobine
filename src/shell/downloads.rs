@@ -439,6 +439,12 @@ impl Shell {
     }
 }
 
+/// Whether what was typed in the palette starts the word "downloads": it then offers the page.
+pub fn offers_downloads(typed: &str) -> bool {
+    let typed = typed.trim().to_lowercase();
+    typed.chars().count() >= 2 && "downloads".starts_with(&typed)
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;

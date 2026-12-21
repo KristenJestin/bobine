@@ -25,7 +25,7 @@ mod stats;
 mod trailer;
 
 pub use discover::{OpenSeerr, Seerr};
-pub use downloads::DownloadsState;
+pub use downloads::{DownloadsState, offers_downloads};
 pub use home::{HomePage, ListPage};
 pub use lists::{CollectionPage, CollectionsPage, ListCard, ListsPage, MyListPage, PlayerList};
 pub use pages::{Chip, DetailPage, GONE, LibraryPage, Loadable, LoginForm, OpenConnector, Tool};
