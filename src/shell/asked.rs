@@ -5,7 +5,7 @@ use gpui_kit::{Context, Window};
 
 use super::Shell;
 use crate::film_page::From;
-use crate::home_page::{self, PlayTarget};
+use crate::home_page::{self, PlayTarget, Played};
 use crate::instance::{Inbox, Kind, Request};
 use crate::navigation::Screen;
 
@@ -111,9 +111,18 @@ impl Shell {
         self.home.busy = true;
         self.notify_hero(cx);
         let quality = self.settings.default_quality.for_player();
+        let downloads = self.downloads.store.clone();
         let task = cx.background_executor().spawn(async move {
-            let title = server.title(&id)?;
-            home_page::start_from(&*server, &PlayTarget::of(&title), from, quality)
+            match server.title(&id) {
+                Ok(title) => home_page::start_or_download(
+                    &server,
+                    downloads.as_deref(),
+                    &PlayTarget::of(&title),
+                    from,
+                    quality,
+                ),
+                Err(error) => Played::Stream(Err(error.into())),
+            }
         });
         cx.spawn_in(window, async move |this, cx| {
             let started = task.await;

@@ -16,6 +16,7 @@ use gpui_kit::{
 };
 
 use super::empty_screen;
+use crate::fallback::DOWNLOAD_CANNOT_PLAY;
 use crate::icons::{IconName, icon};
 use crate::motion;
 use crate::player::Aspect;
@@ -183,6 +184,24 @@ pub fn render(
         };
     }
     root.when_some(session.error(), |root, error| {
+        // A download that does not play is not converted: it is said, and can go.
+        let download = error.0 == DOWNLOAD_CANNOT_PLAY;
+        let words = if download {
+            "This download cannot be played.".to_string()
+        } else {
+            format!("Cannot play: {error}")
+        };
+        let remove = download.then(|| {
+            theme::ghost_button(
+                "player-error-remove",
+                Some(IconName::Trash),
+                "Remove download",
+                window,
+                cx,
+            )
+            .debug_selector(|| "player-error-remove".into())
+            .on_click(cx.listener(|shell, _, window, cx| shell.remove_playing_download(window, cx)))
+        });
         root.child(
             div()
                 .absolute()
@@ -190,15 +209,28 @@ pub fn render(
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(keeps_clicks(
-                    div()
-                        .id("player-error")
-                        .px(px(20.))
-                        .py(px(14.))
-                        .rounded(px(theme::RADIUS_LARGE))
-                        .bg(theme::panel())
-                        .child(format!("Cannot play: {error}")),
-                )),
+                .child(
+                    keeps_clicks(
+                        div()
+                            .id("player-error")
+                            .debug_selector(|| "player-error".into())
+                            .px(px(20.))
+                            .py(px(14.))
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .gap(px(12.))
+                            .rounded(px(theme::RADIUS_LARGE))
+                            .bg(theme::panel())
+                            .child(words)
+                            .children(remove),
+                    )
+                    .with_animation(
+                        "player-error-in",
+                        Animation::new(motion::quick()).with_easing(motion::ease_out),
+                        |error, t| error.opacity(t),
+                    ),
+                ),
         )
     })
 }

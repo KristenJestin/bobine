@@ -10,10 +10,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bobine::provider::{Episode, ItemId, Title};
-use gpui_kit::{Context, ScrollHandle};
+use gpui_kit::{Context, ScrollHandle, Window};
 
 use super::Shell;
+use super::pages::Origin;
 use crate::downloads::{Disk, Download, DownloadError, Downloads, Snapshot, State};
+use crate::film_page;
+use crate::home_page::{self, Reach};
 use crate::motion::Glide;
 use crate::navigation::{NavEntry, Screen};
 
@@ -43,6 +46,8 @@ pub struct DownloadsState {
     speeds: HashMap<ItemId, Reading>,
     /// A run is on the background executor.
     running: bool,
+    /// The Play of a download of the page is opening.
+    pub starting: bool,
     /// The timer that reads the downloads again is set.
     polling: bool,
     pub scroll: ScrollHandle,
@@ -64,6 +69,7 @@ impl DownloadsState {
             titles: Rc::from([]),
             speeds: HashMap::new(),
             running: false,
+            starting: false,
             polling: false,
             scroll: ScrollHandle::new(),
             bars: HashMap::new(),
@@ -207,6 +213,54 @@ impl Shell {
     /// The Downloads page, from the pill bar or Alt+7.
     pub fn open_downloads_page(&mut self, cx: &mut Context<Self>) {
         self.select(NavEntry::Downloads, cx);
+    }
+
+    /// "Play" on a download of the Downloads page: its file plays, and the server is told as for
+    /// any play.
+    pub fn play_download(&mut self, item: ItemId, window: &mut Window, cx: &mut Context<Self>) {
+        if self.home.busy || self.downloads.starting {
+            self.forget_click();
+            return;
+        }
+        let (Some(server), Some(store)) = (self.server.clone(), self.downloads.store.clone())
+        else {
+            return;
+        };
+        self.downloads.starting = true;
+        let task = cx.background_executor().spawn(async move {
+            home_page::start_download(
+                &store,
+                &item,
+                Reach::Online(server),
+                film_page::From::Resume,
+            )
+            .map(Box::new)
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let started = task.await;
+            this.update_in(cx, |shell, window, cx| {
+                shell.file_started(Origin::Downloads, started, None, false, window, cx);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// "Remove download" in the player's error: the download whose file does not play goes, and
+    /// the player with it.
+    pub fn remove_playing_download(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(item) = self
+            .playback
+            .as_ref()
+            .and_then(|playback| playback.local.as_ref())
+            .map(|local| local.manifest.item().clone())
+        else {
+            return;
+        };
+        self.leave_player(false, window, cx);
+        self.remove_download(item, cx);
     }
 
     /// The film page's Download: the version chosen on its chip. Once queued, the button opens
@@ -1012,5 +1066,339 @@ mod tests {
             visual.debug_bounds("download-refused").is_none(),
             "the film page is a new visit"
         );
+    }
+
+    use std::cell::RefCell;
+
+    use bobine::provider::{ProviderError, Segment, SegmentKind, Trickplay};
+
+    use crate::fake::Record;
+    use crate::instance::Request;
+    use crate::player::fake::{Call, FakePlayer};
+    use crate::player::{PlayerError, PlayerEvent, Seek};
+
+    /// A 1 x 1 picture: a tile of thumbnails the size of its single thumbnail.
+    const TILE: &[u8] = &[
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F,
+        0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0xF8,
+        0xCF, 0xC0, 0xF0, 0x1F, 0x00, 0x05, 0x00, 0x01, 0xFF, 0x89, 0x99, 0x3D, 0x1D, 0x00, 0x00,
+        0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    ];
+
+    type Calls = std::rc::Rc<RefCell<Vec<Call>>>;
+
+    /// The film downloaded whole, with its thumbnails and its intro, in a window signed in on
+    /// `server`; then the server forgets all of it and what it was asked, so that what plays
+    /// can only come from the download.
+    fn downloaded_film(
+        cx: &mut TestAppContext,
+    ) -> (
+        FakeServer,
+        WindowHandle<Shell>,
+        Arc<Downloads>,
+        tempfile::TempDir,
+    ) {
+        let server = FakeServer::new(6, true);
+        {
+            let mut state = server.state.lock().unwrap();
+            state.trickplay = Some(Trickplay {
+                width: 1,
+                height: 1,
+                columns: 1,
+                rows: 1,
+                count: 2,
+                interval: Duration::from_secs(10),
+            });
+            state.tiles = vec![TILE.to_vec()];
+            state.segments = vec![Segment {
+                kind: SegmentKind::Intro,
+                start: Duration::from_secs(5),
+                end: Duration::from_secs(65),
+            }];
+        }
+        let (window, dir) = start(&server, ROOMY, cx);
+        let downloads = store(&window, cx);
+        queue_film(&downloads, &server, FILM);
+        downloads.run();
+        refresh(&window, cx);
+        {
+            let mut state = server.state.lock().unwrap();
+            state.record = Record::default();
+            state.trickplay = None;
+            state.tiles.clear();
+            state.segments.clear();
+        }
+        (server, window, downloads, dir)
+    }
+
+    /// Where the file of the download of `id` is: what the player is given to open.
+    fn file_of(downloads: &Downloads, id: &str) -> String {
+        let local = downloads.local(&item(id)).expect("downloaded");
+        downloads
+            .folder(&item(id))
+            .join(local.manifest.media_name())
+            .to_string_lossy()
+            .into_owned()
+    }
+
+    /// What the player was given to open, in order.
+    fn opened(calls: &Calls) -> Vec<String> {
+        calls
+            .borrow()
+            .iter()
+            .filter_map(|call| match call {
+                Call::Load { url, .. } => Some(url.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A fake player for the next play, which the window will drive, and what it will be given.
+    fn player_in(
+        window: &WindowHandle<Shell>,
+        events: Vec<PlayerEvent>,
+        cx: &mut TestAppContext,
+    ) -> Calls {
+        let player = FakePlayer::default();
+        let calls = player.calls.clone();
+        player.queued.borrow_mut().extend(events);
+        window
+            .update(cx, |shell, _, _| shell.fake_player = Some(player))
+            .unwrap();
+        calls
+    }
+
+    /// The film page's Play, pressed.
+    fn press_play(window: &WindowHandle<Shell>, cx: &mut TestAppContext) {
+        open_film(window, FILM, cx);
+        window
+            .update(cx, |shell, window, cx| {
+                shell.play_film(crate::film_page::From::Resume, window, cx)
+            })
+            .unwrap();
+        cx.run_until_parked();
+    }
+
+    #[gpui_kit::test]
+    fn the_play_button_of_a_downloaded_film_plays_its_file(cx: &mut TestAppContext) {
+        let (server, window, downloads, _dir) = downloaded_film(cx);
+        let calls = player_in(&window, vec![PlayerEvent::Loaded], cx);
+        press_play(&window, cx);
+        assert_eq!(opened(&calls), [file_of(&downloads, FILM)]);
+        // Online, the server is told as for any other play, and converts nothing.
+        let source = downloads.local(&item(FILM)).unwrap().manifest.source;
+        let state = server.state.lock().unwrap();
+        assert_eq!(state.record.plays, [(item(FILM), source)]);
+        assert!(state.record.transcodes.is_empty());
+    }
+
+    #[gpui_kit::test]
+    fn the_downloads_page_plays_a_download_from_its_file(cx: &mut TestAppContext) {
+        let (_server, window, downloads, _dir) = downloaded_film(cx);
+        let calls = player_in(&window, vec![PlayerEvent::Loaded], cx);
+        window
+            .update(cx, |shell, _, cx| shell.select(NavEntry::Downloads, cx))
+            .unwrap();
+        let mut visual = drawn(&window, cx);
+        click(&mut visual, &format!("download-play {FILM}"));
+        assert_eq!(opened(&calls), [file_of(&downloads, FILM)]);
+        window
+            .update(cx, |shell, _, _| {
+                assert_eq!(shell.navigator.current(), Screen::Player)
+            })
+            .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn the_launcher_plays_a_downloaded_title_from_its_file(cx: &mut TestAppContext) {
+        let (_server, window, downloads, _dir) = downloaded_film(cx);
+        let calls = player_in(&window, vec![PlayerEvent::Loaded], cx);
+        window
+            .update(cx, |shell, window, cx| {
+                shell.asked(
+                    Request::Play(item(FILM), crate::film_page::From::Resume),
+                    window,
+                    cx,
+                )
+            })
+            .unwrap();
+        cx.run_until_parked();
+        assert_eq!(opened(&calls), [file_of(&downloads, FILM)]);
+    }
+
+    #[gpui_kit::test]
+    fn a_downloaded_title_seeks_with_its_downloaded_thumbnails(cx: &mut TestAppContext) {
+        let (server, window, _downloads, _dir) = downloaded_film(cx);
+        player_in(
+            &window,
+            vec![PlayerEvent::Loaded, PlayerEvent::Duration(20.)],
+            cx,
+        );
+        press_play(&window, cx);
+        window
+            .update(cx, |shell, window, cx| {
+                shell.tick(window, cx);
+                shell.seek_hover(500., window, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, _, _| {
+                let playback = shell.playback.as_ref().expect("it plays");
+                assert!(playback.seek.has_tile(0), "the tile under the pointer");
+            })
+            .unwrap();
+        assert!(
+            server.state.lock().unwrap().record.tiles.is_empty(),
+            "no tile is asked of the server"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn a_downloaded_title_offers_its_downloaded_skips(cx: &mut TestAppContext) {
+        let (server, window, _downloads, _dir) = downloaded_film(cx);
+        let calls = player_in(
+            &window,
+            vec![
+                PlayerEvent::Loaded,
+                PlayerEvent::Duration(7860.),
+                PlayerEvent::Position(10.),
+            ],
+            cx,
+        );
+        press_play(&window, cx);
+        window
+            .update(cx, |shell, window, cx| {
+                shell.tick(window, cx);
+                let playback = shell.playback.as_ref().expect("it plays");
+                assert!(
+                    playback.session.skip_button().is_some(),
+                    "the intro offers a skip"
+                );
+                shell.press_skip(window, cx);
+            })
+            .unwrap();
+        assert!(calls.borrow().contains(&Call::Seek(Seek::To(65.))));
+        assert!(
+            server.state.lock().unwrap().record.segment_asks.is_empty(),
+            "no segment is asked of the server"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn a_download_that_cannot_play_offers_to_remove_it(cx: &mut TestAppContext) {
+        let (_server, window, downloads, _dir) = downloaded_film(cx);
+        player_in(
+            &window,
+            vec![PlayerEvent::Error(PlayerError("loading failed".into()))],
+            cx,
+        );
+        press_play(&window, cx);
+        window
+            .update(cx, |shell, window, cx| shell.tick(window, cx))
+            .unwrap();
+        let mut visual = drawn(&window, cx);
+        assert!(visual.debug_bounds("player-error").is_some());
+        click(&mut visual, "player-error-remove");
+        cx.run_until_parked();
+        assert!(downloads.local(&item(FILM)).is_none(), "it was removed");
+        window
+            .update(cx, |shell, _, _| {
+                assert!(shell.playback.is_none(), "the player is left");
+                assert_ne!(shell.navigator.current(), Screen::Player);
+            })
+            .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn a_download_played_while_the_server_refuses_still_plays(cx: &mut TestAppContext) {
+        let (server, window, downloads, _dir) = downloaded_film(cx);
+        server.state.lock().unwrap().play_error = Some(ProviderError::Unreachable("test".into()));
+        let calls = player_in(&window, vec![PlayerEvent::Loaded], cx);
+        press_play(&window, cx);
+        assert_eq!(opened(&calls), [file_of(&downloads, FILM)]);
+    }
+
+    /// The film played from its file up to ten minutes, then left.
+    fn play_ten_minutes_and_leave(window: &WindowHandle<Shell>, cx: &mut TestAppContext) {
+        player_in(
+            window,
+            vec![PlayerEvent::Loaded, PlayerEvent::Position(600.)],
+            cx,
+        );
+        press_play(window, cx);
+        window
+            .update(cx, |shell, window, cx| {
+                shell.tick(window, cx);
+                shell.leave_player(false, window, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+    }
+
+    /// Reports end on a thread of their own: waits for `done`, up to two seconds.
+    fn eventually(done: impl Fn() -> bool) {
+        for _ in 0..200 {
+            if done() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[gpui_kit::test]
+    fn a_download_played_while_the_server_refuses_reports_to_the_journal(cx: &mut TestAppContext) {
+        let (server, window, downloads, _dir) = downloaded_film(cx);
+        server.state.lock().unwrap().play_error = Some(ProviderError::Unreachable("test".into()));
+        play_ten_minutes_and_leave(&window, cx);
+        eventually(|| !downloads.journal().plays().unwrap().is_empty());
+        let plays = downloads.journal().plays().unwrap();
+        assert_eq!(plays.len(), 1, "{plays:?}");
+        assert_eq!(plays[0].item, item(FILM));
+        assert_eq!(plays[0].position, Duration::from_secs(600));
+        assert!(server.reports().is_empty(), "nothing goes to the server");
+    }
+
+    #[gpui_kit::test]
+    fn a_download_played_online_reports_to_the_server(cx: &mut TestAppContext) {
+        let (server, window, downloads, _dir) = downloaded_film(cx);
+        play_ten_minutes_and_leave(&window, cx);
+        eventually(|| {
+            server
+                .reports()
+                .iter()
+                .any(|report| matches!(report, crate::fake::Report::Stopped(_)))
+        });
+        let reports = server.reports();
+        assert!(
+            matches!(
+                reports.last(),
+                Some(crate::fake::Report::Stopped(stopped))
+                    if stopped.position == Duration::from_secs(600)
+            ),
+            "{reports:?}"
+        );
+        assert!(downloads.journal().plays().unwrap().is_empty());
+    }
+
+    #[gpui_kit::test]
+    fn a_play_from_the_downloads_page_is_not_the_homes(cx: &mut TestAppContext) {
+        let (_server, window, _downloads, _dir) = downloaded_film(cx);
+        // A title that is not downloaded: nothing to play from the page.
+        window
+            .update(cx, |shell, window, cx| {
+                shell.play_download(item("film-1"), window, cx);
+                assert!(!shell.home.busy, "the Home's play is not the one in flight");
+                assert!(shell.downloads.starting);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, _, _| {
+                assert!(!shell.home.busy && !shell.downloads.starting);
+                assert_eq!(shell.notice, Some("Nothing to play for this title."));
+            })
+            .unwrap();
     }
 }
