@@ -355,6 +355,8 @@ pub enum Origin {
     Request(u64),
     /// The header or a card of the Home or of one of its lists.
     Home,
+    /// A download's Play on the Downloads page.
+    Downloads,
 }
 
 /// The wheel or the touchpad over a detail page: the page goes up and down, the row under the
@@ -1639,6 +1641,14 @@ impl Shell {
             }
             Origin::Home => {
                 self.home.busy = false;
+                if let Some(said) = error {
+                    self.show_notice(said, cx);
+                }
+                return;
+            }
+            // The Downloads page's Play is not the Home's: it has its own busy.
+            Origin::Downloads => {
+                self.downloads.starting = false;
                 if let Some(said) = error {
                     self.show_notice(said, cx);
                 }

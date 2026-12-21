@@ -46,6 +46,8 @@ pub struct DownloadsState {
     speeds: HashMap<ItemId, Reading>,
     /// A run is on the background executor.
     running: bool,
+    /// The Play of a download of the page is opening.
+    pub starting: bool,
     /// The timer that reads the downloads again is set.
     polling: bool,
     pub scroll: ScrollHandle,
@@ -67,6 +69,7 @@ impl DownloadsState {
             titles: Rc::from([]),
             speeds: HashMap::new(),
             running: false,
+            starting: false,
             polling: false,
             scroll: ScrollHandle::new(),
             bars: HashMap::new(),
@@ -215,7 +218,7 @@ impl Shell {
     /// "Play" on a download of the Downloads page: its file plays, and the server is told as for
     /// any play.
     pub fn play_download(&mut self, item: ItemId, window: &mut Window, cx: &mut Context<Self>) {
-        if self.home.busy {
+        if self.home.busy || self.downloads.starting {
             self.forget_click();
             return;
         }
@@ -223,7 +226,7 @@ impl Shell {
         else {
             return;
         };
-        self.home.busy = true;
+        self.downloads.starting = true;
         let task = cx.background_executor().spawn(async move {
             home_page::start_download(
                 &store,
@@ -236,7 +239,7 @@ impl Shell {
         cx.spawn_in(window, async move |this, cx| {
             let started = task.await;
             this.update_in(cx, |shell, window, cx| {
-                shell.file_started(Origin::Home, started, None, false, window, cx);
+                shell.file_started(Origin::Downloads, started, None, false, window, cx);
                 cx.notify();
             })
             .ok();
@@ -1387,12 +1390,13 @@ mod tests {
             .update(cx, |shell, window, cx| {
                 shell.play_download(item("film-1"), window, cx);
                 assert!(!shell.home.busy, "the Home's play is not the one in flight");
+                assert!(shell.downloads.starting);
             })
             .unwrap();
         cx.run_until_parked();
         window
             .update(cx, |shell, _, _| {
-                assert!(!shell.home.busy);
+                assert!(!shell.home.busy && !shell.downloads.starting);
                 assert_eq!(shell.notice, Some("Nothing to play for this title."));
             })
             .unwrap();
