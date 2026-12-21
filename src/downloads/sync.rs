@@ -324,8 +324,9 @@ impl Downloads {
         let folder = self.folder(item);
         // The kept file's subtitles, fetched when they are not all there: an update's, when what
         // came after its file failed. A file replaced on the server keeps the ones it has. One
-        // that fails waits for the next sync, and the rest of the check goes on.
-        let mut whole = true;
+        // that fails waits for the next sync, and the rest of the check goes on. Whether the
+        // replaced one has all of its own, nothing tells: it is not marked finished.
+        let mut whole = !update;
         let subtitles = match plan.filter(|_| !update) {
             Some(plan) if subtitles_of(&plan) != manifest.subtitles => {
                 match self.subtitles(&folder, &plan) {
