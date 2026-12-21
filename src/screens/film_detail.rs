@@ -1135,3 +1135,98 @@ fn row_with(
 }
 
 const GAP: f32 = 16.;
+
+#[cfg(test)]
+pub(super) mod tests {
+    use std::sync::Arc;
+
+    use bobine::provider::{Connector, ItemId};
+    use gpui_kit::{TestAppContext, VisualTestContext, WindowHandle, size};
+
+    use super::*;
+    use crate::fake::{FILM, FakeDisk, FakeServer, MemoryKeyring};
+
+    /// The width of the window's narrow captures on CI, wide enough for the bar.
+    pub(in crate::screens) const NARROW: f32 = 960.;
+
+    /// A shell signed in on `server`, downloads on: every button of the pages shows.
+    pub(in crate::screens) fn signed_in(
+        server: &FakeServer,
+        cx: &mut TestAppContext,
+    ) -> (WindowHandle<Shell>, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        let connector: Arc<dyn Connector> = Arc::new(server.clone());
+        let window = cx.add_window(|_, cx| {
+            let mut shell = Shell::new(
+                None,
+                Box::new(move || Ok(connector)),
+                None,
+                Arc::new(MemoryKeyring::default()),
+                cx,
+            );
+            shell.downloads_at(root, FakeDisk::with(1 << 40));
+            shell
+        });
+        cx.run_until_parked();
+        (window, dir)
+    }
+
+    /// The window `width` wide, drawn once the page has slid in.
+    pub(in crate::screens) fn drawn_at(
+        window: &WindowHandle<Shell>,
+        width: f32,
+        cx: &mut TestAppContext,
+    ) -> &'static mut VisualTestContext {
+        let visual = VisualTestContext::from_window((*window).into(), cx).into_mut();
+        visual.simulate_resize(size(px(width), px(810.)));
+        visual.run_until_parked();
+        // The page's slide runs on the real clock: a button is measured once it is in place.
+        std::thread::sleep(crate::motion::page());
+        visual.update(|window, _| window.refresh());
+        visual.run_until_parked();
+        visual
+    }
+
+    pub(in crate::screens) fn bounds(
+        visual: &mut VisualTestContext,
+        selector: String,
+    ) -> Bounds<Pixels> {
+        let selector: &'static str = Box::leak(selector.into_boxed_str());
+        (visual.debug_bounds(selector)).unwrap_or_else(|| panic!("{selector} was not drawn"))
+    }
+
+    #[gpui_kit::test]
+    fn the_film_actions_wrap_in_a_narrow_window(cx: &mut TestAppContext) {
+        let server = FakeServer::new(6, true);
+        let (window, _dir) = signed_in(&server, cx);
+        window
+            .update(cx, |shell, _, cx| shell.open_film(ItemId(FILM.into()), cx))
+            .unwrap();
+        cx.run_until_parked();
+        let visual = drawn_at(&window, NARROW, cx);
+
+        let actions = [
+            "film-play",
+            "film-from-start",
+            "film-download",
+            "film-watched",
+            "film-list",
+            "film-playlist",
+        ];
+        for action in actions {
+            let at = bounds(visual, action.into());
+            assert!(
+                f32::from(at.right()) <= NARROW - EDGE,
+                "{action} ends at {:?}, past the margin of a window {NARROW} wide",
+                at.right()
+            );
+        }
+        let first = bounds(visual, actions[0].into());
+        let last = bounds(visual, actions[5].into());
+        assert!(
+            last.top() > first.top(),
+            "the actions wrap onto a second line"
+        );
+    }
+}
