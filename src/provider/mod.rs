@@ -203,6 +203,42 @@ pub trait MediaServer: Send + Sync {
     /// Writes the user's state of an item, dated `data.last_played`, as given: what an offline
     /// play tells the server once it is back. `Ok` only once the server took it.
     fn set_user_data(&self, item: &ItemId, data: &UserData) -> Result<(), ProviderError>;
+
+    /// How far the server's clock is from the machine's, as its last answer told it; none before
+    /// one did, or when no answer gave a date to trust.
+    fn clock_offset(&self) -> Option<ClockOffset> {
+        None
+    }
+}
+
+/// The server's clock minus the machine's, in seconds: positive when the machine's runs slow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClockOffset(pub i64);
+
+impl ClockOffset {
+    /// Past this, a date is not a clock to trust: a server answering with it is left out.
+    pub const LIMIT: i64 = 24 * 60 * 60;
+
+    /// The offset of a server that dated its answer `server` when the machine's clock read
+    /// `machine`; none when they are more than a day apart.
+    pub fn between(server: SystemTime, machine: SystemTime) -> Option<ClockOffset> {
+        let seconds = match server.duration_since(machine) {
+            Ok(ahead) => ahead.as_secs_f64(),
+            Err(behind) => -behind.duration().as_secs_f64(),
+        }
+        .round() as i64;
+        (seconds.abs() <= Self::LIMIT).then_some(ClockOffset(seconds))
+    }
+
+    /// `time`, read on the machine's clock, as the server's clock reads it.
+    pub fn server_time(self, time: SystemTime) -> SystemTime {
+        let by = Duration::from_secs(self.0.unsigned_abs());
+        let moved = match self.0 >= 0 {
+            true => time.checked_add(by),
+            false => time.checked_sub(by),
+        };
+        moved.unwrap_or(time)
+    }
 }
 
 /// The trailers of a film or a series, as its page learns them.

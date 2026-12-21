@@ -38,9 +38,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, SystemTime};
 
 use bobine::provider::{
-    DownloadKind, DownloadPlan, Episode, ExternalSubtitle, Fetched, FilmDetail, ImageKind,
-    ImageRef, ItemId, MediaServer, MediaSourceId, PlaySessionId, Playback, ProviderError, Segment,
-    SeriesDetail, Sink, StreamUrl, Trailers, Trickplay,
+    ClockOffset, DownloadKind, DownloadPlan, Episode, ExternalSubtitle, Fetched, FilmDetail,
+    ImageKind, ImageRef, ItemId, MediaServer, MediaSourceId, PlaySessionId, Playback,
+    ProviderError, Segment, SeriesDetail, Sink, StreamUrl, Trailers, Trickplay,
 };
 use serde::{Deserialize, Serialize};
 
@@ -59,11 +59,18 @@ const PART: &str = "media.part";
 /// The server's new file of a download, while it comes beside the one that plays.
 const UPDATE_PART: &str = "update.part";
 const JOURNAL: &str = "plays.json";
+/// The server's clock against the machine's, at the last sync: what dates the offline plays.
+const CLOCK: &str = "clock.json";
 
 /// The free space of a disk.
 pub trait Disk: Send + Sync {
     /// The bytes free to a user on the disk that holds `path`.
     fn free(&self, path: &Path) -> io::Result<u64>;
+
+    /// Waits until the bytes of the file at `path` are on the disk.
+    fn sync(&self, path: &Path) -> io::Result<()> {
+        File::open(path)?.sync_all()
+    }
 }
 
 /// The real disk, asked through `statvfs`.
@@ -211,6 +218,15 @@ impl Manifest {
         let container = self.container.as_deref().and_then(|c| c.split(',').next());
         format!("media.{}", safe(container.unwrap_or("bin")))
     }
+}
+
+/// The complete file's name once the newer file being downloaded, if any, took its place.
+fn done_name(manifest: &Manifest) -> String {
+    let mut done = manifest.clone();
+    if let Some(next) = &manifest.next {
+        done.container = next.container.clone();
+    }
+    done.media_name()
 }
 
 /// A subtitle's file in the item's folder.
@@ -367,7 +383,23 @@ impl Journal {
             WRITES.fetch_add(1, Ordering::Relaxed)
         ));
         write_file(&tmp, &text)?;
-        fs::rename(tmp, &self.path)
+        replace(&tmp, &self.path)
+    }
+
+    /// How far the server's clock was from the machine's when it last answered a sync: none
+    /// before one did, or when the file cannot be read.
+    pub fn clock(&self) -> Option<ClockOffset> {
+        let text = fs::read(self.path.with_file_name(CLOCK)).ok()?;
+        serde_json::from_slice(&text).ok()
+    }
+
+    /// Keeps the server's clock offset for the plays to come.
+    pub fn keep_clock(&self, offset: ClockOffset) -> io::Result<()> {
+        let text = serde_json::to_vec(&offset).map_err(io::Error::other)?;
+        let path = self.path.with_file_name(CLOCK);
+        let tmp = path.with_extension("json.tmp");
+        write_file(&tmp, &text)?;
+        replace(&tmp, &path)
     }
 
     fn set_aside(&self) -> io::Result<()> {
@@ -463,7 +495,23 @@ fn save(folder: &Path, manifest: &Manifest) -> io::Result<()> {
     let text = serde_json::to_vec_pretty(manifest).map_err(io::Error::other)?;
     let tmp = folder.join("item.json.tmp");
     fs::write(&tmp, text)?;
-    fs::rename(tmp, folder.join(MANIFEST))
+    replace(&tmp, &folder.join(MANIFEST))
+}
+
+/// Renames `from` to `to` so that a power cut leaves one file or the other, whole: the file's
+/// bytes reach the disk before the rename, and its folder's new entry after it. Without the first,
+/// the rename can outlive the bytes and leave an empty file.
+fn replace(from: &Path, to: &Path) -> io::Result<()> {
+    File::open(from)?.sync_all()?;
+    rename(from, to)
+}
+
+/// Renames `from`, whose bytes are on the disk already, to `to`, and waits for the folder's new
+/// entry to be on it too.
+fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    fs::rename(from, to)?;
+    let folder = to.parent().ok_or(io::ErrorKind::InvalidInput)?;
+    File::open(folder)?.sync_all()
 }
 
 fn write_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -571,6 +619,8 @@ pub struct Downloads {
     running: Mutex<()>,
     /// The running download is to stop: paused or removed.
     stop: AtomicBool,
+    /// Held while the server is synced, and while an update starts: one at a time.
+    syncing: Mutex<()>,
 }
 
 impl Downloads {
@@ -618,6 +668,7 @@ impl Downloads {
             }),
             running: Mutex::new(()),
             stop: AtomicBool::new(false),
+            syncing: Mutex::new(()),
         })
     }
 
@@ -851,56 +902,78 @@ impl Downloads {
                 Some(next) => (&next.version, next.validator.clone()),
                 None => (&manifest.version, manifest.validator.clone()),
             };
-            if plan.version != *version {
-                // Another file than the part's: start again.
-                let _ = fs::remove_file(&part);
+            // Another file than the part's: start again.
+            let stale = plan.version != *version;
+            if stale {
                 validator = None;
             }
-            let have = fs::metadata(&part).map_or(0, |part| part.len());
-            if self
-                .room(plan.size.unwrap_or(0).saturating_sub(have))
-                .is_err()
-            {
-                return Err(State::Paused(Halt::NoRoom));
-            }
+            // The update's part was started (its validator kept) and is gone: only the swap takes
+            // it, which a crash cut before the manifest followed. The new file is in place, which
+            // only its size tells from the old one in the same container.
+            let swapped = manifest.next.as_ref().is_some_and(|next| {
+                !stale
+                    && next.validator.is_some()
+                    && !part.exists()
+                    && fs::metadata(folder.join(done_name(&manifest)))
+                        .is_ok_and(|file| next.size.is_some_and(|size| file.len() == size))
+            });
+            // Forgotten in the manifest before the part goes, so that a validator kept always
+            // names a part there or a file swapped in.
             self.update(id, |kept| match kept.next.as_mut() {
                 Some(next) => {
                     next.size = plan.size;
                     next.version = plan.version.clone();
                     next.container = plan.container.clone();
+                    next.validator = validator.clone();
                 }
                 None => {
                     kept.size = plan.size;
                     kept.version = plan.version.clone();
                     kept.container = plan.container.clone();
+                    kept.validator = validator.clone();
                 }
             })
             .map_err(written)?;
-            let file = fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(&part)
-                .map_err(written)?;
-            let started = |validator: Option<String>| {
-                self.update(id, |kept| match kept.next.as_mut() {
-                    Some(next) => next.validator = validator,
-                    None => kept.validator = validator,
-                })
-            };
-            let mut sink = Part {
-                file,
-                stop: &self.stop,
-                started: &started,
-            };
-            let file = plan
-                .files
-                .iter()
-                .find(|file| file.kind == DownloadKind::Media)
-                .ok_or(State::Failed(ProviderError::NotFound.to_string()))?;
-            self.server
-                .fetch(file, have, validator.as_deref(), &mut sink)
-                .map_err(failed)?;
-            self.complete(id, &folder, &part)?;
+            if stale {
+                let _ = fs::remove_file(&part);
+            }
+            let have = fs::metadata(&part).map_or(0, |part| part.len());
+            if !swapped {
+                if self
+                    .room(plan.size.unwrap_or(0).saturating_sub(have))
+                    .is_err()
+                {
+                    return Err(State::Paused(Halt::NoRoom));
+                }
+                let file = fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(&part)
+                    .map_err(written)?;
+                let started = |validator: Option<String>| {
+                    self.update(id, |kept| match kept.next.as_mut() {
+                        Some(next) => next.validator = validator,
+                        None => kept.validator = validator,
+                    })
+                };
+                let mut sink = Part {
+                    file,
+                    stop: &self.stop,
+                    started: &started,
+                };
+                let file = plan
+                    .files
+                    .iter()
+                    .find(|file| file.kind == DownloadKind::Media)
+                    .ok_or(State::Failed(ProviderError::NotFound.to_string()))?;
+                self.server
+                    .fetch(file, have, validator.as_deref(), &mut sink)
+                    .map_err(failed)?;
+                // Flushed here, off the table's lock, which the window reads on every frame: a
+                // large file on a slow disk takes long.
+                self.disk.sync(&part).map_err(written)?;
+            }
+            self.complete(id, &folder, (!swapped).then_some(part.as_path()))?;
         }
         for file in &plan.files {
             let DownloadKind::Subtitle { index, format } = &file.kind else {
@@ -944,9 +1017,10 @@ impl Downloads {
         .map_err(written)
     }
 
-    /// The file of a download is complete in `part`: it takes its name, and the new file of an
-    /// update takes the old one's place, the manifest its marks.
-    fn complete(&self, id: &str, folder: &Path, part: &Path) -> Result<(), State> {
+    /// The file of a download is complete in `part`, its bytes on the disk: it takes its name,
+    /// and the new file of an update takes the old one's place, the manifest its marks. No part:
+    /// the new file already took its name, before a crash.
+    fn complete(&self, id: &str, folder: &Path, part: Option<&Path>) -> Result<(), State> {
         let mut table = self.table();
         let kept = table.items.get_mut(id).ok_or(State::Done)?;
         let mut done = kept.clone();
@@ -956,8 +1030,12 @@ impl Downloads {
             done.version = next.version;
             done.container = next.container;
             done.validator = next.validator;
-            // The new file's subtitles are listed once they come.
+            // The new file's subtitles are listed once they come; the old one's segments and
+            // thumbnails do not mark the new one, and the next sync fetches them if what comes
+            // after the file fails.
             done.subtitles = Vec::new();
+            done.segments = Vec::new();
+            done.trickplay = None;
             done.update = false;
         }
         let (old, new) = (
@@ -966,7 +1044,9 @@ impl Downloads {
         );
         // The new file is in place, then the manifest names it, then the old one goes: a crash
         // at any point leaves the manifest naming a file there.
-        fs::rename(part, &new).map_err(written)?;
+        if let Some(part) = part {
+            rename(part, &new).map_err(written)?;
+        }
         if *kept != done {
             save(folder, &done).map_err(written)?;
             *kept = done;
@@ -1081,6 +1161,7 @@ mod tests {
     use crate::fake::{FILM, FakeServer, SERIES, download_bytes};
     use bobine::provider::{SegmentKind, Trickplay};
     use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::mpsc;
     use std::time::Duration;
 
     /// A disk with as many bytes free as a test says.
@@ -1089,6 +1170,24 @@ mod tests {
     impl Disk for FakeDisk {
         fn free(&self, _path: &Path) -> io::Result<u64> {
             Ok(self.0.load(Ordering::SeqCst))
+        }
+    }
+
+    /// A roomy disk on which flushing a file says it began, then waits until the test ends it.
+    struct SlowSync {
+        began: Mutex<mpsc::Sender<()>>,
+        end: Mutex<mpsc::Receiver<()>>,
+    }
+
+    impl Disk for SlowSync {
+        fn free(&self, _path: &Path) -> io::Result<u64> {
+            Ok(1 << 40)
+        }
+
+        fn sync(&self, path: &Path) -> io::Result<()> {
+            let _ = self.began.lock().unwrap().send(());
+            let _ = self.end.lock().unwrap().recv();
+            File::open(path)?.sync_all()
         }
     }
 
@@ -1222,6 +1321,38 @@ mod tests {
             said.to_string(),
             "Not enough space: 18.4 GB needed, 9.1 GB free."
         );
+    }
+
+    #[test]
+    fn the_list_answers_while_a_finished_file_reaches_the_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = fake();
+        let (began, flushing) = mpsc::channel();
+        let (release, end) = mpsc::channel();
+        let disk = Arc::new(SlowSync {
+            began: Mutex::new(began),
+            end: Mutex::new(end),
+        });
+        let downloads = Downloads::open(dir.path(), Arc::new(server.clone()), disk).unwrap();
+        downloads
+            .queue_film(&film(&server, FILM), &source("source-4k"))
+            .unwrap();
+        let downloads = &downloads;
+        std::thread::scope(|scope| {
+            scope.spawn(|| downloads.run());
+            flushing
+                .recv_timeout(Duration::from_secs(10))
+                .expect("the file is flushed");
+            // The window reads the list on every frame: a slow disk must not hold it.
+            let (listed, answered) = mpsc::channel();
+            scope.spawn(move || {
+                let _ = listed.send(downloads.list().len());
+            });
+            let answer = answered.recv_timeout(Duration::from_secs(2));
+            release.send(()).unwrap();
+            assert_eq!(answer, Ok(1), "the list waited for the disk");
+        });
+        assert_eq!(downloads.list()[0].manifest.state, State::Done);
     }
 
     #[test]

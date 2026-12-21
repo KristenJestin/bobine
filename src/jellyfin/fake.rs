@@ -200,6 +200,8 @@ pub struct State {
     /// The user's data of the film as the server holds it, as its JSON; the last one written
     /// replaces it. None: never played.
     pub user_data: Option<Value>,
+    /// The `Date` every answer carries, instead of the time it is sent.
+    pub date: Option<String>,
 }
 
 /// How long a stalled body sends nothing.
@@ -1033,29 +1035,46 @@ fn wait_at_gate(state: &Mutex<State>) -> bool {
     }
 }
 
-fn respond(request: tiny_http::Request, answer: Answer, delay: std::time::Duration) {
+fn respond(
+    request: tiny_http::Request,
+    answer: Answer,
+    delay: std::time::Duration,
+    date: Option<String>,
+) {
     let json = Header::from_bytes("Content-Type", "application/json").unwrap();
     let _ = match answer {
-        Answer::Json(code, value) => request.respond(
+        Answer::Json(code, value) => request.respond(dated(
             Response::from_string(value.to_string())
                 .with_status_code(code)
                 .with_header(json),
-        ),
+            &date,
+        )),
         Answer::Bytes(bytes) => {
             std::thread::sleep(delay);
-            request.respond(Response::from_data(bytes))
+            request.respond(dated(Response::from_data(bytes), &date))
         }
-        Answer::Empty(code) => request.respond(Response::empty(code)),
+        Answer::Empty(code) => request.respond(dated(Response::empty(code), &date)),
         Answer::File(code, headers, bytes) => {
             let mut response = Response::from_data(bytes).with_status_code(code);
             for (name, value) in headers {
                 response.add_header(Header::from_bytes(name, value).unwrap());
             }
-            request.respond(response)
+            request.respond(dated(response, &date))
         }
-        Answer::Redirect(to) => request
-            .respond(Response::empty(302).with_header(Header::from_bytes("Location", to).unwrap())),
+        Answer::Redirect(to) => request.respond(dated(
+            Response::empty(302).with_header(Header::from_bytes("Location", to).unwrap()),
+            &date,
+        )),
     };
+}
+
+/// The answer with the `Date` a test chose; without one, tiny_http dates it with the time it is
+/// sent.
+fn dated<R: Read>(response: Response<R>, date: &Option<String>) -> Response<R> {
+    match date {
+        Some(date) => response.with_header(Header::from_bytes("Date", date.as_bytes()).unwrap()),
+        None => response,
+    }
 }
 
 impl FakeServer {
@@ -1092,7 +1111,7 @@ impl FakeServer {
                         accept_encoding,
                         body,
                     };
-                    let (answer, delay, gated) = {
+                    let (answer, delay, gated, date) = {
                         let mut state = state.lock().unwrap();
                         state.seen.push(seen.clone());
                         if let Some(id) = seen.path.strip_prefix("/UserFavoriteItems/") {
@@ -1128,17 +1147,17 @@ impl FakeServer {
                                 _ => 1,
                             };
                         }
-                        (answer, state.image_delay, gated)
+                        (answer, state.image_delay, gated, state.date.clone())
                     };
                     if gated {
                         let state = Arc::clone(&state);
                         std::thread::spawn(move || {
                             let met = wait_at_gate(&state);
                             state.lock().unwrap().gate_met.push(met);
-                            respond(request, answer, delay);
+                            respond(request, answer, delay, date);
                         });
                     } else {
-                        respond(request, answer, delay);
+                        respond(request, answer, delay, date);
                     }
                 }
             })
