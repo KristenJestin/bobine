@@ -1,0 +1,73 @@
+# The Android app on an emulator (`apps/android/emulator.sh`): the real app and libmpv play
+# generated films, the tests check the subtitles stay whole inside the screen, and every step's
+# screenshot is kept as the artefact `android-screens` for whoever reviews the app without a phone.
+name: android-emulator
+
+on:
+  pull_request:
+    paths:
+      - apps/android/**
+      - .github/workflows/android-emulator.yml
+  # dev's runs alone save the caches a pull request reads.
+  push:
+    branches: [dev]
+    paths:
+      - apps/android/**
+      - .github/workflows/android-emulator.yml
+  workflow_dispatch:
+
+concurrency:
+  group: android-emulator-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/dev' }}
+
+permissions:
+  contents: read
+
+jobs:
+  emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # Gradle's downloads, the test libraries included; the `android` job's cache when this one
+      # has none yet.
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.cache/bobine-android
+          key: gradle-emulator-${{ hashFiles('apps/android/**/*.gradle.kts', 'apps/android/gradle.sh') }}
+          restore-keys: |
+            gradle-emulator-
+            gradle-
+      # The emulator's system image (about 1.5 GB), the same for every run.
+      - id: image
+        uses: actions/cache/restore@v4
+        with:
+          path: /usr/local/lib/android/sdk/system-images/android-34/google_apis/x86_64
+          key: android-image-34-google_apis-x86_64
+      - run: apps/android/emulator.sh
+        env:
+          OUT: ${{ runner.temp }}/android-screens
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: android-screens
+          path: ${{ runner.temp }}/android-screens
+          retention-days: 14
+      - uses: actions/cache/save@v4
+        if: ${{ !cancelled() && github.ref == 'refs/heads/dev' && steps.image.outputs.cache-hit != 'true' }}
+        continue-on-error: true
+        with:
+          path: /usr/local/lib/android/sdk/system-images/android-34/google_apis/x86_64
+          key: android-image-34-google_apis-x86_64
+      - uses: actions/cache/save@v4
+        if: ${{ !cancelled() && github.ref == 'refs/heads/dev' }}
+        continue-on-error: true
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.cache/bobine-android
+          key: gradle-emulator-${{ hashFiles('apps/android/**/*.gradle.kts', 'apps/android/gradle.sh') }}-${{ github.run_id }}
