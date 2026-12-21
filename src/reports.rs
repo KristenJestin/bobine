@@ -173,6 +173,22 @@ impl Reporting {
     }
 }
 
+/// The last report of a playback, until its worker handles it: the window closing while the
+/// server is too slow to take it writes it to the journal instead.
+pub struct Unsent;
+
+impl Unsent {
+    /// The worker did not get to the last report in time: the journal keeps it.
+    pub fn keep(self) {}
+}
+
+impl Reporting {
+    /// What `keep` writes if the worker does not get to the last report.
+    pub fn unsent(&self) -> Unsent {
+        Unsent
+    }
+}
+
 /// As Jellyfin's default `MaxResumePct`: a film stopped from this far on is watched.
 const WATCHED_FROM: f64 = 0.9;
 
@@ -352,6 +368,124 @@ mod tests {
         assert_eq!(plays.len(), 1, "{plays:?}");
         assert_eq!(plays[0].item, ItemId(FILM.into()));
         assert_eq!(plays[0].position, Duration::from_secs(1200));
+    }
+
+    /// `f` reports to its server, and to the journal of downloads under `dir` for what the
+    /// server does not take.
+    fn journaled(f: &mut Fixture, dir: &std::path::Path) -> crate::downloads::Downloads {
+        let downloads = crate::downloads::Downloads::open(
+            dir,
+            Arc::new(f.server.clone()),
+            crate::fake::FakeDisk::with(1 << 40),
+        )
+        .unwrap();
+        f.reporting = Reporting::to(
+            To::ServerOrJournal(Arc::new(f.server.clone()), downloads.journal()),
+            report(0),
+        );
+        downloads
+    }
+
+    /// Waits, up to two seconds, for the server to have been asked `call`.
+    fn asked(server: &FakeServer, call: &str) {
+        for _ in 0..200 {
+            if server.asked().contains(&call) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("{call} was never asked");
+    }
+
+    /// The film started an hour ago, as the server dated its start.
+    fn started_an_hour_ago(server: &FakeServer) {
+        asked(server, "report_started");
+        let mut state = server.state.lock().unwrap();
+        let (_, data) = state
+            .user_data
+            .iter_mut()
+            .find(|(id, _)| id.0 == FILM)
+            .expect("the start dated the play");
+        data.last_played = Some(SystemTime::now() - Duration::from_secs(3600));
+    }
+
+    #[test]
+    fn a_blip_then_the_server_back_leaves_the_film_watched_with_no_resume_point() {
+        let mut f = Fixture::new();
+        let dir = tempfile::tempdir().unwrap();
+        let downloads = journaled(&mut f, dir.path());
+        f.after(
+            0,
+            vec![
+                PlayerEvent::Loaded,
+                PlayerEvent::Duration(7860.),
+                PlayerEvent::Position(60.),
+            ],
+        );
+        started_an_hour_ago(&f.server);
+        // One report the server does not take, then it answers again.
+        f.server.state.lock().unwrap().down = true;
+        f.after(10, vec![PlayerEvent::Position(1200.)]);
+        asked(&f.server, "report_progress");
+        f.server.state.lock().unwrap().down = false;
+        f.after(1, vec![PlayerEvent::Position(7855.)]);
+        f.after(1, vec![PlayerEvent::EndOfFile]);
+        let server = f.server.clone();
+        f.finish();
+        downloads.sync().unwrap();
+        let data = server.user_data(&ItemId(FILM.into())).unwrap();
+        assert!(data.played, "{data:?}");
+        assert_eq!(data.position, Duration::ZERO, "no resume point: {data:?}");
+        assert_eq!(data.play_count, 1, "counted once, at its start: {data:?}");
+    }
+
+    #[test]
+    fn a_film_ended_while_the_server_is_down_is_counted_once() {
+        let mut f = Fixture::new();
+        let dir = tempfile::tempdir().unwrap();
+        let downloads = journaled(&mut f, dir.path());
+        f.after(
+            0,
+            vec![
+                PlayerEvent::Loaded,
+                PlayerEvent::Duration(7860.),
+                PlayerEvent::Position(7800.),
+            ],
+        );
+        started_an_hour_ago(&f.server);
+        f.server.state.lock().unwrap().down = true;
+        f.after(1, vec![PlayerEvent::EndOfFile]);
+        let server = f.server.clone();
+        f.finish();
+        server.state.lock().unwrap().down = false;
+        downloads.sync().unwrap();
+        let data = server.user_data(&ItemId(FILM.into())).unwrap();
+        assert!(data.played, "{data:?}");
+        assert_eq!(data.play_count, 1, "its start counted it: {data:?}");
+    }
+
+    #[test]
+    fn closing_while_a_report_hangs_keeps_where_the_viewer_left_in_the_journal() {
+        let mut f = Fixture::new();
+        let dir = tempfile::tempdir().unwrap();
+        let downloads = journaled(&mut f, dir.path());
+        f.after(0, vec![PlayerEvent::Loaded, PlayerEvent::Position(60.)]);
+        asked(&f.server, "report_started");
+        // The server stops answering: each report waits for its time-out.
+        {
+            let mut state = f.server.state.lock().unwrap();
+            state.progress_delay = Duration::from_secs(1);
+            state.down = true;
+        }
+        f.after(10, vec![PlayerEvent::Position(1200.)]);
+        f.after(1, vec![PlayerEvent::Position(1260.)]);
+        let unsent = f.reporting.unsent();
+        let worker = f.reporting.finish(&f.session);
+        assert!(!wait(worker, Duration::from_millis(100)), "still hanging");
+        unsent.keep();
+        let plays = downloads.journal().plays().unwrap();
+        assert_eq!(plays.len(), 1, "{plays:?}");
+        assert_eq!(plays[0].position, Duration::from_secs(1260));
     }
 
     fn summary(reports: &[Report]) -> Vec<(&'static str, u64, bool)> {

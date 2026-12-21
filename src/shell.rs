@@ -727,8 +727,15 @@ impl Shell {
     /// is waited for it, no more), then what the video bound of the compositor goes, while
     /// GPUI's display is still connected.
     pub fn close_video(&mut self) {
-        if let Some(reports) = self.stop_playback() {
-            reports::wait(reports, CLOSE_WAITS_FOR_REPORTS);
+        let unsent = (self.playback.as_ref())
+            .and_then(|playback| playback.reporting.as_ref())
+            .map(Reporting::unsent);
+        if let Some(reports) = self.stop_playback()
+            && !reports::wait(reports, CLOSE_WAITS_FOR_REPORTS)
+            && let Some(unsent) = unsent
+        {
+            // A server that times out holds the last report back: the journal keeps it.
+            unsent.keep();
         }
         self.screens = None;
         self.wayland = None;

@@ -273,6 +273,8 @@ pub struct State {
     /// How long a stopped report takes to reach the server, so that one sent later can overtake
     /// it.
     pub stop_delay: std::time::Duration,
+    /// How long a progress report takes before it is answered, or fails: a server that times out.
+    pub progress_delay: std::time::Duration,
     /// How long the server takes to answer a logout, so that the login waiting for it shows.
     pub logout_delay: std::time::Duration,
     /// The logout fails with this, after the server forgot the session (a keyring that cannot
@@ -852,6 +854,7 @@ impl FakeServer {
                 tiles: Vec::new(),
                 tile_delay: std::time::Duration::ZERO,
                 stop_delay: std::time::Duration::ZERO,
+                progress_delay: std::time::Duration::ZERO,
                 logout_delay: std::time::Duration::ZERO,
                 logout_error: None,
                 playlists: playlists(),
@@ -1235,14 +1238,22 @@ impl MediaServer for FakeServer {
 
     fn report_started(&self, report: &PlaybackReport) -> Result<(), ProviderError> {
         self.knock("report_started")?;
-        self.state()
-            .record
-            .reports
-            .push(Report::Started(report.clone()));
+        let mut state = self.state();
+        state.record.reports.push(Report::Started(report.clone()));
+        // Like Jellyfin: a play is dated and counted as it starts; its progress and its stop
+        // leave the date as it is.
+        if let Some(mut data) = held(&mut state, &report.film) {
+            data.play_count += 1;
+            data.last_played = Some(std::time::SystemTime::now());
+            state.user_data.retain(|(id, _)| id != &report.film);
+            state.user_data.push((report.film.clone(), data));
+        }
         Ok(())
     }
 
     fn report_progress(&self, report: &PlaybackReport) -> Result<(), ProviderError> {
+        let delay = self.state().progress_delay;
+        std::thread::sleep(delay);
         self.knock("report_progress")?;
         self.state()
             .record
@@ -1272,6 +1283,15 @@ impl MediaServer for FakeServer {
                 film.resume = None;
             } else {
                 film.resume = Some(report.position);
+            }
+            let (played, position) = (film.watched, film.resume.unwrap_or_default());
+            if let Some((_, data)) = state
+                .user_data
+                .iter_mut()
+                .find(|(id, _)| id == &report.film)
+            {
+                data.played = played;
+                data.position = position;
             }
         }
         Ok(())
@@ -2082,19 +2102,7 @@ impl MediaServer for FakeServer {
         if state.user_data_unknown {
             return Err(ProviderError::NotFound);
         }
-        let film = item_mut(&mut state, item)
-            .ok_or(ProviderError::NotFound)?
-            .clone();
-        let kept = state.user_data.iter().find(|(id, _)| id == item);
-        Ok(kept.map_or_else(
-            || UserData {
-                position: film.resume.unwrap_or_default(),
-                played: film.watched,
-                play_count: u32::from(film.watched),
-                last_played: None,
-            },
-            |(_, data)| data.clone(),
-        ))
+        held(&mut state, item).ok_or(ProviderError::NotFound)
     }
 
     fn set_user_data(&self, item: &ItemId, data: &UserData) -> Result<(), ProviderError> {
@@ -2122,6 +2130,21 @@ impl MediaServer for FakeServer {
     fn clock_offset(&self) -> Option<ClockOffset> {
         self.state().clock_offset
     }
+}
+
+/// The user's data of `item`: what was set, else what the item says.
+fn held(state: &mut State, item: &ItemId) -> Option<UserData> {
+    let film = item_mut(state, item)?.clone();
+    let kept = state.user_data.iter().find(|(id, _)| id == item);
+    Some(kept.map_or_else(
+        || UserData {
+            position: film.resume.unwrap_or_default(),
+            played: film.watched,
+            play_count: u32::from(film.watched),
+            last_played: None,
+        },
+        |(_, data)| data.clone(),
+    ))
 }
 
 /// The film or the episode `item`, as the server holds it.
