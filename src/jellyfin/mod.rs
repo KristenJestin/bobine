@@ -10,10 +10,10 @@ mod fake;
 mod tests;
 
 use crate::provider::{
-    Collection, CollectionCard, CollectionDetail, Connector, DownloadFile, DownloadKind,
-    DownloadPlan, EntryId, Episode, ExternalSubtitle, Favourite, Feature, Fetched, Film,
-    FilmDetail, FilmQuery, FilmSort, FilterChoices, HistorySource, ImageKind, ImageRef, ItemId,
-    Library, LocalTime, MediaServer, MediaSourceId, NewEpisode, Page, PersonTitles, Play,
+    ClockOffset, Collection, CollectionCard, CollectionDetail, Connector, DownloadFile,
+    DownloadKind, DownloadPlan, EntryId, Episode, ExternalSubtitle, Favourite, Feature, Fetched,
+    Film, FilmDetail, FilmQuery, FilmSort, FilterChoices, HistorySource, ImageKind, ImageRef,
+    ItemId, Library, LocalTime, MediaServer, MediaSourceId, NewEpisode, Page, PersonTitles, Play,
     PlayMethod, PlaySessionId, Playback, PlaybackReport, Playlist, PlaylistEntry, ProviderError,
     SearchResults, Season, Segment, Series, SeriesDetail, ServerInfo, Sink, StreamUrl, Title,
     TmdbIndex, Token, TokenStore, TranscodeRequest, Trickplay, UserData, WatchHistory, Watched,
@@ -1517,6 +1517,10 @@ impl MediaServer for Jellyfin {
             &[self.user()],
             &body,
         )
+    }
+
+    fn clock_offset(&self) -> Option<ClockOffset> {
+        self.http.clock_offset()
     }
 }
 

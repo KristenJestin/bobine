@@ -215,6 +215,32 @@ pub trait MediaServer: Send + Sync {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ClockOffset(pub i64);
 
+impl ClockOffset {
+    /// Past this, a date is not a clock to trust: a server answering with it is left out.
+    pub const LIMIT: i64 = 24 * 60 * 60;
+
+    /// The offset of a server that dated its answer `server` when the machine's clock read
+    /// `machine`; none when they are more than a day apart.
+    pub fn between(server: SystemTime, machine: SystemTime) -> Option<ClockOffset> {
+        let seconds = match server.duration_since(machine) {
+            Ok(ahead) => ahead.as_secs_f64(),
+            Err(behind) => -behind.duration().as_secs_f64(),
+        }
+        .round() as i64;
+        (seconds.abs() <= Self::LIMIT).then_some(ClockOffset(seconds))
+    }
+
+    /// `time`, read on the machine's clock, as the server's clock reads it.
+    pub fn server_time(self, time: SystemTime) -> SystemTime {
+        let by = Duration::from_secs(self.0.unsigned_abs());
+        let moved = match self.0 >= 0 {
+            true => time.checked_add(by),
+            false => time.checked_sub(by),
+        };
+        moved.unwrap_or(time)
+    }
+}
+
 /// The trailers of a film or a series, as its page learns them.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Trailers {
