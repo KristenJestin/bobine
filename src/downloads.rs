@@ -727,7 +727,8 @@ impl Downloads {
             version: plan.version.clone(),
             container: plan.container.clone(),
             validator: None,
-            subtitles: subtitles_of(plan),
+            // Listed once their files are there.
+            subtitles: Vec::new(),
             segments: Vec::new(),
             trickplay: None,
             state: State::Queued,
@@ -856,7 +857,6 @@ impl Downloads {
                     kept.size = plan.size;
                     kept.version = plan.version.clone();
                     kept.container = plan.container.clone();
-                    kept.subtitles = subtitles_of(&plan);
                 }
             })
             .map_err(written)?;
@@ -884,7 +884,7 @@ impl Downloads {
             self.server
                 .fetch(file, have, validator.as_deref(), &mut sink)
                 .map_err(failed)?;
-            self.complete(id, &folder, &part, &plan)?;
+            self.complete(id, &folder, &part)?;
         }
         for file in &plan.files {
             let DownloadKind::Subtitle { index, format } = &file.kind else {
@@ -901,6 +901,9 @@ impl Downloads {
             });
             write_file(&folder.join(name), &sink.0).map_err(written)?;
         }
+        // Every subtitle is there: the player may now look for them.
+        self.update(id, |kept| kept.subtitles = subtitles_of(&plan))
+            .map_err(written)?;
         self.halted()?;
         let segments = self.server.media_segments(&item).map_err(failed)?;
         let trickplay = self.server.trickplay(&item, &source).map_err(failed)?;
@@ -927,13 +930,7 @@ impl Downloads {
 
     /// The file of a download is complete in `part`: it takes its name, and the new file of an
     /// update takes the old one's place, the manifest its marks.
-    fn complete(
-        &self,
-        id: &str,
-        folder: &Path,
-        part: &Path,
-        plan: &DownloadPlan,
-    ) -> Result<(), State> {
+    fn complete(&self, id: &str, folder: &Path, part: &Path) -> Result<(), State> {
         let mut table = self.table();
         let kept = table.items.get_mut(id).ok_or(State::Done)?;
         let mut done = kept.clone();
@@ -943,21 +940,23 @@ impl Downloads {
             done.version = next.version;
             done.container = next.container;
             done.validator = next.validator;
-            done.subtitles = subtitles_of(plan);
+            // The new file's subtitles are listed once they come.
+            done.subtitles = Vec::new();
             done.update = false;
         }
         let (old, new) = (
             folder.join(kept.media_name()),
             folder.join(done.media_name()),
         );
-        // The new file is in place before the old one goes: a crash between leaves one to play.
+        // The new file is in place, then the manifest names it, then the old one goes: a crash
+        // at any point leaves the manifest naming a file there.
         fs::rename(part, &new).map_err(written)?;
+        if *kept != done {
+            save(folder, &done).map_err(written)?;
+            *kept = done;
+        }
         if old != new {
             let _ = fs::remove_file(old);
-        }
-        if *kept != done {
-            *kept = done;
-            save(folder, kept).map_err(written)?;
         }
         Ok(())
     }
@@ -1019,9 +1018,11 @@ impl Downloads {
     pub fn local(&self, item: &ItemId) -> Option<Local> {
         let manifest = self.table().items.get(&item.0)?.clone();
         let folder = self.folder(item);
-        // While an update comes, the kept file plays.
-        let whole = manifest.state == State::Done || manifest.next.is_some();
-        (whole && folder.join(manifest.media_name()).is_file())
+        // A file takes its name only once complete: it plays while an update comes, and when
+        // what comes after it (subtitles, thumbnails, images) failed.
+        folder
+            .join(manifest.media_name())
+            .is_file()
             .then_some(Local { folder, manifest })
     }
 
