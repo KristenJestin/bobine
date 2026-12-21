@@ -255,7 +255,7 @@ mod tests {
                 assert!(shell.login.is_none(), "the kept session stays");
             })
             .unwrap();
-        let visual = drawn(&window, cx);
+        let mut visual = drawn(&window, cx);
         assert!(visual.debug_bounds("offline-pill").is_some());
         assert!(visual.debug_bounds("home-row Movies").is_some());
         assert!(visual.debug_bounds("home-row Series").is_some());
@@ -349,7 +349,7 @@ mod tests {
             })
             .unwrap();
         cx.executor().advance_clock(Duration::from_secs(1));
-        let visual = drawn(&window, cx);
+        let mut visual = drawn(&window, cx);
         assert!(visual.debug_bounds("palette-offline").is_some());
         assert!(!server.asked().contains(&"search"));
     }
@@ -384,7 +384,7 @@ mod tests {
                 shell.toggle_account_menu(cx);
             })
             .unwrap();
-        let visual = drawn(&window, cx);
+        let mut visual = drawn(&window, cx);
         assert!(
             visual.debug_bounds("sign-out-remove").is_some(),
             "the menu offers to remove them"
