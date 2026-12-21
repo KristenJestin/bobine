@@ -17,7 +17,10 @@
 //! each `queue_*` or `resume`, and a call while another runs returns at once.
 //!
 //! A finished download plays from its folder (`Local`); while the server cannot be reached, its
-//! plays go to `<server id>/<user id>/plays.json` (`Journal`) until the server is told (#136).
+//! plays go to `<server id>/<user id>/plays.json` (`Journal`) until the server is told.
+//!
+//! Once the server answers, `sync` tells it those plays and checks each download against it
+//! (`sync.rs`, design section 3).
 
 // The Downloads page (#134) and the player (#140) use most of it; what neither calls yet (the
 // sync of the plays kept offline, #136) is driven by tests until then.
@@ -43,6 +46,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::images;
 
+mod sync;
+
 /// What must stay free on the disk beyond a download's size.
 pub const MARGIN: u64 = 2 << 30;
 
@@ -51,6 +56,8 @@ pub const FORMAT: u32 = 1;
 
 const MANIFEST: &str = "item.json";
 const PART: &str = "media.part";
+/// The server's new file of a download, while it comes beside the one that plays.
+const UPDATE_PART: &str = "update.part";
 const JOURNAL: &str = "plays.json";
 
 /// The free space of a disk.
@@ -177,6 +184,20 @@ pub struct Manifest {
     pub gone: bool,
     /// The server holds a newer file (set by the sync, #136).
     pub update: bool,
+    /// The newer file being downloaded beside the kept one, which it replaces once complete.
+    #[serde(default)]
+    pub next: Option<Next>,
+}
+
+/// The server's new file of a download, while it comes: the version and the marks the
+/// manifest takes once it is complete.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Next {
+    pub source: MediaSourceId,
+    pub size: Option<u64>,
+    pub version: String,
+    pub container: Option<String>,
+    pub validator: Option<String>,
 }
 
 impl Manifest {
@@ -275,6 +296,19 @@ pub struct OfflinePlay {
     pub play_count: u32,
     /// When, by the machine's clock.
     pub at: SystemTime,
+    /// What the sync wrote to the server before its answer came (#136): set before the write,
+    /// it says, if the answer is lost, which plays the server may already hold.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sending: Option<Sending>,
+}
+
+/// A play written to the server, its answer not come yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sending {
+    /// The play's date, to the second, as the server was told it.
+    pub at: u64,
+    /// The plays the server's count was raised by.
+    pub play_count: u32,
 }
 
 /// `plays.json`: one account's offline plays, oldest first, the last one of each item.
@@ -314,10 +348,17 @@ impl Journal {
             // A partial rewatch does not unwatch.
             play.played |= before.played;
             play.play_count += before.play_count;
+            // A play written to the server before stays so: the sync settles it.
+            play.sending = before.sending;
         }
         plays.retain(|kept| kept.item != play.item);
         plays.push(play);
-        let text = serde_json::to_vec_pretty(&plays).map_err(io::Error::other)?;
+        self.write(&plays)
+    }
+
+    /// Writes the plays, the lock held.
+    fn write(&self, plays: &[OfflinePlay]) -> io::Result<()> {
+        let text = serde_json::to_vec_pretty(plays).map_err(io::Error::other)?;
         // Through a temporary file of its own, so a crash leaves the plays as they were.
         static WRITES: AtomicU64 = AtomicU64::new(0);
         let tmp = self.path.with_extension(format!(
@@ -702,12 +743,14 @@ impl Downloads {
             version: plan.version.clone(),
             container: plan.container.clone(),
             validator: None,
-            subtitles: subtitles_of(plan),
+            // Listed once their files are there.
+            subtitles: Vec::new(),
             segments: Vec::new(),
             trickplay: None,
             state: State::Queued,
             gone: false,
             update: false,
+            next: None,
         };
         save(&self.folder(manifest.item()), &manifest)
             .map_err(|e| DownloadError::Disk(e.kind()))?;
@@ -793,15 +836,22 @@ impl Downloads {
             ProviderError::Write(io::ErrorKind::StorageFull) => State::Paused(Halt::DiskFull),
             error => State::Failed(error.to_string()),
         };
-        let plan = self
-            .server
-            .download_plan(&item, &manifest.source)
-            .map_err(failed)?;
+        // An update brings the new file beside the kept one, which plays until it is complete.
+        let updating = manifest.next.is_some();
+        let source = manifest
+            .next
+            .as_ref()
+            .map_or(&manifest.source, |next| &next.source)
+            .clone();
+        let plan = self.server.download_plan(&item, &source).map_err(failed)?;
         let media = folder.join(manifest.media_name());
-        if !media.exists() {
-            let part = folder.join(PART);
-            let mut validator = manifest.validator.clone();
-            if plan.version != manifest.version {
+        if updating || !media.exists() {
+            let part = folder.join(if updating { UPDATE_PART } else { PART });
+            let (version, mut validator) = match &manifest.next {
+                Some(next) => (&next.version, next.validator.clone()),
+                None => (&manifest.version, manifest.validator.clone()),
+            };
+            if plan.version != *version {
                 // Another file than the part's: start again.
                 let _ = fs::remove_file(&part);
                 validator = None;
@@ -813,25 +863,30 @@ impl Downloads {
             {
                 return Err(State::Paused(Halt::NoRoom));
             }
-            self.update(id, |kept| {
-                kept.size = plan.size;
-                kept.version = plan.version.clone();
-                kept.container = plan.container.clone();
-                kept.subtitles = subtitles_of(&plan);
+            self.update(id, |kept| match kept.next.as_mut() {
+                Some(next) => {
+                    next.size = plan.size;
+                    next.version = plan.version.clone();
+                    next.container = plan.container.clone();
+                }
+                None => {
+                    kept.size = plan.size;
+                    kept.version = plan.version.clone();
+                    kept.container = plan.container.clone();
+                }
             })
             .map_err(written)?;
-            let media = {
-                let table = self.table();
-                let kept = table.items.get(id).ok_or(State::Done)?;
-                folder.join(kept.media_name())
-            };
             let file = fs::OpenOptions::new()
                 .create(true)
                 .append(true)
                 .open(&part)
                 .map_err(written)?;
-            let started =
-                |validator: Option<String>| self.update(id, |kept| kept.validator = validator);
+            let started = |validator: Option<String>| {
+                self.update(id, |kept| match kept.next.as_mut() {
+                    Some(next) => next.validator = validator,
+                    None => kept.validator = validator,
+                })
+            };
             let mut sink = Part {
                 file,
                 stop: &self.stop,
@@ -845,7 +900,7 @@ impl Downloads {
             self.server
                 .fetch(file, have, validator.as_deref(), &mut sink)
                 .map_err(failed)?;
-            fs::rename(&part, media).map_err(written)?;
+            self.complete(id, &folder, &part)?;
         }
         for file in &plan.files {
             let DownloadKind::Subtitle { index, format } = &file.kind else {
@@ -862,18 +917,18 @@ impl Downloads {
             });
             write_file(&folder.join(name), &sink.0).map_err(written)?;
         }
+        // Every subtitle is there: the player may now look for them.
+        self.update(id, |kept| kept.subtitles = subtitles_of(&plan))
+            .map_err(written)?;
         self.halted()?;
         let segments = self.server.media_segments(&item).map_err(failed)?;
-        let trickplay = self
-            .server
-            .trickplay(&item, &manifest.source)
-            .map_err(failed)?;
+        let trickplay = self.server.trickplay(&item, &source).map_err(failed)?;
         for tile in trickplay.iter().flat_map(|trickplay| 0..trickplay.tiles()) {
             self.halted()?;
             let trickplay = trickplay.as_ref().expect("tiles come from a layout");
             let bytes = self
                 .server
-                .trickplay_tile(&item, &manifest.source, trickplay, tile)
+                .trickplay_tile(&item, &source, trickplay, tile)
                 .map_err(failed)?;
             write_file(&folder.join(tile_name(trickplay, tile)), &bytes).map_err(written)?;
         }
@@ -887,6 +942,39 @@ impl Downloads {
             kept.trickplay = trickplay;
         })
         .map_err(written)
+    }
+
+    /// The file of a download is complete in `part`: it takes its name, and the new file of an
+    /// update takes the old one's place, the manifest its marks.
+    fn complete(&self, id: &str, folder: &Path, part: &Path) -> Result<(), State> {
+        let mut table = self.table();
+        let kept = table.items.get_mut(id).ok_or(State::Done)?;
+        let mut done = kept.clone();
+        if let Some(next) = done.next.take() {
+            done.source = next.source;
+            done.size = next.size;
+            done.version = next.version;
+            done.container = next.container;
+            done.validator = next.validator;
+            // The new file's subtitles are listed once they come.
+            done.subtitles = Vec::new();
+            done.update = false;
+        }
+        let (old, new) = (
+            folder.join(kept.media_name()),
+            folder.join(done.media_name()),
+        );
+        // The new file is in place, then the manifest names it, then the old one goes: a crash
+        // at any point leaves the manifest naming a file there.
+        fs::rename(part, &new).map_err(written)?;
+        if *kept != done {
+            save(folder, &done).map_err(written)?;
+            *kept = done;
+        }
+        if old != new {
+            let _ = fs::remove_file(old);
+        }
+        Ok(())
     }
 
     /// The download was stopped between two files.
@@ -946,7 +1034,11 @@ impl Downloads {
     pub fn local(&self, item: &ItemId) -> Option<Local> {
         let manifest = self.table().items.get(&item.0)?.clone();
         let folder = self.folder(item);
-        (manifest.state == State::Done && folder.join(manifest.media_name()).is_file())
+        // A file takes its name only once complete: it plays while an update comes, and when
+        // what comes after it (subtitles, thumbnails, images) failed.
+        folder
+            .join(manifest.media_name())
+            .is_file()
             .then_some(Local { folder, manifest })
     }
 
@@ -965,7 +1057,11 @@ impl Downloads {
         all.into_iter()
             .map(|manifest| {
                 let folder = self.folder(manifest.item());
-                let received = [folder.join(PART), folder.join(manifest.media_name())]
+                let files = match manifest.next {
+                    Some(_) => vec![folder.join(UPDATE_PART)],
+                    None => vec![folder.join(PART), folder.join(manifest.media_name())],
+                };
+                let received = files
                     .iter()
                     .find_map(|file| fs::metadata(file).ok())
                     .map_or(0, |file| file.len());
@@ -1394,6 +1490,29 @@ mod tests {
     }
 
     #[test]
+    fn a_subtitle_is_listed_only_once_its_file_is_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = fake();
+        let downloads = open(dir.path(), &server, roomy());
+        downloads
+            .queue_film(&film(&server, FILM), &source("source-4k"))
+            .unwrap();
+        // No subtitle can be written: a file stands where their folder goes.
+        let folder = account(dir.path()).join(FILM);
+        std::fs::write(folder.join("subtitles"), b"").unwrap();
+        downloads.run();
+
+        let kept = manifest(dir.path(), FILM);
+        assert!(matches!(kept.state, State::Failed(_)));
+        for subtitle in &kept.subtitles {
+            assert!(
+                folder.join(subtitle_name(subtitle)).is_file(),
+                "{subtitle:?} listed without its file"
+            );
+        }
+    }
+
+    #[test]
     fn a_container_list_names_the_file_by_its_first_entry() {
         let dir = tempfile::tempdir().unwrap();
         let server = fake();
@@ -1514,6 +1633,7 @@ mod tests {
             played,
             play_count: u32::from(played),
             at: SystemTime::now(),
+            sending: None,
         }
     }
 

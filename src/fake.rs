@@ -17,8 +17,8 @@ use bobine::provider::{
     MediaSourceId, NewEpisode, Page, PersonHit, PersonTitles, Play, PlaySessionId, Playback,
     PlaybackReport, Playlist, PlaylistEntry, ProviderError, SearchResults, Season, Segment, Series,
     SeriesDetail, SeriesHit, ServerInfo, Sink, StreamUrl, SubtitleTrack, Title, TmdbIndex, Token,
-    TokenStore, Trailers, TranscodeRequest, Trickplay, VideoRange, VideoTrack, WatchHistory,
-    Watched, WatchedKind,
+    TokenStore, Trailers, TranscodeRequest, Trickplay, UserData, VideoRange, VideoTrack,
+    WatchHistory, Watched, WatchedKind,
 };
 
 pub const USER: &str = "camille";
@@ -172,6 +172,8 @@ pub struct Record {
     pub fetches: Vec<(DownloadFile, u64, Option<String>)>,
     /// The most fetches that ran at once.
     pub most_fetches_at_once: usize,
+    /// Every user's data the server took, in order.
+    pub user_data_sets: Vec<(ItemId, UserData)>,
 }
 
 /// A change asked of a playlist.
@@ -321,6 +323,19 @@ pub struct State {
     pub fetch_delay: std::time::Duration,
     /// How many fetches run now.
     pub fetching: usize,
+    /// The user's data of the items played (the others' follows their watched state and resume
+    /// point).
+    pub user_data: Vec<(ItemId, UserData)>,
+    /// Writing the user's data fails with this while it is set, and the server keeps nothing.
+    pub user_data_refusal: Option<ProviderError>,
+    /// The server takes the next write of the user's data, then its answer is lost on the way.
+    /// Once.
+    pub user_data_answer_lost: bool,
+    /// Reading the user's data answers `NotFound` while the item is there, as a server without
+    /// that endpoint.
+    pub user_data_unknown: bool,
+    /// The container the server's files are in now, instead of their version's.
+    pub download_container: Option<String>,
     /// The films the server lets nobody download.
     pub not_downloadable: Vec<ItemId>,
 }
@@ -856,6 +871,11 @@ impl FakeServer {
                 disk_full_after: None,
                 fetch_delay: std::time::Duration::ZERO,
                 fetching: 0,
+                user_data: Vec::new(),
+                user_data_refusal: None,
+                user_data_answer_lost: false,
+                user_data_unknown: false,
+                download_container: None,
                 not_downloadable: Vec::new(),
             })),
             info: ServerInfo {
@@ -1890,7 +1910,10 @@ impl MediaServer for FakeServer {
         Ok(DownloadPlan {
             size: Some(state.download_size),
             version: state.download_version.clone(),
-            container: version.container.clone(),
+            container: state
+                .download_container
+                .clone()
+                .or_else(|| version.container.clone()),
             files: std::iter::once(media).chain(subtitles).collect(),
         })
     }
@@ -1962,6 +1985,55 @@ impl MediaServer for FakeServer {
         self.state().fetching -= 1;
         sent
     }
+
+    fn user_data(&self, item: &ItemId) -> Result<UserData, ProviderError> {
+        let mut state = self.state();
+        state.reachable()?;
+        if state.user_data_unknown {
+            return Err(ProviderError::NotFound);
+        }
+        let film = item_mut(&mut state, item)
+            .ok_or(ProviderError::NotFound)?
+            .clone();
+        let kept = state.user_data.iter().find(|(id, _)| id == item);
+        Ok(kept.map_or_else(
+            || UserData {
+                position: film.resume.unwrap_or_default(),
+                played: film.watched,
+                play_count: u32::from(film.watched),
+                last_played: None,
+            },
+            |(_, data)| data.clone(),
+        ))
+    }
+
+    fn set_user_data(&self, item: &ItemId, data: &UserData) -> Result<(), ProviderError> {
+        let mut state = self.state();
+        state.reachable()?;
+        if let Some(refusal) = state.user_data_refusal.clone() {
+            return Err(refusal);
+        }
+        let film = item_mut(&mut state, item).ok_or(ProviderError::NotFound)?;
+        film.watched = data.played;
+        film.resume = (!data.position.is_zero()).then_some(data.position);
+        state.user_data.retain(|(id, _)| id != item);
+        state.user_data.push((item.clone(), data.clone()));
+        state
+            .record
+            .user_data_sets
+            .push((item.clone(), data.clone()));
+        if std::mem::take(&mut state.user_data_answer_lost) {
+            return Err(ProviderError::Unreachable("the answer was lost".into()));
+        }
+        Ok(())
+    }
+}
+
+/// The film or the episode `item`, as the server holds it.
+fn item_mut<'a>(state: &'a mut State, item: &ItemId) -> Option<&'a mut Film> {
+    let films = state.films.iter_mut();
+    let episodes = state.episodes.iter_mut().map(|episode| &mut episode.item);
+    films.chain(episodes).find(|film| &film.id == item)
 }
 
 /// The bytes of the media file of a download handle, `size` of them: a test compares them.

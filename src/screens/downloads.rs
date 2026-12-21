@@ -551,6 +551,7 @@ mod tests {
                 state,
                 gone: false,
                 update: false,
+                next: None,
             },
             received,
         }
