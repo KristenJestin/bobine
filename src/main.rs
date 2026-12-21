@@ -53,7 +53,9 @@ use std::sync::Arc;
 use bobine::jellyfin::JellyfinConnector;
 use bobine::provider::{Connector, ProviderError, SecretServiceStore, TokenStore};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Bounds, WindowBackgroundAppearance, WindowBounds, WindowOptions, px, size};
+use gpui_kit::{
+    App, Bounds, TitlebarOptions, WindowBackgroundAppearance, WindowBounds, WindowOptions, px, size,
+};
 
 /// The window's Jellyfin connector: the keyring may ask the user to unlock it.
 fn open_jellyfin() -> Result<Arc<dyn Connector>, ProviderError> {
@@ -123,6 +125,12 @@ fn main() {
             let bounds = Bounds::centered(None, size(px(1440.), px(810.)), cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
+                // The compositor's window list shows it, and an assistive tool joins the
+                // compositor's window to its accessibility tree by this title only.
+                titlebar: Some(TitlebarOptions {
+                    title: Some("Bobine".into()),
+                    ..Default::default()
+                }),
                 app_id: Some(bobine::APP_ID.into()),
                 // The video is under the window: the player leaves a hole for it, every other
                 // screen paints its own background.
