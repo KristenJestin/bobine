@@ -347,7 +347,7 @@ mod tests {
     use super::*;
     use crate::downloads::Disk;
     use crate::fake::{FILM, FakeServer, NOW, download_bytes};
-    use bobine::provider::{MediaServer, MediaSourceId};
+    use bobine::provider::{ClockOffset, MediaServer, MediaSourceId, Segment, SegmentKind};
     use std::path::{Path, PathBuf};
     use std::sync::{Arc, Mutex};
 
@@ -886,5 +886,209 @@ mod tests {
         downloads.sync().unwrap();
         assert_eq!(told(&server).len(), 1);
         assert!(journal.plays().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_second_sync_waits_for_the_first() {
+        use std::sync::Barrier;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let dir = tempfile::tempdir().unwrap();
+        let server = fake();
+        let downloads = Arc::new(downloaded(dir.path(), &server));
+        // How many syncs are checking the film at once, and the most seen.
+        let (inside, most) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        {
+            let (inside, most) = (inside.clone(), most.clone());
+            server.state.lock().unwrap().asking_segments = Some(Arc::new(move || {
+                let now = inside.fetch_add(1, Ordering::SeqCst) + 1;
+                most.fetch_max(now, Ordering::SeqCst);
+                std::thread::sleep(Duration::from_millis(200));
+                inside.fetch_sub(1, Ordering::SeqCst);
+            }));
+        }
+        let start = Arc::new(Barrier::new(2));
+        let syncs: Vec<_> = (0..2)
+            .map(|_| {
+                let (downloads, start) = (downloads.clone(), start.clone());
+                std::thread::spawn(move || {
+                    start.wait();
+                    downloads.sync()
+                })
+            })
+            .collect();
+        for sync in syncs {
+            sync.join().unwrap().unwrap();
+        }
+        server.state.lock().unwrap().asking_segments = None;
+        assert_eq!(most.load(Ordering::SeqCst), 1, "one sync at a time");
+    }
+
+    #[test]
+    fn an_update_waits_for_a_running_sync() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = fake();
+        let downloads = Arc::new(downloaded(dir.path(), &server));
+        server.state.lock().unwrap().download_version = "v2".into();
+        downloads.sync().unwrap();
+        assert!(kept(&downloads).update);
+        // While the next sync checks the film, the viewer starts the update.
+        let during = Arc::new(Mutex::new(None));
+        {
+            let (downloads, during) = (downloads.clone(), during.clone());
+            server.state.lock().unwrap().asking_segments = Some(Arc::new(move || {
+                let started = {
+                    let downloads = downloads.clone();
+                    std::thread::spawn(move || downloads.start_update(&item(FILM)).unwrap())
+                };
+                std::thread::sleep(Duration::from_millis(300));
+                let queued = kept(&downloads).next.is_some();
+                *during.lock().unwrap() = Some((queued, started));
+            }));
+        }
+        downloads.sync().unwrap();
+        server.state.lock().unwrap().asking_segments = None;
+        let (queued, started) = during.lock().unwrap().take().expect("the sync checked it");
+        started.join().unwrap();
+        assert!(!queued, "the update waited for the sync");
+        assert!(kept(&downloads).next.is_some(), "then it started");
+    }
+
+    #[test]
+    fn offline_dates_are_corrected_by_the_last_known_clock_offset() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = fake();
+        // The machine's clock runs two hours slow, as the server's answers tell.
+        server.state.lock().unwrap().clock_offset = Some(ClockOffset(7_200));
+        let downloads = downloaded(dir.path(), &server);
+        downloads.sync().unwrap();
+        // Bobine starts again, away from the server: this run has not heard its clock.
+        server.state.lock().unwrap().clock_offset = None;
+        drop(downloads);
+        let downloads =
+            Downloads::open(dir.path(), Arc::new(server.clone()), Arc::new(Roomy)).unwrap();
+        // Played at 11:00, which the machine reads as 09:00.
+        downloads
+            .journal()
+            .record(play(1_200, false, at(NOON - 3_600 - 7_200)))
+            .unwrap();
+        // At 10:30, on another device, the viewer stopped at 50 minutes.
+        played_elsewhere(
+            &server,
+            UserData {
+                position: Duration::from_secs(3_000),
+                played: false,
+                play_count: 0,
+                last_played: Some(at(NOON - 5_400)),
+            },
+        );
+
+        downloads.sync().unwrap();
+        assert_eq!(
+            told(&server),
+            [(
+                item(FILM),
+                UserData {
+                    position: Duration::from_secs(1_200),
+                    played: false,
+                    play_count: 0,
+                    last_played: Some(at(NOON - 3_600)),
+                }
+            )]
+        );
+        assert!(downloads.journal().plays().unwrap().is_empty());
+        assert_eq!(
+            kept_film(&downloads).resume,
+            Some(Duration::from_secs(1_200))
+        );
+    }
+
+    #[test]
+    fn an_update_whose_extras_failed_gets_them_at_the_next_sync() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = fake();
+        let downloads = downloaded(dir.path(), &server);
+        assert!(kept(&downloads).segments.is_empty());
+        // The new file has its intro marked.
+        let intro = Segment {
+            kind: SegmentKind::Intro,
+            start: Duration::from_secs(10),
+            end: Duration::from_secs(70),
+        };
+        {
+            let mut state = server.state.lock().unwrap();
+            state.download_version = "v2".into();
+            state.download_size = 80;
+        }
+        downloads.sync().unwrap();
+        downloads.start_update(&item(FILM)).unwrap();
+        // The new file comes, its extras do not.
+        {
+            let mut state = server.state.lock().unwrap();
+            state.segments = vec![intro];
+            state.images_fail = true;
+        }
+        downloads.run();
+        assert_ne!(kept(&downloads).state, State::Done);
+        assert_ne!(kept(&downloads).segments, [intro], "not fetched yet");
+
+        server.state.lock().unwrap().images_fail = false;
+        downloads.sync().unwrap();
+        let manifest = kept(&downloads);
+        assert_eq!(manifest.segments, [intro]);
+        assert_eq!(manifest.state, State::Done);
+        let folder = folder(dir.path());
+        for (image, width) in manifest.title.images() {
+            assert!(folder.join(image_name(&image, width)).is_file());
+        }
+    }
+
+    #[test]
+    fn a_swap_interrupted_before_the_manifest_does_not_download_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = fake();
+        let downloads = downloaded(dir.path(), &server);
+        {
+            let mut state = server.state.lock().unwrap();
+            state.download_version = "v2".into();
+            state.download_size = 80;
+        }
+        downloads.sync().unwrap();
+        downloads.start_update(&item(FILM)).unwrap();
+        // Bobine stops as the new file takes its place: no manifest is written after that.
+        let folder = folder(dir.path());
+        {
+            let folder = folder.clone();
+            server.state.lock().unwrap().mid_download = Some((
+                40,
+                Box::new(move || std::fs::create_dir(folder.join("item.json.tmp")).unwrap()),
+            ));
+        }
+        downloads.run();
+        drop(downloads);
+        std::fs::remove_dir(folder.join("item.json.tmp")).unwrap();
+        let new = download_bytes("film-0/source-4k", 80);
+        assert_eq!(std::fs::read(folder.join("media.mkv")).unwrap(), new);
+        let media = |server: &FakeServer| {
+            let state = server.state.lock().unwrap();
+            let fetches = state.record.fetches.iter();
+            fetches
+                .filter(|(file, ..)| file.kind == bobine::provider::DownloadKind::Media)
+                .count()
+        };
+        let before = media(&server);
+
+        let reopened =
+            Downloads::open(dir.path(), Arc::new(server.clone()), Arc::new(Roomy)).unwrap();
+        reopened.run();
+        assert_eq!(
+            media(&server),
+            before,
+            "the new file is not downloaded again"
+        );
+        let manifest = kept(&reopened);
+        assert_eq!(manifest.version, "v2");
+        assert_eq!(manifest.next, None);
+        assert_eq!(manifest.state, State::Done);
+        assert_eq!(std::fs::read(folder.join("media.mkv")).unwrap(), new);
     }
 }
