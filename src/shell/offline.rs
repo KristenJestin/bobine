@@ -808,6 +808,40 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn a_play_started_offline_and_ended_online_is_told_at_once(cx: &mut TestAppContext) {
+        let (server, window, dir) = offline_start(cx);
+        player_in(
+            &window,
+            vec![PlayerEvent::Loaded, PlayerEvent::Position(600.)],
+            cx,
+        );
+        play_the_film(&window, cx);
+        window
+            .update(cx, |shell, window, cx| shell.tick(window, cx))
+            .unwrap();
+        cx.run_until_parked();
+        // The server answers again while the film plays.
+        server.state.lock().unwrap().down = false;
+        cx.executor().advance_clock(RETRY);
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, window, cx| {
+                assert!(!shell.is_offline(), "back online");
+                shell.leave_player(false, window, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        let journal = journal(&server, dir.path());
+        eventually(|| journal.plays().unwrap().is_empty());
+        assert_eq!(journal.plays().unwrap(), [], "told once the play ended");
+        let sets = server.state.lock().unwrap().record.user_data_sets.clone();
+        assert_eq!(
+            sets.last().map(|(_, data)| data.position),
+            Some(Duration::from_secs(600))
+        );
+    }
+
+    #[gpui_kit::test]
     fn search_offline_says_it_needs_the_server(cx: &mut TestAppContext) {
         let (server, window, _dir) = offline_start(cx);
         window
