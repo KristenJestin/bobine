@@ -3,7 +3,8 @@
 //!
 //! `Downloads::sync` is the one entry point: at a start online, when the server answers again
 //! after it could not be reached, and every `SYNC_EVERY` while the app runs. It needs no clock of
-//! its own: the dates it compares are the journal's and the server's.
+//! its own: the dates it compares are the journal's and the server's. One runs at a time: a second
+//! waits for the first, and so does an update started meanwhile (`start_update`).
 //!
 //! **Offline plays**, oldest first: the server's state of the item is read; when it was played
 //! there since the offline play (its last play is as late or later), the server's state stands and
@@ -149,8 +150,10 @@ impl Journal {
 
 impl Downloads {
     /// Tells the server the offline plays, then checks each finished download against it. `Err`
-    /// when the server cannot be reached: what was not told stays for the next call.
+    /// when the server cannot be reached: what was not told stays for the next call. A sync
+    /// called while another runs waits for it.
     pub fn sync(&self) -> Result<(), ProviderError> {
+        let _one = self.syncing.lock().unwrap_or_else(PoisonError::into_inner);
         // A journal that cannot be read is set aside by the next play recorded: nothing to tell.
         let plays = self.journal().plays().unwrap_or_default();
         for play in &plays {
@@ -310,6 +313,8 @@ impl Downloads {
     /// when the disk has room for the whole new file: `run` brings it. The version downloaded,
     /// or the title's first when it is gone.
     pub fn start_update(&self, item: &ItemId) -> Result<(), DownloadError> {
+        // A sync running checks the download: the update starts from what it leaves.
+        let _one = self.syncing.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(manifest) = self.table().items.get(&item.0).cloned() else {
             return Ok(());
         };

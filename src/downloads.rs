@@ -581,6 +581,8 @@ pub struct Downloads {
     running: Mutex<()>,
     /// The running download is to stop: paused or removed.
     stop: AtomicBool,
+    /// Held while the server is synced, and while an update starts: one at a time.
+    syncing: Mutex<()>,
 }
 
 impl Downloads {
@@ -628,6 +630,7 @@ impl Downloads {
             }),
             running: Mutex::new(()),
             stop: AtomicBool::new(false),
+            syncing: Mutex::new(()),
         })
     }
 
