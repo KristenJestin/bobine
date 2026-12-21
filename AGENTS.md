@@ -30,6 +30,7 @@ cargo test
 cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 tools/commit-message.sh --range origin/dev..HEAD
+tools/test-release.sh                   # the release scripts' own tests (shell, no build)
 git config core.hooksPath .githooks     # once per clone: the commit-msg and pre-commit hooks
 ```
 
@@ -139,6 +140,11 @@ APK_OUT=<folder> apps/android/ci.sh             # CI's job, from the repository'
   `ci`.
 - **Pull requests are merged by squash only.** The title is a plain Angular subject. The
   description is written in the first person as the maintainer and ends with `Closes #<n>`.
+- **A pull request the viewer can see carries a note**: a line `Note: <one sentence, capitalised,
+  what the viewer can do now>` at the start of a line of its description (a fix says what no
+  longer goes wrong). The release's notes are built from them (`tools/changelog.sh`); the `shape`
+  check warns on a `feat` or `fix` of the product without one. A `Release-As: X.Y.Z` footer in the
+  squash's body sets the next version by hand (docs/releases.md).
 
 ## Security and privacy
 
