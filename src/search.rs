@@ -81,8 +81,9 @@ pub const LIST_MAX: f32 = 500.;
 
 /// The tallest the list may be in a window `viewport` tall, whether the Discover line is shown
 /// over it or not.
-pub fn list_height(viewport: f32, _discover: bool) -> f32 {
-    (viewport - PANEL_TOP - CHROME).clamp(ROW_HEIGHT, LIST_MAX)
+pub fn list_height(viewport: f32, discover: bool) -> f32 {
+    let line = if discover { DISCOVER_HEIGHT } else { 0. };
+    (viewport - PANEL_TOP - CHROME - line).clamp(ROW_HEIGHT, LIST_MAX)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
