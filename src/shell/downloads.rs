@@ -244,6 +244,21 @@ impl Shell {
         cx.notify();
     }
 
+    /// "Remove download" in the player's error: the download whose file does not play goes, and
+    /// the player with it.
+    pub fn remove_playing_download(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(item) = self
+            .playback
+            .as_ref()
+            .and_then(|playback| playback.local.as_ref())
+            .map(|local| local.manifest.item().clone())
+        else {
+            return;
+        };
+        self.leave_player(false, window, cx);
+        self.remove_download(item, cx);
+    }
+
     /// The film page's Download: the version chosen on its chip. Once queued, the button opens
     /// the Downloads page.
     pub fn download_film(&mut self, cx: &mut Context<Self>) {
