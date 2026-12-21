@@ -184,15 +184,15 @@ pub fn start_download(
         Snapshot::Episode(episode, _) => (&episode.item, &episode.versions),
     };
     // Where the viewer stopped: as the server holds it, else as the last offline play left it,
-    // else as it was when downloaded.
+    // else as it was when downloaded. A journal that cannot be read gives no position: the file
+    // plays all the same.
     let mut film = film.clone();
-    if let Some(play) = downloads
+    let journaled = downloads
         .journal()
         .plays()
-        .unwrap()
-        .iter()
-        .find(|p| &p.item == item)
-    {
+        .ok()
+        .and_then(|plays| plays.into_iter().find(|p| &p.item == item));
+    if let Some(play) = &journaled {
         film.resume = Some(play.position).filter(|position| !position.is_zero());
     }
     if let Reach::Online(server) = &reach {
@@ -202,6 +202,29 @@ pub fn start_download(
             _ => {}
         }
     }
+    let offline = || {
+        (
+            Ok(local.playback(PlaySessionId(OFFLINE_SESSION.into()))),
+            To::Journal(downloads.journal()),
+        )
+    };
+    let (opened, reports) = match reach {
+        Reach::Online(server) => match server.play(item, &local.manifest.source) {
+            Ok(opened) => (Ok(local.playback(opened.session)), To::Server(server)),
+            // The file is on disk: the viewer is not kept from it, and the server is told of
+            // the play once it opens sessions again. Its position may be older than what an
+            // offline play left: the later one is where the viewer resumes.
+            Err(error) => {
+                eprintln!("bobine: the server does not open the download's playback: {error}");
+                let kept = journaled
+                    .map(|play| play.position)
+                    .filter(|position| !position.is_zero());
+                film.resume = film.resume.max(kept);
+                offline()
+            }
+        },
+        Reach::Offline => offline(),
+    };
     let mut choices = Choices::new(versions);
     if let Some(version) = versions.iter().position(|v| v.id == local.manifest.source) {
         choices.set_version(versions, version);
@@ -229,24 +252,6 @@ pub fn start_download(
             let desktop = crate::mpris::Title::episode(episode);
             (title, subtitle, episode.series.clone(), desktop)
         }
-    };
-    let offline = || {
-        (
-            Ok(local.playback(PlaySessionId(OFFLINE_SESSION.into()))),
-            To::Journal(downloads.journal()),
-        )
-    };
-    let (opened, reports) = match reach {
-        Reach::Online(server) => match server.play(item, &local.manifest.source) {
-            Ok(opened) => (Ok(local.playback(opened.session)), To::Server(server)),
-            // The file is on disk: the viewer is not kept from it, and the server is told of
-            // the play once it opens sessions again.
-            Err(error) => {
-                eprintln!("bobine: the server does not open the download's playback: {error}");
-                offline()
-            }
-        },
-        Reach::Offline => offline(),
     };
     Ok(StartedDownload {
         started: Started {
