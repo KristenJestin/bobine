@@ -20,7 +20,7 @@ use crate::navigation::NavEntry;
 /// How often the downloads are read while one is queued or coming.
 const POLL: Duration = Duration::from_millis(500);
 
-/// A download's bytes at a read, when that read was, and its speed in bytes a second.
+/// A download's bytes at a read, when they last changed, and its speed in bytes a second.
 type Reading = (u64, Instant, Option<f64>);
 
 /// What the window holds of the account's downloads.
@@ -105,17 +105,26 @@ pub fn downloaded_titles(listed: &[Download]) -> Vec<Title> {
     titles
 }
 
-/// A download's reading at `now`, from its reading before and the bytes it holds now.
+/// How long a download may receive nothing before it shows no speed.
+const STALLED: Duration = Duration::from_secs(3);
+
+/// A download's reading at `now`, from its reading before and the bytes it holds now. Its time
+/// is when its bytes last changed, so a download that receives nothing keeps ageing.
 fn measure(before: Option<&Reading>, received: u64, now: Instant) -> Reading {
-    let speed = match before {
-        Some((bytes, _, speed)) if *bytes == received => *speed,
-        Some((bytes, at, _)) if now > *at => {
-            let seconds = now.duration_since(*at).as_secs_f64();
-            Some(received.saturating_sub(*bytes) as f64 / seconds)
-        }
-        _ => None,
+    let Some(&(bytes, at, speed)) = before else {
+        return (received, now, None);
     };
-    (received, now, speed)
+    let waited = now.saturating_duration_since(at);
+    if received == bytes {
+        let speed = if waited >= STALLED { None } else { speed };
+        return (bytes, at, speed);
+    }
+    // The first bytes after a stall have no span to be measured over.
+    if waited >= STALLED || waited.is_zero() {
+        return (received, now, None);
+    }
+    let speed = received.saturating_sub(bytes) as f64 / waited.as_secs_f64();
+    (received, now, Some(speed))
 }
 
 impl Shell {
