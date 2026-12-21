@@ -27,6 +27,13 @@ The artefact (kept 14 days) holds:
 - `lines.txt`: the lines the harness printed (`FRAMES`, `PAGE`, `IMAGES`…) under each run, and
   the failures;
 - `logs/`: each run's whole output, and sway's.
+- `a11y-*.json`: what the accessibility bus (AT-SPI) sees of the window, from
+  `tools/a11y-probe.sh`: `agent-desktop` 1.4.1's answers (`status`, `list-apps`, `list-windows`,
+  `snapshot`, and `list-apps` again 5, 15 and 45 s after the window appeared), the compositor's
+  window list (`a11y-sway-windows.json`), the registry's children read with plain `gdbus`
+  (`a11y-registry.txt`), and `a11y-summary.json`: the bus's state, the window's exit status and
+  whether the debug build panicked. The probe runs on its own private bus after the captures and
+  never fails the job; its logs are `logs/a11y-*.log`.
 
 Open the PNGs with an image viewer (an agent's file reader shows them). The job fails when a run
 shows no window, quits with an error, or a capture is all one colour.
