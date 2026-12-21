@@ -1473,6 +1473,29 @@ mod tests {
     }
 
     #[test]
+    fn a_subtitle_is_listed_only_once_its_file_is_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = fake();
+        let downloads = open(dir.path(), &server, roomy());
+        downloads
+            .queue_film(&film(&server, FILM), &source("source-4k"))
+            .unwrap();
+        // No subtitle can be written: a file stands where their folder goes.
+        let folder = account(dir.path()).join(FILM);
+        std::fs::write(folder.join("subtitles"), b"").unwrap();
+        downloads.run();
+
+        let kept = manifest(dir.path(), FILM);
+        assert!(matches!(kept.state, State::Failed(_)));
+        for subtitle in &kept.subtitles {
+            assert!(
+                folder.join(subtitle_name(subtitle)).is_file(),
+                "{subtitle:?} listed without its file"
+            );
+        }
+    }
+
+    #[test]
     fn a_container_list_names_the_file_by_its_first_entry() {
         let dir = tempfile::tempdir().unwrap();
         let server = fake();

@@ -587,4 +587,200 @@ mod tests {
         assert_eq!(manifest.next, None);
         assert!(downloads.local(&item(FILM)).is_some());
     }
+
+    #[test]
+    fn a_play_after_a_lost_answer_is_not_counted_twice() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = fake();
+        let downloads = downloaded(dir.path(), &server);
+        downloads
+            .journal()
+            .record(play(0, true, at(NOON - 7_200)))
+            .unwrap();
+        // The server takes the play, its answer is lost.
+        server.state.lock().unwrap().user_data_answer_lost = true;
+        assert!(downloads.sync().is_err());
+        // Still offline, the film is watched again, and Bobine stops before the next sync.
+        downloads
+            .journal()
+            .record(play(0, true, at(NOON - 3_600)))
+            .unwrap();
+        drop(downloads);
+
+        let downloads =
+            Downloads::open(dir.path(), Arc::new(server.clone()), Arc::new(Roomy)).unwrap();
+        downloads.sync().unwrap();
+        let held = server.user_data(&item(FILM)).unwrap();
+        assert_eq!(held.play_count, 2, "each play counted once");
+        assert!(held.played);
+        assert_eq!(held.last_played, Some(at(NOON - 3_600)));
+        assert!(downloads.journal().plays().unwrap().is_empty());
+    }
+
+    #[test]
+    fn an_update_to_another_container_survives_a_crash_before_cleanup() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = fake();
+        let downloads = downloaded(dir.path(), &server);
+        {
+            let mut state = server.state.lock().unwrap();
+            state.download_version = "v2".into();
+            state.download_container = Some("mp4".into());
+        }
+        downloads.sync().unwrap();
+        downloads.start_update(&item(FILM)).unwrap();
+        // Bobine stops as the new file takes its place: no manifest is written after that.
+        let folder = folder(dir.path());
+        {
+            let folder = folder.clone();
+            server.state.lock().unwrap().mid_download = Some((
+                40,
+                Box::new(move || std::fs::create_dir(folder.join("item.json.tmp")).unwrap()),
+            ));
+        }
+        downloads.run();
+        drop(downloads);
+        std::fs::remove_dir(folder.join("item.json.tmp")).unwrap();
+
+        let reopened =
+            Downloads::open(dir.path(), Arc::new(server.clone()), Arc::new(Roomy)).unwrap();
+        let local = reopened.local(&item(FILM));
+        assert!(local.is_some(), "the film still plays after the crash");
+        let local = local.unwrap();
+        assert!(folder.join(local.manifest.media_name()).is_file());
+    }
+
+    #[test]
+    fn a_title_that_played_stays_playable_when_its_update_extras_fail() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = fake();
+        let downloads = downloaded(dir.path(), &server);
+        {
+            let mut state = server.state.lock().unwrap();
+            state.download_version = "v2".into();
+            state.download_size = 80;
+        }
+        downloads.sync().unwrap();
+        downloads.start_update(&item(FILM)).unwrap();
+        // The new file comes, its images do not.
+        server.state.lock().unwrap().images_fail = true;
+        downloads.run();
+
+        assert_ne!(kept(&downloads).state, State::Done);
+        let local = downloads.local(&item(FILM));
+        assert!(
+            local.is_some(),
+            "it played before the update, it plays after"
+        );
+        let local = local.unwrap();
+        let folder = folder(dir.path());
+        assert_eq!(
+            std::fs::read(folder.join(local.manifest.media_name())).unwrap(),
+            download_bytes("film-0/source-4k", 80)
+        );
+        for subtitle in &local.manifest.subtitles {
+            assert!(
+                folder
+                    .join(crate::downloads::subtitle_name(subtitle))
+                    .is_file()
+            );
+        }
+    }
+
+    #[test]
+    fn a_check_keeps_the_local_state_while_a_play_is_not_told() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = fake();
+        let downloads = downloaded(dir.path(), &server);
+        // Last week, on another device, the viewer stopped at 50 minutes.
+        played_elsewhere(
+            &server,
+            UserData {
+                position: Duration::from_secs(3_000),
+                played: false,
+                play_count: 0,
+                last_played: Some(at(NOON - 7 * 86_400)),
+            },
+        );
+        // Offline since, they went back to 20 minutes.
+        downloads
+            .update(FILM, |kept| {
+                let Snapshot::Film(film) = &mut kept.title else {
+                    panic!("a film");
+                };
+                film.film.resume = Some(Duration::from_secs(1_200));
+                film.film.watched = false;
+            })
+            .unwrap();
+        let journal = downloads.journal();
+        journal
+            .record(play(1_200, false, at(NOON - 3_600)))
+            .unwrap();
+        // The server refuses the play: it is not told yet.
+        server.state.lock().unwrap().user_data_refusal = Some(ProviderError::Server(500));
+
+        downloads.sync().unwrap();
+        assert_eq!(journal.plays().unwrap().len(), 1);
+        let film = kept_film(&downloads);
+        assert_eq!(film.resume, Some(Duration::from_secs(1_200)));
+        assert!(!film.watched);
+    }
+
+    #[test]
+    fn a_partial_offline_play_never_unwatches() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = fake();
+        let downloads = downloaded(dir.path(), &server);
+        played_elsewhere(
+            &server,
+            UserData {
+                position: Duration::ZERO,
+                played: true,
+                play_count: 1,
+                last_played: Some(at(NOON - 7 * 86_400)),
+            },
+        );
+        // Offline, ten minutes of it again.
+        downloads
+            .journal()
+            .record(play(600, false, at(NOON - 3_600)))
+            .unwrap();
+
+        downloads.sync().unwrap();
+        assert_eq!(
+            told(&server),
+            [(
+                item(FILM),
+                UserData {
+                    position: Duration::from_secs(600),
+                    played: true,
+                    play_count: 1,
+                    last_played: Some(at(NOON - 3_600)),
+                }
+            )]
+        );
+        assert!(kept_film(&downloads).watched);
+    }
+
+    #[test]
+    fn a_play_waits_when_the_server_does_not_know_its_user_data() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = fake();
+        let downloads = downloaded(dir.path(), &server);
+        let journal = downloads.journal();
+        journal
+            .record(play(1_200, false, at(NOON - 3_600)))
+            .unwrap();
+        // The film is there, its user data is not found.
+        server.state.lock().unwrap().user_data_unknown = true;
+
+        downloads.sync().unwrap();
+        assert_eq!(journal.plays().unwrap().len(), 1, "kept for the next sync");
+        assert!(!kept(&downloads).gone);
+
+        server.state.lock().unwrap().user_data_unknown = false;
+        downloads.sync().unwrap();
+        assert_eq!(told(&server).len(), 1);
+        assert!(journal.plays().unwrap().is_empty());
+    }
 }

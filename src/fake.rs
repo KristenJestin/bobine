@@ -303,6 +303,11 @@ pub struct State {
     /// The server takes the next write of the user's data, then its answer is lost on the way.
     /// Once.
     pub user_data_answer_lost: bool,
+    /// Reading the user's data answers `NotFound` while the item is there, as a server without
+    /// that endpoint.
+    pub user_data_unknown: bool,
+    /// The container the server's files are in now, instead of their version's.
+    pub download_container: Option<String>,
 }
 
 impl State {
@@ -839,6 +844,8 @@ impl FakeServer {
                 user_data: Vec::new(),
                 user_data_refusal: None,
                 user_data_answer_lost: false,
+                user_data_unknown: false,
+                download_container: None,
             })),
             info: ServerInfo {
                 id: "server-1".into(),
@@ -1871,7 +1878,10 @@ impl MediaServer for FakeServer {
         Ok(DownloadPlan {
             size: Some(state.download_size),
             version: state.download_version.clone(),
-            container: version.container.clone(),
+            container: state
+                .download_container
+                .clone()
+                .or_else(|| version.container.clone()),
             files: std::iter::once(media).chain(subtitles).collect(),
         })
     }
@@ -1947,6 +1957,9 @@ impl MediaServer for FakeServer {
     fn user_data(&self, item: &ItemId) -> Result<UserData, ProviderError> {
         let mut state = self.state();
         state.reachable()?;
+        if state.user_data_unknown {
+            return Err(ProviderError::NotFound);
+        }
         let film = item_mut(&mut state, item)
             .ok_or(ProviderError::NotFound)?
             .clone();
