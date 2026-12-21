@@ -100,7 +100,7 @@ pub fn offline_home(listed: &[Download], plays: &[OfflinePlay]) -> OfflineHome {
         }
     }
     // The last played first; what the journal does not know after, in the order of the queue.
-    started.sort_by(|a, b| b.0.cmp(&a.0));
+    started.sort_by_key(|started| std::cmp::Reverse(started.0));
     OfflineHome {
         resume: started.into_iter().map(|(_, title)| title).collect(),
         films: films.into(),
