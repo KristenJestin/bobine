@@ -6,7 +6,7 @@
 #
 # BINARY is built with `--features harness`: it shows invented films from its fake server and
 # never touches an account, a keyring or a network. Sway, grim, jq, ImageMagick's `identify`,
-# ffmpeg and a software Vulkan (Mesa's lavapipe) must be installed.
+# ffmpeg, gdb and a software Vulkan (Mesa's lavapipe) must be installed.
 #
 # Each run is one after the other, isolated from any real session (maintainer rule for every
 # headless run). A run that does not show its window, quits with an error, or a capture of a
@@ -156,9 +156,17 @@ run() {
   wait "$pid"
   local status=$?
   grep -E '^[A-Z]+ ' "$log" >> "$out/lines.txt"
+  # A crash leaves a core where CI points them (screens.yml): its backtrace goes in the log.
+  local core
+  for core in /tmp/core.bobine.*; do
+    [ -e "$core" ] || continue
+    gdb -q -batch -ex 'thread apply all bt' "$binary" "$core" >> "$log" 2>&1
+    rm -f "$core"
+  done
   [ "$status" -eq 0 ] || fail "$name: exit status $status (logs/$name.log)"
 }
 
+ulimit -c unlimited 2> /dev/null
 started=$(now)
 for screen in "${screens[@]}"; do
   case "$screen" in
