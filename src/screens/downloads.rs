@@ -65,7 +65,16 @@ fn state_text(download: &Download, speed: Option<f64>) -> String {
         State::Paused(Halt::DiskFull) => format!("Disk full · {done}%"),
         State::Paused(Halt::NoRoom) => format!("Not enough space · {done}%"),
         State::Done => "Downloaded".into(),
-        State::Failed(why) => why.clone(),
+        State::Failed(why) => capital(why),
+    }
+}
+
+/// `text` starting with a capital: the errors the server and the disk give start in lower case.
+fn capital(text: &str) -> String {
+    let mut letters = text.chars();
+    match letters.next() {
+        Some(first) => first.to_uppercase().chain(letters).collect(),
+        None => String::new(),
     }
 }
 
