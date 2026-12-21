@@ -1,10 +1,11 @@
 //! The requests to a Jellyfin server: the `Authorization` header that names the client and carries
 //! the token, and errors told without the URL (the address, and the token of a stream URL).
 
-use crate::provider::{ProviderError, Token};
+use crate::provider::{ClockOffset, ProviderError, Token};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use std::time::Duration;
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, SystemTime};
 use ureq::http::Response;
 use ureq::unversioned::resolver::DefaultResolver;
 use ureq::unversioned::transport::{
@@ -92,6 +93,8 @@ pub struct Http {
     base: String,
     device: Device,
     token: Option<Token>,
+    /// The server's clock against the machine's, from the last answer with a date to trust.
+    clock: Mutex<Option<ClockOffset>>,
 }
 
 /// A server address as typed, trimmed and without its final slashes, when it can be one.
@@ -132,6 +135,20 @@ pub(crate) fn transport(what: &str, e: ureq::Error) -> ProviderError {
         _ => "the request failed".to_string(),
     };
     ProviderError::Unreachable(format!("{what}: {why}"))
+}
+
+/// The time of an HTTP `Date` header, in the one format a server sends (`Sun, 06 Nov 1994
+/// 08:49:37 GMT`); none for any other.
+fn http_date(text: &str) -> Option<SystemTime> {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let (_weekday, rest) = text.split_once(", ")?;
+    let [day, month, year, time, "GMT"] = rest.split(' ').collect::<Vec<_>>()[..] else {
+        return None;
+    };
+    let month = MONTHS.iter().position(|name| *name == month)? + 1;
+    super::dto::time_of(&format!("{year}-{month:02}-{day}T{time}Z"))
 }
 
 fn status(code: u16) -> ProviderError {
@@ -176,6 +193,7 @@ impl Http {
             base,
             device,
             token,
+            clock: Mutex::new(None),
         }
     }
 
@@ -189,6 +207,12 @@ impl Http {
 
     pub fn token(&self) -> Option<&Token> {
         self.token.as_ref()
+    }
+
+    /// How far the server's clock is from the machine's, as the last API answer that gave a date
+    /// to trust said. An answer without one says nothing of the clock: the last reading stays.
+    pub fn clock_offset(&self) -> Option<ClockOffset> {
+        *self.clock.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// `MediaBrowser Client="Bobine", Device=…, DeviceId=…, Version=…[, Token=…]`.
@@ -215,6 +239,27 @@ impl Http {
             url.push_str(&encode(value));
         }
         url
+    }
+
+    /// An answer of the API itself, whose `Date` is read for the server's clock. Images, tiles
+    /// and files are not: a cache in front of the server can answer them with the date it kept
+    /// them, hours old.
+    fn answered(
+        &self,
+        what: &str,
+        sent: Result<Response<ureq::Body>, ureq::Error>,
+    ) -> Result<Response<ureq::Body>, ProviderError> {
+        let response = sent.map_err(|e| transport(what, e))?;
+        let date = response
+            .headers()
+            .get("date")
+            .and_then(|date| date.to_str().ok());
+        if let Some(offset) =
+            date.and_then(|date| ClockOffset::between(http_date(date)?, SystemTime::now()))
+        {
+            *self.clock.lock().unwrap_or_else(PoisonError::into_inner) = Some(offset);
+        }
+        Self::checked(what, Ok(response))
     }
 
     fn checked(
@@ -251,7 +296,7 @@ impl Http {
             .get(&self.url(path, query))
             .header("Authorization", &self.authorization())
             .call();
-        Self::json(what, Self::checked(what, sent)?)
+        Self::json(what, self.answered(what, sent)?)
     }
 
     /// An image, which gets the longer image timeout.
@@ -339,7 +384,7 @@ impl Http {
             .post(&self.url(path, query))
             .header("Authorization", &self.authorization())
             .send_json(body);
-        Self::checked(what, sent)
+        self.answered(what, sent)
     }
 
     /// Posts without a body; the answer is not read.
@@ -354,7 +399,7 @@ impl Http {
             .post(&self.url(path, query))
             .header("Authorization", &self.authorization())
             .send_empty();
-        Self::checked(what, sent).map(drop)
+        self.answered(what, sent).map(drop)
     }
 
     pub fn delete(
@@ -368,7 +413,7 @@ impl Http {
             .delete(&self.url(path, query))
             .header("Authorization", &self.authorization())
             .call();
-        Self::checked(what, sent).map(drop)
+        self.answered(what, sent).map(drop)
     }
 }
 
@@ -440,6 +485,22 @@ mod tests {
             "given up after the idle limit, not when the server lets go: {:?}",
             started.elapsed()
         );
+    }
+
+    #[test]
+    fn a_date_header_is_read_only_in_its_own_format() {
+        let noon = std::time::UNIX_EPOCH + Duration::from_secs(1_792_238_400);
+        assert_eq!(http_date("Sat, 17 Oct 2026 12:00:00 GMT"), Some(noon));
+        for wrong in [
+            "",
+            "Sat, 17 Oct 2026 12:00:00",
+            "Sat, 17 Okt 2026 12:00:00 GMT",
+            "Sat, 7 Oct 2026 12:00:00 GMT",
+            "Sat, 17 Oct 2026 25:00:00 GMT",
+            "Saturday, 17-Oct-26 12:00:00 GMT",
+        ] {
+            assert_eq!(http_date(wrong), None, "{wrong}");
+        }
     }
 
     #[test]

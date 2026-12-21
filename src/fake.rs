@@ -10,15 +10,15 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bobine::provider::{
-    AudioTrack, CastMember, Collection, CollectionCard, CollectionDetail, Connector, DownloadFile,
-    DownloadKind, DownloadPlan, EntryId, Episode, ExternalSubtitle, Favourite, Feature,
-    FeatureKind, Fetched, Film, FilmDetail, FilmQuery, FilmSort, FilterChoices, HistorySource,
-    ImageKind, ImageRef, ItemId, Library, LibraryKind, LocalTime, MediaServer, MediaSource,
-    MediaSourceId, NewEpisode, Page, PersonHit, PersonTitles, Play, PlaySessionId, Playback,
-    PlaybackReport, Playlist, PlaylistEntry, ProviderError, SearchResults, Season, Segment, Series,
-    SeriesDetail, SeriesHit, ServerInfo, Sink, StreamUrl, SubtitleTrack, Title, TmdbIndex, Token,
-    TokenStore, Trailers, TranscodeRequest, Trickplay, UserData, VideoRange, VideoTrack,
-    WatchHistory, Watched, WatchedKind,
+    AudioTrack, CastMember, ClockOffset, Collection, CollectionCard, CollectionDetail, Connector,
+    DownloadFile, DownloadKind, DownloadPlan, EntryId, Episode, ExternalSubtitle, Favourite,
+    Feature, FeatureKind, Fetched, Film, FilmDetail, FilmQuery, FilmSort, FilterChoices,
+    HistorySource, ImageKind, ImageRef, ItemId, Library, LibraryKind, LocalTime, MediaServer,
+    MediaSource, MediaSourceId, NewEpisode, Page, PersonHit, PersonTitles, Play, PlaySessionId,
+    Playback, PlaybackReport, Playlist, PlaylistEntry, ProviderError, SearchResults, Season,
+    Segment, Series, SeriesDetail, SeriesHit, ServerInfo, Sink, StreamUrl, SubtitleTrack, Title,
+    TmdbIndex, Token, TokenStore, Trailers, TranscodeRequest, Trickplay, UserData, VideoRange,
+    VideoTrack, WatchHistory, Watched, WatchedKind,
 };
 
 pub const USER: &str = "camille";
@@ -313,6 +313,10 @@ pub struct State {
     pub unreachable: bool,
     /// How many bytes each downloaded file is.
     pub download_size: u64,
+    /// The server does not say how big a file to download is.
+    pub download_size_unknown: bool,
+    /// Every subtitle fetched for a download fails.
+    pub subtitles_fail: bool,
     /// What the server's files are now: a new one is a file replaced, which a resume does not
     /// continue.
     pub download_version: String,
@@ -342,6 +346,11 @@ pub struct State {
     pub not_downloadable: Vec<ItemId>,
     /// The server cannot be reached at all: every request fails as unreachable.
     pub down: bool,
+    /// How far the server's clock is from the machine's, as its answers tell it.
+    pub clock_offset: Option<ClockOffset>,
+    /// Runs as each item's media segments are asked, the server not held: a test sees what
+    /// happens meanwhile.
+    pub asking_segments: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl State {
@@ -870,6 +879,8 @@ impl FakeServer {
                 between_pages: None,
                 unreachable: false,
                 download_size: 64,
+                download_size_unknown: false,
+                subtitles_fail: false,
                 download_version: "v1".into(),
                 mid_download: None,
                 disk_full_after: None,
@@ -882,6 +893,8 @@ impl FakeServer {
                 download_container: None,
                 not_downloadable: Vec::new(),
                 down: false,
+                clock_offset: None,
+                asking_segments: None,
             })),
             info: ServerInfo {
                 id: "server-1".into(),
@@ -1899,9 +1912,15 @@ impl MediaServer for FakeServer {
 
     fn media_segments(&self, item: &ItemId) -> Result<Vec<Segment>, ProviderError> {
         self.knock("media_segments")?;
-        let mut state = self.state();
-        state.record.segment_asks.push(item.clone());
-        Ok(state.segments.clone())
+        let hook = {
+            let mut state = self.state();
+            state.record.segment_asks.push(item.clone());
+            state.asking_segments.clone()
+        };
+        if let Some(hook) = hook {
+            hook();
+        }
+        Ok(self.state().segments.clone())
     }
 
     fn tmdb_index(&self) -> Result<TmdbIndex, ProviderError> {
@@ -1974,7 +1993,7 @@ impl MediaServer for FakeServer {
             });
         let state = self.state();
         Ok(DownloadPlan {
-            size: Some(state.download_size),
+            size: (!state.download_size_unknown).then_some(state.download_size),
             version: state.download_version.clone(),
             container: state
                 .download_container
@@ -1993,6 +2012,9 @@ impl MediaServer for FakeServer {
         sink: &mut dyn Sink,
     ) -> Result<Fetched, ProviderError> {
         self.knock("fetch")?;
+        if matches!(file.kind, DownloadKind::Subtitle { .. }) && self.state().subtitles_fail {
+            return Err(ProviderError::Server(500));
+        }
         let (bytes, etag, delay) = {
             let mut state = self.state();
             state
@@ -2095,6 +2117,10 @@ impl MediaServer for FakeServer {
             return Err(ProviderError::Unreachable("the answer was lost".into()));
         }
         Ok(())
+    }
+
+    fn clock_offset(&self) -> Option<ClockOffset> {
+        self.state().clock_offset
     }
 }
 
