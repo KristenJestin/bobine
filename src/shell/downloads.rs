@@ -20,6 +20,9 @@ use crate::navigation::NavEntry;
 /// How often the downloads are read while one is queued or coming.
 const POLL: Duration = Duration::from_millis(500);
 
+/// A download's bytes at a read, when that read was, and its speed in bytes a second.
+type Reading = (u64, Instant, Option<f64>);
+
 /// What the window holds of the account's downloads.
 pub struct DownloadsState {
     /// Where the downloads live (`None`: nowhere, nothing is offered), and what tells how much
@@ -37,7 +40,7 @@ pub struct DownloadsState {
     /// The downloaded titles of the Home's row: the films, and the series of the episodes.
     pub titles: Rc<[Title]>,
     /// Each coming download's bytes at the last read, when, and its speed in bytes a second.
-    speeds: HashMap<ItemId, (u64, Instant, Option<f64>)>,
+    speeds: HashMap<ItemId, Reading>,
     /// A run is on the background executor.
     running: bool,
     /// The timer that reads the downloads again is set.
@@ -100,6 +103,19 @@ pub fn downloaded_titles(listed: &[Download]) -> Vec<Title> {
         }
     }
     titles
+}
+
+/// A download's reading at `now`, from its reading before and the bytes it holds now.
+fn measure(before: Option<&Reading>, received: u64, now: Instant) -> Reading {
+    let speed = match before {
+        Some((bytes, _, speed)) if *bytes == received => *speed,
+        Some((bytes, at, _)) if now > *at => {
+            let seconds = now.duration_since(*at).as_secs_f64();
+            Some(received.saturating_sub(*bytes) as f64 / seconds)
+        }
+        _ => None,
+    };
+    (received, now, speed)
 }
 
 impl Shell {
@@ -336,15 +352,8 @@ impl Shell {
             .iter()
             .filter(|d| d.manifest.state == State::Downloading)
         {
-            let speed = match state.speeds.get(&download.item) {
-                Some((bytes, at, speed)) if *bytes == download.received => *speed,
-                Some((bytes, at, _)) if now > *at => {
-                    let seconds = now.duration_since(*at).as_secs_f64();
-                    Some(download.received.saturating_sub(*bytes) as f64 / seconds)
-                }
-                _ => None,
-            };
-            speeds.insert(download.item.clone(), (download.received, now, speed));
+            let reading = measure(state.speeds.get(&download.item), download.received, now);
+            speeds.insert(download.item.clone(), reading);
         }
         state.speeds = speeds;
         if *state.listed != *listed || state.free != free {
