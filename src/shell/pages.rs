@@ -800,6 +800,7 @@ impl Shell {
         if !self.navigator.select(entry) {
             return;
         }
+        self.downloads.refused = None;
         self.forward.clear();
         self.details.clear();
         self.series_pages.clear();
@@ -858,6 +859,7 @@ impl Shell {
         if !self.navigator.back() {
             return false;
         }
+        self.downloads.refused = None;
         self.forward.extend(gone);
         self.arrived(cx);
         cx.notify();
