@@ -237,17 +237,23 @@ pub fn start_download(
             (title, subtitle, episode.series.clone(), desktop)
         }
     };
-    let (opened, reports) = match reach {
-        Reach::Online(server) => (
-            server
-                .play(item, &local.manifest.source)
-                .map(|opened| local.playback(opened.session)),
-            To::Server(server),
-        ),
-        Reach::Offline => (
+    let offline = || {
+        (
             Ok(local.playback(PlaySessionId(OFFLINE_SESSION.into()))),
             To::Journal(downloads.journal()),
-        ),
+        )
+    };
+    let (opened, reports) = match reach {
+        Reach::Online(server) => match server.play(item, &local.manifest.source) {
+            Ok(opened) => (Ok(local.playback(opened.session)), To::Server(server)),
+            // The file is on disk: the viewer is not kept from it, and the server is told of
+            // the play once it opens sessions again.
+            Err(error) => {
+                eprintln!("bobine: the server does not open the download's playback: {error}");
+                offline()
+            }
+        },
+        Reach::Offline => offline(),
     };
     Ok(StartedDownload {
         started: Started {
