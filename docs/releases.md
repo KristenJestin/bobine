@@ -37,8 +37,18 @@ for HEAD and its branch by default):
   `tools/version.sh` exits 1 naming the commit, and so fails every build, `main`'s included. A
   squash in `dev` is never rewritten: the fix is the next pull request, whose squash carries a
   right `Release-As` (the computed version, to cancel the wrong one) and replaces it; a value too
-  high is corrected the same way (`a_later_release_as_replaces_a_wrong_one`). It is how 1.0 is
-  made.
+  high is corrected the same way (`a_later_release_as_replaces_a_wrong_one`), even when betas
+  were published under it. It is how 1.0 is made.
+- **A beta never takes a tag already published for another commit.** A `Release-As` lowered below
+  the betas published (`0.4.0-beta.3`, then `0.3.0`) is accepted, but once `0.3.0` is released the
+  count restarts, and the betas of `0.4.0` would be named again. A tag is never reused (releases
+  are immutable), so `publish` would skip them and they would be silently missing: `version.sh`
+  exits 1 instead, naming the tag, and the build fails. The way out is the same as for a wrong
+  value: a later commit's `Release-As` above the published one (`0.4.1`), which the next squash
+  carries (`a_release_as_below_an_existing_prerelease_is_refused`). Only the tags that still
+  exist are seen: the betas `beta-cleanup.yml` pruned are not, but once release immutability is
+  on GitHub refuses their names too (see "GitHub settings"), which fails the `publish` rather than
+  skipping it.
 - **The beta and alpha numbers** count those commits: each squash into `dev` makes the next beta,
   and the first beta after a release is `-beta.1`. The stable version is the beta's without its
   pre-release (`0.3.0-beta.12` releases `0.3.0`).
@@ -140,7 +150,12 @@ alpha, built from the head commit, not from GitHub's merge commit):
   it with the `install.sh` of that very commit, then the changelog.
 - **`publish`**, once `verify` passed on that commit (on `main`, here or on `dev`), runs none of
   the build's code: only `gh`, naming the files it uploads, after
-  `.github/scripts/release-tag.sh`, run without the token. That script does not trust the version
+  `.github/scripts/release-tag.sh`, run without the token. That script is not the branch's: a pull
+  request is checked out as its merge commit, which holds the branch's version of it, so the
+  checker is taken from the commit the pull request is based on (`pull_request.base.sha`),
+  already merged; a push or a run started by hand is on a merged commit (a pull request that
+  changes the script is judged by the old one, `the_pull_request_checker_comes_from_the_base`).
+  That script does not trust the version
   `build` computed with the branch's `tools/version.sh` beyond the one shape the event gives: on a
   pull request from `feat/<name>`, `X.Y.Z-alpha.feat-<name>.N`; on a push to `dev`,
   `X.Y.Z-beta.N`; on `main`, `X.Y.Z`; the tag `v` and that version. Anything else fails the run
@@ -155,11 +170,16 @@ alpha, built from the head commit, not from GitHub's merge commit):
 **Cleanups**, workflows of their own (a failure there never fails a push run of `dev`):
 
 - `alpha-cleanup.yml` deletes every alpha of a branch, with their tags, when the branch is
-  deleted (a merged pull request deletes its branch). It shares the branch's `publish`
-  concurrency group. Every six hours and by hand it also sweeps: each alpha's slug names its
-  branch back (`feat-46-packages` is `feat/46-packages`), and the alphas of a branch GitHub no
-  longer knows go, left by a deletion that failed or stopped at its cap. Each run deletes at most
-  thirty, two seconds apart.
+  deleted (a merged pull request deletes its branch). Every six hours and by hand it also
+  sweeps: each alpha's slug names its branch back (`feat-46-packages` is `feat/46-packages`), and
+  the alphas of a branch GitHub no longer knows go, left by a deletion that failed or stopped at
+  its cap. **A branch must answer 404 twice**, ten seconds apart, before its alphas go: one 404
+  deletes nothing (`sweep_keeps_alphas_when_the_branch_answers_once`), and any other answer of
+  the API fails the run and deletes nothing more. Each run deletes at most thirty, two seconds
+  apart. The deletion and the sweep are in one concurrency group, so two never delete the same
+  release; only one run waits behind the one running, and a deletion replaced in that queue is
+  the next sweep's. The group is not `publish`'s: `publish` reads its branch's tip right before it
+  writes, and an alpha it publishes just after a deletion is the sweep's to delete.
 - `beta-cleanup.yml` keeps the **last ten betas of each version** and deletes the older with their
   tags, every six hours and by hand, at most thirty per run, two seconds apart. A release and an
   alpha are never named by it. Pruning moves no number: versions count commits, not tags.
@@ -210,6 +230,25 @@ bypass: the repository's admin only):
 
 None of them is needed for the betas and alphas to publish; 3 and 4 keep a release from being
 moved or deleted, and `release.yml` refuses to move `main` until 2 is done.
+
+**Release immutability and the cleanups.** Answered from GitHub's documentation on immutable
+releases, not tried: no setting was changed to try it. With 5 on, `alpha-cleanup.yml` and
+`beta-cleanup.yml` can still delete what they delete:
+
+- An immutable release **can be deleted**. Its tag cannot be deleted or moved *while the release
+  exists*, and can be once it is gone. `gh release delete --cleanup-tag` deletes the release and
+  then its tag, which fits; that order is gh's, not in GitHub's documentation, and is the one
+  thing to watch on the first deletion (last item). The tag ruleset (4) leaves the alpha and beta tags out, so it does
+  not stand in the way either.
+- What changes is that **the name of a tag that belonged to an immutable release can never be
+  used again**, even by a new repository. A deleted alpha or beta keeps its number for good:
+  versions count commits, so a build never needs it again, except in two cases that fail the
+  `publish` loudly (`gh release create` is refused) instead of publishing: a branch deleted and
+  created again under the same name, whose alpha reaches a number it had, and a beta named
+  again after a `Release-As` went below it ("The version").
+- To check once immutability is on: delete the alphas of a branch you do not need and read the
+  `forget` run's log; a refused tag shows there, and the next sweep tries again (it fails the run
+  rather than leaving the alphas silently).
 
 ## What only a real push proves
 

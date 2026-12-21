@@ -182,6 +182,40 @@ a_later_release_as_replaces_a_wrong_one() {
   expect "too high, replaced" 0.3.0-beta.6 "$(version beta)"
 }
 
+# A Release-As that went below the version of betas already published, then a release at the
+# lower version: the count restarts, and the betas would be named again. A tag is never reused
+# (releases are immutable), so `publish` would skip them with a notice and they would be silently
+# missing: the build is refused instead, with the way out (docs/releases.md). The wrong value
+# itself stays correctable, whatever was published under it.
+a_release_as_below_an_existing_prerelease_is_refused() {
+  repo
+  commit "chore(repo): lay the base"
+  git tag v0.2.0
+  git switch --quiet -c dev
+  commit "feat(gui): a feature" "Release-As: 0.4.0"
+  expect "the first beta" 0.4.0-beta.1 "$(version beta)"
+  git tag v0.4.0-beta.1
+  commit "fix(gui): a fix"
+  git tag v0.4.0-beta.2
+  commit "fix(gui): another fix"
+  expect "the third beta" 0.4.0-beta.3 "$(version beta)"
+  git tag v0.4.0-beta.3
+  commit "chore(repo): lower the version" "Release-As: 0.3.0"
+  expect "the lowering itself is accepted: no tag is named twice" 0.3.0-beta.4 "$(version beta)"
+  git tag v0.3.0-beta.4
+  expect "a run again of the same commit is not a collision" 0.3.0-beta.4 "$(version beta)"
+  git tag v0.3.0
+  commit "feat(gui): after the release"
+  local status=0 out
+  out=$(version beta 2>&1) || status=$?
+  expect "the beta that would reuse a published tag exits 1" 1 "$status"
+  expect_in "it names the tag" "v0.4.0-beta.1" "$out"
+  expect_in "it gives the way out" "Release-As" "$out"
+  expect "it prints no version" "" "$(version beta 2>/dev/null)"
+  commit "chore(repo): move above it" "Release-As: 0.4.1"
+  expect "a later Release-As above it moves on" 0.4.1-beta.2 "$(version beta)"
+}
+
 alpha_names_its_branch() {
   repo
   commit "chore(repo): lay the base"
@@ -434,6 +468,134 @@ publish_takes_only_the_shape_its_event_gives() {
   refused "an empty version" push dev beta ""
 }
 
+# job_of <workflow> <job>: the lines of one job of a workflow, from its name to the next job's.
+job_of() {
+  awk -v job="  $2:" '
+    $0 == job { on = 1; next }
+    on && /^  [A-Za-z0-9_-]+:/ { exit }
+    on { print }
+  ' "$1"
+}
+
+# `publish` holds the write token. On a pull request the code of the branch is not trusted, and
+# the merge commit GitHub checks out holds it: the checker is taken from the commit the pull
+# request is based on, which is already merged, and run in a step that is given no token.
+the_pull_request_checker_comes_from_the_base() {
+  local publish checkout
+  publish=$(job_of "$root/.github/workflows/ci.yml" publish)
+  [ -n "$publish" ] || fail "no publish job in ci.yml"
+  # The step that checks `release-tag.sh` out: from its `uses` to the next step.
+  checkout=$(awk '
+    /^      - / { if (on) exit; on = 0 }
+    /uses: actions\/checkout/ { on = 1 }
+    on { print }
+  ' <<<"$publish")
+  expect_in "the checker is the one checked out" "release-tag.sh" "$checkout"
+  # shellcheck disable=SC2016
+  expect_in "it is taken from the pull request's base" 'ref: ${{ github.event.pull_request.base.sha ||' "$checkout"
+  # A push or a run started by hand has no base: the commit the run is on, already merged.
+  expect_in "a push has its own commit" 'github.sha }}' "$checkout"
+  # The step that runs it is given no token.
+  local checker
+  checker=$(awk '
+    /^      - / { if (on) exit; on = 0 }
+    /name: The version has the shape/ { on = 1 }
+    on { print }
+  ' <<<"$publish")
+  expect_in "the step is the checker's" "release-tag.sh" "$checker"
+  expect_not_in "the checker's step has no token" "TOKEN" "$checker"
+}
+
+# --- .github/workflows/alpha-cleanup.yml -------------------------------------------------------
+
+# step_script <workflow> <job> <step>: the `run:` of a step, as the runner would write it to a file.
+step_script() {
+  job_of "$1" "$2" | awk -v step="- name: $3" '
+    index($0, step) { on = 1; next }
+    on == 1 && /run: \|$/ { on = 2; next }
+    on == 2 && /^          / { sub(/^          /, ""); print; next }
+    on == 2 && /^ *$/ { print ""; next }
+    on == 2 { exit }
+  '
+}
+
+# The sweep's script run against a fake `gh`, which leaves what it deleted in $sweep_deleted. The
+# answers about a branch are a file, one answer a line, one line used per ask (the last one stays):
+# `404`, `200` or `502`.
+sweep_dir=
+sweep_deleted=
+sweep_setup() { # <release>...
+  sweep_dir=$(mktemp -d "$work/sweep.XXXXXX")
+  mkdir -p "$sweep_dir/bin" "$sweep_dir/tmp"
+  printf '%s\n' "$@" >"$sweep_dir/releases"
+  cat >"$sweep_dir/bin/gh" <<'FAKE'
+#!/bin/sh
+here=$(dirname "$0")/..
+case "$1 $2" in
+  "release list") cat "$here/releases" ;;
+  "release delete") echo "$3" >>"$here/deleted" ;;
+  "api repos/"*)
+    file=$here/answers.$(echo "${2#*/branches/}" | tr / _)
+    [ -f "$file" ] || { echo "gh: no answer (HTTP 502)" >&2; exit 1; }
+    answer=$(head -n 1 "$file")
+    [ "$(wc -l <"$file")" -le 1 ] || sed -i 1d "$file"
+    case $answer in
+      200) exit 0 ;;
+      404) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
+      *) echo "gh: Bad Gateway (HTTP 502)" >&2; exit 1 ;;
+    esac
+    ;;
+  *) exit 2 ;;
+esac
+FAKE
+  chmod 755 "$sweep_dir/bin/gh"
+}
+answers() { # <branch> <answer>...
+  local branch=$1
+  shift
+  printf '%s\n' "$@" >"$sweep_dir/answers.${branch//\//_}"
+}
+sweep() {
+  step_script "$root/.github/workflows/alpha-cleanup.yml" sweep \
+    "Delete the alphas of branches that no longer exist" >"$sweep_dir/script"
+  [ -s "$sweep_dir/script" ] || fail "the sweep's script was not found in alpha-cleanup.yml"
+  local status=0
+  PATH="$sweep_dir/bin:$PATH" GITHUB_REPOSITORY=owner/repo RUNNER_TEMP="$sweep_dir/tmp" \
+    PAUSE=0 RECHECK_PAUSE=0 MAX_DELETIONS=30 bash -e "$sweep_dir/script" >"$sweep_dir/out" 2>&1 || status=$?
+  sweep_deleted=$(cat "$sweep_dir/deleted" 2>/dev/null || true)
+  return "$status"
+}
+
+# GitHub answers 404 for a branch that exists now and then: its alphas are not deleted on one.
+sweep_keeps_alphas_when_the_branch_answers_once() {
+  sweep_setup v0.3.0-alpha.feat-a.1 v0.3.0-alpha.feat-a.2 v0.3.0-alpha.fix-b.1 \
+    v0.3.0-alpha.feat-c.1 v0.3.0-beta.4 v0.3.0
+  answers feat/a 404 200
+  answers fix/b 404 404
+  answers feat/c 200
+  sweep || fail "the sweep failed: $(cat "$sweep_dir/out")"
+  expect "only the branch that answered 404 twice loses its alphas" v0.3.0-alpha.fix-b.1 "$sweep_deleted"
+}
+
+sweep_deletes_nothing_when_the_second_answer_is_an_error() {
+  sweep_setup v0.3.0-alpha.feat-a.1 v0.3.0-alpha.fix-b.1
+  answers feat/a 404 502
+  answers fix/b 404 404
+  local status=0
+  sweep || status=$?
+  [ "$status" != 0 ] || fail "the sweep succeeded on an error of the API"
+  expect "nothing is deleted after an error" "" "$sweep_deleted"
+}
+
+# `forget` and `sweep` in one group: two at once would delete the same release twice.
+forget_and_sweep_share_one_concurrency_group() {
+  local forget in_sweep
+  forget=$(job_of "$root/.github/workflows/alpha-cleanup.yml" forget | sed -n 's/^ *group: //p')
+  in_sweep=$(job_of "$root/.github/workflows/alpha-cleanup.yml" sweep | sed -n 's/^ *group: //p')
+  [ -n "$forget" ] || fail "forget has no concurrency group"
+  expect "the same group" "$forget" "$in_sweep"
+}
+
 # --- install.sh (the root one, which downloads a release) ---------------------------------------
 
 # A release of a fake `bobine` that says its version, served by a local HTTP server standing for
@@ -527,6 +689,7 @@ scenarios=(
   release_as_raises_the_minor
   release_as_below_the_computed_version_fails
   a_later_release_as_replaces_a_wrong_one
+  a_release_as_below_an_existing_prerelease_is_refused
   alpha_names_its_branch
   the_next_beta_is_above_the_last_published_one
   an_unknown_channel_is_refused
@@ -536,6 +699,10 @@ scenarios=(
   the_changelog_of_a_beta_counts_from_the_last_release
   the_shape_check_warns_on_a_feature_without_a_note
   publish_takes_only_the_shape_its_event_gives
+  the_pull_request_checker_comes_from_the_base
+  sweep_keeps_alphas_when_the_branch_answers_once
+  sweep_deletes_nothing_when_the_second_answer_is_an_error
+  forget_and_sweep_share_one_concurrency_group
   install_sh_installs_each_channel_and_an_exact_version
   install_sh_beta_takes_a_newer_stable
   install_sh_refuses_a_wrong_sum_and_a_missing_version

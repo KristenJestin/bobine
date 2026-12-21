@@ -327,12 +327,16 @@ jobs:
       group: publish-${{ github.head_ref || github.ref_name }}
     # This job holds the write token: it runs no git and never works inside the artifact, whose
     # files come from the branch's code. Only `gh` runs, naming the files it uploads, after one
-    # script of this run's own commit, which sees no token.
+    # script that is already merged, which sees no token.
     steps:
       # What `build` computed with the branch's code is published only in the shape the event
-      # gives: an alpha of that branch on a pull request, a beta on dev, a release on main.
+      # gives: an alpha of that branch on a pull request, a beta on dev, a release on main. The
+      # checker is not the branch's: a pull request is checked out as its merge commit, which
+      # holds the branch's version of the script, so it is taken from the commit the pull request
+      # is based on; a push or a run started by hand is on a commit already merged.
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
           sparse-checkout: .github/scripts/release-tag.sh
           sparse-checkout-cone-mode: false
           path: check

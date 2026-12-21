@@ -19,15 +19,19 @@ env:
   MAX_DELETIONS: 30
   # Seconds between two deletions.
   PAUSE: 2
+  # Seconds between the two answers asked of a branch that answered 404, before its alphas go.
+  RECHECK_PAUSE: 10
 
 jobs:
   forget:
     if: github.event_name == 'delete' && github.event.ref_type == 'branch'
     runs-on: ubuntu-24.04
-    # The group of the branch's `publish` (ci.yml): one still running finishes first, and finds
-    # the branch gone or publishes what this then deletes.
+    # The group of `sweep` too: two at once would delete the same release twice. A run waits for
+    # the one running, and only one waits: a deletion that is replaced in the queue is left to the
+    # next sweep. `publish` (ci.yml) is not in it: it reads its branch's tip right before it
+    # writes, and an alpha it publishes just after this run is the sweep's to delete.
     concurrency:
-      group: publish-${{ github.event.ref }}
+      group: alpha-cleanup
     steps:
       - name: Delete the alphas of the branch
         env:
@@ -57,9 +61,9 @@ jobs:
   sweep:
     if: github.event_name != 'delete'
     runs-on: ubuntu-24.04
-    # Two at once would delete the same release twice.
+    # The group of `forget` too (see there).
     concurrency:
-      group: alpha-sweep
+      group: alpha-cleanup
       cancel-in-progress: false
     steps:
       - name: Delete the alphas of branches that no longer exist
@@ -68,8 +72,20 @@ jobs:
         run: |
           set -o pipefail
           # Each alpha's slug names its branch back: `feat-46-packages` is `feat/46-packages`.
-          # A branch that answers 404 is gone; any other failure of the API fails the job and
-          # deletes nothing more. A branch is asked once.
+          # A branch that answers 404 is gone, once a second answer, after a pause, says it too:
+          # one 404 deletes nothing, GitHub gives some for a branch that exists. Any other
+          # failure of the API fails the job and deletes nothing more. A branch is asked once
+          # (twice when it answers 404).
+          branch_answer() {
+            if gh api "repos/$GITHUB_REPOSITORY/branches/$1" --silent 2> "$RUNNER_TEMP/branch.err"; then
+              echo exists
+            elif grep -q 'HTTP 404' "$RUNNER_TEMP/branch.err"; then
+              echo gone
+            else
+              cat "$RUNNER_TEMP/branch.err" >&2
+              return 1
+            fi
+          }
           declare -A gone=()
           sent=0
           gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --json tagName --jq '.[].tagName' |
@@ -79,13 +95,16 @@ jobs:
             slug=${slug%.*}
             branch=${slug/-//}
             if [ -z "${gone[$branch]+set}" ]; then
-              if gh api "repos/$GITHUB_REPOSITORY/branches/$branch" --silent 2> "$RUNNER_TEMP/branch.err"; then
-                gone[$branch]=false
-              elif grep -q 'HTTP 404' "$RUNNER_TEMP/branch.err"; then
-                gone[$branch]=true
-              else
-                cat "$RUNNER_TEMP/branch.err" >&2
-                exit 1
+              gone[$branch]=false
+              answer=$(branch_answer "$branch") || exit 1
+              if [ "$answer" = gone ]; then
+                sleep "$RECHECK_PAUSE"
+                answer=$(branch_answer "$branch") || exit 1
+                if [ "$answer" = gone ]; then
+                  gone[$branch]=true
+                else
+                  echo "::notice::$branch answered 404 once, then exists: its alphas stay."
+                fi
               fi
             fi
             [ "${gone[$branch]}" = true ] || continue
