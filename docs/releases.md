@@ -46,8 +46,9 @@ for HEAD and its branch by default):
   exits 1 instead, naming the tag, and the build fails. The way out is the same as for a wrong
   value: a later commit's `Release-As` above the published one (`0.4.1`), which the next squash
   carries (`a_release_as_below_an_existing_prerelease_is_refused`). Only the tags that still
-  exist are seen: the betas `beta-cleanup.yml` pruned are not, and GitHub refuses their names too
-  (see "GitHub settings", release immutability), which fails the `publish` rather than skipping it.
+  exist are seen: the betas `beta-cleanup.yml` pruned are not, but once release immutability is
+  on GitHub refuses their names too (see "GitHub settings"), which fails the `publish` rather than
+  skipping it.
 - **The beta and alpha numbers** count those commits: each squash into `dev` makes the next beta,
   and the first beta after a release is `-beta.1`. The stable version is the beta's without its
   pre-release (`0.3.0-beta.12` releases `0.3.0`).
@@ -229,6 +230,25 @@ bypass: the repository's admin only):
 
 None of them is needed for the betas and alphas to publish; 3 and 4 keep a release from being
 moved or deleted, and `release.yml` refuses to move `main` until 2 is done.
+
+**Release immutability and the cleanups.** Answered from GitHub's documentation on immutable
+releases, not tried: no setting was changed to try it. With 5 on, `alpha-cleanup.yml` and
+`beta-cleanup.yml` can still delete what they delete:
+
+- An immutable release **can be deleted**. Its tag cannot be deleted or moved *while the release
+  exists*, and can be once it is gone. `gh release delete --cleanup-tag` deletes the release and
+  then its tag, which fits; that order is gh's, not in GitHub's documentation, and is the one
+  thing to watch on the first deletion (last item). The tag ruleset (4) leaves the alpha and beta tags out, so it does
+  not stand in the way either.
+- What changes is that **the name of a tag that belonged to an immutable release can never be
+  used again**, even by a new repository. A deleted alpha or beta keeps its number for good:
+  versions count commits, so a build never needs it again, except in two cases that fail the
+  `publish` loudly (`gh release create` is refused) instead of publishing: a branch deleted and
+  created again under the same name, whose alpha reaches a number it had, and a beta named
+  again after a `Release-As` went below it ("The version").
+- To check once immutability is on: delete the alphas of a branch you do not need and read the
+  `forget` run's log; a refused tag shows there, and the next sweep tries again (it fails the run
+  rather than leaving the alphas silently).
 
 ## What only a real push proves
 
