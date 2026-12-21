@@ -213,8 +213,11 @@ impl Shell {
 
     /// The tallest the list of results may be in this window.
     pub fn search_list_height(&self, window: &Window) -> f32 {
-        let room = f32::from(window.viewport_size().height) - search::PANEL_TOP - search::CHROME;
-        room.clamp(search::ROW_HEIGHT, search::LIST_MAX)
+        // The Discover line is there for every query once a request server is set up.
+        search::list_height(
+            f32::from(window.viewport_size().height),
+            self.seerr.client.is_some(),
+        )
     }
 
     pub fn open_hit(&mut self, hit: Hit, window: &mut Window, cx: &mut Context<Self>) {
