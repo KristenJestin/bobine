@@ -80,7 +80,7 @@ fn exit_with(outcome: launcher::Outcome) -> ! {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--version") {
-        println!("bobine {}", bobine::VERSION);
+        println!("bobine {}", bobine::FULL_VERSION);
         return;
     }
     let socket = instance::socket_path(std::env::var_os("XDG_RUNTIME_DIR"));

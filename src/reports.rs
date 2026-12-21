@@ -26,10 +26,6 @@ enum Kind {
 /// Where the reports of a playback go.
 pub enum To {
     Server(Arc<dyn MediaServer>),
-    #[allow(
-        dead_code,
-        reason = "played from the shell once offline mode (#137) wires downloads in"
-    )]
     /// The server cannot be reached: the journal keeps the play until it is told.
     Journal(Journal),
 }
@@ -51,10 +47,6 @@ impl Reporting {
         Self::start_after(server, base, None)
     }
 
-    #[allow(
-        dead_code,
-        reason = "played from the shell once offline mode (#137) wires downloads in"
-    )]
     /// Reports a playback to `to`: the server, or the journal.
     pub fn to(to: To, base: PlaybackReport) -> Self {
         Self::start_to(to, base, None)

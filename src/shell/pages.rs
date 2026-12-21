@@ -21,11 +21,12 @@ use gpui_kit::{
 
 use super::{Film as Playing, HomePage, Shell};
 use crate::chrome::Account;
+use crate::downloads::Local;
 use crate::fallback::Fallback;
 use crate::favourite::{self, ListPage, Toggle};
 use crate::film_page::{self, Choices, From, Plan};
 use crate::grid::{Grid, Listed, RETRY_AFTER};
-use crate::home_page::ListKind;
+use crate::home_page::{self, ListKind, Played, StartError, StartedDownload};
 use crate::images::{self, Key};
 use crate::input::TextInput;
 use crate::library_tools::{Sort, Tools};
@@ -34,7 +35,7 @@ use crate::motion::{self, Fade, Glide, Presence};
 use crate::navigation::{NavEntry, Screen};
 use crate::player::libmpv::Libmpv;
 use crate::poster_actions::{Action, Said};
-use crate::reports::Reporting;
+use crate::reports::{Reporting, To};
 use crate::scroll::{self, Move, Phase, Wheel};
 use crate::series_page::Next;
 use crate::start::{self, Start};
@@ -337,6 +338,13 @@ fn forked(handle: JoinHandle<()>) -> (JoinHandle<()>, JoinHandle<()>) {
     (first, second)
 }
 
+/// A download playing from its file: where what the viewer watches is reported, and the download,
+/// whose thumbnails and skips the player shows.
+pub(super) struct FromFile {
+    pub reports: To,
+    pub local: Arc<Local>,
+}
+
 /// The page a play button was pressed on, at its depth, with what it shows.
 pub enum Origin {
     Film(usize, ItemId),
@@ -347,6 +355,8 @@ pub enum Origin {
     Request(u64),
     /// The header or a card of the Home or of one of its lists.
     Home,
+    /// A download's Play on the Downloads page.
+    Downloads,
 }
 
 /// The wheel or the touchpad over a detail page: the page goes up and down, the row under the
@@ -1515,19 +1525,78 @@ impl Shell {
         page.error = None;
         let quality = self.settings.default_quality.for_player();
         let asked = plan.clone();
-        let task = cx
-            .background_executor()
-            .spawn(async move { crate::fallback::open_first(&*server, &asked, quality) });
+        let downloads = self.downloads.store.clone();
+        let task = cx.background_executor().spawn(async move {
+            // A downloaded film plays from its file, online too.
+            home_page::from_file_or(downloads.as_deref(), &server, &asked.film, from, || {
+                crate::fallback::open_first(&*server, &asked, quality)
+            })
+        });
         cx.spawn_in(window, async move |this, cx| {
-            let opened = task.await;
+            let played = task.await;
             this.update_in(cx, |shell, window, cx| {
-                shell.start_playback(origin, plan, opened, playing, None, false, window, cx);
+                match played {
+                    Played::Stream(opened) => {
+                        shell.start_playback(origin, plan, opened, playing, None, false, window, cx)
+                    }
+                    Played::File(file) => shell.file_started(origin, file, None, false, window, cx),
+                }
                 cx.notify();
             })
             .ok();
         })
         .detach();
         cx.notify();
+    }
+
+    /// The download of a title was opened: its file plays, or why it did not start is said where
+    /// the play was pressed.
+    pub(super) fn file_started(
+        &mut self,
+        origin: Origin,
+        started: Result<Box<StartedDownload>, StartError>,
+        next: Option<Next>,
+        seamless: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match started {
+            Ok(started) => {
+                let StartedDownload {
+                    started,
+                    reports,
+                    local,
+                } = *started;
+                let playing = Playing {
+                    title: started.title,
+                    subtitle: Some(started.subtitle),
+                    list: Some(started.list),
+                    desktop: Some(started.desktop),
+                };
+                let file = FromFile {
+                    reports,
+                    local: Arc::new(local),
+                };
+                self.play_opened(
+                    origin,
+                    started.plan,
+                    started.opened,
+                    playing,
+                    next,
+                    seamless,
+                    Some(file),
+                    window,
+                    cx,
+                );
+            }
+            Err(StartError::Server(error)) => {
+                let said = self.failed(error, cx);
+                self.tried(&origin, Some(said), cx);
+            }
+            Err(StartError::NothingToPlay) => {
+                self.tried(&origin, Some("Nothing to play for this title."), cx);
+            }
+        }
     }
 
     /// The page a play button was pressed on: no longer busy, and why it did not play.
@@ -1577,6 +1646,14 @@ impl Shell {
                 }
                 return;
             }
+            // The Downloads page's Play is not the Home's: it has its own busy.
+            Origin::Downloads => {
+                self.downloads.starting = false;
+                if let Some(said) = error {
+                    self.show_notice(said, cx);
+                }
+                return;
+            }
         };
         *busy = false;
         if error.is_some() {
@@ -1601,6 +1678,30 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.play_opened(
+            origin, plan, opened, playing, next, seamless, None, window, cx,
+        );
+    }
+
+    /// `start_playback`, or the playback of a download from its file (`file`): what it reports
+    /// goes where its download says, its thumbnails and skips are the download's, and nothing
+    /// converts it.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "one playback's parts, put together once"
+    )]
+    fn play_opened(
+        &mut self,
+        origin: Origin,
+        plan: Plan,
+        opened: Result<Opened, ProviderError>,
+        playing: Playing,
+        next: Option<Next>,
+        seamless: bool,
+        file: Option<FromFile>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         #[cfg(test)]
         self.planned.push((plan.film.clone(), plan.start));
         let opened = match opened {
@@ -1612,6 +1713,10 @@ impl Shell {
             }
         };
         self.tried(&origin, None, cx);
+        let (reports, local) = match file {
+            Some(FromFile { reports, local }) => (Some(reports), Some(local)),
+            None => (None, None),
+        };
         let desktop = playing.desktop.clone();
         let item = playing.list.clone();
         // A test plays on a fake player, through the rest of this path: what the end offers, and
@@ -1620,12 +1725,16 @@ impl Shell {
         if let Some(mut player) = self.fake_player.take() {
             use crate::player::Player as _;
             let display = Box::new(crate::video::fake::FakeDisplay::default());
-            // Only a conversion has a fallback here: the other tests play a file as it is.
+            // Only a conversion has a fallback here: the other tests play a file as it is. A
+            // download has one that converts nothing.
             let fallback = self
                 .server
                 .clone()
-                .filter(|_| opened.converted)
-                .map(|server| Fallback::new(server, plan.clone(), &opened));
+                .filter(|_| opened.converted || local.is_some())
+                .map(|server| match local {
+                    Some(_) => Fallback::local(server, plan.clone(), &opened),
+                    None => Fallback::new(server, plan.clone(), &opened),
+                });
             let played = fallback.as_ref().map_or(&plan, |fallback| &fallback.plan);
             let externals = played.externals(&opened);
             let _ = player.load(played.media(&opened, &externals));
@@ -1638,30 +1747,38 @@ impl Shell {
                 playing.title,
                 playing.subtitle,
             );
-            let reporting = self.server.clone().map(|server| {
-                Reporting::start(
-                    server,
-                    PlaybackReport {
-                        session: opened.session.clone(),
-                        film: opened.film.clone(),
-                        source: opened.source.clone(),
-                        position: plan.start,
-                        paused: false,
-                        audio_track: plan.audio_index,
-                        subtitle_track: plan.subtitle_index,
-                        method,
-                    },
-                )
-            });
+            let report = PlaybackReport {
+                session: opened.session.clone(),
+                film: opened.film.clone(),
+                source: opened.source.clone(),
+                position: plan.start,
+                paused: false,
+                audio_track: plan.audio_index,
+                subtitle_track: plan.subtitle_index,
+                method,
+            };
+            let reporting = match reports {
+                Some(to) => Some(Reporting::to(to, report)),
+                None => self
+                    .server
+                    .clone()
+                    .map(|server| Reporting::start(server, report)),
+            };
             self.begin_playback(session, reporting, seamless, window, cx);
             self.grow_from(item.as_ref(), window);
             if let Some(fallback) = fallback {
-                self.arm_playback(fallback, window, cx);
+                if local.is_some() {
+                    self.keep_fallback(fallback);
+                } else {
+                    self.arm_playback(fallback, window, cx);
+                }
             }
             if let Some(playback) = &mut self.playback {
                 playback.playing = Some(opened.film.clone());
+                playback.local = local.clone();
             }
-            self.playback_started(&opened.film, next, cx);
+            self.load_downloaded_trickplay();
+            self.playback_started(&opened.film, next, local.as_deref(), cx);
             self.publish(desktop, cx);
             return;
         }
@@ -1681,20 +1798,24 @@ impl Shell {
                 return;
             }
         };
-        let fallback = Fallback::new(server.clone(), plan.clone(), &opened);
-        let reporting = Reporting::start(
-            server.clone(),
-            PlaybackReport {
-                session: opened.session.clone(),
-                film: opened.film.clone(),
-                source: opened.source.clone(),
-                position: plan.start,
-                paused: false,
-                audio_track: plan.audio_index,
-                subtitle_track: plan.subtitle_index,
-                method: fallback.method(),
-            },
-        );
+        let fallback = match local {
+            Some(_) => Fallback::local(server.clone(), plan.clone(), &opened),
+            None => Fallback::new(server.clone(), plan.clone(), &opened),
+        };
+        let report = PlaybackReport {
+            session: opened.session.clone(),
+            film: opened.film.clone(),
+            source: opened.source.clone(),
+            position: plan.start,
+            paused: false,
+            audio_track: plan.audio_index,
+            subtitle_track: plan.subtitle_index,
+            method: fallback.method(),
+        };
+        let reporting = match reports {
+            Some(to) => Reporting::to(to, report),
+            None => Reporting::start(server.clone(), report),
+        };
         // What plays first: the file as it is, or the conversion the cap asked for.
         let externals = fallback.plan.externals(&opened);
         let media = fallback.plan.media(&opened, &externals);
@@ -1702,12 +1823,21 @@ impl Shell {
         match self.play(mpv, media, playing, Some(reporting), seamless, window, cx) {
             Ok(()) => {
                 self.grow_from(item.as_ref(), window);
-                self.arm_playback(fallback, window, cx);
+                if local.is_some() {
+                    self.keep_fallback(fallback);
+                } else {
+                    self.arm_playback(fallback, window, cx);
+                }
                 if let Some(playback) = &mut self.playback {
                     playback.playing = Some(opened.film.clone());
+                    playback.local = local.clone();
                 }
-                self.load_trickplay(opened.film.clone(), opened.source.clone(), cx);
-                self.playback_started(&opened.film, next, cx);
+                if local.is_some() {
+                    self.load_downloaded_trickplay();
+                } else {
+                    self.load_trickplay(opened.film.clone(), opened.source.clone(), cx);
+                }
+                self.playback_started(&opened.film, next, local.as_deref(), cx);
                 self.publish(desktop, cx);
                 if let Some(item) = list {
                     self.follow_list(item, cx);
@@ -1734,6 +1864,14 @@ impl Shell {
         playback.session.offer_quality();
         let request = playback.session.choose_quality(quality);
         self.player_request(request, window, cx);
+    }
+
+    /// A download plays from its file: nothing is converted, so no quality is offered, and the
+    /// fallback only says when the file cannot play.
+    fn keep_fallback(&mut self, fallback: Fallback) {
+        if let Some(playback) = &mut self.playback {
+            playback.fallback = Some(fallback);
+        }
     }
 
     /// Back from the player: once "stopped" reached the server, the film page shows where the

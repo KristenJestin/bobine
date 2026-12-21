@@ -151,22 +151,18 @@ pub fn start_from(
 const OFFLINE_SESSION: &str = "offline";
 
 /// Whether the server can be reached for the playback of a download.
-#[allow(
-    dead_code,
-    reason = "played from the shell once offline mode (#137) wires downloads in"
-)]
 pub enum Reach {
     Online(Arc<dyn MediaServer>),
     /// Nothing is asked of the server.
+    #[allow(
+        dead_code,
+        reason = "the app starts with no server once offline mode (#137) lands: only Online plays today"
+    )]
     Offline,
 }
 
 /// A download's playback, ready for the player: where its reports go, and the download, whose
 /// segments and thumbnails the player shows.
-#[allow(
-    dead_code,
-    reason = "played from the shell once offline mode (#137) wires downloads in"
-)]
 pub struct StartedDownload {
     pub started: Started,
     pub reports: To,
@@ -174,11 +170,8 @@ pub struct StartedDownload {
 }
 
 /// Opens the playback of the download of `item` from its file. Online, the server opens a playback
-/// session for it as for any other and hears its reports; offline, the journal does.
-#[allow(
-    dead_code,
-    reason = "played from the shell once offline mode (#137) wires downloads in"
-)]
+/// session for it as for any other and hears its reports; offline, the journal does, and so does
+/// it when the server, reached, cannot open the session: the file plays all the same.
 pub fn start_download(
     downloads: &Downloads,
     item: &ItemId,
@@ -191,15 +184,15 @@ pub fn start_download(
         Snapshot::Episode(episode, _) => (&episode.item, &episode.versions),
     };
     // Where the viewer stopped: as the server holds it, else as the last offline play left it,
-    // else as it was when downloaded.
+    // else as it was when downloaded. A journal that cannot be read gives no position: the file
+    // plays all the same.
     let mut film = film.clone();
-    if let Some(play) = downloads
+    let journaled = downloads
         .journal()
         .plays()
-        .unwrap()
-        .iter()
-        .find(|p| &p.item == item)
-    {
+        .ok()
+        .and_then(|plays| plays.into_iter().find(|p| &p.item == item));
+    if let Some(play) = &journaled {
         film.resume = Some(play.position).filter(|position| !position.is_zero());
     }
     if let Reach::Online(server) = &reach {
@@ -209,6 +202,29 @@ pub fn start_download(
             _ => {}
         }
     }
+    let offline = || {
+        (
+            Ok(local.playback(PlaySessionId(OFFLINE_SESSION.into()))),
+            To::Journal(downloads.journal()),
+        )
+    };
+    let (opened, reports) = match reach {
+        Reach::Online(server) => match server.play(item, &local.manifest.source) {
+            Ok(opened) => (Ok(local.playback(opened.session)), To::Server(server)),
+            // The file is on disk: the viewer is not kept from it, and the server is told of
+            // the play once it opens sessions again. Its position may be older than what an
+            // offline play left: the later one is where the viewer resumes.
+            Err(error) => {
+                eprintln!("bobine: the server does not open the download's playback: {error}");
+                let kept = journaled
+                    .map(|play| play.position)
+                    .filter(|position| !position.is_zero());
+                film.resume = film.resume.max(kept);
+                offline()
+            }
+        },
+        Reach::Offline => offline(),
+    };
     let mut choices = Choices::new(versions);
     if let Some(version) = versions.iter().position(|v| v.id == local.manifest.source) {
         choices.set_version(versions, version);
@@ -237,18 +253,6 @@ pub fn start_download(
             (title, subtitle, episode.series.clone(), desktop)
         }
     };
-    let (opened, reports) = match reach {
-        Reach::Online(server) => (
-            server
-                .play(item, &local.manifest.source)
-                .map(|opened| local.playback(opened.session)),
-            To::Server(server),
-        ),
-        Reach::Offline => (
-            Ok(local.playback(PlaySessionId(OFFLINE_SESSION.into()))),
-            To::Journal(downloads.journal()),
-        ),
-    };
     Ok(StartedDownload {
         started: Started {
             plan,
@@ -260,6 +264,56 @@ pub fn start_download(
         },
         reports,
         local,
+    })
+}
+
+/// What a "Play" starts: the file of the title's download when it has one, else what the server
+/// streams.
+pub enum Played<S> {
+    Stream(S),
+    File(Result<Box<StartedDownload>, StartError>),
+}
+
+/// The file of the download of `item` when there is one finished, as the server is told, else
+/// what `stream` starts. Off the window's thread: both block on the server.
+pub fn from_file_or<S>(
+    downloads: Option<&Downloads>,
+    server: &Arc<dyn MediaServer>,
+    item: &ItemId,
+    from: film_page::From,
+    stream: impl FnOnce() -> S,
+) -> Played<S> {
+    match downloads.filter(|downloads| downloads.local(item).is_some()) {
+        Some(downloads) => Played::File(
+            start_download(downloads, item, Reach::Online(server.clone()), from).map(Box::new),
+        ),
+        None => Played::Stream(stream()),
+    }
+}
+
+/// `start_from`, unless what `target` plays is downloaded: then its file plays. A series plays
+/// its next episode, which is the one looked for in the downloads.
+pub fn start_or_download(
+    server: &Arc<dyn MediaServer>,
+    downloads: Option<&Downloads>,
+    target: &PlayTarget,
+    from: film_page::From,
+    quality: Quality,
+) -> Played<Result<Started, StartError>> {
+    let target = match target {
+        PlayTarget::Series(series) => match series_page::next_to_play(&**server, series) {
+            Ok(Some(episode)) => PlayTarget::Episode(Box::new(episode)),
+            Ok(None) => return Played::Stream(Err(StartError::NothingToPlay)),
+            Err(error) => return Played::Stream(Err(error.into())),
+        },
+        other => other.clone(),
+    };
+    let item = match &target {
+        PlayTarget::Film(id) | PlayTarget::Series(id) => id.clone(),
+        PlayTarget::Episode(episode) => episode.item.id.clone(),
+    };
+    from_file_or(downloads, server, &item, from, || {
+        start_from(&**server, &target, from, quality)
     })
 }
 
@@ -1089,6 +1143,75 @@ mod download_tests {
                     && stopped.method == PlayMethod::DirectPlay
         ));
         assert!(f.downloads.journal().plays().unwrap().is_empty());
+    }
+
+    #[test]
+    fn an_online_play_the_server_refuses_falls_back_to_the_journal() {
+        let f = downloaded();
+        f.server.state.lock().unwrap().play_error = Some(ProviderError::Unreachable("test".into()));
+        let started = f.start(f.online());
+        // The file plays all the same, as when nothing can be reached.
+        assert!(started.started.opened.is_ok(), "the file plays");
+        f.play(
+            started,
+            vec![vec![PlayerEvent::Loaded, PlayerEvent::Position(600.)]],
+        );
+        assert_eq!(f.loaded_url(), f.folder.join("media.mkv").to_string_lossy());
+        // What it reports is kept for the server, not sent to it.
+        let plays = f.downloads.journal().plays().unwrap();
+        assert_eq!(plays.len(), 1);
+        assert_eq!(plays[0].item, ItemId(FILM.into()));
+        assert_eq!(plays[0].position, Duration::from_secs(600));
+        assert!(f.server.reports().is_empty());
+    }
+
+    #[test]
+    fn a_play_with_an_unreadable_journal_still_plays() {
+        let f = downloaded();
+        std::fs::write(f.folder.parent().unwrap().join("plays.json"), b"{ not json").unwrap();
+        for reach in [Reach::Offline, f.online()] {
+            let started = f.start(reach);
+            assert!(started.started.opened.is_ok(), "the file plays");
+            // No position of the journal: the one the film had when it was downloaded.
+            assert_eq!(started.started.plan.start, Duration::from_secs(72 * 60));
+        }
+    }
+
+    #[test]
+    fn a_refused_play_resumes_from_the_later_position() {
+        let at = |seconds| Some(Duration::from_secs(seconds));
+        // An offline play the server has not heard of, through the real path: the journal's
+        // entry is not built by hand.
+        let journaled = |f: &Fixture, seconds: f64| {
+            let started = f.start(Reach::Offline);
+            f.play(
+                started,
+                vec![vec![PlayerEvent::Loaded, PlayerEvent::Position(seconds)]],
+            );
+        };
+        let on_server = |f: &Fixture, resume| {
+            let mut state = f.server.state.lock().unwrap();
+            state.play_error = Some(ProviderError::Unreachable("test".into()));
+            for film in state.films.iter_mut().filter(|film| film.id.0 == FILM) {
+                film.resume = resume;
+            }
+        };
+        // The server holds the later position (another screen went on): it wins.
+        let f = downloaded();
+        journaled(&f, 600.);
+        on_server(&f, at(900));
+        assert_eq!(
+            f.start(f.online()).started.plan.start,
+            Duration::from_secs(900)
+        );
+        // The journal holds it (an offline play the server has not heard of): it wins.
+        let f = downloaded();
+        journaled(&f, 600.);
+        on_server(&f, at(300));
+        assert_eq!(
+            f.start(f.online()).started.plan.start,
+            Duration::from_secs(600)
+        );
     }
 
     #[test]

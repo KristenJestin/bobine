@@ -35,10 +35,6 @@ pub const OPEN_WAIT: Duration = Duration::from_secs(60);
 pub const OPEN_CONVERTED_WAIT: Duration = Duration::from_secs(90);
 
 /// What the player says of a downloaded file that does not play.
-#[allow(
-    dead_code,
-    reason = "played from the shell once offline mode (#137) wires downloads in"
-)]
 pub const DOWNLOAD_CANNOT_PLAY: &str = "this download cannot be played";
 
 /// How long the conversion notice stays once the converted picture shows.
@@ -190,10 +186,6 @@ impl Fallback {
         }
     }
 
-    #[allow(
-        dead_code,
-        reason = "played from the shell once offline mode (#137) wires downloads in"
-    )]
     /// A downloaded file `opened` (`Local::playback`) of `plan`, which nothing replaces.
     pub fn local(server: Arc<dyn MediaServer>, plan: Plan, opened: &Playback) -> Self {
         Self {
