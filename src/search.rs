@@ -69,9 +69,21 @@ pub fn hint_top(highlight_top: f32) -> f32 {
 /// Where the palette starts, from the top of the window.
 pub const PANEL_TOP: f32 = 110.;
 /// The field and the footer, which come with any list, and room below the palette.
-pub const CHROME: f32 = 60. + 44. + 32.;
+pub const FIELD_HEIGHT: f32 = 60.;
+pub const FOOTER_HEIGHT: f32 = 44.;
+pub const BELOW_ROOM: f32 = 32.;
+pub const CHROME: f32 = FIELD_HEIGHT + FOOTER_HEIGHT + BELOW_ROOM;
+/// The "Search … on Discover" line between the field and the list: its own height, the margin
+/// over and under it, and the rule under it.
+pub const DISCOVER_HEIGHT: f32 = 6. + 40. + 6. + 1.;
 /// The list of results, at the most, before it scrolls.
 pub const LIST_MAX: f32 = 500.;
+
+/// The tallest the list may be in a window `viewport` tall, whether the Discover line is shown
+/// over it or not.
+pub fn list_height(viewport: f32, _discover: bool) -> f32 {
+    (viewport - PANEL_TOP - CHROME).clamp(ROW_HEIGHT, LIST_MAX)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Group {
@@ -432,7 +444,7 @@ mod tests {
     use super::*;
     use crate::fake::{FakeServer, PASSWORD, USER};
     use crate::motion::Glide;
-    use bobine::provider::{Connector, MediaServer};
+    use bobine::provider::{Connector, Film, ItemId, MediaServer};
     use std::sync::Arc;
 
     fn server() -> Arc<dyn MediaServer> {
@@ -468,6 +480,26 @@ mod tests {
             .iter()
             .map(|h| h.title().to_string())
             .collect()
+    }
+
+    /// Puts films of these titles and years on the fake server, in this order.
+    fn stock(fake: &FakeServer, films: &[(&str, i32)]) {
+        let mut state = fake.state.lock().unwrap();
+        state.films.clear();
+        for (n, (title, year)) in films.iter().enumerate() {
+            state.films.push(Film {
+                id: ItemId(format!("comet-{n}")),
+                title: (*title).into(),
+                year: Some(*year),
+                community_rating: None,
+                runtime: None,
+                watched: false,
+                resume: None,
+                favourite: false,
+                poster: None,
+                backdrop: None,
+            });
+        }
     }
 
     #[test]
@@ -818,6 +850,90 @@ mod tests {
         assert_eq!(scroll_to_show(&lines, 0, wanted, view), 0.);
         // A row already in view leaves the list where it is.
         assert_eq!(scroll_to_show(&lines, 3, wanted, view), wanted);
+    }
+
+    #[test]
+    fn a_query_matching_seven_films_reaches_all_seven() {
+        let t = Instant::now();
+        let (fake, server) = fake();
+        stock(
+            &fake,
+            &[
+                ("Comet", 2010),
+                ("Comet 2", 2012),
+                ("Comet 3", 2014),
+                ("Comet: Return", 2016),
+                ("Comet: Rise", 2018),
+                ("The Great Comet", 2021),
+                ("The Great Comet 2", 2023),
+            ],
+        );
+        let mut palette = Palette::default();
+        search(&mut palette, &*server, "comet", t);
+        assert_eq!(palette.hits().len(), 7);
+        // Reached with the arrows: the last one is the seventh.
+        for _ in 0..6 {
+            assert_eq!(palette.key("down"), Key::Moved);
+        }
+        assert!(matches!(
+            palette.selected_hit(),
+            Some(Hit::Film(f)) if f.title == "The Great Comet 2"
+        ));
+    }
+
+    #[test]
+    fn a_name_starting_with_the_query_comes_first() {
+        let t = Instant::now();
+        let (fake, server) = fake();
+        // The server's order puts the names that only contain the query first.
+        stock(
+            &fake,
+            &[
+                ("The Great Comet 2", 2023),
+                ("Comet: Rise", 2018),
+                ("The Great Comet", 2021),
+                ("Comet", 2010),
+                ("Comet 2", 2012),
+                ("Comet: Return", 2016),
+            ],
+        );
+        let mut palette = Palette::default();
+        search(&mut palette, &*server, "comet", t);
+        assert_eq!(
+            titles(&palette),
+            [
+                "Comet",
+                "Comet 2",
+                "Comet: Return",
+                "Comet: Rise",
+                "The Great Comet",
+                "The Great Comet 2",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_selected_first_row_is_not_under_the_discover_row() {
+        let t = Instant::now();
+        let mut palette = Palette::default();
+        search(&mut palette, &*server(), "e", t);
+        let lines = palette.lines();
+        let viewport = 700.;
+        let view = list_height(viewport, true);
+        // From the top of the window: the field, then the Discover line, then the list.
+        let list_top = PANEL_TOP + FIELD_HEIGHT + DISCOVER_HEIGHT;
+        let scrolled = scroll_to_show(&lines, 0, 0., view);
+        let row = list_top + row_top(&lines, 0).unwrap() - scrolled;
+        assert!(
+            row >= list_top,
+            "the first row starts under the Discover row"
+        );
+        // The list, the footer and the room under it all fit in the window: no row is cut by it.
+        assert!(
+            list_top + view + FOOTER_HEIGHT + BELOW_ROOM <= viewport,
+            "the list ends at {}, the window at {viewport}",
+            list_top + view
+        );
     }
 
     #[test]
