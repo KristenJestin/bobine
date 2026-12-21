@@ -7,6 +7,8 @@
 #
 #   tools/test-release.sh            every scenario
 #   tools/test-release.sh <name>...  those scenarios only
+# The scenarios are called by name, from the list at the end.
+# shellcheck disable=SC2329
 set -uo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -480,13 +482,15 @@ done
 }
 for current in "${scenarios[@]}"; do
   before=$failures
+  # A scenario runs in a subshell, so its `cd` stays there: its failures come back as its status.
+  # shellcheck disable=SC2030,SC2031
   (
     failures=0
     cd "$work" && "$current"
     exit "$failures"
   )
   status=$?
-  # A scenario runs in a subshell: its failures come back through its status.
+  # shellcheck disable=SC2031
   if [ "$status" -ne 0 ]; then failures=$((failures + status)); fi
   if [ "$failures" -eq "$before" ]; then echo "ok: $current"; else echo "FAILED: $current" >&2; fi
 done

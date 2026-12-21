@@ -68,7 +68,7 @@ note_of() { # <number>
 }
 
 # First parents only: what a merge brings through its second parent is another line's.
-breaking= features= fixes= performance= other=
+breaking='' features='' fixes='' performance='' other=''
 while IFS= read -r -d '' message; do
   subject=${message%%$'\n'*}
   [[ $subject =~ $ANGULAR ]] || continue

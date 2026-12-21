@@ -27,7 +27,7 @@ case "$channel" in stable | beta | alpha | base) ;; *)
   ;;
 esac
 shift
-branch= at=HEAD
+branch='' at=HEAD
 while [ $# -gt 0 ]; do
   case "$1" in
     --branch) branch=${2:?version.sh: --branch needs a name} ;;
