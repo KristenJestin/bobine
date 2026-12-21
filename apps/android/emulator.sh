@@ -15,6 +15,10 @@ sdk=$ANDROID_HOME/cmdline-tools/latest/bin
 adb=$ANDROID_HOME/platform-tools/adb
 image="system-images;android-34;google_apis;x86_64"
 media=$android/app/build/emulator-media
+# avdmanager and the emulator look for the AVD in different places unless both are told the one.
+export ANDROID_USER_HOME=$log/android-user
+export ANDROID_AVD_HOME=$ANDROID_USER_HOME/avd
+mkdir -p "$ANDROID_AVD_HOME"
 step() { echo "== $(( SECONDS - started )) s: $*"; }
 
 step "KVM for the runner's user"
@@ -34,6 +38,7 @@ echo no | "$sdk/avdmanager" create avd --force -n bobine -k "$image" -d pixel_6 
 # decodes in software, as the emulator has no hardware decoder for the app.
 "$ANDROID_HOME/emulator/emulator" -avd bobine -no-window -no-audio -no-boot-anim -no-snapshot \
   -gpu swiftshader_indirect -camera-back none -camera-front none >"$out/emulator.log" 2>&1 &
+emulator_pid=$!
 
 # The films, invented: a dark picture with a white frame at its edges and a moving cyan square,
 # never yellow nor magenta, the subtitles' colours, so the tests find a subtitle by its colour.
@@ -99,6 +104,7 @@ for attempt in 1 2 3; do
 done
 
 step "waiting for the emulator to boot"
+kill -0 "$emulator_pid" 2>/dev/null || { echo "the emulator stopped"; tail -30 "$out/emulator.log"; exit 1; }
 timeout 300 "$adb" wait-for-device || { echo "no emulator in 5 minutes"; tail -40 "$out/emulator.log"; exit 1; }
 for _ in $(seq 1 180); do
   [ "$("$adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
