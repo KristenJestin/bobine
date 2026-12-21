@@ -47,7 +47,7 @@ command -v ffmpeg >/dev/null || { sudo apt-get update -qq && sudo apt-get instal
 mkdir -p "$media"
 cat >"$log/plain.srt" <<'EOF'
 1
-00:00:00,000 --> 00:01:00,000
+00:00:00,000 --> 00:00:20,000
 <font color="#FFFF00">Every subtitle stays whole, inside the screen,
 in Fit and Fill, stretched, and zoomed in too.</font>
 EOF
@@ -66,8 +66,8 @@ Style: Sign,Roboto,22,&H00FF00FF,&H000000FF,&H00FFFFFF,&H00000000,-1,0,0,0,100,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-Dialogue: 0,0:00:00.00,0:01:00.00,Dialogue,,0,0,0,,A styled line, bold and italic,\Nwith its outline and its shadow
-Dialogue: 0,0:00:00.00,0:01:00.00,Sign,,0,0,0,,{\pos(40,40)}THE INVENTED CINEMA
+Dialogue: 0,0:00:00.00,0:00:20.00,Dialogue,,0,0,0,,A styled line, bold and italic,\Nwith its outline and its shadow
+Dialogue: 0,0:00:00.00,0:00:20.00,Sign,,0,0,0,,{\pos(40,40)}THE INVENTED CINEMA
 EOF
 film() { # <size> <x264|x265 args…> -- <subtitle inputs and their tags…> <output>
   local size=$1
@@ -116,6 +116,9 @@ for scale in window_animation_scale transition_animation_scale animator_duration
   "$adb" shell settings put global "$scale" 0
 done
 "$adb" shell svc power stayon true
+# The system's "Viewing full screen" hint, shown the first time an app hides the bars, dims the
+# screen under it: told it was seen already.
+"$adb" shell settings put secure immersive_mode_confirmations confirmed
 "$adb" shell wm dismiss-keyguard || true
 
 step "the instrumentation tests"
