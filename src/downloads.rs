@@ -19,7 +19,8 @@
 //! A finished download plays from its folder (`Local`); while the server cannot be reached, its
 //! plays go to `<server id>/<user id>/plays.json` (`Journal`) until the server is told (#136).
 
-// Driven by tests until the Downloads page (#134) and the player (#135) use it.
+// The Downloads page (#134) and the player (#140) use most of it; what neither calls yet (the
+// sync of the plays kept offline, #136) is driven by tests until then.
 #![allow(dead_code)]
 
 use std::collections::BTreeMap;
