@@ -48,6 +48,8 @@ use crate::images;
 
 mod sync;
 
+pub use sync::SYNC_EVERY;
+
 /// What must stay free on the disk beyond a download's size.
 pub const MARGIN: u64 = 2 << 30;
 

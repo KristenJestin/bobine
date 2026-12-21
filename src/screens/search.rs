@@ -26,6 +26,9 @@ const LIST_END: f32 = 8.;
 const SLIDE: f32 = 14.;
 
 /// The palette over the page, while it shows or fades out.
+/// What the palette says while the server cannot be reached.
+const OFFLINE: &str = "Search needs the server.";
+
 pub fn palette(
     shell: &mut Shell,
     window: &mut Window,
@@ -33,6 +36,7 @@ pub fn palette(
 ) -> Option<AnyElement> {
     let now = Instant::now();
     let list_max = shell.search_list_height(window);
+    let offline = shell.is_offline();
     let state = shell.search.as_mut()?;
     state.fade.set(state.open, now);
     if !state.fade.visible(now) {
@@ -40,9 +44,18 @@ pub fn palette(
         return None;
     }
     let level = state.fade.level(now);
-    let lines = state.palette.lines();
+    // Offline, nothing is searched: the server holds what there is to find.
+    let lines = if offline {
+        Vec::new()
+    } else {
+        state.palette.lines()
+    };
     let selected = state.palette.selected();
-    let message = state.palette.message();
+    let message = if offline {
+        Some(OFFLINE.to_string())
+    } else {
+        state.palette.message()
+    };
     let failure = state.palette.failure();
     let input = state.input.clone();
     let scroll = state.scroll.clone();
@@ -168,6 +181,9 @@ pub fn palette(
     } else {
         message.map(|message| {
             div()
+                .when(offline, |line| {
+                    line.debug_selector(|| "palette-offline".into())
+                })
                 .h_full()
                 .flex()
                 .items_center()

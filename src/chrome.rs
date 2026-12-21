@@ -7,8 +7,8 @@ use std::rc::Rc;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     Bounds, Context, Div, FontWeight, IntoElement, MouseButton, MouseDownEvent, Pixels, Point,
-    Rgba, Stateful, Window, anchored, canvas, deferred, div, linear_color_stop, linear_gradient,
-    point, px, rgb, rgba,
+    Rgba, SharedString, Stateful, Window, anchored, canvas, deferred, div, linear_color_stop,
+    linear_gradient, point, px, rgb, rgba,
 };
 
 use crate::brand;
@@ -34,6 +34,8 @@ pub struct AccountView {
     pub open: bool,
     /// The menu offers the Stats page: there is something to show.
     pub stats: bool,
+    /// The menu offers to remove the downloads with the sign out, and says how much they hold.
+    pub remove_downloads: Option<String>,
     /// How much of the menu shows, from 0 to 1: it may be fading out.
     pub shown: Option<f32>,
     pub bounds: ButtonBounds,
@@ -80,6 +82,7 @@ pub fn pill_bar(
     highlight: [f32; NavEntry::ALL.len()],
     account: Option<AccountView>,
     discover: bool,
+    offline: Option<f32>,
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
@@ -93,7 +96,8 @@ pub fn pill_bar(
         });
     let entries = shown.map(|(index, entry)| {
         let level = highlight[index];
-        let live = entry.target().is_some();
+        // Offline, only what the downloads hold can open.
+        let live = entry.target().is_some() && (offline.is_none() || entry.offline());
         let rest = if live { theme::muted() } else { theme::dim() };
         let item = div()
             .id(("nav-entry", index))
@@ -144,9 +148,29 @@ pub fn pill_bar(
                 .bg(rgba(0x141416ec))
                 .child(brand::mark(32., window, cx).mr(px(6.)))
                 .children(entries)
+                .children(offline.map(offline_pill))
                 .child(search_field(window, cx))
                 .children(account.map(|account| account_button(account, window, cx))),
         )
+}
+
+/// "Offline", while the server cannot be reached, `shown` of the way in.
+fn offline_pill(shown: f32) -> impl IntoElement {
+    div()
+        .debug_selector(|| "offline-pill".into())
+        .opacity(shown)
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .px(px(10.))
+        .py(px(5.))
+        .rounded_full()
+        .border_1()
+        .border_color(theme::line())
+        .text_size(px(12.))
+        .text_color(theme::muted())
+        .child(icon(IconName::Plug, 13.))
+        .child("Offline")
 }
 
 /// The user's avatar, filled; a click opens their menu under it.
@@ -202,7 +226,7 @@ fn account_menu(
 ) -> impl IntoElement {
     let (open, stats) = (account.open, account.stats);
     let (user, server) = (account.user.as_str(), account.server.as_str());
-    let lines = 2 + usize::from(stats);
+    let lines = 2 + usize::from(stats) + usize::from(account.remove_downloads.is_some());
     let (at, height) = account_menu_place(button, lines, f32::from(window.viewport_size().height));
     // It comes into place from a little nearer its button.
     let toward_button = if at.y > button.top() { -8. } else { 8. };
@@ -220,6 +244,12 @@ fn account_menu(
         .when(open, |line| {
             line.on_click(cx.listener(|shell, _, window, cx| shell.sign_out(window, cx)))
         });
+    // A sign out keeps the downloads, hidden until the same account signs in again.
+    let remove = account.remove_downloads.clone().map(|label| {
+        menu_line("sign-out-remove", IconName::Trash, label, window, cx).when(open, |line| {
+            line.on_click(cx.listener(|shell, _, window, cx| shell.sign_out_removing(window, cx)))
+        })
+    });
     deferred(
         anchored()
             .position(at + rise)
@@ -282,7 +312,8 @@ fn account_menu(
                     )
                     .child(settings)
                     .children(stats)
-                    .child(sign_out),
+                    .child(sign_out)
+                    .children(remove),
             ),
     )
 }
@@ -291,7 +322,7 @@ fn account_menu(
 fn menu_line(
     id: &'static str,
     glyph: IconName,
-    label: &'static str,
+    label: impl Into<SharedString>,
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
@@ -307,7 +338,7 @@ fn menu_line(
         .text_size(px(13.))
         .cursor_pointer()
         .child(icon(glyph, 14.).text_color(theme::muted()))
-        .child(label)
+        .child(label.into())
 }
 
 /// Opens the search palette, like Ctrl+K.

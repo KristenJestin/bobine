@@ -1,38 +1,463 @@
-//! Bobine with no server (design #131, section 4): the switch when the Home cannot reach the
-//! server, the Home and the pages from the downloads, the Offline pill, the retry, and the way
-//! back online.
+//! Bobine with no server (design #131, section 4). The first Home load that fails as unreachable
+//! switches the window offline: the Home and the pages come from the downloads, the pill bar says
+//! "Offline", and the server is tried again every `RETRY`, with one call and nothing else. Once it
+//! answers, what was played offline is told (`Downloads::sync`), then the online Home comes back.
+//! The session stays meanwhile: it was restored without a request, and none is made with it.
 
+use std::path::PathBuf;
 use std::rc::Rc;
-use std::time::Duration;
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
 
-use bobine::provider::Title;
-use gpui_kit::{Context, Window};
+use bobine::provider::{
+    Episode, Film, FilmDetail, ItemId, MediaServer, MediaSourceId, ProviderError, Season,
+    SeriesDetail, Title, Trailers,
+};
+use gpui_kit::{Context, Task, Window};
 
 use super::Shell;
+use super::pages::Loadable;
+use crate::downloads::{Download, OfflinePlay, SYNC_EVERY, Snapshot, State};
+use crate::film_page::Choices;
+use crate::home_page::Reach;
 
 /// How often the server is tried again while offline.
-#[cfg_attr(not(test), allow(dead_code))]
 pub const RETRY: Duration = Duration::from_secs(30);
 
+/// What a page says of a title that is not downloaded, offline.
+pub const NOT_DOWNLOADED: &str = "This title is not downloaded: it needs the server.";
+
+/// The window offline: the retry, which ends with it.
+pub struct Offline {
+    _retry: Task<()>,
+    /// The server is being tried: a retry does not start another meanwhile.
+    trying: bool,
+}
+
 /// The Home offline: what is downloaded, and where the viewer stopped in it.
-#[cfg_attr(not(test), allow(dead_code))]
 pub struct OfflineHome {
+    /// The films and episodes started, the last played first.
     pub resume: Rc<[Title]>,
     pub films: Rc<[Title]>,
+    /// The series of the episodes downloaded.
     pub series: Rc<[Title]>,
+}
+
+/// A series page from its downloaded episodes.
+pub struct OfflineSeries {
+    pub detail: SeriesDetail,
+    pub seasons: Vec<Season>,
+    /// The episodes of each season, in order.
+    pub episodes: Vec<(ItemId, Vec<Episode>)>,
+    /// The first not watched, else the first.
+    pub next: Option<Episode>,
+}
+
+/// The finished downloads.
+fn finished(listed: &[Download]) -> impl Iterator<Item = &Download> {
+    listed.iter().filter(|d| d.manifest.state == State::Done)
+}
+
+/// A title as the viewer left it: the journal's last play over what was downloaded.
+fn left(film: &mut Film, play: Option<&OfflinePlay>) {
+    if let Some(play) = play {
+        film.watched |= play.played;
+        film.resume = Some(play.position).filter(|position| !position.is_zero());
+    }
+}
+
+fn play_of<'a>(plays: &'a [OfflinePlay], item: &ItemId) -> Option<&'a OfflinePlay> {
+    plays.iter().find(|play| &play.item == item)
+}
+
+/// The Home from the downloads: "Continue watching" from the plays and the resume points kept,
+/// then the films and the series downloaded.
+pub fn offline_home(listed: &[Download], plays: &[OfflinePlay]) -> OfflineHome {
+    let mut started: Vec<(Option<SystemTime>, Title)> = Vec::new();
+    let mut films: Vec<Title> = Vec::new();
+    let mut series: Vec<Title> = Vec::new();
+    for download in finished(listed) {
+        let play = play_of(plays, &download.item);
+        match &download.manifest.title {
+            Snapshot::Film(detail) => {
+                let mut film = detail.film.clone();
+                left(&mut film, play);
+                if film.resume.is_some() {
+                    started.push((play.map(|p| p.at), Title::Film(film.clone())));
+                }
+                films.push(Title::Film(film));
+            }
+            Snapshot::Episode(episode, detail) => {
+                let mut episode = (**episode).clone();
+                left(&mut episode.item, play);
+                if episode.item.resume.is_some() {
+                    started.push((play.map(|p| p.at), Title::Episode(episode)));
+                }
+                if !series.iter().any(|s| s.id() == &detail.series.id) {
+                    series.push(Title::Series(detail.series.clone()));
+                }
+            }
+        }
+    }
+    // The last played first; what the journal does not know after, in the order of the queue.
+    started.sort_by(|a, b| b.0.cmp(&a.0));
+    OfflineHome {
+        resume: started.into_iter().map(|(_, title)| title).collect(),
+        films: films.into(),
+        series: series.into(),
+    }
+}
+
+/// A film's page from its download, and the version downloaded. What needs the server (the cast's
+/// pages, similar titles, the collection, the trailer) is left out.
+pub fn offline_film(
+    listed: &[Download],
+    plays: &[OfflinePlay],
+    id: &ItemId,
+) -> Option<(FilmDetail, MediaSourceId)> {
+    finished(listed).find_map(|download| match &download.manifest.title {
+        Snapshot::Film(detail) if &download.item == id => {
+            let mut detail = (**detail).clone();
+            left(&mut detail.film, play_of(plays, id));
+            detail.cast.clear();
+            detail.similar.clear();
+            detail.tmdb = None;
+            detail.tmdb_collection = None;
+            detail.trailers = Trailers::default();
+            Some((detail, download.manifest.source.clone()))
+        }
+        _ => None,
+    })
+}
+
+/// A series' page from its downloaded episodes, by season.
+pub fn offline_series(
+    listed: &[Download],
+    plays: &[OfflinePlay],
+    id: &ItemId,
+) -> Option<OfflineSeries> {
+    let mut detail: Option<SeriesDetail> = None;
+    let mut episodes: Vec<Episode> = Vec::new();
+    for download in finished(listed) {
+        if let Snapshot::Episode(episode, series) = &download.manifest.title
+            && &episode.series == id
+        {
+            let mut episode = (**episode).clone();
+            left(&mut episode.item, play_of(plays, &download.item));
+            episodes.push(episode);
+            detail.get_or_insert_with(|| (**series).clone());
+        }
+    }
+    let mut detail = detail?;
+    detail.cast.clear();
+    detail.similar.clear();
+    detail.tmdb = None;
+    detail.trailers = Trailers::default();
+    episodes.sort_by_key(|episode| (episode.season_number, episode.number));
+    let mut seasons: Vec<Season> = Vec::new();
+    let mut by_season: Vec<(ItemId, Vec<Episode>)> = Vec::new();
+    for episode in &episodes {
+        if !seasons.iter().any(|season| season.id == episode.season) {
+            seasons.push(Season {
+                id: episode.season.clone(),
+                name: episode
+                    .season_number
+                    .map_or("Specials".into(), |number| format!("Season {number}")),
+                number: episode.season_number,
+                unwatched: 0,
+            });
+            by_season.push((episode.season.clone(), Vec::new()));
+        }
+        if let Some((_, shown)) = by_season.iter_mut().find(|(s, _)| s == &episode.season) {
+            shown.push(episode.clone());
+        }
+    }
+    for season in &mut seasons {
+        let unwatched = episodes
+            .iter()
+            .filter(|e| e.season == season.id && !e.item.watched)
+            .count();
+        season.unwatched = u32::try_from(unwatched).unwrap_or(u32::MAX);
+    }
+    let next = episodes
+        .iter()
+        .find(|episode| !episode.item.watched)
+        .or(episodes.first())
+        .cloned();
+    Some(OfflineSeries {
+        detail,
+        seasons,
+        episodes: by_season,
+        next,
+    })
+}
+
+/// A downloaded image, at the width asked when it was kept at it, else at the width it was kept
+/// at: the pages draw some at another width than the download keeps.
+pub fn downloaded_image(
+    folders: &[PathBuf],
+    image: &bobine::provider::ImageRef,
+    width: u32,
+) -> Option<Vec<u8>> {
+    let exact = crate::downloads::image_name(image, width);
+    if let Some(bytes) = folders
+        .iter()
+        .find_map(|folder| std::fs::read(folder.join(&exact)).ok())
+    {
+        return Some(bytes);
+    }
+    // The same name at any width: `<item>-<kind>-<width>.jpg`.
+    let any = crate::downloads::image_name(image, 0);
+    let dir = any.parent()?;
+    let name = any.file_name()?.to_str()?;
+    let prefix = name.strip_suffix("0.jpg")?;
+    folders.iter().find_map(|folder| {
+        let found = std::fs::read_dir(folder.join(dir))
+            .ok()?
+            .filter_map(Result::ok)
+            .find(|entry| {
+                entry
+                    .file_name()
+                    .to_str()
+                    .is_some_and(|file| file.starts_with(prefix) && file.ends_with(".jpg"))
+            })?;
+        std::fs::read(found.path()).ok()
+    })
 }
 
 impl Shell {
     /// The server could not be reached: the window runs on the downloads.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn is_offline(&self) -> bool {
-        false
+        self.offline.is_some()
+    }
+
+    /// The session's server, unless it cannot be reached: nothing is asked of it then.
+    pub(super) fn reachable(&self) -> Option<Arc<dyn MediaServer>> {
+        self.server.clone().filter(|_| self.offline.is_none())
+    }
+
+    /// Whether a download's play may ask the server; `None` with no session.
+    pub(super) fn reach(&self) -> Option<Reach> {
+        let server = self.server.clone()?;
+        Some(match self.offline {
+            Some(_) => Reach::Offline,
+            None => Reach::Online(server),
+        })
+    }
+
+    /// A load of the Home failed: when the server cannot be reached, the window goes offline.
+    pub(super) fn home_failed(&mut self, error: &ProviderError, cx: &mut Context<Self>) {
+        if matches!(error, ProviderError::Unreachable(_))
+            && self.offline.is_none()
+            && self.server.is_some()
+        {
+            self.go_offline(cx);
+        }
+    }
+
+    fn go_offline(&mut self, cx: &mut Context<Self>) {
+        let retry = cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(RETRY).await;
+                if this.update(cx, |shell, cx| shell.retry(cx)).is_err() {
+                    break;
+                }
+            }
+        });
+        self.offline = Some(Offline {
+            _retry: retry,
+            trying: false,
+        });
+        self.hero_ticker = None;
+        // The Home changes whole: it fades in again.
+        self.page_turns += 1;
+        self.load_offline_home(cx);
+        cx.notify();
+    }
+
+    /// One call, the cheapest the session has; once it answers, the offline plays are told before
+    /// anything else is asked.
+    fn retry(&mut self, cx: &mut Context<Self>) {
+        let Some(server) = self.server.clone() else {
+            return;
+        };
+        let Some(offline) = &mut self.offline else {
+            return;
+        };
+        if offline.trying {
+            return;
+        }
+        offline.trying = true;
+        let store = self.downloads.store.clone();
+        let asked = server.clone();
+        let task = cx.background_executor().spawn(async move {
+            asked.libraries()?;
+            if let Some(store) = store
+                && let Err(error) = store.sync()
+            {
+                eprintln!("bobine: the downloads could not be synced: {error}");
+            }
+            Ok::<_, ProviderError>(())
+        });
+        cx.spawn(async move |this, cx| {
+            let back = task.await;
+            this.update(cx, |shell, cx| shell.retried(&server, back, cx))
+                .ok();
+        })
+        .detach();
+    }
+
+    fn retried(
+        &mut self,
+        session: &Arc<dyn MediaServer>,
+        back: Result<(), ProviderError>,
+        cx: &mut Context<Self>,
+    ) {
+        // Signed out, or another account signed in, meanwhile.
+        if !self
+            .server
+            .as_ref()
+            .is_some_and(|now| Arc::ptr_eq(now, session))
+        {
+            return;
+        }
+        let Some(offline) = &mut self.offline else {
+            return;
+        };
+        offline.trying = false;
+        match back {
+            Ok(()) => self.go_online(cx),
+            Err(error @ ProviderError::SessionExpired) => {
+                self.failed(error, cx);
+            }
+            Err(_) => {}
+        }
+        cx.notify();
+    }
+
+    /// The server answers again, and was told what was played: the online Home comes back.
+    fn go_online(&mut self, cx: &mut Context<Self>) {
+        self.offline = None;
+        if !self.synced {
+            self.synced = true;
+            self.sync_every(cx);
+        }
+        self.home.offline = None;
+        self.page_turns += 1;
+        self.load_home(cx);
+        self.load_stats(cx);
+        self.refresh_downloads(cx);
+        self.run_downloads(cx);
+    }
+
+    /// The downloads are told to the server and checked against it: at a start online, then
+    /// every `SYNC_EVERY` while the server answers.
+    pub(super) fn sync_downloads(&mut self, cx: &mut Context<Self>) {
+        if self.offline.is_some() {
+            return;
+        }
+        let Some(store) = self.downloads.store.clone() else {
+            return;
+        };
+        self.work(
+            cx,
+            move || {
+                if let Err(error) = store.sync() {
+                    eprintln!("bobine: the downloads could not be synced: {error}");
+                }
+            },
+            |shell, (), cx| shell.refresh_downloads(cx),
+        );
+    }
+
+    /// The first sync of the session, once the server answered; then one every `SYNC_EVERY`.
+    pub(super) fn sync_once(&mut self, cx: &mut Context<Self>) {
+        if self.synced {
+            return;
+        }
+        self.synced = true;
+        self.sync_downloads(cx);
+        self.sync_every(cx);
+    }
+
+    /// The syncs after the first, every `SYNC_EVERY` (none while offline).
+    fn sync_every(&mut self, cx: &mut Context<Self>) {
+        self.sync_timer = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(SYNC_EVERY).await;
+                if this
+                    .update(cx, |shell, cx| shell.sync_downloads(cx))
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        }));
+    }
+
+    /// The offline plays kept, read again: what the Home and the pages resume from.
+    fn journal_plays(&self) -> Vec<OfflinePlay> {
+        let store = self.downloads.store.as_ref();
+        store
+            .and_then(|store| store.journal().plays().ok())
+            .unwrap_or_default()
+    }
+
+    /// The Home from the downloads.
+    pub(super) fn load_offline_home(&mut self, cx: &mut Context<Self>) {
+        self.refresh_downloads(cx);
+        let home = offline_home(&self.downloads.listed, &self.journal_plays());
+        self.home.go_offline(home);
+        cx.notify();
+    }
+
+    /// The folders of the downloads: where the pictures are found offline.
+    pub(super) fn downloaded_folders(&self) -> Vec<PathBuf> {
+        let Some(store) = &self.downloads.store else {
+            return Vec::new();
+        };
+        let listed = self.downloads.listed.iter();
+        listed
+            .map(|download| store.folder(&download.item))
+            .collect()
+    }
+
+    /// The film page at `depth` from its download.
+    pub(super) fn load_detail_offline(&mut self, depth: usize) {
+        let plays = self.journal_plays();
+        let Some(page) = self.details.get_mut(depth) else {
+            return;
+        };
+        match offline_film(&self.downloads.listed, &plays, &page.id) {
+            Some((detail, source)) => {
+                let mut choices = Choices::new(&detail.versions);
+                if let Some(at) = detail.versions.iter().position(|v| v.id == source) {
+                    choices.set_version(&detail.versions, at);
+                }
+                page.choices = Some(choices);
+                page.detail = Loadable::Ready(detail);
+            }
+            None if !matches!(page.detail, Loadable::Ready(_)) => {
+                page.detail = Loadable::Failed(NOT_DOWNLOADED);
+            }
+            None => {}
+        }
+    }
+
+    /// Back from an offline play: the Home and the pages open read the journal again.
+    pub(super) fn after_offline_playback(&mut self, cx: &mut Context<Self>) {
+        self.load_offline_home(cx);
+        for depth in 0..self.details.len() {
+            self.load_detail_offline(depth);
+        }
+        for depth in 0..self.series_pages.len() {
+            self.load_series_offline(depth);
+        }
     }
 
     /// Signs out and removes the account's downloads.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn sign_out_removing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.sign_out(window, cx);
+        self.sign_out_and(true, window, cx);
     }
 }
 

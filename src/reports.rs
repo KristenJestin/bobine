@@ -28,7 +28,6 @@ pub enum To {
     Server(Arc<dyn MediaServer>),
     /// The server, and the journal for what it does not take: a server that drops mid-film, or
     /// a session that expires, loses no play.
-    #[allow(dead_code)]
     ServerOrJournal(Arc<dyn MediaServer>, Journal),
     /// The server cannot be reached: the journal keeps the play until it is told.
     Journal(Journal),
@@ -47,6 +46,7 @@ pub struct Reporting {
 }
 
 impl Reporting {
+    #[cfg(test)]
     pub fn start(server: Arc<dyn MediaServer>, base: PlaybackReport) -> Self {
         Self::start_after(server, base, None)
     }
@@ -75,11 +75,15 @@ impl Reporting {
             }
             for (kind, report) in receiver {
                 let sent = match &to {
-                    To::Server(server) | To::ServerOrJournal(server, _) => match kind {
-                        Kind::Started => server.report_started(&report),
-                        Kind::Progress => server.report_progress(&report),
-                        Kind::Stopped | Kind::Ended => server.report_stopped(&report),
-                    },
+                    To::Server(server) => tell(&**server, kind, &report),
+                    // The server's own state stays the latest it took; the journal's play is
+                    // told at the next sync, and loses to what the server heard since.
+                    To::ServerOrJournal(server, journal) => {
+                        tell(&**server, kind, &report).or_else(|error| {
+                            eprintln!("bobine: a playback report goes to the journal: {error}");
+                            write(journal, kind, &report)
+                        })
+                    }
                     To::Journal(journal) => write(journal, kind, &report),
                 };
                 // The film plays on: the next report says where the viewer is anyway.
@@ -176,6 +180,19 @@ const WATCHED_FROM: f64 = 0.9;
 /// its credits.
 fn watched(position: f64, duration: f64) -> bool {
     reached_the_end(position, duration) || duration > 0. && position >= duration * WATCHED_FROM
+}
+
+/// A report sent to the server.
+fn tell(
+    server: &dyn MediaServer,
+    kind: Kind,
+    report: &PlaybackReport,
+) -> Result<(), ProviderError> {
+    match kind {
+        Kind::Started => server.report_started(report),
+        Kind::Progress => server.report_progress(report),
+        Kind::Stopped | Kind::Ended => server.report_stopped(report),
+    }
 }
 
 /// A report as the journal keeps it: the item's last position, or watched when it ended at its

@@ -29,6 +29,7 @@ pub use discover::{OpenSeerr, Seerr};
 pub use downloads::{DownloadsState, offers_downloads};
 pub use home::{HomePage, ListPage};
 pub use lists::{CollectionPage, CollectionsPage, ListCard, ListsPage, MyListPage, PlayerList};
+pub use offline::OfflineHome;
 pub use pages::{Chip, DetailPage, GONE, LibraryPage, Loadable, LoginForm, OpenConnector, Tool};
 pub use palette::{PersonPage, SearchState};
 pub use playlists::{PlaylistMenu, PlaylistPage};
@@ -213,6 +214,13 @@ pub struct Shell {
     pub lists: ListsPage,
     /// What is kept on disk, and what is coming.
     pub downloads: DownloadsState,
+    /// The server cannot be reached: the window runs on the downloads (`None` while it answers).
+    offline: Option<offline::Offline>,
+    /// The "Offline" pill of the bar fades in and out.
+    offline_pill: Fade,
+    /// The downloads were synced once this session; the next syncs are on this timer.
+    synced: bool,
+    sync_timer: Option<Task<()>>,
     /// What the viewer watched, once read: None while there is nothing to show, and no page.
     pub stats: Option<Rc<crate::stats::Stats>>,
     /// The local clock the stats are counted on: a fixed one in the tests and the harness.
@@ -459,6 +467,10 @@ impl Shell {
             ),
             #[cfg(test)]
             downloads: DownloadsState::new(None, Arc::new(crate::downloads::Statvfs)),
+            offline: None,
+            offline_pill: Fade::new(motion::quick()),
+            synced: false,
+            sync_timer: None,
             stats: None,
             #[cfg(not(test))]
             clock: bobine::provider::LocalTime::now,
@@ -895,11 +907,19 @@ impl Shell {
         if self.account_fade.moving(now) {
             window.request_animation_frame();
         }
+        let kept: u64 = self.downloads.listed.iter().map(|d| d.received).sum();
+        let remove_downloads = (!self.downloads.listed.is_empty()).then(|| {
+            format!(
+                "Also remove downloads ({})",
+                crate::screens::downloads::bytes(kept)
+            )
+        });
         Some(AccountView {
             user: server.user_name().to_string(),
             server: server.server().name.clone(),
             open: open.is_some(),
             stats: self.stats.is_some(),
+            remove_downloads,
             shown: drawn.map(|(_, shown)| shown),
             bounds: self.account_button.clone(),
         })
@@ -1187,8 +1207,18 @@ impl Render for Shell {
                 back_link(label, self.page_scrolled(chrome), window, cx).into_any_element(),
             ));
         }
+        // The "Offline" pill comes and goes with the server.
+        self.offline_pill.set(self.offline.is_some(), now);
+        if self.offline_pill.moving(now) {
+            window.request_animation_frame();
+        }
+        let offline = self
+            .offline_pill
+            .visible(now)
+            .then(|| self.offline_pill.level(now));
         if chrome.shows_pill_bar() {
-            let bar = pill_bar(highlight, account, self.seerr.client.is_some(), window, cx);
+            let discover = self.seerr.client.is_some();
+            let bar = pill_bar(highlight, account, discover, offline, window, cx);
             bars.push(fade_out(bar.into_any_element()));
         }
         // Fading out, they go under the player coming in, and answer nothing.

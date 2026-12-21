@@ -16,7 +16,7 @@ use super::Shell;
 use super::pages::Origin;
 use crate::downloads::{Disk, Download, DownloadError, Downloads, Snapshot, State};
 use crate::film_page;
-use crate::home_page::{self, Reach};
+use crate::home_page;
 use crate::motion::Glide;
 use crate::navigation::{NavEntry, Screen};
 
@@ -190,18 +190,24 @@ impl Shell {
     }
 
     /// Signing out: what is queued or coming is paused (the token it asks with goes), and the
-    /// window forgets the account's downloads.
-    pub(super) fn stop_downloads(&mut self, cx: &mut Context<Self>) {
+    /// window forgets the account's downloads. `remove`: they are removed from the disk instead.
+    pub(super) fn stop_downloads(&mut self, remove: bool, cx: &mut Context<Self>) {
         if let Some(store) = self.downloads.store.clone() {
             cx.background_executor()
                 .spawn(async move {
                     // The queued first: the running one ending would start the next of them.
                     let mut active = store.list();
-                    active
-                        .retain(|d| matches!(d.manifest.state, State::Queued | State::Downloading));
+                    if !remove {
+                        active.retain(|d| {
+                            matches!(d.manifest.state, State::Queued | State::Downloading)
+                        });
+                    }
                     active.sort_by_key(|d| d.manifest.state == State::Downloading);
                     for download in active {
-                        let _ = store.pause(&download.item);
+                        let _ = match remove {
+                            true => store.remove(&download.item),
+                            false => store.pause(&download.item),
+                        };
                     }
                 })
                 .detach();
@@ -222,19 +228,12 @@ impl Shell {
             self.forget_click();
             return;
         }
-        let (Some(server), Some(store)) = (self.server.clone(), self.downloads.store.clone())
-        else {
+        let (Some(reach), Some(store)) = (self.reach(), self.downloads.store.clone()) else {
             return;
         };
         self.downloads.starting = true;
         let task = cx.background_executor().spawn(async move {
-            home_page::start_download(
-                &store,
-                &item,
-                Reach::Online(server),
-                film_page::From::Resume,
-            )
-            .map(Box::new)
+            home_page::start_download(&store, &item, reach, film_page::From::Resume).map(Box::new)
         });
         cx.spawn_in(window, async move |this, cx| {
             let started = task.await;
@@ -332,6 +331,11 @@ impl Shell {
         let Some(store) = self.downloads.store.clone() else {
             return;
         };
+        // What a download is, and its bytes, are the server's.
+        if self.is_offline() {
+            self.show_notice("Downloading needs the server.", cx);
+            return;
+        }
         self.downloads.refused = None;
         let task = cx.background_executor().spawn(async move { queue(&store) });
         cx.spawn(async move |this, cx| {
@@ -352,11 +356,12 @@ impl Shell {
 
     /// Runs the queue on the background executor, once at a time; a download queued as a run
     /// ends starts the next one.
-    fn run_downloads(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn run_downloads(&mut self, cx: &mut Context<Self>) {
         let Some(store) = self.downloads.store.clone() else {
             return;
         };
-        if self.downloads.running {
+        // Offline, the queue waits for the server: it goes on once it answers.
+        if self.downloads.running || self.is_offline() {
             return;
         }
         self.downloads.running = true;

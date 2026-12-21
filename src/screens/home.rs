@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 
-use bobine::provider::{Feature, ImageRef, ItemId, Title};
+use bobine::provider::{Feature, ImageRef, ItemId, LibraryKind, Title};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     Animation, AnimationExt, AnyElement, App, Context, Div, FontWeight, IntoElement, ObjectFit,
@@ -27,7 +27,7 @@ use crate::home_page::{self, ListKind};
 use crate::icons::{IconName, icon};
 use crate::images;
 use crate::motion;
-use crate::shell::{Loadable, Shell};
+use crate::shell::{Loadable, OfflineHome, Shell};
 use crate::theme;
 
 /// A card of a row of what was started, 16:9.
@@ -78,6 +78,9 @@ impl RowSpec {
 /// The rows to draw now, in order; the ones with nothing to show are left out. The titles are
 /// shared with the page, not copied: this runs at every frame.
 fn rows(shell: &Shell) -> Vec<RowSpec> {
+    if let Some(offline) = &shell.home.offline {
+        return offline_rows(offline);
+    }
     let mut rows = Vec::new();
     match &shell.home.resume {
         Some(Loadable::Ready(titles)) if !titles.is_empty() => rows.push(RowSpec {
@@ -135,6 +138,36 @@ fn rows(shell: &Shell) -> Vec<RowSpec> {
     rows
 }
 
+/// The rows of the Home offline: where the viewer stopped, then the films and the series
+/// downloaded. The same slots as online, so that a row coming back keeps its place.
+fn offline_rows(offline: &OfflineHome) -> Vec<RowSpec> {
+    let rows = [
+        (0, ListKind::Resume, Body::Wide(Rc::clone(&offline.resume))),
+        (
+            3,
+            ListKind::Kept(LibraryKind::Films),
+            Body::Posters(Rc::clone(&offline.films)),
+        ),
+        (
+            4,
+            ListKind::Kept(LibraryKind::Series),
+            Body::Posters(Rc::clone(&offline.series)),
+        ),
+    ];
+    rows.into_iter()
+        .filter(|(_, _, body)| match body {
+            Body::Wide(titles) | Body::Posters(titles) => !titles.is_empty(),
+            Body::Failed(_) => true,
+        })
+        .map(|(slot, list, body)| RowSpec {
+            slot,
+            list,
+            caption: None,
+            body,
+        })
+        .collect()
+}
+
 /// How tall the header is in a window of this height.
 fn hero_height(window_height: f32) -> f32 {
     (window_height * 0.72).clamp(460., 760.)
@@ -148,7 +181,9 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     let (width, window_height) = (f32::from(viewport.width), f32::from(viewport.height));
     let hero_height = hero_height(window_height);
     let features = shell.home.featured().len();
-    let hero_wanted = features > 0 || matches!(shell.home.features, Some(Loadable::Loading));
+    let offline = shell.home.offline.is_some();
+    let hero_wanted =
+        !offline && (features > 0 || matches!(shell.home.features, Some(Loadable::Loading)));
     // Under the pill bar when there is no header.
     let top = if hero_wanted { hero_height } else { 104. };
 
@@ -174,7 +209,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         y += spec.height() + BETWEEN_ROWS;
     }
 
-    let loading = shell.home.resume.is_none()
+    let loading = (!offline && shell.home.resume.is_none())
         || [
             matches!(shell.home.resume, Some(Loadable::Loading)),
             matches!(shell.home.latest, Some(Loadable::Loading)),
@@ -182,6 +217,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .contains(&true);
     let empty = shown.is_empty() && !hero_wanted;
     let status = match (empty, loading) {
+        (true, _) if offline => Some("Offline, and nothing is downloaded."),
         (true, true) => Some("Loading…"),
         (true, false) => Some("Nothing to show yet."),
         _ => None,
