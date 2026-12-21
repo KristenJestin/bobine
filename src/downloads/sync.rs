@@ -1,29 +1,249 @@
 //! What the server is told, and what it tells the downloads, once it answers (design #131,
 //! section 3).
+//!
+//! `Downloads::sync` is the one entry point: at a start online, when the server answers again
+//! after it could not be reached, and every `SYNC_EVERY` while the app runs. It needs no clock of
+//! its own: the dates it compares are the journal's and the server's.
+//!
+//! **Offline plays**, oldest first: the server's state of the item is read; when it was played
+//! there since the offline play (its last play is as late or later), the server's state stands and
+//! the play is dropped. A last play at the very second of the offline play is that play, told
+//! before a crash cut the sync short: it is not told twice. Otherwise the play is written with its
+//! own date, its position, watched or not, and the server's count of plays raised by the plays that
+//! ended watched. A play leaves the journal only once the server took it.
+//!
+//! **Each finished download** is checked with what planned it: gone from the server, it is kept
+//! and marked `gone`; its file replaced, it is marked `update`; its title, images, segments and
+//! thumbnails are refreshed, and with them its watched state and resume point.
 
 use std::io;
-use std::time::Duration;
+use std::sync::PoisonError;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use bobine::provider::{ItemId, ProviderError};
+use bobine::provider::{ItemId, MediaSource, ProviderError, Title, UserData};
 
-use super::{DownloadError, Downloads, Journal, OfflinePlay};
+use super::{
+    DownloadError, Downloads, Journal, Manifest, Next, OfflinePlay, Snapshot, State, image_name,
+    journal_lock, offline, tile_name, write_file,
+};
 
 /// How often the downloads are checked while the app runs.
 pub const SYNC_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 
+/// A time to the second: what is written to the server, and what is compared with what it holds.
+fn second(time: SystemTime) -> u64 {
+    time.duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+fn storage(error: io::Error) -> ProviderError {
+    ProviderError::Storage(error.kind().to_string())
+}
+
+/// The server cannot be reached: the sync stops there, what is left waits for the next one.
+fn halts(result: Result<(), ProviderError>) -> Result<(), ProviderError> {
+    match result {
+        Err(error @ ProviderError::Unreachable(_)) => Err(error),
+        // Refused or not understood: this one waits for the next sync, the others go on.
+        _ => Ok(()),
+    }
+}
+
+impl Snapshot {
+    /// The title as the user's state on the server has it.
+    fn follow(&mut self, data: &UserData) {
+        let film = match self {
+            Snapshot::Film(film) => &mut film.film,
+            Snapshot::Episode(episode, _) => &mut episode.item,
+        };
+        film.watched = data.played;
+        film.resume = (!data.position.is_zero()).then_some(data.position);
+    }
+
+    fn versions(&self) -> &[MediaSource] {
+        match self {
+            Snapshot::Film(film) => &film.versions,
+            Snapshot::Episode(episode, _) => &episode.versions,
+        }
+    }
+}
+
 impl Journal {
-    pub fn told(&self, _sent: &OfflinePlay) -> io::Result<()> {
-        todo!("#136")
+    /// The server took `sent`: it leaves the journal. Played again meanwhile, the item stays,
+    /// without the plays already counted.
+    pub fn told(&self, sent: &OfflinePlay) -> io::Result<()> {
+        let lock = journal_lock(&self.path);
+        let _held = lock.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut plays = self.plays()?;
+        let Some(at) = plays.iter().position(|kept| kept.item == sent.item) else {
+            return Ok(());
+        };
+        if plays[at] == *sent {
+            plays.remove(at);
+        } else {
+            plays[at].play_count = plays[at].play_count.saturating_sub(sent.play_count);
+        }
+        self.write(&plays)
     }
 }
 
 impl Downloads {
+    /// Tells the server the offline plays, then checks each finished download against it. `Err`
+    /// when the server cannot be reached: what was not told stays for the next call.
     pub fn sync(&self) -> Result<(), ProviderError> {
-        todo!("#136")
+        // A journal that cannot be read is set aside by the next play recorded: nothing to tell.
+        let plays = self.journal().plays().unwrap_or_default();
+        for play in &plays {
+            halts(self.tell(play))?;
+        }
+        let done: Vec<Manifest> = self
+            .table()
+            .items
+            .values()
+            .filter(|manifest| manifest.state == State::Done)
+            .cloned()
+            .collect();
+        for manifest in &done {
+            halts(self.check(manifest))?;
+        }
+        Ok(())
     }
 
-    pub fn start_update(&self, _item: &ItemId) -> Result<(), DownloadError> {
-        todo!("#136")
+    fn tell(&self, play: &OfflinePlay) -> Result<(), ProviderError> {
+        let journal = self.journal();
+        let held = match self.server.user_data(&play.item) {
+            // Gone from the server: nothing to tell it. The check marks its download.
+            Err(ProviderError::NotFound) => return journal.told(play).map_err(storage),
+            held => held?,
+        };
+        let at = second(play.at);
+        if held.last_played.is_some_and(|last| second(last) >= at) {
+            self.follow(&play.item, &held)?;
+            return journal.told(play).map_err(storage);
+        }
+        let data = UserData {
+            position: play.position,
+            // A partial play offline does not unwatch.
+            played: play.played || held.played,
+            play_count: held.play_count + play.play_count,
+            last_played: Some(UNIX_EPOCH + Duration::from_secs(at)),
+        };
+        self.server.set_user_data(&play.item, &data)?;
+        self.follow(&play.item, &data)?;
+        journal.told(play).map_err(storage)
+    }
+
+    /// The download of `item`, if any, takes the user's state on the server.
+    fn follow(&self, item: &ItemId, data: &UserData) -> Result<(), ProviderError> {
+        self.update(&item.0, |kept| kept.title.follow(data))
+            .map_err(storage)
+    }
+
+    /// Checks a finished download against the server: still there, the same file, and what its
+    /// page shows now.
+    fn check(&self, manifest: &Manifest) -> Result<(), ProviderError> {
+        let item = manifest.item();
+        let id = &item.0;
+        let title = match self.title(manifest) {
+            Err(ProviderError::NotFound) => {
+                return self.update(id, |kept| kept.gone = true).map_err(storage);
+            }
+            title => offline(title?),
+        };
+        let kept_version = title
+            .versions()
+            .iter()
+            .any(|version| version.id == manifest.source);
+        // The version downloaded gone, another takes its place.
+        let update = !kept_version
+            || match self.server.download_plan(item, &manifest.source) {
+                Ok(plan) => plan.version != manifest.version,
+                Err(ProviderError::NotFound) => true,
+                Err(error) => return Err(error),
+            };
+        let segments = self.server.media_segments(item)?;
+        let trickplay = self.server.trickplay(item, &manifest.source)?;
+        let folder = self.folder(item);
+        if trickplay != manifest.trickplay {
+            for (layout, tile) in trickplay
+                .iter()
+                .flat_map(|layout| (0..layout.tiles()).map(move |tile| (layout, tile)))
+            {
+                let bytes = self
+                    .server
+                    .trickplay_tile(item, &manifest.source, layout, tile)?;
+                write_file(&folder.join(tile_name(layout, tile)), &bytes).map_err(storage)?;
+            }
+        }
+        // An image is fetched again only when its tag says it changed.
+        let before = manifest.title.images();
+        for (image, width) in title.images() {
+            let name = folder.join(image_name(&image, width));
+            if before.contains(&(image.clone(), width)) && name.is_file() {
+                continue;
+            }
+            let bytes = self.server.image(&image, width)?;
+            write_file(&name, &bytes).map_err(storage)?;
+        }
+        self.update(id, |kept| {
+            kept.title = title;
+            kept.gone = false;
+            kept.update = update;
+            kept.segments = segments;
+            kept.trickplay = trickplay;
+        })
+        .map_err(storage)
+    }
+
+    /// The title of a download as the server shows it now.
+    fn title(&self, manifest: &Manifest) -> Result<Snapshot, ProviderError> {
+        match &manifest.title {
+            Snapshot::Film(_) => Ok(Snapshot::Film(Box::new(self.server.film(manifest.item())?))),
+            Snapshot::Episode(..) => {
+                let Title::Episode(episode) = self.server.title(manifest.item())? else {
+                    return Err(ProviderError::NotFound);
+                };
+                let series = self.server.series_detail(&episode.series)?;
+                Ok(Snapshot::Episode(Box::new(episode), Box::new(series)))
+            }
+        }
+    }
+
+    /// Downloads the server's new file of a download marked `update`, beside the kept one, which
+    /// plays on until the new one is complete and takes its place. Queued like a new download,
+    /// when the disk has room for the whole new file: `run` brings it. The version downloaded,
+    /// or the title's first when it is gone.
+    pub fn start_update(&self, item: &ItemId) -> Result<(), DownloadError> {
+        let Some(manifest) = self.table().items.get(&item.0).cloned() else {
+            return Ok(());
+        };
+        if !manifest.update || manifest.next.is_some() {
+            return Ok(());
+        }
+        let versions = manifest.title.versions();
+        let source = versions
+            .iter()
+            .find(|version| version.id == manifest.source)
+            .or(versions.first())
+            .map(|version| version.id.clone())
+            .ok_or(DownloadError::Server(ProviderError::NotFound))?;
+        let plan = self
+            .server
+            .download_plan(item, &source)
+            .map_err(DownloadError::Server)?;
+        self.room(plan.size.unwrap_or(0))?;
+        self.update(&item.0, |kept| {
+            kept.next = Some(Next {
+                source,
+                size: plan.size,
+                version: plan.version,
+                container: plan.container,
+                validator: None,
+            });
+            kept.state = State::Queued;
+        })
+        .map_err(|e| DownloadError::Disk(e.kind()))
     }
 }
 
