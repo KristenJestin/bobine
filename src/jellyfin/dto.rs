@@ -8,7 +8,7 @@ use crate::provider::{
 };
 use serde::Deserialize;
 use std::collections::HashMap;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Jellyfin counts time in ticks of 100 ns.
 pub fn duration(ticks: i64) -> Duration {
@@ -85,15 +85,38 @@ pub fn date_ticks(date: &str) -> Option<i64> {
 }
 
 /// The time of a date as Jellyfin writes it; none when it cannot be read or is before 1970.
-#[allow(dead_code)] // Red first: used once #136 is done.
-pub fn time_of(_date: &str) -> Option<SystemTime> {
-    todo!("#136")
+pub fn time_of(date: &str) -> Option<SystemTime> {
+    let ticks = u64::try_from(date_ticks(date)?).ok()?;
+    UNIX_EPOCH.checked_add(Duration::from_nanos(ticks.checked_mul(100)?))
 }
 
-/// A time as Jellyfin writes a date, in UTC: `2026-10-17T12:00:00.0000000Z`.
-#[allow(dead_code)] // Red first: used once #136 is done.
-pub fn date_text(_time: SystemTime) -> String {
-    todo!("#136")
+/// A time as Jellyfin writes a date, in UTC: `2026-10-17T12:00:00.0000000Z`. A time before 1970
+/// is 1970's first instant.
+pub fn date_text(time: SystemTime) -> String {
+    let since = time.duration_since(UNIX_EPOCH).unwrap_or_default();
+    let seconds = i64::try_from(since.as_secs()).unwrap_or(i64::MAX);
+    let fraction = since.subsec_nanos() / 100;
+    let (days, of_day) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
+    // The civil date of a count of days (H. Hinnant's algorithm), the year starting in March.
+    let shifted = days + 719_468;
+    let era = shifted.div_euclid(146_097);
+    let of_era = shifted - era * 146_097;
+    let year_of_era = (of_era - of_era / 1_460 + of_era / 36_524 - of_era / 146_096) / 365;
+    let of_year = of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_index = (5 * of_year + 2) / 153;
+    let day = of_year - (153 * month_index + 2) / 5 + 1;
+    let month = if month_index < 10 {
+        month_index + 3
+    } else {
+        month_index - 9
+    };
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{fraction:07}Z",
+        of_day / 3_600,
+        of_day % 3_600 / 60,
+        of_day % 60
+    )
 }
 
 #[derive(Deserialize)]
@@ -199,6 +222,17 @@ pub struct UserData {
     pub is_favorite: bool,
     pub play_count: u32,
     pub last_played_date: Option<String>,
+}
+
+impl UserData {
+    pub fn into_port(self) -> crate::provider::UserData {
+        crate::provider::UserData {
+            position: duration(self.playback_position_ticks),
+            played: self.played,
+            play_count: self.play_count,
+            last_played: self.last_played_date.as_deref().and_then(time_of),
+        }
+    }
 }
 
 #[derive(Deserialize)]

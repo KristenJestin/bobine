@@ -1493,12 +1493,30 @@ impl MediaServer for Jellyfin {
         Ok(fetched)
     }
 
-    fn user_data(&self, _item: &ItemId) -> Result<UserData, ProviderError> {
-        todo!("#136")
+    fn user_data(&self, item: &ItemId) -> Result<UserData, ProviderError> {
+        let data: dto::UserData = self.http.get(
+            "user data",
+            &format!("/UserItems/{}/UserData", encode(&item.0)),
+            &[self.user()],
+        )?;
+        Ok(data.into_port())
     }
 
-    fn set_user_data(&self, _item: &ItemId, _data: &UserData) -> Result<(), ProviderError> {
-        todo!("#136")
+    /// The date is sent as given: the server keeps it as the play's own, not the time it is
+    /// told.
+    fn set_user_data(&self, item: &ItemId, data: &UserData) -> Result<(), ProviderError> {
+        let body = json!({
+            "PlaybackPositionTicks": dto::ticks(data.position),
+            "Played": data.played,
+            "PlayCount": data.play_count,
+            "LastPlayedDate": data.last_played.map(dto::date_text),
+        });
+        self.http.send(
+            "user data",
+            &format!("/UserItems/{}/UserData", encode(&item.0)),
+            &[self.user()],
+            &body,
+        )
     }
 }
 
