@@ -135,10 +135,11 @@ jobs:
           echo "android=$android" >> "$GITHUB_OUTPUT"
 
   # No sound card, no server and no session bus here: the suites run against fakes (see
-  # AGENTS.md, Testing). Skipped on main only when this commit passed it on dev.
+  # AGENTS.md, Testing). Skipped on main only when this commit passed it on dev; a run cancelled
+  # by a newer push of its pull request stops it.
   verify:
     needs: [verified-on-dev]
-    if: ${{ always() && needs.verified-on-dev.outputs.verified != 'true' }}
+    if: ${{ !cancelled() && needs.verified-on-dev.outputs.verified != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
