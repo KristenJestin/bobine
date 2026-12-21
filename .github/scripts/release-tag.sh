@@ -20,18 +20,18 @@ refuse() {
 number='(0|[1-9][0-9]*)'
 core="$number\.$number\.$number"
 case "$EVENT_NAME:$BRANCH" in
-  push:main | workflow_dispatch:main) channel=stable shape="^$core\$" ;;
-  push:dev) channel=beta shape="^$core-beta\.[1-9][0-9]*\$" ;;
+  push:main | workflow_dispatch:main) expected=stable shape="^$core\$" ;;
+  push:dev) expected=beta shape="^$core-beta\.[1-9][0-9]*\$" ;;
   pull_request:*)
     # The only names that publish an alpha (ci.yml, `changes`): the slug, the name with its one
     # `/` made a dash, belongs to that branch alone.
     [[ $BRANCH =~ ^(feat|fix)/[A-Za-z0-9-]+$ ]] || refuse "this branch publishes no alpha"
-    channel=alpha shape="^$core-alpha\.${BRANCH/\//-}\.[1-9][0-9]*\$"
+    expected=alpha shape="^$core-alpha\.${BRANCH/\//-}\.[1-9][0-9]*\$"
     ;;
   *) refuse "this run publishes nothing" ;;
 esac
 # What `build` gave is never printed: a line of it could be read as a command of the runner.
-[ "$CHANNEL" = "$channel" ] || refuse "the channel computed is not $channel, this run's"
+[ "$CHANNEL" = "$expected" ] || refuse "the channel computed is not $expected, this run's"
 # `$` is the end of the whole string: a version of two lines fails.
-[[ $VERSION =~ $shape ]] || refuse "the version computed is not one of the $channel channel for this run"
+[[ $VERSION =~ $shape ]] || refuse "the version computed is not one of the $expected channel for this run"
 [ "$TAG" = "v$VERSION" ] || refuse "the tag computed is not v and the version"
