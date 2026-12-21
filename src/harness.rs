@@ -13,7 +13,7 @@
 //! detail-rows|detail-cast|playing|series|series-page|series-rows|up-next|collections|collection-page|
 //! my-list|my-list-empty|lists|playlist|film-list|series-list|discover|request|seasons|seerr-collection|similar|settings-seerr|settings-seerr-long|stats|stats-played|downloads [--films N]
 //! [--media FILE] [--segments SECONDS] [--direct-fails] [--trailer] [--image-delay-ms N] [--photos-fail-once] [--scenario detail-play|menu|scroll|select|panel|blackout|search|search-slow|search-keys|help|ring|ring-wheel|tools|tools-keys|home-rotate|home-hover|home-jump|home-scroll|home-lists|home-play|home-poster-hover|grid-poster-hover|playlist-menu|cast-hover|genre-hover|episode-hover|skip|settings|settings-screen|long-tracks|segment-marks|stats-scroll]
-//! [--stats plugin|played] [--search-delay-ms N] [--favourite-delay-ms N] [--logout-delay-ms N] [--favourite-fails] [--slower N] --quit-at S`
+//! [--stats plugin|played] [--no-gpu] [--search-delay-ms N] [--favourite-delay-ms N] [--logout-delay-ms N] [--favourite-fails] [--slower N] --quit-at S`
 //!
 //! A scenario sends clicks, keys and scroll events to the window as the compositor would, at set
 //! times, and prints what they did (`MENU`, `SCROLL`, `SELECT`, `PANEL` lines) and the frame times
@@ -99,6 +99,8 @@ struct Args {
     tile_delay: u64,
     /// What the fake server's user watched, and where it is read: nothing without it.
     stats: Option<bobine::provider::HistorySource>,
+    /// The machine has no graphics card (CI): mpv tries no hardware decoding.
+    no_gpu: bool,
 }
 
 fn parse(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, String> {
@@ -214,6 +216,7 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, String>
                     .and_then(|n| n.parse().ok())
                     .ok_or("--image-delay-ms needs a number")?;
             }
+            "--no-gpu" => parsed.no_gpu = true,
             other => return Err(format!("unknown argument {other}")),
         }
     }
@@ -240,6 +243,16 @@ impl Snapshot {
             delayed: number("vo-delayed-frame-count"),
         }
     }
+}
+
+/// The player's options in the harness: no sound, and on a machine with no graphics card no
+/// hardware decoding, whose VA-API probe crashes inside libva on a compositor without one.
+fn mpv_options(no_gpu: bool) -> Vec<(&'static str, &'static str)> {
+    let mut options = vec![("ao", "null")];
+    if no_gpu {
+        options.extend([("hwdec", "no"), ("gpu-hwdec-interop", "no")]);
+    }
+    options
 }
 
 /// What the command line asked of the harness, if anything.
@@ -339,7 +352,7 @@ impl Harness {
             return;
         };
         shell.update(cx, |shell, _| {
-            shell.mpv_options = vec![("ao", "null")];
+            shell.mpv_options = mpv_options(args.no_gpu);
             // Its fake server plays invented films: not on the user's bus, not in their cache.
             shell.without_desktop();
             // Its invented history is dated from a fixed now: the stats are counted on it too.
@@ -2054,6 +2067,16 @@ mod tests {
     #[test]
     fn cpu_percent_is_relative_to_one_core() {
         assert_eq!(cpu_percent(200, 2.0, 100), 100.0);
+    }
+
+    #[test]
+    fn without_a_gpu_the_player_tries_no_hardware_decoding() {
+        let args = ["--screen", "playing", "--no-gpu"].map(String::from);
+        let args = parse(args.into_iter()).unwrap().unwrap();
+        let options = mpv_options(args.no_gpu);
+        assert!(options.contains(&("hwdec", "no")));
+        assert!(options.contains(&("gpu-hwdec-interop", "no")));
+        assert_eq!(mpv_options(false), vec![("ao", "null")]);
     }
 
     #[test]
