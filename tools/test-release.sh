@@ -131,11 +131,11 @@ release_as_raises_the_minor() {
   expect "Release-As sets the next version" 0.5.0-beta.1 "$(version beta)"
   commit "feat(gui): a feature"
   expect "the betas after it keep it" 0.5.0-beta.2 "$(version beta)"
-  commit "fix(gui): one more" "Release-As: 0.4.0"
-  expect "the highest wins" 0.5.0 "$(version stable)"
-  git tag v0.5.0
+  commit "fix(gui): one more" "Release-As: 0.6.0"
+  expect "a later one replaces it" 0.6.0 "$(version stable)"
+  git tag v0.6.0
   commit "fix(gui): after the release"
-  expect "it is forgotten once released" 0.5.1-beta.1 "$(version beta)"
+  expect "it is forgotten once released" 0.6.1-beta.1 "$(version beta)"
 }
 
 release_as_below_the_computed_version_fails() {
@@ -155,6 +155,31 @@ release_as_below_the_computed_version_fails() {
   out=$(version beta 2>&1) || status=$?
   expect "a value that is not X.Y.Z exits 1" 1 "$status"
   expect_in "it says what is wrong" "which is not X.Y.Z" "$out"
+}
+
+# A squash in dev cannot be rewritten: a wrong Release-As (not X.Y.Z, below the computed version,
+# or too high) is corrected by a later commit's, which replaces it (docs/releases.md).
+a_later_release_as_replaces_a_wrong_one() {
+  repo
+  commit "chore(repo): lay the base"
+  git tag v0.2.0
+  git switch --quiet -c dev
+  commit "feat(gui): a feature" "Release-As: 1.0"
+  local status=0
+  version beta >/dev/null 2>&1 || status=$?
+  expect "the wrong one fails the build" 1 "$status"
+  commit "chore(repo): correct the version" "Release-As: 0.4.0"
+  expect "not X.Y.Z, replaced" 0.4.0-beta.2 "$(version beta)"
+  commit "fix(gui): a fix" "Release-As: 0.1.0"
+  status=0
+  version beta >/dev/null 2>&1 || status=$?
+  expect "below the computed one fails the build" 1 "$status"
+  commit "chore(repo): correct the version again" "Release-As: 0.3.0"
+  expect "below, replaced" 0.3.0-beta.4 "$(version beta)"
+  commit "fix(gui): a typo" "Release-As: 3.0.0"
+  expect "too high is taken" 3.0.0-beta.5 "$(version beta)"
+  commit "chore(repo): undo the typo" "Release-As: 0.3.0"
+  expect "too high, replaced" 0.3.0-beta.6 "$(version beta)"
 }
 
 alpha_names_its_branch() {
@@ -451,6 +476,7 @@ scenarios=(
   a_rerun_on_main_after_the_release_publishes_nothing
   release_as_raises_the_minor
   release_as_below_the_computed_version_fails
+  a_later_release_as_replaces_a_wrong_one
   alpha_names_its_branch
   the_next_beta_is_above_the_last_published_one
   an_unknown_channel_is_refused

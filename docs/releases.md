@@ -31,10 +31,14 @@ for HEAD and its branch by default):
   1.0 a breaking change moves the major. Nothing that bumps is the next patch.
 - **`Release-As: X.Y.Z` moves the version by hand**: a footer of that form in the body of a
   squash since the last release sets the next stable version, and the betas and alphas that
-  follow it. It applies when it is above the computed one (equal changes nothing; with several,
-  the highest wins), and it is forgotten once released. A value below the computed version, or
-  not `X.Y.Z`, is refused: `tools/version.sh` exits 1 naming the commit, and so fails the build
-  until the commit is fixed. It is how 1.0 is made.
+  follow it. It applies when it is above the computed one (equal changes nothing), and it is
+  forgotten once released. **Only the newest counts**: a later commit's `Release-As` replaces an
+  earlier one. A value below the computed version, or not `X.Y.Z`, is refused:
+  `tools/version.sh` exits 1 naming the commit, and so fails every build, `main`'s included. A
+  squash in `dev` is never rewritten: the fix is the next pull request, whose squash carries a
+  right `Release-As` (the computed version, to cancel the wrong one) and replaces it; a value too
+  high is corrected the same way (`a_later_release_as_replaces_a_wrong_one`). It is how 1.0 is
+  made.
 - **The beta and alpha numbers** count those commits: each squash into `dev` makes the next beta,
   and the first beta after a release is `-beta.1`. The stable version is the beta's without its
   pre-release (`0.3.0-beta.12` releases `0.3.0`).

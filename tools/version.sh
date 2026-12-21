@@ -14,7 +14,8 @@
 # patch (docs/versions.md); from 1.0 a breaking change moves the major. Nothing that bumps is the
 # next patch. A `Release-As: X.Y.Z` footer in a commit counted sets the next version when it is
 # above the computed one, and is refused (exit 1, naming the commit) when it is below or not
-# X.Y.Z. The stable version is the beta's without its pre-release; N counts the commits.
+# X.Y.Z. Only the newest counts: a squash cannot be rewritten, so a wrong one is corrected by a
+# later commit's. The stable version is the beta's without its pre-release; N counts the commits.
 #
 # Taken from Flottille's tools/version.sh, without its stable and next lines, which Bobine does
 # not have, and with Bobine's rule for a feature before 1.0 (the minor, not the patch).
@@ -73,7 +74,7 @@ FIX='^(fix|perf)(\([a-z0-9-]+\))?: '
 # merge is one commit of this one.
 # 3 a breaking change, 2 a feature, 1 a fix, 0 nothing that bumps.
 bump=0
-declare -a requested=() requested_by=()
+requested='' requested_by=''
 while IFS= read -r -d '' record; do
   commit=${record%%$'\n'*}
   message=${record#*$'\n'}
@@ -87,10 +88,12 @@ while IFS= read -r -d '' record; do
     level=1
   fi
   if [ "$level" -gt "$bump" ]; then bump=$level; fi
+  # The log is newest first: the first commit with a Release-As line holds the one that counts
+  # (its last line, if it has several), and older ones are replaced.
   while IFS= read -r line; do
-    if [[ $line =~ $RELEASE_AS ]]; then
-      requested+=("${BASH_REMATCH[1]}")
-      requested_by+=("$commit")
+    if [[ $line =~ $RELEASE_AS ]] && [[ -z $requested_by || $requested_by == "$commit" ]]; then
+      requested=${BASH_REMATCH[1]}
+      requested_by=$commit
     fi
   done <<<"$message"
 done < <(git log -z --first-parent --no-merges --format=%H%n%B "$range")
@@ -104,21 +107,18 @@ case "$bump" in
 esac
 next="$major.$minor.$patch"
 
-# The highest of the requested versions wins, each of them above (or as high as) the computed one.
-for i in "${!requested[@]}"; do
-  wanted=${requested[$i]}
-  if ! [[ $wanted =~ $SEMVER ]]; then
-    echo "version.sh: commit ${requested_by[$i]} says Release-As: '$wanted', which is not X.Y.Z" >&2
+# The requested version wins when it is above (or as high as) the computed one.
+if [ -n "$requested_by" ]; then
+  if ! [[ $requested =~ $SEMVER ]]; then
+    echo "version.sh: commit $requested_by says Release-As: '$requested', which is not X.Y.Z" >&2
     exit 1
   fi
-  if [ "$(printf '%s\n%s\n' "$wanted" "$next" | sort -V | head -n 1)" != "$next" ]; then
-    echo "version.sh: commit ${requested_by[$i]} says Release-As: $wanted, below the computed $next" >&2
+  if [ "$(printf '%s\n%s\n' "$requested" "$next" | sort -V | head -n 1)" != "$next" ]; then
+    echo "version.sh: commit $requested_by says Release-As: $requested, below the computed $next" >&2
     exit 1
   fi
-done
-for wanted in "${requested[@]}"; do
-  if [ "$(printf '%s\n%s\n' "$wanted" "$next" | sort -V | tail -n 1)" = "$wanted" ]; then next=$wanted; fi
-done
+  next=$requested
+fi
 
 case "$channel" in
   stable) echo "$next" ;;
