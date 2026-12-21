@@ -117,7 +117,7 @@ run() {
     XDG_CONFIG_HOME="$(mktemp -d -p "$work")" \
     XDG_DATA_HOME="$(mktemp -d -p "$work")" \
     XDG_CACHE_HOME="$(mktemp -d -p "$work")" \
-    timeout $((${quit%.*} + 60)) "$binary" "$@" --media "$media" --quit-at "$quit" > "$log" 2>&1 &
+    timeout $((${quit%.*} + 60)) "$binary" "$@" --no-gpu --media "$media" --quit-at "$quit" > "$log" 2>&1 &
   local pid=$!
   local shown=
   for _ in $(seq 300); do
