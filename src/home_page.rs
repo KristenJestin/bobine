@@ -1161,6 +1161,58 @@ mod download_tests {
     }
 
     #[test]
+    fn a_play_with_an_unreadable_journal_still_plays() {
+        let f = downloaded();
+        std::fs::write(f.folder.parent().unwrap().join("plays.json"), b"{ not json").unwrap();
+        for reach in [Reach::Offline, f.online()] {
+            let started = f.start(reach);
+            assert!(started.started.opened.is_ok(), "the file plays");
+            // No position of the journal: the one the film had when it was downloaded.
+            assert_eq!(started.started.plan.start, Duration::from_secs(72 * 60));
+        }
+    }
+
+    #[test]
+    fn a_refused_play_resumes_from_the_later_position() {
+        let at = |seconds| Some(Duration::from_secs(seconds));
+        let journaled = |f: &Fixture, seconds| {
+            f.downloads
+                .journal()
+                .record(crate::downloads::OfflinePlay {
+                    item: ItemId(FILM.into()),
+                    position: Duration::from_secs(seconds),
+                    played: false,
+                    play_count: 0,
+                    at: std::time::SystemTime::now(),
+                })
+                .unwrap();
+        };
+        let on_server = |f: &Fixture, resume| {
+            let mut state = f.server.state.lock().unwrap();
+            state.play_error = Some(ProviderError::Unreachable("test".into()));
+            for film in state.films.iter_mut().filter(|film| film.id.0 == FILM) {
+                film.resume = resume;
+            }
+        };
+        // The server holds the later position (another screen went on): it wins.
+        let f = downloaded();
+        journaled(&f, 600);
+        on_server(&f, at(900));
+        assert_eq!(
+            f.start(f.online()).started.plan.start,
+            Duration::from_secs(900)
+        );
+        // The journal holds it (an offline play the server has not heard of): it wins.
+        let f = downloaded();
+        journaled(&f, 600);
+        on_server(&f, at(300));
+        assert_eq!(
+            f.start(f.online()).started.plan.start,
+            Duration::from_secs(600)
+        );
+    }
+
+    #[test]
     fn an_offline_play_writes_the_journal_and_asks_nothing_of_the_server() {
         let f = downloaded();
         let before = std::time::SystemTime::now();

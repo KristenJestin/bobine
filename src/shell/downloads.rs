@@ -1316,4 +1316,85 @@ mod tests {
         press_play(&window, cx);
         assert_eq!(opened(&calls), [file_of(&downloads, FILM)]);
     }
+
+    /// The film played from its file up to ten minutes, then left.
+    fn play_ten_minutes_and_leave(window: &WindowHandle<Shell>, cx: &mut TestAppContext) {
+        player_in(
+            window,
+            vec![PlayerEvent::Loaded, PlayerEvent::Position(600.)],
+            cx,
+        );
+        press_play(window, cx);
+        window
+            .update(cx, |shell, window, cx| {
+                shell.tick(window, cx);
+                shell.leave_player(false, window, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+    }
+
+    /// Reports end on a thread of their own: waits for `done`, up to two seconds.
+    fn eventually(done: impl Fn() -> bool) {
+        for _ in 0..200 {
+            if done() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[gpui_kit::test]
+    fn a_download_played_while_the_server_refuses_reports_to_the_journal(cx: &mut TestAppContext) {
+        let (server, window, downloads, _dir) = downloaded_film(cx);
+        server.state.lock().unwrap().play_error = Some(ProviderError::Unreachable("test".into()));
+        play_ten_minutes_and_leave(&window, cx);
+        eventually(|| !downloads.journal().plays().unwrap().is_empty());
+        let plays = downloads.journal().plays().unwrap();
+        assert_eq!(plays.len(), 1, "{plays:?}");
+        assert_eq!(plays[0].item, item(FILM));
+        assert_eq!(plays[0].position, Duration::from_secs(600));
+        assert!(server.reports().is_empty(), "nothing goes to the server");
+    }
+
+    #[gpui_kit::test]
+    fn a_download_played_online_reports_to_the_server(cx: &mut TestAppContext) {
+        let (server, window, downloads, _dir) = downloaded_film(cx);
+        play_ten_minutes_and_leave(&window, cx);
+        eventually(|| {
+            server
+                .reports()
+                .iter()
+                .any(|report| matches!(report, crate::fake::Report::Stopped(_)))
+        });
+        let reports = server.reports();
+        assert!(
+            matches!(
+                reports.last(),
+                Some(crate::fake::Report::Stopped(stopped))
+                    if stopped.position == Duration::from_secs(600)
+            ),
+            "{reports:?}"
+        );
+        assert!(downloads.journal().plays().unwrap().is_empty());
+    }
+
+    #[gpui_kit::test]
+    fn a_play_from_the_downloads_page_is_not_the_homes(cx: &mut TestAppContext) {
+        let (_server, window, _downloads, _dir) = downloaded_film(cx);
+        // A title that is not downloaded: nothing to play from the page.
+        window
+            .update(cx, |shell, window, cx| {
+                shell.play_download(item("film-1"), window, cx);
+                assert!(!shell.home.busy, "the Home's play is not the one in flight");
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, _, _| {
+                assert!(!shell.home.busy);
+                assert_eq!(shell.notice, Some("Nothing to play for this title."));
+            })
+            .unwrap();
+    }
 }
