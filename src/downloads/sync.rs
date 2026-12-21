@@ -2,9 +2,14 @@
 //! section 3).
 //!
 //! `Downloads::sync` is the one entry point: at a start online, when the server answers again
-//! after it could not be reached, and every `SYNC_EVERY` while the app runs. It needs no clock of
-//! its own: the dates it compares are the journal's and the server's. One runs at a time: a second
-//! waits for the first, and so does an update started meanwhile (`start_update`).
+//! after it could not be reached, and every `SYNC_EVERY` while the app runs. One runs at a time:
+//! a second waits for the first, and so does an update started meanwhile (`start_update`).
+//!
+//! **Clocks**: the journal's dates are the machine's, the server's are its own. Each answer's
+//! `Date` says how far apart they are (`ClockOffset`); the offset seen at a sync is kept beside the
+//! journal (`clock.json`), and the next sync reads the offline plays' dates on the server's clock
+//! with it. Before any was kept, this sync's own is used; none known (no date, or one more than a
+//! day off), the dates stay as they are.
 //!
 //! **Offline plays**, oldest first: the server's state of the item is read; when it was played
 //! there since the offline play (its last play is as late or later), the server's state stands and
@@ -26,7 +31,7 @@ use std::io;
 use std::sync::PoisonError;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use bobine::provider::{Film, ItemId, MediaSource, ProviderError, Title, UserData};
+use bobine::provider::{ClockOffset, Film, ItemId, MediaSource, ProviderError, Title, UserData};
 
 use super::{
     DownloadError, Downloads, Journal, Manifest, Next, OfflinePlay, Sending, Snapshot, State,
@@ -41,6 +46,11 @@ fn second(time: SystemTime) -> u64 {
     time.duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs()
+}
+
+/// A time of the machine's clock as the server's reads it, when its offset is known.
+fn server_time(clock: Option<ClockOffset>, time: SystemTime) -> SystemTime {
+    clock.map_or(time, |clock| clock.server_time(time))
 }
 
 fn storage(error: io::Error) -> ProviderError {
@@ -118,12 +128,17 @@ impl Journal {
         })
     }
 
-    /// The play of `item`, kept as being sent before it is written to the server.
-    fn sending(&self, item: &ItemId) -> io::Result<Option<OfflinePlay>> {
+    /// The play of `item`, kept as being sent, dated by the server's clock, before it is written
+    /// to the server.
+    fn sending(
+        &self,
+        item: &ItemId,
+        clock: Option<ClockOffset>,
+    ) -> io::Result<Option<OfflinePlay>> {
         self.change(item, |plays, at| {
             let play = &mut plays[at];
             play.sending = Some(Sending {
-                at: second(play.at),
+                at: second(server_time(clock, play.at)),
                 play_count: play.play_count,
             });
         })
@@ -154,10 +169,24 @@ impl Downloads {
     /// called while another runs waits for it.
     pub fn sync(&self) -> Result<(), ProviderError> {
         let _one = self.syncing.lock().unwrap_or_else(PoisonError::into_inner);
+        let journal = self.journal();
+        // The offset of the last sync is the one closest to the plays made since.
+        let kept = journal.clock();
+        let synced = self.tell_and_check(kept);
+        if let Some(clock) = self.server.clock_offset()
+            && Some(clock) != kept
+        {
+            // Not kept, the plays to come are dated by the next sync's clock.
+            let _ = journal.keep_clock(clock);
+        }
+        synced
+    }
+
+    fn tell_and_check(&self, clock: Option<ClockOffset>) -> Result<(), ProviderError> {
         // A journal that cannot be read is set aside by the next play recorded: nothing to tell.
         let plays = self.journal().plays().unwrap_or_default();
         for play in &plays {
-            halts(self.tell(&play.item))?;
+            halts(self.tell(&play.item, clock))?;
         }
         let done: Vec<Manifest> = self
             .table()
@@ -172,7 +201,10 @@ impl Downloads {
         Ok(())
     }
 
-    fn tell(&self, item: &ItemId) -> Result<(), ProviderError> {
+    /// Tells the server the offline play of `item`, its date read on the server's clock when its
+    /// offset is known (`clock`): a machine's clock running fast would overwrite progress made
+    /// elsewhere since, one running slow would drop the play.
+    fn tell(&self, item: &ItemId, clock: Option<ClockOffset>) -> Result<(), ProviderError> {
         let journal = self.journal();
         let held = match self.server.user_data(item) {
             Err(ProviderError::NotFound) => return self.gone(item),
@@ -184,11 +216,16 @@ impl Downloads {
         let Some(play) = settled.map_err(storage)? else {
             return Ok(());
         };
-        if last.is_some_and(|last| last >= second(play.at)) {
+        // The server's offset, as known before the plays, or else as this sync found it.
+        let clock = clock.or_else(|| self.server.clock_offset());
+        if last.is_some_and(|last| last >= second(server_time(clock, play.at))) {
             self.follow(item, &held)?;
             return journal.told(&play).map_err(storage);
         }
-        let Some(play) = journal.sending(item).map_err(storage)? else {
+        let Some(play) = journal.sending(item, clock).map_err(storage)? else {
+            return Ok(());
+        };
+        let Some(sent) = play.sending else {
             return Ok(());
         };
         let data = UserData {
@@ -196,7 +233,7 @@ impl Downloads {
             // A partial play offline does not unwatch.
             played: play.played || held.played,
             play_count: held.play_count + play.play_count,
-            last_played: Some(UNIX_EPOCH + Duration::from_secs(second(play.at))),
+            last_played: Some(UNIX_EPOCH + Duration::from_secs(sent.at)),
         };
         self.server.set_user_data(item, &data)?;
         self.follow(item, &data)?;

@@ -38,9 +38,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, SystemTime};
 
 use bobine::provider::{
-    DownloadKind, DownloadPlan, Episode, ExternalSubtitle, Fetched, FilmDetail, ImageKind,
-    ImageRef, ItemId, MediaServer, MediaSourceId, PlaySessionId, Playback, ProviderError, Segment,
-    SeriesDetail, Sink, StreamUrl, Trailers, Trickplay,
+    ClockOffset, DownloadKind, DownloadPlan, Episode, ExternalSubtitle, Fetched, FilmDetail,
+    ImageKind, ImageRef, ItemId, MediaServer, MediaSourceId, PlaySessionId, Playback,
+    ProviderError, Segment, SeriesDetail, Sink, StreamUrl, Trailers, Trickplay,
 };
 use serde::{Deserialize, Serialize};
 
@@ -59,6 +59,8 @@ const PART: &str = "media.part";
 /// The server's new file of a download, while it comes beside the one that plays.
 const UPDATE_PART: &str = "update.part";
 const JOURNAL: &str = "plays.json";
+/// The server's clock against the machine's, at the last sync: what dates the offline plays.
+const CLOCK: &str = "clock.json";
 
 /// The free space of a disk.
 pub trait Disk: Send + Sync {
@@ -368,6 +370,22 @@ impl Journal {
         ));
         write_file(&tmp, &text)?;
         replace(&tmp, &self.path)
+    }
+
+    /// How far the server's clock was from the machine's when it last answered a sync: none
+    /// before one did, or when the file cannot be read.
+    pub fn clock(&self) -> Option<ClockOffset> {
+        let text = fs::read(self.path.with_file_name(CLOCK)).ok()?;
+        serde_json::from_slice(&text).ok()
+    }
+
+    /// Keeps the server's clock offset for the plays to come.
+    pub fn keep_clock(&self, offset: ClockOffset) -> io::Result<()> {
+        let text = serde_json::to_vec(&offset).map_err(io::Error::other)?;
+        let path = self.path.with_file_name(CLOCK);
+        let tmp = path.with_extension("json.tmp");
+        write_file(&tmp, &text)?;
+        replace(&tmp, &path)
     }
 
     fn set_aside(&self) -> io::Result<()> {
