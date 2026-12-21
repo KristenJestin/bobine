@@ -4703,3 +4703,45 @@ fn the_user_data_of_an_item_gone_is_not_found() {
         Err(ProviderError::NotFound)
     );
 }
+
+/// A time as an HTTP `Date` header writes it: `Sat, 17 Oct 2026 12:00:00 GMT`.
+fn http_date(time: std::time::SystemTime) -> String {
+    let text = super::dto::date_text(time);
+    let days = time
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        / 86_400;
+    // 1 January 1970 was a Thursday.
+    let weekday = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"][days as usize % 7];
+    let months = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let month = months[text[5..7].parse::<usize>().unwrap() - 1];
+    format!(
+        "{weekday}, {} {month} {} {} GMT",
+        &text[8..10],
+        &text[0..4],
+        &text[11..19]
+    )
+}
+
+#[test]
+fn the_server_clock_is_read_from_its_date_header() {
+    assert_eq!(http_date(at(NOON)), "Sat, 17 Oct 2026 12:00:00 GMT");
+    let s = Setup::new();
+    let now = std::time::SystemTime::now();
+    // Three days off: not a clock to trust, the dates are left as they are.
+    s.fake.state.lock().unwrap().date = Some(http_date(now + Duration::from_secs(3 * 86_400)));
+    let server = s.signed_in();
+    server.user_data(&film()).unwrap();
+    assert_eq!(server.clock_offset(), None);
+
+    // The machine's clock runs two hours slow.
+    s.fake.state.lock().unwrap().date = Some(http_date(
+        std::time::SystemTime::now() + Duration::from_secs(7_200),
+    ));
+    server.user_data(&film()).unwrap();
+    let offset = server.clock_offset().expect("the server's date was read").0;
+    assert!((7_198..=7_202).contains(&offset), "{offset}");
+}

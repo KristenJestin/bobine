@@ -203,7 +203,17 @@ pub trait MediaServer: Send + Sync {
     /// Writes the user's state of an item, dated `data.last_played`, as given: what an offline
     /// play tells the server once it is back. `Ok` only once the server took it.
     fn set_user_data(&self, item: &ItemId, data: &UserData) -> Result<(), ProviderError>;
+
+    /// How far the server's clock is from the machine's, as its last answer told it; none before
+    /// one did, or when no answer gave a date to trust.
+    fn clock_offset(&self) -> Option<ClockOffset> {
+        None
+    }
 }
+
+/// The server's clock minus the machine's, in seconds: positive when the machine's runs slow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClockOffset(pub i64);
 
 /// The trailers of a film or a series, as its page learns them.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
