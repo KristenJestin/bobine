@@ -367,7 +367,7 @@ impl Journal {
             WRITES.fetch_add(1, Ordering::Relaxed)
         ));
         write_file(&tmp, &text)?;
-        fs::rename(tmp, &self.path)
+        replace(&tmp, &self.path)
     }
 
     fn set_aside(&self) -> io::Result<()> {
@@ -463,7 +463,17 @@ fn save(folder: &Path, manifest: &Manifest) -> io::Result<()> {
     let text = serde_json::to_vec_pretty(manifest).map_err(io::Error::other)?;
     let tmp = folder.join("item.json.tmp");
     fs::write(&tmp, text)?;
-    fs::rename(tmp, folder.join(MANIFEST))
+    replace(&tmp, &folder.join(MANIFEST))
+}
+
+/// Renames `from` to `to` so that a power cut leaves one file or the other, whole: the file's
+/// bytes reach the disk before the rename, and its folder's new entry after it. Without the first,
+/// the rename can outlive the bytes and leave an empty file.
+fn replace(from: &Path, to: &Path) -> io::Result<()> {
+    File::open(from)?.sync_all()?;
+    fs::rename(from, to)?;
+    let folder = to.parent().ok_or(io::ErrorKind::InvalidInput)?;
+    File::open(folder)?.sync_all()
 }
 
 fn write_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -966,7 +976,7 @@ impl Downloads {
         );
         // The new file is in place, then the manifest names it, then the old one goes: a crash
         // at any point leaves the manifest naming a file there.
-        fs::rename(part, &new).map_err(written)?;
+        replace(part, &new).map_err(written)?;
         if *kept != done {
             save(folder, &done).map_err(written)?;
             *kept = done;
