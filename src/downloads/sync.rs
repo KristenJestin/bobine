@@ -439,7 +439,7 @@ mod tests {
         // The server refuses it: kept for the next sync.
         server.state.lock().unwrap().user_data_refusal = Some(ProviderError::Server(500));
         downloads.sync().unwrap();
-        assert_eq!(journal.plays().unwrap(), [watched.clone()]);
+        assert_eq!(journal.plays().unwrap(), std::slice::from_ref(&watched));
 
         // The server cannot be reached: kept, and the sync says so.
         {
@@ -451,7 +451,7 @@ mod tests {
             downloads.sync(),
             Err(ProviderError::Unreachable(_))
         ));
-        assert_eq!(journal.plays().unwrap(), [watched.clone()]);
+        assert_eq!(journal.plays().unwrap(), std::slice::from_ref(&watched));
         assert!(told(&server).is_empty());
 
         // The server takes it, but its answer is lost: kept, as nothing says it arrived.
@@ -461,7 +461,7 @@ mod tests {
             state.user_data_answer_lost = true;
         }
         assert!(downloads.sync().is_err());
-        assert_eq!(journal.plays().unwrap(), [watched.clone()]);
+        assert_eq!(journal.plays().unwrap(), std::slice::from_ref(&watched));
         assert_eq!(told(&server).len(), 1);
 
         // The next sync finds it on the server, at its own date: it is not counted twice.
