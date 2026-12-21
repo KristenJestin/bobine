@@ -3,8 +3,22 @@ name: ci
 on:
   pull_request:
   push:
+    # A feature branch has no push run: its pull request's run judges its commits, and publishes
+    # its alpha once `verify` passed on it (`changes`, `publish`), so that the suite runs once per
+    # commit, not twice (docs/releases.md).
     branches: [main, dev]
+  # The `Release` workflow starts this one on main: a ref it moved with its own token starts no
+  # push run.
   workflow_dispatch:
+
+# A push makes the runs of the same ref's older pushes useless: they are cancelled. Not on dev
+# and main, whose runs publish and always finish.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/dev' && github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
 
 jobs:
   commit-messages:
@@ -13,8 +27,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
       # The first push of a branch has no `before` (forty zeros): every commit it holds is checked.
+      # Not on main, nor on a pull request into it: it brings commits already judged as pull
+      # requests. Not on a run started by hand or by a workflow, which has no `before`.
       - name: Check the Angular commit convention
+        if: github.base_ref != 'main' && github.ref != 'refs/heads/main' && github.event_name != 'workflow_dispatch'
         run: |
           base="${{ github.event.pull_request.base.sha || github.event.before }}"
           head="${{ github.event.pull_request.head.sha || github.sha }}"
@@ -32,26 +50,114 @@ jobs:
           printf '%s\n' "$TITLE" > "$RUNNER_TEMP/title"
           tools/commit-message.sh "$RUNNER_TEMP/title"
 
-  # Shell only, no build: the release archive's install.sh, run into temporary folders.
+  # Shell only, no build: the release archive's install.sh, run into temporary folders, then the
+  # release scripts (version, changelog, the note's reminder, the root install.sh) on throwaway
+  # repositories and a local server.
   install-script:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - run: tools/test-install.sh
+      - run: tools/test-release.sh
 
-  # No sound card, no server and no session bus here: the suites run against fakes (see AGENTS.md, Testing).
+  # A release moves main to a commit of dev (docs/releases.md): when that commit's push run on dev
+  # succeeded, its `verify` passed there and main does not run it again. Anything else (no such
+  # run, a failed one, an error of the API) says nothing, and main runs `verify` itself.
+  verified-on-dev:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      verified: ${{ steps.dev.outputs.verified }}
+    steps:
+      - name: Did this commit's push run on dev succeed
+        id: dev
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if n=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&branch=dev&status=success" --jq .total_count) && [ "$n" -gt 0 ]; then
+            echo "::notice::$GITHUB_SHA passed on dev: verify is not run again."
+            echo "verified=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::No successful push run of $GITHUB_SHA on dev: verify runs here."
+          fi
+
+  # What this run has to do beside `verify`: publish an alpha (a pull request from a branch of
+  # this repository named `feat/<name>` or `fix/<name>`, the name of ASCII letters, digits and
+  # dashes only, so that no two branches share an alpha: a fork's token cannot write), and run the
+  # Android job (a pull request that changes the app; every push). A failure here says nothing:
+  # no alpha, and the Android job runs.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      alpha: ${{ steps.alpha.outputs.alpha }}
+      android: ${{ steps.android.outputs.android }}
+    steps:
+      - name: Does this pull request publish an alpha
+        id: alpha
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          alpha=false
+          if [ "$EVENT_NAME" = pull_request ] && [ "$HEAD_REPO" = "$GITHUB_REPOSITORY" ]; then
+            if [[ $HEAD_REF =~ ^(feat|fix)/[A-Za-z0-9-]+$ ]]; then
+              alpha=true
+            elif [[ $HEAD_REF == feat/* || $HEAD_REF == fix/* ]]; then
+              echo "::notice::No alpha: a branch publishes one when named feat/ or fix/ then ASCII letters, digits and dashes only (docs/releases.md)."
+            fi
+          fi
+          echo "alpha=$alpha" >> "$GITHUB_OUTPUT"
+      - if: github.event_name == 'pull_request'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # The app is Kotlin today and builds none of the Rust crate: its job runs when the app, its
+      # build or this workflow changes. A Rust core shared with the phone adds its path here.
+      - name: Does the Android job have to run
+        id: android
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          files=$(git diff --name-only --no-renames "$BASE...$HEAD")
+          android=false
+          while IFS= read -r path; do
+            case "$path" in
+              apps/android/* | .github/workflows/ci.yml)
+                android=true
+                break
+                ;;
+            esac
+          done <<< "$files"
+          echo "android=$android" >> "$GITHUB_OUTPUT"
+
+  # No sound card, no server and no session bus here: the suites run against fakes (see
+  # AGENTS.md, Testing). Skipped on main only when this commit passed it on dev; a run cancelled
+  # by a newer push of its pull request stops it.
   verify:
+    needs: [verified-on-dev]
+    if: ${{ !cancelled() && needs.verified-on-dev.outputs.verified != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # The one list of system libraries, shared with the beta and the release builds. No GPU, no
-      # display and no server here: the suites run against fakes (see AGENTS.md, Testing).
+        with:
+          persist-credentials: false
+      # The one list of system libraries, shared with the release build. No GPU, no display and
+      # no server here: the suites run against fakes (see AGENTS.md, Testing).
       - run: tools/install-build-libraries.sh
-      # GPUI takes about ten minutes to build from nothing: keep its build between runs. Only `dev`
-      # and `main` save it; a pull request reads it and leaves the repository's cache storage alone.
+      # GPUI takes about ten minutes to build from nothing: keep its build between runs. Only a
+      # push saves it; a pull request reads it and leaves the repository's cache storage alone.
       - uses: Swatinem/rust-cache@v2
         with:
-          save-if: ${{ github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.event_name != 'pull_request' }}
       - run: rustup component add rustfmt clippy
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
@@ -63,9 +169,13 @@ jobs:
   # artifact `bobine-android.apk` to install on a phone. Gradle's downloads are cached; only `dev`
   # writes the cache, a pull request reads it.
   android:
+    needs: [changes]
+    if: ${{ !cancelled() && needs.changes.outputs.android != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/cache/restore@v4
         with:
           path: |
@@ -89,3 +199,187 @@ jobs:
           name: bobine-android.apk
           path: ${{ runner.temp }}/apk/bobine-android.apk
           retention-days: 14
+
+  # The packages (docs/releases.md): main is stable, dev beta, a feature branch's pull request its
+  # alpha. `build` runs the branch's code with a token that can only read; `publish`, once
+  # `verify` passed on that commit, runs none of it and alone may write the releases and the tags.
+  build:
+    needs: [changes]
+    if: >-
+      !cancelled()
+      && (github.event_name == 'push'
+        || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+        || needs.changes.outputs.alpha == 'true')
+    # Ubuntu 24.04: glibc 2.39, which the archive asks for (docs/install.md).
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      # `tools/changelog.sh` reads the notes of the merged pull requests through the API.
+      pull-requests: read
+    env:
+      # A pull request's alpha is built from its head (the commit and the branch pushed), not from
+      # its merge commit, which no one pushed.
+      HEAD_REF: ${{ github.head_ref }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    outputs:
+      skip: ${{ steps.version.outputs.skip }}
+      channel: ${{ steps.version.outputs.channel }}
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The channel and the version
+        id: version
+        env:
+          # Only this step: the build scripts and dependencies of the steps below never see it.
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          skip() { echo "::notice::$1: nothing is published."; echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0; }
+          branch=${HEAD_REF:-$GITHUB_REF_NAME} sha=${HEAD_SHA:-$GITHUB_SHA}
+          case "$branch" in
+            main)
+              channel=stable
+              # A release is main moved forward to a commit of dev, which is the commit released:
+              # its version is the one its beta had, without the pre-release.
+              if ! git merge-base --is-ancestor "$sha" origin/dev; then
+                echo "::error::$sha is not a commit of dev: main is released by the Release workflow only (docs/releases.md), nothing was published."
+                exit 1
+              fi
+              ;;
+            dev) channel=beta ;;
+            *) channel=alpha ;;
+          esac
+          status=0
+          version=$(tools/version.sh "$channel" --branch "$branch" --at "$sha") || status=$?
+          # 3: nothing was committed since the last release, which is then this one, run again.
+          [ "$status" -ne 3 ] || skip "nothing to release since the last stable release"
+          [ "$status" -eq 0 ] || exit "$status"
+          # Every build is its own release, an alpha's too: nothing is ever replaced.
+          tools/changelog.sh --at "$sha" --branch "$branch" > "$RUNNER_TEMP/changelog.md"
+          {
+            echo "channel=$channel"
+            echo "version=$version"
+            echo "tag=v$version"
+          } >> "$GITHUB_OUTPUT"
+      # The one list of system libraries, shared with the other builds.
+      - name: Install the system libraries
+        if: steps.version.outputs.skip != 'true'
+        run: tools/install-build-libraries.sh
+      - if: steps.version.outputs.skip != 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.event_name != 'pull_request' }}
+      - name: Build
+        if: steps.version.outputs.skip != 'true'
+        env:
+          BOBINE_BUILD_VERSION: ${{ steps.version.outputs.version }}
+          BOBINE_BUILD_CHANNEL: ${{ steps.version.outputs.channel }}
+        run: cargo build --release --locked
+      - name: Package, with the notes
+        if: steps.version.outputs.skip != 'true'
+        env:
+          CHANNEL: ${{ steps.version.outputs.channel }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          sha=${HEAD_SHA:-$GITHUB_SHA}
+          out="$RUNNER_TEMP/release"
+          tools/package.sh "$VERSION" target/release/bobine "$out/assets"
+          # The install.sh of this very commit: main has none before the first release made this way.
+          install="curl -fsSL https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$sha/install.sh | sh -s -- --version $VERSION"
+          {
+            echo "Bobine $VERSION, $CHANNEL, built from \`${sha:0:12}\`."
+            echo
+            echo "Linux x86_64, glibc 2.39 or newer, with the system's libmpv (\`mpv\` on Arch, \`libmpv2\` on Ubuntu). Install: \`$install\` (see docs/install.md)."
+            echo
+            cat "$RUNNER_TEMP/changelog.md"
+          } > "$out/notes.md"
+      - if: steps.version.outputs.skip != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+          retention-days: 1
+
+  publish:
+    needs: [verified-on-dev, changes, verify, build]
+    # `verify` passed here, or was skipped because this commit passed it on dev: never on a commit
+    # no `verify` passed on. A failed or skipped `build` publishes nothing.
+    if: >-
+      !cancelled()
+      && (github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        || needs.changes.outputs.alpha == 'true')
+      && needs.build.result == 'success' && needs.build.outputs.skip != 'true'
+      && (needs.verify.result == 'success'
+        || (needs.verify.result == 'skipped' && needs.verified-on-dev.outputs.verified == 'true'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      # A pull request publishes its branch's alpha, for its head commit (see `build`).
+      HEAD_REF: ${{ github.head_ref }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    # Shared with alpha-cleanup.yml: a branch's alpha is never deleted while it is published.
+    concurrency:
+      group: publish-${{ github.head_ref || github.ref_name }}
+    # This job holds the write token: it runs no git and never works inside the artifact, whose
+    # files come from the branch's code. Only `gh` runs, naming the files it uploads, after one
+    # script that is already merged, which sees no token.
+    steps:
+      # What `build` computed with the branch's code is published only in the shape the event
+      # gives: an alpha of that branch on a pull request, a beta on dev, a release on main. The
+      # checker is not the branch's: a pull request is checked out as its merge commit, which
+      # holds the branch's version of the script, so it is taken from the commit the pull request
+      # is based on; a push or a run started by hand is on a commit already merged.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          sparse-checkout: .github/scripts/release-tag.sh
+          sparse-checkout-cone-mode: false
+          path: check
+          persist-credentials: false
+      - name: The version has the shape of this run's channel
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          CHANNEL: ${{ needs.build.outputs.channel }}
+          VERSION: ${{ needs.build.outputs.version }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: check/.github/scripts/release-tag.sh
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: release
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CHANNEL: ${{ needs.build.outputs.channel }}
+          VERSION: ${{ needs.build.outputs.version }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          # Read right before publishing: a push over this commit publishes itself, after it, and
+          # a deleted branch publishes nothing.
+          branch=${HEAD_REF:-$GITHUB_REF_NAME} sha=${HEAD_SHA:-$GITHUB_SHA}
+          if tip=$(gh api "repos/$GH_REPO/git/ref/heads/$branch" --jq .object.sha 2> "$RUNNER_TEMP/tip.err"); then
+            if [ "$tip" != "$sha" ]; then echo "::notice::$branch moved on to $tip: nothing is published."; exit 0; fi
+          elif grep -q 'HTTP 404' "$RUNNER_TEMP/tip.err"; then
+            echo "::notice::$branch was deleted: nothing is published."; exit 0
+          else
+            cat "$RUNNER_TEMP/tip.err" >&2; exit 1
+          fi
+          # Nothing is replaced, ever (releases are immutable): a version already published, of any
+          # channel, stays as it is; a draft left by a failed upload is made again.
+          if draft=$(gh release view "$TAG" --json isDraft --jq .isDraft 2> /dev/null); then
+            if [ "$draft" = true ]; then gh release delete "$TAG" --yes; else echo "::notice::$TAG is already published."; exit 0; fi
+          fi
+          # The files go with the release in this one call: an immutable release takes none after.
+          if [ "$CHANNEL" = stable ]; then
+            # On the commit released, the same on main and on dev: the next betas count from it.
+            gh release create "$TAG" release/assets/* --target "$sha" --title "$TAG" --notes-file release/notes.md --latest
+          else
+            gh release create "$TAG" release/assets/* --target "$sha" --title "$TAG" --notes-file release/notes.md --prerelease --latest=false
+          fi

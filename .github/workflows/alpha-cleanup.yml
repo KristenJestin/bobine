@@ -1,0 +1,118 @@
+# A deleted feature branch takes all its alpha pre-releases, and their tags, with it
+# (docs/releases.md). Taken from Flottille's, with a cap on each run and a sweep.
+name: alpha-cleanup
+
+on:
+  delete:
+  # The sweep: the alphas of a branch that no longer exists, left by a deletion that failed, hit
+  # the cap or was never seen.
+  schedule:
+    - cron: "47 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  # A run deletes so many and stops: each deletion is two writes (the release, then its tag) and
+  # GitHub's secondary rate limit refuses a burst. What is left goes at the next sweep.
+  MAX_DELETIONS: 30
+  # Seconds between two deletions.
+  PAUSE: 2
+  # Seconds between the two answers asked of a branch that answered 404, before its alphas go.
+  RECHECK_PAUSE: 10
+
+jobs:
+  forget:
+    if: github.event_name == 'delete' && github.event.ref_type == 'branch'
+    runs-on: ubuntu-24.04
+    # The group of `sweep` too: two at once would delete the same release twice. A run waits for
+    # the one running, and only one waits: a deletion that is replaced in the queue is left to the
+    # next sweep. `publish` (ci.yml) is not in it: it reads its branch's tip right before it
+    # writes, and an alpha it publishes just after this run is the sweep's to delete.
+    concurrency:
+      group: alpha-cleanup
+    steps:
+      - name: Delete the alphas of the branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.ref }}
+        run: |
+          # Only `feat/<name>` and `fix/<name>`, the name of ASCII letters, digits and dashes,
+          # publish alphas (ci.yml, `changes`): their slug, the one `/` made a dash, is theirs alone.
+          if ! [[ $BRANCH =~ ^(feat|fix)/[A-Za-z0-9-]+$ ]]; then
+            echo "::notice::This branch publishes no alpha: nothing to delete."
+            exit 0
+          fi
+          slug=${BRANCH/\//-}
+          # A listing that fails fails the job, not a deletion that finds nothing.
+          set -o pipefail
+          # Every `v<version>-alpha.<slug>.<n>`, the slug whole (`feat-a` is not `feat-a-b`).
+          # Drafts are listed with the token.
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --json tagName --jq '.[].tagName' |
+            { grep -E -x "v[0-9]+\.[0-9]+\.[0-9]+-alpha\.$slug\.[0-9]+" || true; } |
+            # Not `head`: it would stop reading, and the pipe's writers would fail the job.
+            awk -v max="$MAX_DELETIONS" 'NR <= max' |
+            while read -r tag; do
+              gh release delete "$tag" --yes --cleanup-tag --repo "$GITHUB_REPOSITORY"
+              sleep "$PAUSE"
+            done
+
+  sweep:
+    if: github.event_name != 'delete'
+    runs-on: ubuntu-24.04
+    # The group of `forget` too (see there).
+    concurrency:
+      group: alpha-cleanup
+      cancel-in-progress: false
+    steps:
+      - name: Delete the alphas of branches that no longer exist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          # Each alpha's slug names its branch back: `feat-46-packages` is `feat/46-packages`.
+          # A branch that answers 404 is gone, once a second answer, after a pause, says it too:
+          # one 404 deletes nothing, GitHub gives some for a branch that exists. Any other
+          # failure of the API fails the job and deletes nothing more. A branch is asked once
+          # (twice when it answers 404).
+          branch_answer() {
+            if gh api "repos/$GITHUB_REPOSITORY/branches/$1" --silent 2> "$RUNNER_TEMP/branch.err"; then
+              echo exists
+            elif grep -q 'HTTP 404' "$RUNNER_TEMP/branch.err"; then
+              echo gone
+            else
+              cat "$RUNNER_TEMP/branch.err" >&2
+              return 1
+            fi
+          }
+          declare -A gone=()
+          sent=0
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --json tagName --jq '.[].tagName' |
+            { grep -E -x 'v[0-9]+\.[0-9]+\.[0-9]+-alpha\.(feat|fix)-[A-Za-z0-9-]+\.[0-9]+' || true; } > "$RUNNER_TEMP/alphas"
+          while read -r tag; do
+            slug=${tag#*-alpha.}
+            slug=${slug%.*}
+            branch=${slug/-//}
+            if [ -z "${gone[$branch]+set}" ]; then
+              gone[$branch]=false
+              answer=$(branch_answer "$branch") || exit 1
+              if [ "$answer" = gone ]; then
+                sleep "$RECHECK_PAUSE"
+                answer=$(branch_answer "$branch") || exit 1
+                if [ "$answer" = gone ]; then
+                  gone[$branch]=true
+                else
+                  echo "::notice::$branch answered 404 once, then exists: its alphas stay."
+                fi
+              fi
+            fi
+            [ "${gone[$branch]}" = true ] || continue
+            if [ "$sent" -ge "$MAX_DELETIONS" ]; then
+              echo "::notice::$MAX_DELETIONS deleted: the rest goes at the next sweep."
+              break
+            fi
+            gh release delete "$tag" --yes --cleanup-tag --repo "$GITHUB_REPOSITORY"
+            sent=$((sent + 1))
+            sleep "$PAUSE"
+          done < "$RUNNER_TEMP/alphas"
