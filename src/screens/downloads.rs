@@ -616,4 +616,12 @@ mod tests {
         assert_eq!(bytes(18_400_000_000), "18.4 GB");
         assert_eq!(bytes(350_000_000), "350 MB");
     }
+
+    #[test]
+    fn a_failure_starts_with_a_capital() {
+        let server = FakeServer::new(2, true);
+        let film = Snapshot::Film(Box::new(server.film(&ItemId("film-1".into())).unwrap()));
+        let failed = download(film, 0, State::Failed("the file was cut short".into()), 100);
+        assert_eq!(state_text(&failed, None), "The file was cut short");
+    }
 }

@@ -415,9 +415,21 @@ mod tests {
         free: u64,
         cx: &mut TestAppContext,
     ) -> (WindowHandle<Shell>, tempfile::TempDir) {
+        let (window, dir, _) = start_on_disk(server, free, cx);
+        (window, dir)
+    }
+
+    /// `start`, and the disk, for a test to ask how often it was read.
+    fn start_on_disk(
+        server: &FakeServer,
+        free: u64,
+        cx: &mut TestAppContext,
+    ) -> (WindowHandle<Shell>, tempfile::TempDir, Arc<FakeDisk>) {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().to_path_buf();
         let connector: Arc<dyn Connector> = Arc::new(server.clone());
+        let disk = FakeDisk::with(free);
+        let on = disk.clone();
         let window = cx.add_window(|_, cx| {
             crate::keys::bind(cx);
             let mut shell = Shell::new(
@@ -427,11 +439,31 @@ mod tests {
                 Arc::new(MemoryKeyring::default()),
                 cx,
             );
-            shell.downloads_at(root, FakeDisk::with(free));
+            shell.downloads_at(root, on);
             shell
         });
         cx.run_until_parked();
-        (window, dir)
+        (window, dir, disk)
+    }
+
+    /// Signs out, then in again through the form.
+    fn sign_out_and_in(window: &WindowHandle<Shell>, server: &FakeServer, cx: &mut TestAppContext) {
+        window
+            .update(cx, |shell, window, cx| shell.sign_out(window, cx))
+            .unwrap();
+        cx.run_until_parked();
+        server.state.lock().unwrap().user_id = crate::fake::USER_ID.into();
+        window
+            .update(cx, |shell, _, cx| {
+                let form = shell.login.as_ref().expect("the login shows");
+                form.user
+                    .update(cx, |field, cx| field.set_text(crate::fake::USER, cx));
+                form.password
+                    .update(cx, |field, cx| field.set_text(crate::fake::PASSWORD, cx));
+                shell.submit_login(cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
     }
 
     fn drawn(window: &WindowHandle<Shell>, cx: &mut TestAppContext) -> VisualTestContext {
@@ -751,5 +783,158 @@ mod tests {
         cx.run_until_parked();
         let mut visual = drawn(&window, cx);
         assert!(visual.debug_bounds("home-row Downloaded").is_none());
+    }
+
+    #[test]
+    fn a_stalled_download_shows_no_speed() {
+        let start = Instant::now();
+        let at = |seconds: u64| start + Duration::from_secs(seconds);
+        let first = measure(None, 0, at(0));
+        let moving = measure(Some(&first), 1_000, at(1));
+        assert_eq!(moving.2, Some(1_000.));
+        let steady = measure(Some(&moving), 1_000, at(2));
+        assert_eq!(
+            steady.2,
+            Some(1_000.),
+            "a read with nothing new is no stall yet"
+        );
+        let stalled = measure(Some(&steady), 1_000, at(5));
+        assert_eq!(stalled.2, None, "nothing came for seconds");
+        let still = measure(Some(&stalled), 1_000, at(6));
+        assert_eq!(still.2, None);
+        // The first bytes after a stall have no span to be measured over.
+        let coming = measure(Some(&still), 3_000, at(7));
+        assert_eq!(coming.2, None);
+        let again = measure(Some(&coming), 5_000, at(8));
+        assert_eq!(again.2, Some(2_000.));
+    }
+
+    #[gpui_kit::test]
+    fn back_from_downloads_returns_to_the_film_page(cx: &mut TestAppContext) {
+        let server = FakeServer::new(6, true);
+        let (window, _dir) = start(&server, ROOMY, cx);
+        let downloads = store(&window, cx);
+        queue_film(&downloads, &server, OTHER_FILM);
+        refresh(&window, cx);
+        open_film(&window, OTHER_FILM, cx);
+        let mut visual = drawn(&window, cx);
+        // Queued: the button opens the Downloads page.
+        click(&mut visual, "film-download");
+        window
+            .update(cx, |shell, _, _| {
+                assert_eq!(shell.navigator.current(), Screen::Downloads)
+            })
+            .unwrap();
+        window
+            .update(cx, |shell, _, cx| assert!(shell.go_back(cx)))
+            .unwrap();
+        window
+            .update(cx, |shell, _, _| {
+                assert_eq!(shell.navigator.current(), Screen::FilmDetail);
+                let page = shell.details.last().expect("the film page is still there");
+                assert_eq!(page.id, item(OTHER_FILM));
+            })
+            .unwrap();
+        let mut visual = drawn(&window, cx);
+        assert!(visual.debug_bounds("film-download").is_some());
+    }
+
+    #[gpui_kit::test]
+    fn signing_in_again_keeps_one_poller(cx: &mut TestAppContext) {
+        let server = FakeServer::new(6, true);
+        let (window, _dir, disk) = start_on_disk(&server, ROOMY, cx);
+        let downloads = store(&window, cx);
+        // Queued and never run: the timer is set, and stays while the downloads are read.
+        queue_film(&downloads, &server, OTHER_FILM);
+        refresh(&window, cx);
+        sign_out_and_in(&window, &server, cx);
+        let downloads = store(&window, cx);
+        queue_film(&downloads, &server, "film-2");
+        refresh(&window, cx);
+
+        let reads = || disk.asked.load(std::sync::atomic::Ordering::SeqCst);
+        let before = reads();
+        cx.executor().advance_clock(POLL);
+        cx.run_until_parked();
+        assert_eq!(reads() - before, 1, "one read for one tick");
+    }
+
+    #[gpui_kit::test]
+    fn signing_out_pauses_the_running_download(cx: &mut TestAppContext) {
+        let server = FakeServer::new(6, true);
+        let (window, _dir) = start(&server, ROOMY, cx);
+        let downloads = store(&window, cx);
+        queue_film(&downloads, &server, OTHER_FILM);
+        queue_film(&downloads, &server, "film-2");
+        refresh(&window, cx);
+        window
+            .update(cx, |shell, window, cx| shell.sign_out(window, cx))
+            .unwrap();
+        cx.run_until_parked();
+        assert_eq!(state_of(&downloads, OTHER_FILM), State::Paused(Halt::Asked));
+        assert_eq!(
+            state_of(&downloads, "film-2"),
+            State::Paused(Halt::Asked),
+            "the queue does not go on with the next one"
+        );
+        window
+            .update(cx, |shell, _, _| {
+                assert!(shell.downloads.store.is_none());
+                assert!(shell.downloads.listed.is_empty());
+                assert!(shell.downloads.titles.is_empty());
+            })
+            .unwrap();
+    }
+
+    fn type_in_the_palette(window: &WindowHandle<Shell>, text: &str, cx: &mut TestAppContext) {
+        window
+            .update(cx, |shell, window, cx| {
+                assert!(shell.open_search(window, cx));
+                let input = shell.search.as_ref().unwrap().input.clone();
+                input.update(cx, |field, cx| field.set_text(text, cx));
+            })
+            .unwrap();
+        cx.run_until_parked();
+    }
+
+    #[gpui_kit::test]
+    fn the_palette_goes_to_the_downloads_page(cx: &mut TestAppContext) {
+        let server = FakeServer::new(6, true);
+        let (window, _dir) = start(&server, ROOMY, cx);
+
+        type_in_the_palette(&window, "downl", cx);
+        let mut visual = drawn(&window, cx);
+        click(&mut visual, "palette-downloads");
+        window
+            .update(cx, |shell, _, _| {
+                assert_eq!(shell.navigator.current(), Screen::Downloads);
+                assert!(!shell.search_is_open());
+            })
+            .unwrap();
+
+        // From the keyboard: Enter, with no result to open.
+        window
+            .update(cx, |shell, _, cx| shell.select(NavEntry::Home, cx))
+            .unwrap();
+        type_in_the_palette(&window, "downl", cx);
+        window
+            .update(cx, |shell, window, cx| {
+                shell.search_key("enter", window, cx)
+            })
+            .unwrap();
+        window
+            .update(cx, |shell, _, _| {
+                assert_eq!(shell.navigator.current(), Screen::Downloads)
+            })
+            .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn the_palette_offers_downloads_only_for_what_looks_like_its_name(cx: &mut TestAppContext) {
+        let server = FakeServer::new(6, true);
+        let (window, _dir) = start(&server, ROOMY, cx);
+        type_in_the_palette(&window, "winter", cx);
+        let mut visual = drawn(&window, cx);
+        assert!(visual.debug_bounds("palette-downloads").is_none());
     }
 }

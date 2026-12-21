@@ -43,19 +43,27 @@ pub const IN_LIBRARY_SERIES: u64 = 7001;
 
 /// A disk with as many bytes free as a test says: the tests never fill the real one.
 #[cfg(test)]
-pub struct FakeDisk(pub AtomicU64);
+pub struct FakeDisk {
+    pub free: AtomicU64,
+    /// How many times the free space was asked.
+    pub asked: AtomicU64,
+}
 
 #[cfg(test)]
 impl FakeDisk {
     pub fn with(free: u64) -> std::sync::Arc<FakeDisk> {
-        std::sync::Arc::new(FakeDisk(AtomicU64::new(free)))
+        std::sync::Arc::new(FakeDisk {
+            free: AtomicU64::new(free),
+            asked: AtomicU64::new(0),
+        })
     }
 }
 
 #[cfg(test)]
 impl crate::downloads::Disk for FakeDisk {
     fn free(&self, _path: &std::path::Path) -> std::io::Result<u64> {
-        Ok(self.0.load(Ordering::SeqCst))
+        self.asked.fetch_add(1, Ordering::SeqCst);
+        Ok(self.free.load(Ordering::SeqCst))
     }
 }
 
