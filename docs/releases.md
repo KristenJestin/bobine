@@ -149,7 +149,12 @@ alpha, built from the head commit, not from GitHub's merge commit):
   it with the `install.sh` of that very commit, then the changelog.
 - **`publish`**, once `verify` passed on that commit (on `main`, here or on `dev`), runs none of
   the build's code: only `gh`, naming the files it uploads, after
-  `.github/scripts/release-tag.sh`, run without the token. That script does not trust the version
+  `.github/scripts/release-tag.sh`, run without the token. That script is not the branch's: a pull
+  request is checked out as its merge commit, which holds the branch's version of it, so the
+  checker is taken from the commit the pull request is based on (`pull_request.base.sha`),
+  already merged; a push or a run started by hand is on a merged commit (a pull request that
+  changes the script is judged by the old one, `the_pull_request_checker_comes_from_the_base`).
+  That script does not trust the version
   `build` computed with the branch's `tools/version.sh` beyond the one shape the event gives: on a
   pull request from `feat/<name>`, `X.Y.Z-alpha.feat-<name>.N`; on a push to `dev`,
   `X.Y.Z-beta.N`; on `main`, `X.Y.Z`; the tag `v` and that version. Anything else fails the run

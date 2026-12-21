@@ -468,6 +468,43 @@ publish_takes_only_the_shape_its_event_gives() {
   refused "an empty version" push dev beta ""
 }
 
+# job_of <workflow> <job>: the lines of one job of a workflow, from its name to the next job's.
+job_of() {
+  awk -v job="  $2:" '
+    $0 == job { on = 1; next }
+    on && /^  [A-Za-z0-9_-]+:/ { exit }
+    on { print }
+  ' "$1"
+}
+
+# `publish` holds the write token. On a pull request the code of the branch is not trusted, and
+# the merge commit GitHub checks out holds it: the checker is taken from the commit the pull
+# request is based on, which is already merged, and run in a step that is given no token.
+the_pull_request_checker_comes_from_the_base() {
+  local publish checkout
+  publish=$(job_of "$root/.github/workflows/ci.yml" publish)
+  [ -n "$publish" ] || fail "no publish job in ci.yml"
+  # The step that checks `release-tag.sh` out: from its `uses` to the next step.
+  checkout=$(awk '
+    /^      - / { if (on) exit; on = 0 }
+    /uses: actions\/checkout/ { on = 1 }
+    on { print }
+  ' <<<"$publish")
+  expect_in "the checker is the one checked out" "release-tag.sh" "$checkout"
+  expect_in "it is taken from the pull request's base" 'ref: ${{ github.event.pull_request.base.sha ||' "$checkout"
+  # A push or a run started by hand has no base: the commit the run is on, already merged.
+  expect_in "a push has its own commit" 'github.sha }}' "$checkout"
+  # The step that runs it is given no token.
+  local checker
+  checker=$(awk '
+    /^      - / { if (on) exit; on = 0 }
+    /name: The version has the shape/ { on = 1 }
+    on { print }
+  ' <<<"$publish")
+  expect_in "the step is the checker's" "release-tag.sh" "$checker"
+  expect_not_in "the checker's step has no token" "TOKEN" "$checker"
+}
+
 # --- install.sh (the root one, which downloads a release) ---------------------------------------
 
 # A release of a fake `bobine` that says its version, served by a local HTTP server standing for
@@ -571,6 +608,7 @@ scenarios=(
   the_changelog_of_a_beta_counts_from_the_last_release
   the_shape_check_warns_on_a_feature_without_a_note
   publish_takes_only_the_shape_its_event_gives
+  the_pull_request_checker_comes_from_the_base
   install_sh_installs_each_channel_and_an_exact_version
   install_sh_beta_takes_a_newer_stable
   install_sh_refuses_a_wrong_sum_and_a_missing_version
