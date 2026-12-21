@@ -182,6 +182,40 @@ a_later_release_as_replaces_a_wrong_one() {
   expect "too high, replaced" 0.3.0-beta.6 "$(version beta)"
 }
 
+# A Release-As that went below the version of betas already published, then a release at the
+# lower version: the count restarts, and the betas would be named again. A tag is never reused
+# (releases are immutable), so `publish` would skip them with a notice and they would be silently
+# missing: the build is refused instead, with the way out (docs/releases.md). The wrong value
+# itself stays correctable, whatever was published under it.
+a_release_as_below_an_existing_prerelease_is_refused() {
+  repo
+  commit "chore(repo): lay the base"
+  git tag v0.2.0
+  git switch --quiet -c dev
+  commit "feat(gui): a feature" "Release-As: 0.4.0"
+  expect "the first beta" 0.4.0-beta.1 "$(version beta)"
+  git tag v0.4.0-beta.1
+  commit "fix(gui): a fix"
+  git tag v0.4.0-beta.2
+  commit "fix(gui): another fix"
+  expect "the third beta" 0.4.0-beta.3 "$(version beta)"
+  git tag v0.4.0-beta.3
+  commit "chore(repo): lower the version" "Release-As: 0.3.0"
+  expect "the lowering itself is accepted: no tag is named twice" 0.3.0-beta.4 "$(version beta)"
+  git tag v0.3.0-beta.4
+  expect "a run again of the same commit is not a collision" 0.3.0-beta.4 "$(version beta)"
+  git tag v0.3.0
+  commit "feat(gui): after the release"
+  local status=0 out
+  out=$(version beta 2>&1) || status=$?
+  expect "the beta that would reuse a published tag exits 1" 1 "$status"
+  expect_in "it names the tag" "v0.4.0-beta.1" "$out"
+  expect_in "it gives the way out" "Release-As" "$out"
+  expect "it prints no version" "" "$(version beta 2>/dev/null)"
+  commit "chore(repo): move above it" "Release-As: 0.4.1"
+  expect "a later Release-As above it moves on" 0.4.1-beta.2 "$(version beta)"
+}
+
 alpha_names_its_branch() {
   repo
   commit "chore(repo): lay the base"
@@ -527,6 +561,7 @@ scenarios=(
   release_as_raises_the_minor
   release_as_below_the_computed_version_fails
   a_later_release_as_replaces_a_wrong_one
+  a_release_as_below_an_existing_prerelease_is_refused
   alpha_names_its_branch
   the_next_beta_is_above_the_last_published_one
   an_unknown_channel_is_refused

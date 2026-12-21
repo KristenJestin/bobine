@@ -37,8 +37,17 @@ for HEAD and its branch by default):
   `tools/version.sh` exits 1 naming the commit, and so fails every build, `main`'s included. A
   squash in `dev` is never rewritten: the fix is the next pull request, whose squash carries a
   right `Release-As` (the computed version, to cancel the wrong one) and replaces it; a value too
-  high is corrected the same way (`a_later_release_as_replaces_a_wrong_one`). It is how 1.0 is
-  made.
+  high is corrected the same way (`a_later_release_as_replaces_a_wrong_one`), even when betas
+  were published under it. It is how 1.0 is made.
+- **A beta never takes a tag already published for another commit.** A `Release-As` lowered below
+  the betas published (`0.4.0-beta.3`, then `0.3.0`) is accepted, but once `0.3.0` is released the
+  count restarts, and the betas of `0.4.0` would be named again. A tag is never reused (releases
+  are immutable), so `publish` would skip them and they would be silently missing: `version.sh`
+  exits 1 instead, naming the tag, and the build fails. The way out is the same as for a wrong
+  value: a later commit's `Release-As` above the published one (`0.4.1`), which the next squash
+  carries (`a_release_as_below_an_existing_prerelease_is_refused`). Only the tags that still
+  exist are seen: the betas `beta-cleanup.yml` pruned are not, and GitHub refuses their names too
+  (see "GitHub settings", release immutability), which fails the `publish` rather than skipping it.
 - **The beta and alpha numbers** count those commits: each squash into `dev` makes the next beta,
   and the first beta after a release is `-beta.1`. The stable version is the beta's without its
   pre-release (`0.3.0-beta.12` releases `0.3.0`).
