@@ -720,6 +720,7 @@ impl Shell {
         let reports = self.stop_playback();
         self.follow_blackout(window, cx);
         let address = connector.last_address();
+        self.stop_downloads(cx);
         self.reset_session(cx);
         self.show_login(None, cx);
         if let Some(form) = &mut self.login {

@@ -183,6 +183,27 @@ impl Shell {
         self.run_downloads(cx);
     }
 
+    /// Signing out: what is queued or coming is paused (the token it asks with goes), and the
+    /// window forgets the account's downloads.
+    pub(super) fn stop_downloads(&mut self, cx: &mut Context<Self>) {
+        if let Some(store) = self.downloads.store.clone() {
+            cx.background_executor()
+                .spawn(async move {
+                    // The queued first: the running one ending would start the next of them.
+                    let mut active = store.list();
+                    active
+                        .retain(|d| matches!(d.manifest.state, State::Queued | State::Downloading));
+                    active.sort_by_key(|d| d.manifest.state == State::Downloading);
+                    for download in active {
+                        let _ = store.pause(&download.item);
+                    }
+                })
+                .detach();
+        }
+        self.downloads.forget();
+        cx.notify();
+    }
+
     /// The Downloads page, from the pill bar or Alt+7.
     pub fn open_downloads_page(&mut self, cx: &mut Context<Self>) {
         self.select(NavEntry::Downloads, cx);
