@@ -20,7 +20,11 @@ android {
         // Phones are arm64; x86_64 keeps an emulator possible. The AAR's 32-bit libraries would
         // only weigh on the APK.
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+    // The emulator's tests (`app/src/androidTest`) play films `emulator.sh` generates with ffmpeg
+    // into this folder; they reach the test APK as its assets, so no picker is needed.
+    sourceSets.getByName("androidTest").assets.srcDir(layout.buildDirectory.dir("emulator-media"))
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -69,4 +73,9 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
+
+    androidTestImplementation(compose)
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }

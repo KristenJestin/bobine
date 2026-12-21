@@ -17,4 +17,26 @@ its subtitles whole and readable in every fit mode. No server, no Rust yet.
 - `ci.sh`: CI's `android` job, from the repository's root: the unit tests (Robolectric, offline),
   then the debug APK, kept as the run's artifact `bobine-android.apk`.
 
+- `emulator.sh`: the workflow `android-emulator.yml`, on every pull request that touches the app.
+  It generates the films the tests play with ffmpeg (invented, in `app/build/emulator-media`, the
+  test APK's assets), boots an x86_64 emulator (API 34, `google_apis`, decoding in software), runs
+  the instrumentation tests of `app/src/androidTest`, and keeps their screenshots as the run's
+  artifact `android-screens` (`screens/<test>-<step>.png`, with `instrument.txt` and `logcat.txt`).
+
 Builds and tests run on CI, not on the maintainer's machine.
+
+## An emulator test
+
+A test extends `EmulatorTest` (`app/src/androidTest`), which holds the real `MainActivity`:
+
+- `openFilm("<asset>")` opens a film of `app/build/emulator-media` as a picked one is, without the
+  system picker; a new film is one more ffmpeg line in `emulator.sh`.
+- `screenshot("<step>")` keeps the whole screen (mpv's `SurfaceView` included) as
+  `screens/<test>-<step>.png`. A test takes one at each moment a reviewer should see.
+- `waitForSubtitle` and `assertSubtitleInside` find a subtitle by its colour (yellow SRT, magenta
+  ASS, colours the films' pictures never use) and fail when it leaves the picture's area.
+- `FakeServer(routes)` is a media server inside the test (JSON per path, invented titles): the
+  screens that talk to a server (#147 to #149) point the app at its `address`. The app's requests
+  to it are cleartext HTTP to `127.0.0.1`, which a debug network security config has to allow.
+
+Test names say the scenario (`switching_subtitle_tracks_shows_the_new_one`), as everywhere.
