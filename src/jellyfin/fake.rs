@@ -197,6 +197,9 @@ pub struct State {
     pub cut_body: bool,
     /// The file's answer sends half of its bytes, then nothing for `STALL`.
     pub stall_body: bool,
+    /// The user's data of the film as the server holds it, as its JSON; the last one written
+    /// replaces it. None: never played.
+    pub user_data: Option<Value>,
 }
 
 /// How long a stalled body sends nothing.
@@ -938,6 +941,15 @@ fn answer(state: &State, seen: &Seen) -> Answer {
                 json!({ "Played": seen.method == "POST", "PlaybackPositionTicks": 0 }),
             )
         }
+        ("GET", path) if path == format!("/UserItems/{FILM}/UserData") => Answer::Json(
+            200,
+            state.user_data.clone().unwrap_or_else(
+                || json!({ "PlaybackPositionTicks": 0, "PlayCount": 0, "Played": false }),
+            ),
+        ),
+        ("POST", path) if path == format!("/UserItems/{FILM}/UserData") => {
+            Answer::Json(200, seen.json())
+        }
         ("GET", path) if path.starts_with(&images) => Answer::Bytes(IMAGE.to_vec()),
         ("GET", path) if path == format!("/Playlists/{PLAYLIST}/Items") => {
             let mut items = limited(fixture("playlist_items"), seen);
@@ -1103,6 +1115,12 @@ impl FakeServer {
                                 Some(SERIES) => SERIES_EPISODES,
                                 _ => 1,
                             };
+                        }
+                        if seen.method == "POST"
+                            && seen.path == format!("/UserItems/{FILM}/UserData")
+                            && matches!(answer, Answer::Json(200, _))
+                        {
+                            state.user_data = Some(seen.json());
                         }
                         if seen.method == "POST" && seen.path == "/Playlists" {
                             state.playlist_made = match seen.json()["Ids"][0].as_str() {

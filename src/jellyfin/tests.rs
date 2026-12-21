@@ -4610,3 +4610,96 @@ fn a_download_error_never_shows_the_address() {
     );
     assert!(!shown.contains("127.0.0.1"), "{shown}");
 }
+
+/// Saturday 17 October 2026, at noon UTC.
+const NOON: u64 = 1_792_238_400;
+
+fn at(seconds: u64) -> std::time::SystemTime {
+    std::time::UNIX_EPOCH + Duration::from_secs(seconds)
+}
+
+#[test]
+fn the_user_data_of_an_item_is_read_with_its_date() {
+    let s = Setup::new();
+    let server = s.signed_in();
+    assert_eq!(
+        server.user_data(&film()).unwrap(),
+        UserData {
+            position: Duration::ZERO,
+            played: false,
+            play_count: 0,
+            last_played: None,
+        }
+    );
+    s.fake.state.lock().unwrap().user_data = Some(serde_json::json!({
+        "PlaybackPositionTicks": 12_000_000_000_i64,
+        "PlayCount": 2,
+        "Played": false,
+        "LastPlayedDate": "2026-10-17T14:00:00.0000000+02:00",
+        "Key": "f0000000000000000000000000000001",
+    }));
+    assert_eq!(
+        server.user_data(&film()).unwrap(),
+        UserData {
+            position: Duration::from_secs(1200),
+            played: false,
+            play_count: 2,
+            last_played: Some(at(NOON)),
+        }
+    );
+    let asked = s.fake.last("GET", &format!("/UserItems/{FILM}/UserData"));
+    assert_eq!(asked.param("userId"), Some(USER_ID));
+}
+
+#[test]
+fn user_data_is_written_with_its_own_date() {
+    let s = Setup::new();
+    let server = s.signed_in();
+    let data = UserData {
+        position: Duration::from_secs(1200),
+        played: true,
+        play_count: 3,
+        last_played: Some(at(NOON - 86_400) + Duration::from_millis(250)),
+    };
+    server.set_user_data(&film(), &data).unwrap();
+    let sent = s.fake.last("POST", &format!("/UserItems/{FILM}/UserData"));
+    assert_eq!(sent.param("userId"), Some(USER_ID));
+    let body = sent.json();
+    assert_eq!(body["PlaybackPositionTicks"], 12_000_000_000_i64);
+    assert_eq!(body["Played"], true);
+    assert_eq!(body["PlayCount"], 3);
+    assert_eq!(body["LastPlayedDate"], "2026-10-16T12:00:00.2500000Z");
+    // The server holds it as written, its date included.
+    assert_eq!(server.user_data(&film()).unwrap(), data);
+}
+
+#[test]
+fn dates_are_written_as_jellyfin_reads_them() {
+    for (seconds, text) in [
+        (0, "1970-01-01T00:00:00.0000000Z"),
+        (951_782_400, "2000-02-29T00:00:00.0000000Z"),
+        (NOON, "2026-10-17T12:00:00.0000000Z"),
+        (4_107_542_399, "2100-02-28T23:59:59.0000000Z"),
+    ] {
+        assert_eq!(super::dto::date_text(at(seconds)), text);
+        assert_eq!(super::dto::time_of(text), Some(at(seconds)));
+    }
+}
+
+#[test]
+fn the_user_data_of_an_item_gone_is_not_found() {
+    let s = Setup::new();
+    let server = s.signed_in();
+    let gone = ItemId("f00000000000000000000000000000ff".into());
+    assert_eq!(server.user_data(&gone), Err(ProviderError::NotFound));
+    let data = UserData {
+        position: Duration::ZERO,
+        played: true,
+        play_count: 1,
+        last_played: Some(at(NOON)),
+    };
+    assert_eq!(
+        server.set_user_data(&gone, &data),
+        Err(ProviderError::NotFound)
+    );
+}

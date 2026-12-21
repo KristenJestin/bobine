@@ -98,6 +98,29 @@ pub fn palette(
             })
     });
 
+    // The page is one more line over the results, as Discover is, when what was typed starts it.
+    let downloads = crate::shell::offers_downloads(&typed).then(|| {
+        theme::eased("palette-downloads", theme::Shades::line(), window, cx)
+            .debug_selector(|| "palette-downloads".into())
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .mx(px(search::LIST_PAD))
+            .my(px(6.))
+            .px(px(12.))
+            .h(px(40.))
+            .rounded(px(10.))
+            .text_size(px(13.))
+            .cursor_pointer()
+            .child(icon(IconName::Download, 16.).text_color(theme::muted()))
+            .child("Downloads")
+            .when(open, |line| {
+                line.on_click(
+                    cx.listener(|shell, _, window, cx| shell.search_on_downloads(window, cx)),
+                )
+            })
+    });
+
     let list = if hits > 0 {
         let mut rows: Vec<AnyElement> = Vec::new();
         for line in lines {
@@ -183,6 +206,7 @@ pub fn palette(
         )
         // Above the results, so that it stays put while they come.
         .children(discover.map(|line| div().border_b_1().border_color(theme::line()).child(line)))
+        .children(downloads.map(|line| div().border_b_1().border_color(theme::line()).child(line)))
         .child(
             div()
                 .h(px(body_height))

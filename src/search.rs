@@ -12,8 +12,9 @@ use crate::navigation::Screen;
 /// How long the query must stay unchanged before the server is asked.
 pub const DEBOUNCE: Duration = Duration::from_millis(250);
 
-/// The most results of one group the server is asked for.
-pub const PER_GROUP: u32 = 5;
+/// The most results of one group the server is asked for: enough for a whole franchise, which
+/// the list then scrolls through.
+pub const PER_GROUP: u32 = 30;
 
 /// A group's heading and a result's row have a fixed height: the view lays them out by hand, so
 /// the selected row can be found, scrolled to and highlighted without measuring anything.
@@ -69,9 +70,39 @@ pub fn hint_top(highlight_top: f32) -> f32 {
 /// Where the palette starts, from the top of the window.
 pub const PANEL_TOP: f32 = 110.;
 /// The field and the footer, which come with any list, and room below the palette.
-pub const CHROME: f32 = 60. + 44. + 32.;
+pub const FIELD_HEIGHT: f32 = 60.;
+pub const FOOTER_HEIGHT: f32 = 44.;
+pub const BELOW_ROOM: f32 = 32.;
+pub const CHROME: f32 = FIELD_HEIGHT + FOOTER_HEIGHT + BELOW_ROOM;
+/// The "Search … on Discover" line between the field and the list: its own height, the margin
+/// over and under it, and the rule under it.
+pub const DISCOVER_HEIGHT: f32 = 6. + 40. + 6. + 1.;
 /// The list of results, at the most, before it scrolls.
 pub const LIST_MAX: f32 = 500.;
+
+/// The tallest the list may be in a window `viewport` tall, whether the Discover line is shown
+/// over it or not.
+pub fn list_height(viewport: f32, discover: bool) -> f32 {
+    let line = if discover { DISCOVER_HEIGHT } else { 0. };
+    (viewport - PANEL_TOP - CHROME - line).clamp(ROW_HEIGHT, LIST_MAX)
+}
+
+/// The closest matches first inside a group: a name that starts with the query before one that
+/// only contains it, then the older year first. The sort is stable, so equals keep the server's
+/// order.
+fn ranked(mut results: SearchResults, query: &str) -> SearchResults {
+    let query = query.to_lowercase();
+    let later = |name: &str| !name.to_lowercase().starts_with(&query);
+    let year = |year: Option<i32>| year.unwrap_or(i32::MAX);
+    results
+        .films
+        .sort_by_key(|f| (later(&f.title), year(f.year)));
+    results
+        .series
+        .sort_by_key(|s| (later(&s.title), year(s.year)));
+    results.people.sort_by_key(|p| later(&p.name));
+    results
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Group {
@@ -237,7 +268,7 @@ impl Palette {
         }
         match answer {
             Ok(results) => {
-                self.results = results;
+                self.results = ranked(results, &self.query);
                 self.status = Status::Found;
                 self.selected = 0;
             }
@@ -432,7 +463,7 @@ mod tests {
     use super::*;
     use crate::fake::{FakeServer, PASSWORD, USER};
     use crate::motion::Glide;
-    use bobine::provider::{Connector, MediaServer};
+    use bobine::provider::{Connector, Film, ItemId, MediaServer};
     use std::sync::Arc;
 
     fn server() -> Arc<dyn MediaServer> {
@@ -468,6 +499,26 @@ mod tests {
             .iter()
             .map(|h| h.title().to_string())
             .collect()
+    }
+
+    /// Puts films of these titles and years on the fake server, in this order.
+    fn stock(fake: &FakeServer, films: &[(&str, i32)]) {
+        let mut state = fake.state.lock().unwrap();
+        state.films.clear();
+        for (n, (title, year)) in films.iter().enumerate() {
+            state.films.push(Film {
+                id: ItemId(format!("comet-{n}")),
+                title: (*title).into(),
+                year: Some(*year),
+                community_rating: None,
+                runtime: None,
+                watched: false,
+                resume: None,
+                favourite: false,
+                poster: None,
+                backdrop: None,
+            });
+        }
     }
 
     #[test]
@@ -532,7 +583,7 @@ mod tests {
         assert_eq!(headings, ["Movies", "Series"]);
         assert_eq!(
             titles(&palette),
-            ["Le Dernier Hiver", "Hivernage", "Hiver blanc"]
+            ["Le Dernier Hiver", "Hiver blanc", "Hivernage"]
         );
     }
 
@@ -562,8 +613,9 @@ mod tests {
         assert_eq!(palette.selected(), 0);
         assert_eq!(palette.key("down"), Key::Moved);
         assert_eq!(palette.key("down"), Key::Moved);
-        // The third result is in the second group.
-        assert!(matches!(palette.selected_hit(), Some(Hit::Series(s)) if s.title == "Hiver blanc"));
+        // The third result is in the second group: of the two series starting with the query,
+        // the older one comes first.
+        assert!(matches!(palette.selected_hit(), Some(Hit::Series(s)) if s.title == "Hivernage"));
         assert_eq!(palette.key("up"), Key::Moved);
         assert_eq!(palette.selected(), 1);
     }
@@ -589,7 +641,7 @@ mod tests {
         );
         palette.key("down");
         assert!(
-            matches!(palette.key("enter"), Key::Open(Hit::Series(s)) if s.title == "Hivernage")
+            matches!(palette.key("enter"), Key::Open(Hit::Series(s)) if s.title == "Hiver blanc")
         );
         search(
             &mut palette,
@@ -818,6 +870,90 @@ mod tests {
         assert_eq!(scroll_to_show(&lines, 0, wanted, view), 0.);
         // A row already in view leaves the list where it is.
         assert_eq!(scroll_to_show(&lines, 3, wanted, view), wanted);
+    }
+
+    #[test]
+    fn a_query_matching_seven_films_reaches_all_seven() {
+        let t = Instant::now();
+        let (fake, server) = fake();
+        stock(
+            &fake,
+            &[
+                ("Comet", 2010),
+                ("Comet 2", 2012),
+                ("Comet 3", 2014),
+                ("Comet: Return", 2016),
+                ("Comet: Rise", 2018),
+                ("The Great Comet", 2021),
+                ("The Great Comet 2", 2023),
+            ],
+        );
+        let mut palette = Palette::default();
+        search(&mut palette, &*server, "comet", t);
+        assert_eq!(palette.hits().len(), 7);
+        // Reached with the arrows: the last one is the seventh.
+        for _ in 0..6 {
+            assert_eq!(palette.key("down"), Key::Moved);
+        }
+        assert!(matches!(
+            palette.selected_hit(),
+            Some(Hit::Film(f)) if f.title == "The Great Comet 2"
+        ));
+    }
+
+    #[test]
+    fn a_name_starting_with_the_query_comes_first() {
+        let t = Instant::now();
+        let (fake, server) = fake();
+        // The server's order puts the names that only contain the query first.
+        stock(
+            &fake,
+            &[
+                ("The Great Comet 2", 2023),
+                ("Comet: Rise", 2018),
+                ("The Great Comet", 2021),
+                ("Comet", 2010),
+                ("Comet 2", 2012),
+                ("Comet: Return", 2016),
+            ],
+        );
+        let mut palette = Palette::default();
+        search(&mut palette, &*server, "comet", t);
+        assert_eq!(
+            titles(&palette),
+            [
+                "Comet",
+                "Comet 2",
+                "Comet: Return",
+                "Comet: Rise",
+                "The Great Comet",
+                "The Great Comet 2",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_selected_first_row_is_not_under_the_discover_row() {
+        let t = Instant::now();
+        let mut palette = Palette::default();
+        search(&mut palette, &*server(), "e", t);
+        let lines = palette.lines();
+        let viewport = 700.;
+        let view = list_height(viewport, true);
+        // From the top of the window: the field, then the Discover line, then the list.
+        let list_top = PANEL_TOP + FIELD_HEIGHT + DISCOVER_HEIGHT;
+        let scrolled = scroll_to_show(&lines, 0, 0., view);
+        let row = list_top + row_top(&lines, 0).unwrap() - scrolled;
+        assert!(
+            row >= list_top,
+            "the first row starts under the Discover row"
+        );
+        // The list, the footer and the room under it all fit in the window: no row is cut by it.
+        assert!(
+            list_top + view + FOOTER_HEIGHT + BELOW_ROOM <= viewport,
+            "the list ends at {}, the window at {viewport}",
+            list_top + view
+        );
     }
 
     #[test]

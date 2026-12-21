@@ -16,7 +16,8 @@ use crate::provider::{
     Library, LocalTime, MediaServer, MediaSourceId, NewEpisode, Page, PersonTitles, Play,
     PlayMethod, PlaySessionId, Playback, PlaybackReport, Playlist, PlaylistEntry, ProviderError,
     SearchResults, Season, Segment, Series, SeriesDetail, ServerInfo, Sink, StreamUrl, Title,
-    TmdbIndex, Token, TokenStore, TranscodeRequest, Trickplay, WatchHistory, Watched, WatchedKind,
+    TmdbIndex, Token, TokenStore, TranscodeRequest, Trickplay, UserData, WatchHistory, Watched,
+    WatchedKind,
 };
 use account::{AccountFile, Login};
 use dto::{
@@ -1490,6 +1491,32 @@ impl MediaServer for Jellyfin {
             )));
         }
         Ok(fetched)
+    }
+
+    fn user_data(&self, item: &ItemId) -> Result<UserData, ProviderError> {
+        let data: dto::UserData = self.http.get(
+            "user data",
+            &format!("/UserItems/{}/UserData", encode(&item.0)),
+            &[self.user()],
+        )?;
+        Ok(data.into_port())
+    }
+
+    /// The date is sent as given: the server keeps it as the play's own, not the time it is
+    /// told.
+    fn set_user_data(&self, item: &ItemId, data: &UserData) -> Result<(), ProviderError> {
+        let body = json!({
+            "PlaybackPositionTicks": dto::ticks(data.position),
+            "Played": data.played,
+            "PlayCount": data.play_count,
+            "LastPlayedDate": data.last_played.map(dto::date_text),
+        });
+        self.http.send(
+            "user data",
+            &format!("/UserItems/{}/UserData", encode(&item.0)),
+            &[self.user()],
+            &body,
+        )
     }
 }
 
