@@ -266,7 +266,7 @@ pub fn start_download(
 /// streams.
 pub enum Played<S> {
     Stream(S),
-    File(Result<StartedDownload, StartError>),
+    File(Result<Box<StartedDownload>, StartError>),
 }
 
 /// The file of the download of `item` when there is one finished, as the server is told, else
@@ -279,12 +279,9 @@ pub fn from_file_or<S>(
     stream: impl FnOnce() -> S,
 ) -> Played<S> {
     match downloads.filter(|downloads| downloads.local(item).is_some()) {
-        Some(downloads) => Played::File(start_download(
-            downloads,
-            item,
-            Reach::Online(server.clone()),
-            from,
-        )),
+        Some(downloads) => Played::File(
+            start_download(downloads, item, Reach::Online(server.clone()), from).map(Box::new),
+        ),
         None => Played::Stream(stream()),
     }
 }

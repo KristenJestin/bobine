@@ -1552,7 +1552,7 @@ impl Shell {
     pub(super) fn file_started(
         &mut self,
         origin: Origin,
-        started: Result<StartedDownload, StartError>,
+        started: Result<Box<StartedDownload>, StartError>,
         next: Option<Next>,
         seamless: bool,
         window: &mut Window,
@@ -1564,7 +1564,7 @@ impl Shell {
                     started,
                     reports,
                     local,
-                } = started;
+                } = *started;
                 let playing = Playing {
                     title: started.title,
                     subtitle: Some(started.subtitle),

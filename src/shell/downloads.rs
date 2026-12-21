@@ -231,6 +231,7 @@ impl Shell {
                 Reach::Online(server),
                 film_page::From::Resume,
             )
+            .map(Box::new)
         });
         cx.spawn_in(window, async move |this, cx| {
             let started = task.await;
