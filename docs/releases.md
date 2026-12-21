@@ -8,7 +8,7 @@ says where it comes from, computed from the commits and never typed.
 |---|---|---|---|
 | `main` | stable | `0.3.0` | a release, tagged `v0.3.0`, marked latest |
 | `dev` | beta | `0.3.0-beta.12` | a pre-release per push, tagged `v0.3.0-beta.12` |
-| `feat/*`, `fix/*` | alpha | `0.3.0-alpha.feat-46-packages.4` | a pre-release per push to its pull request, once that run's `verify` passed, all deleted with the branch |
+| `feat/<name>`, `fix/<name>` | alpha | `0.3.0-alpha.feat-46-packages.4` | a pre-release per push to its pull request, once that run's `verify` passed, all deleted with the branch |
 
 Nothing is published anywhere but GitHub's releases of the repository. **Releases are
 immutable**: a published version is never replaced, its tag never moved nor its files changed, so
@@ -44,7 +44,11 @@ for HEAD and its branch by default):
   pre-release (`0.3.0-beta.12` releases `0.3.0`).
 - **An alpha names its branch**: each byte of the name but ASCII letters, digits and dashes is a
   dash, `feat/46-packages` giving `alpha.feat-46-packages.<n>`. CI, its cleanup and `install.sh`
-  follow that one rule.
+  follow that one rule. CI publishes alphas only for a branch named `feat/` or `fix/` then ASCII
+  letters, digits and dashes (`feat/46-packages`, the name `AGENTS.md` asks for): its only `/`
+  becomes the dash, so two branches never share an alpha and the alpha names its branch back
+  (`feat/a.b` and `feat/a-b` would both be `feat-a-b`; the first gets no alpha, and its run says
+  so).
 
 `Cargo.toml` stays at 0.0.0; CI gives the computed version and its channel to the build
 (`BOBINE_BUILD_VERSION`, `BOBINE_BUILD_CHANNEL`, read by `build.rs`).

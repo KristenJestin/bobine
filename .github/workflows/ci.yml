@@ -87,7 +87,8 @@ jobs:
           fi
 
   # What this run has to do beside `verify`: publish an alpha (a pull request from a branch of
-  # this repository named `feat/...` or `fix/...`: a fork's token cannot write), and run the
+  # this repository named `feat/<name>` or `fix/<name>`, the name of ASCII letters, digits and
+  # dashes only, so that no two branches share an alpha: a fork's token cannot write), and run the
   # Android job (a pull request that changes the app; every push). A failure here says nothing:
   # no alpha, and the Android job runs.
   changes:
@@ -104,8 +105,12 @@ jobs:
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
           alpha=false
-          if [ "$EVENT_NAME" = pull_request ] && [ "$HEAD_REPO" = "$GITHUB_REPOSITORY" ] && [[ $HEAD_REF == feat/* || $HEAD_REF == fix/* ]]; then
-            alpha=true
+          if [ "$EVENT_NAME" = pull_request ] && [ "$HEAD_REPO" = "$GITHUB_REPOSITORY" ]; then
+            if [[ $HEAD_REF =~ ^(feat|fix)/[A-Za-z0-9-]+$ ]]; then
+              alpha=true
+            elif [[ $HEAD_REF == feat/* || $HEAD_REF == fix/* ]]; then
+              echo "::notice::No alpha: a branch publishes one when named feat/ or fix/ then ASCII letters, digits and dashes only (docs/releases.md)."
+            fi
           fi
           echo "alpha=$alpha" >> "$GITHUB_OUTPUT"
       - if: github.event_name == 'pull_request'
