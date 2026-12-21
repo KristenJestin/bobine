@@ -4745,3 +4745,21 @@ fn the_server_clock_is_read_from_its_date_header() {
     let offset = server.clock_offset().expect("the server's date was read").0;
     assert!((7_198..=7_202).contains(&offset), "{offset}");
 }
+
+#[test]
+fn the_server_clock_is_not_read_from_an_image() {
+    let s = Setup::new();
+    let server = s.signed_in();
+    let before = server.clock_offset();
+    // A cache in front of the server answers with the date it first kept the image.
+    s.fake.state.lock().unwrap().date = Some(http_date(
+        std::time::SystemTime::now() + Duration::from_secs(7_200),
+    ));
+    let poster = ImageRef {
+        item: film(),
+        kind: ImageKind::Primary,
+        tag: "poster-qh".into(),
+    };
+    server.image(&poster, 300).unwrap();
+    assert_eq!(server.clock_offset(), before);
+}
