@@ -16,6 +16,8 @@
 # above the computed one, and is refused (exit 1, naming the commit) when it is below or not
 # X.Y.Z. Only the newest counts: a squash cannot be rewritten, so a wrong one is corrected by a
 # later commit's. The stable version is the beta's without its pre-release; N counts the commits.
+# A beta whose tag is already published for another commit (a `Release-As` that went below the
+# betas published, then a release at the lower version) exits 1: nothing is published twice.
 #
 # Taken from Flottille's tools/version.sh, without its stable and next lines, which Bobine does
 # not have, and with Bobine's rule for a feature before 1.0 (the minor, not the patch).
@@ -122,7 +124,19 @@ fi
 
 case "$channel" in
   stable) echo "$next" ;;
-  beta) echo "$next-beta.$count" ;;
+  beta)
+    # A tag is never reused (releases are immutable): a beta named like one published for another
+    # commit would be skipped by `publish`, silently. It happens when a `Release-As` went below the
+    # version of betas already published and a release at the lower one restarted the count. The
+    # wrong value itself stays correctable, so it is the beta that is refused, with the way out: a
+    # later commit's `Release-As` above the published one.
+    published=$(git rev-parse --verify --quiet "refs/tags/v$next-beta.$count^{commit}" || true)
+    if [ -n "$published" ] && [ "$published" != "$at" ]; then
+      echo "version.sh: v$next-beta.$count is already published for another commit: a Release-As went below it. Say a Release-As above $next in a later commit (docs/releases.md)" >&2
+      exit 1
+    fi
+    echo "$next-beta.$count"
+    ;;
   alpha)
     # Each byte but ASCII letters, digits and dashes is a dash, the rule of every other place
     # that names an alpha (docs/releases.md).
