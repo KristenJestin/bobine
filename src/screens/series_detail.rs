@@ -572,14 +572,18 @@ fn episode_download(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
-    let inner: AnyElement = match label.as_str() {
-        "Download" => icon(IconName::Download, 14.).into_any_element(),
-        "Downloaded" => icon(IconName::CheckCircle, 14.).into_any_element(),
-        _ => div()
-            .text_size(px(10.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .child(label.clone())
-            .into_any_element(),
+    // The fade restarts when the state changes, not on each new percent: the text would blink.
+    let (state, inner): (&str, AnyElement) = match label.as_str() {
+        "Download" => ("idle", icon(IconName::Download, 14.).into_any_element()),
+        "Downloaded" => ("done", icon(IconName::CheckCircle, 14.).into_any_element()),
+        _ => (
+            "coming",
+            div()
+                .text_size(px(10.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(label.clone())
+                .into_any_element(),
+        ),
     };
     theme::eased(
         ("episode-download", index),
@@ -606,7 +610,7 @@ fn episode_download(
             .id(("episode-download-state", index))
             .child(inner)
             .with_animation(
-                SharedString::from(format!("episode-download-{index}-{label}")),
+                SharedString::from(format!("episode-download-{index}-{state}")),
                 Animation::new(motion::quick()).with_easing(motion::ease_out),
                 |state, t| state.opacity(t),
             ),
