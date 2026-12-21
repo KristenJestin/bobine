@@ -12,6 +12,11 @@
 //! own date, its position, watched or not, and the server's count of plays raised by the plays that
 //! ended watched. A play leaves the journal only once the server took it.
 //!
+//! **Exactly once**: before a play is written, the journal keeps what is sent (`Sending`). When
+//! the answer is lost, or Bobine stops before it, the next sync reads the server's last play: as
+//! late as what was sent, the server took it, and its plays leave the journal's count, so a play
+//! made since is counted alone.
+//!
 //! **Each finished download** is checked with what planned it: gone from the server, it is kept
 //! and marked `gone`; its file replaced, it is marked `update`; its title, images, segments and
 //! thumbnails are refreshed, and with them its watched state and resume point.
@@ -20,11 +25,11 @@ use std::io;
 use std::sync::PoisonError;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use bobine::provider::{ItemId, MediaSource, ProviderError, Title, UserData};
+use bobine::provider::{Film, ItemId, MediaSource, ProviderError, Title, UserData};
 
 use super::{
-    DownloadError, Downloads, Journal, Manifest, Next, OfflinePlay, Snapshot, State, image_name,
-    journal_lock, offline, tile_name, write_file,
+    DownloadError, Downloads, Journal, Manifest, Next, OfflinePlay, Sending, Snapshot, State,
+    image_name, journal_lock, offline, tile_name, write_file,
 };
 
 /// How often the downloads are checked while the app runs.
@@ -53,12 +58,23 @@ fn halts(result: Result<(), ProviderError>) -> Result<(), ProviderError> {
 impl Snapshot {
     /// The title as the user's state on the server has it.
     fn follow(&mut self, data: &UserData) {
-        let film = match self {
-            Snapshot::Film(film) => &mut film.film,
-            Snapshot::Episode(episode, _) => &mut episode.item,
-        };
+        let film = self.film_mut();
         film.watched = data.played;
         film.resume = (!data.position.is_zero()).then_some(data.position);
+    }
+
+    fn film(&self) -> &Film {
+        match self {
+            Snapshot::Film(film) => &film.film,
+            Snapshot::Episode(episode, _) => &episode.item,
+        }
+    }
+
+    fn film_mut(&mut self) -> &mut Film {
+        match self {
+            Snapshot::Film(film) => &mut film.film,
+            Snapshot::Episode(episode, _) => &mut episode.item,
+        }
     }
 
     fn versions(&self) -> &[MediaSource] {
@@ -73,18 +89,61 @@ impl Journal {
     /// The server took `sent`: it leaves the journal. Played again meanwhile, the item stays,
     /// without the plays already counted.
     pub fn told(&self, sent: &OfflinePlay) -> io::Result<()> {
+        self.change(&sent.item, |plays, at| {
+            if plays[at] == *sent {
+                plays.remove(at);
+            } else {
+                plays[at].play_count = plays[at].play_count.saturating_sub(sent.play_count);
+                plays[at].sending = None;
+            }
+        })
+        .map(drop)
+    }
+
+    /// The play of `item` once what was sent before its answer came is settled: `taken` says,
+    /// from what the server holds, whether it took it; taken, its plays are no longer counted.
+    fn settle(
+        &self,
+        item: &ItemId,
+        taken: impl FnOnce(&Sending) -> bool,
+    ) -> io::Result<Option<OfflinePlay>> {
+        self.change(item, |plays, at| {
+            let play = &mut plays[at];
+            if let Some(sent) = play.sending.take()
+                && taken(&sent)
+            {
+                play.play_count = play.play_count.saturating_sub(sent.play_count);
+            }
+        })
+    }
+
+    /// The play of `item`, kept as being sent before it is written to the server.
+    fn sending(&self, item: &ItemId) -> io::Result<Option<OfflinePlay>> {
+        self.change(item, |plays, at| {
+            let play = &mut plays[at];
+            play.sending = Some(Sending {
+                at: second(play.at),
+                play_count: play.play_count,
+            });
+        })
+    }
+
+    /// Changes the play of `item`, at its index, and writes the journal, the lock held: the
+    /// play as it is after, if it is still there.
+    fn change(
+        &self,
+        item: &ItemId,
+        change: impl FnOnce(&mut Vec<OfflinePlay>, usize),
+    ) -> io::Result<Option<OfflinePlay>> {
         let lock = journal_lock(&self.path);
         let _held = lock.lock().unwrap_or_else(PoisonError::into_inner);
         let mut plays = self.plays()?;
-        let Some(at) = plays.iter().position(|kept| kept.item == sent.item) else {
-            return Ok(());
+        let Some(at) = plays.iter().position(|kept| kept.item == *item) else {
+            return Ok(None);
         };
-        if plays[at] == *sent {
-            plays.remove(at);
-        } else {
-            plays[at].play_count = plays[at].play_count.saturating_sub(sent.play_count);
-        }
-        self.write(&plays)
+        change(&mut plays, at);
+        self.write(&plays)?;
+        Ok(plays.into_iter().find(|kept| kept.item == *item))
     }
 }
 
@@ -95,7 +154,7 @@ impl Downloads {
         // A journal that cannot be read is set aside by the next play recorded: nothing to tell.
         let plays = self.journal().plays().unwrap_or_default();
         for play in &plays {
-            halts(self.tell(play))?;
+            halts(self.tell(&play.item))?;
         }
         let done: Vec<Manifest> = self
             .table()
@@ -110,28 +169,50 @@ impl Downloads {
         Ok(())
     }
 
-    fn tell(&self, play: &OfflinePlay) -> Result<(), ProviderError> {
+    fn tell(&self, item: &ItemId) -> Result<(), ProviderError> {
         let journal = self.journal();
-        let held = match self.server.user_data(&play.item) {
-            // Gone from the server: nothing to tell it. The check marks its download.
-            Err(ProviderError::NotFound) => return journal.told(play).map_err(storage),
+        let held = match self.server.user_data(item) {
+            Err(ProviderError::NotFound) => return self.gone(item),
             held => held?,
         };
-        let at = second(play.at);
-        if held.last_played.is_some_and(|last| second(last) >= at) {
-            self.follow(&play.item, &held)?;
-            return journal.told(play).map_err(storage);
+        let last = held.last_played.map(second);
+        // Sent before and its answer lost: a last play on the server as late is that play.
+        let settled = journal.settle(item, |sent| last.is_some_and(|last| last >= sent.at));
+        let Some(play) = settled.map_err(storage)? else {
+            return Ok(());
+        };
+        if last.is_some_and(|last| last >= second(play.at)) {
+            self.follow(item, &held)?;
+            return journal.told(&play).map_err(storage);
         }
+        let Some(play) = journal.sending(item).map_err(storage)? else {
+            return Ok(());
+        };
         let data = UserData {
             position: play.position,
             // A partial play offline does not unwatch.
             played: play.played || held.played,
             play_count: held.play_count + play.play_count,
-            last_played: Some(UNIX_EPOCH + Duration::from_secs(at)),
+            last_played: Some(UNIX_EPOCH + Duration::from_secs(second(play.at))),
         };
-        self.server.set_user_data(&play.item, &data)?;
-        self.follow(&play.item, &data)?;
-        journal.told(play).map_err(storage)
+        self.server.set_user_data(item, &data)?;
+        self.follow(item, &data)?;
+        journal.told(&play).map_err(storage)
+    }
+
+    /// The server has no user data for `item`. Gone from the server, its plays are dropped: there
+    /// is nothing to tell it, and the check marks its download. Still there (a server that does
+    /// not answer for user data), they wait for the next sync.
+    fn gone(&self, item: &ItemId) -> Result<(), ProviderError> {
+        match self.server.title(item) {
+            Err(ProviderError::NotFound) => {}
+            other => return other.map(drop),
+        }
+        let journal = self.journal();
+        match journal.settle(item, |_| false).map_err(storage)? {
+            Some(play) => journal.told(&play).map_err(storage),
+            None => Ok(()),
+        }
     }
 
     /// The download of `item`, if any, takes the user's state on the server.
@@ -162,6 +243,14 @@ impl Downloads {
                 Err(ProviderError::NotFound) => true,
                 Err(error) => return Err(error),
             };
+        // A play not told yet is newer than what the server holds: the watched state and resume
+        // point stay as the download has them.
+        let untold = self
+            .journal()
+            .plays()
+            .unwrap_or_default()
+            .iter()
+            .any(|play| play.item == *item);
         let segments = self.server.media_segments(item)?;
         let trickplay = self.server.trickplay(item, &manifest.source)?;
         let folder = self.folder(item);
@@ -187,6 +276,12 @@ impl Downloads {
             write_file(&name, &bytes).map_err(storage)?;
         }
         self.update(id, |kept| {
+            let mut title = title;
+            if untold {
+                let (local, now) = (kept.title.film(), title.film_mut());
+                now.watched = local.watched;
+                now.resume = local.resume;
+            }
             kept.title = title;
             kept.gone = false;
             kept.update = update;
@@ -302,6 +397,7 @@ mod tests {
             played,
             play_count: u32::from(played),
             at: when,
+            sending: None,
         }
     }
 
@@ -435,11 +531,19 @@ mod tests {
         let journal = downloads.journal();
         let watched = play(0, true, at(NOON - 3_600));
         journal.record(watched.clone()).unwrap();
+        // Kept with what was written to the server, its answer not come.
+        let sent = OfflinePlay {
+            sending: Some(Sending {
+                at: NOON - 3_600,
+                play_count: 1,
+            }),
+            ..watched
+        };
 
         // The server refuses it: kept for the next sync.
         server.state.lock().unwrap().user_data_refusal = Some(ProviderError::Server(500));
         downloads.sync().unwrap();
-        assert_eq!(journal.plays().unwrap(), std::slice::from_ref(&watched));
+        assert_eq!(journal.plays().unwrap(), std::slice::from_ref(&sent));
 
         // The server cannot be reached: kept, and the sync says so.
         {
@@ -451,7 +555,7 @@ mod tests {
             downloads.sync(),
             Err(ProviderError::Unreachable(_))
         ));
-        assert_eq!(journal.plays().unwrap(), std::slice::from_ref(&watched));
+        assert_eq!(journal.plays().unwrap(), std::slice::from_ref(&sent));
         assert!(told(&server).is_empty());
 
         // The server takes it, but its answer is lost: kept, as nothing says it arrived.
@@ -461,7 +565,7 @@ mod tests {
             state.user_data_answer_lost = true;
         }
         assert!(downloads.sync().is_err());
-        assert_eq!(journal.plays().unwrap(), std::slice::from_ref(&watched));
+        assert_eq!(journal.plays().unwrap(), std::slice::from_ref(&sent));
         assert_eq!(told(&server).len(), 1);
 
         // The next sync finds it on the server, at its own date: it is not counted twice.

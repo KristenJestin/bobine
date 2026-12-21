@@ -295,6 +295,19 @@ pub struct OfflinePlay {
     pub play_count: u32,
     /// When, by the machine's clock.
     pub at: SystemTime,
+    /// What the sync wrote to the server before its answer came (#136): set before the write,
+    /// it says, if the answer is lost, which plays the server may already hold.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sending: Option<Sending>,
+}
+
+/// A play written to the server, its answer not come yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sending {
+    /// The play's date, to the second, as the server was told it.
+    pub at: u64,
+    /// The plays the server's count was raised by.
+    pub play_count: u32,
 }
 
 /// `plays.json`: one account's offline plays, oldest first, the last one of each item.
@@ -334,6 +347,8 @@ impl Journal {
             // A partial rewatch does not unwatch.
             play.played |= before.played;
             play.play_count += before.play_count;
+            // A play written to the server before stays so: the sync settles it.
+            play.sending = before.sending;
         }
         plays.retain(|kept| kept.item != play.item);
         plays.push(play);
@@ -1617,6 +1632,7 @@ mod tests {
             played,
             play_count: u32::from(played),
             at: SystemTime::now(),
+            sending: None,
         }
     }
 
