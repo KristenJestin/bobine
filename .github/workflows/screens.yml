@@ -1,0 +1,50 @@
+name: screens
+
+# A photograph of every screen of the window, and of a few scenarios, for reviewers to read
+# without the maintainer's machine (docs/screens.md): the harness's fake server, a headless sway,
+# software rendering. Run by hand on dev to warm the cache that pull requests read.
+on:
+  pull_request:
+    paths:
+      - "src/**"
+      - "assets/**"
+      - ".github/workflows/screens.yml"
+      - "tools/screens.sh"
+  workflow_dispatch:
+
+concurrency:
+  group: screens-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  screens:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: tools/install-build-libraries.sh
+      # The compositor, the capture, and software Vulkan and OpenGL: a runner has no GPU.
+      - name: Install the headless display
+        run: |
+          sudo apt-get install -y --no-install-recommends \
+            sway grim jq imagemagick ffmpeg mesa-vulkan-drivers libgl1-mesa-dri libegl1 \
+            fonts-dejavu-core gdb
+      # A crash's core is kept where tools/screens.sh reads its backtrace.
+      - run: sudo sysctl -w kernel.core_pattern=/tmp/bobine-core.%p
+      # Only a run by hand saves the build; a pull request reads it.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.event_name != 'pull_request' }}
+      - run: cargo build --locked --features harness
+      - run: tools/screens.sh target/debug/bobine "$RUNNER_TEMP/screens"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: screens
+          path: ${{ runner.temp }}/screens
+          retention-days: 14
