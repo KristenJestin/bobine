@@ -1186,4 +1186,90 @@ mod tests {
         assert_eq!(manifest.state, State::Done);
         assert_eq!(std::fs::read(folder.join("media.mkv")).unwrap(), new);
     }
+
+    #[test]
+    fn an_update_whose_part_is_lost_comes_again_when_its_size_is_unknown() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = fake();
+        let downloads = downloaded(dir.path(), &server);
+        {
+            let mut state = server.state.lock().unwrap();
+            state.download_version = "v2".into();
+            state.download_size = 80;
+            state.download_size_unknown = true;
+        }
+        downloads.sync().unwrap();
+        downloads.start_update(&item(FILM)).unwrap();
+        // The disk fills halfway: the new file's part is kept, and its validator with it.
+        server.state.lock().unwrap().disk_full_after = Some(40);
+        downloads.run();
+        assert!(matches!(kept(&downloads).state, State::Paused(_)));
+        let folder = folder(dir.path());
+        std::fs::remove_file(folder.join("update.part")).unwrap();
+
+        downloads.resume(&item(FILM)).unwrap();
+        downloads.run();
+        assert_eq!(
+            std::fs::read(folder.join("media.mkv")).unwrap(),
+            download_bytes("film-0/source-4k", 80),
+            "the old file is not taken for the new one"
+        );
+    }
+
+    /// The film of the tests, its file downloaded and its subtitle failed.
+    fn without_subtitles(dir: &Path, server: &FakeServer) -> Downloads {
+        server.state.lock().unwrap().subtitles_fail = true;
+        let downloads = Downloads::open(dir, Arc::new(server.clone()), Arc::new(Roomy)).unwrap();
+        let film = server.film(&item(FILM)).unwrap();
+        downloads
+            .queue_film(&film, &MediaSourceId("source-4k".into()))
+            .unwrap();
+        downloads.run();
+        let manifest = kept(&downloads);
+        assert!(matches!(manifest.state, State::Failed(_)));
+        assert!(manifest.subtitles.is_empty());
+        downloads
+    }
+
+    #[test]
+    fn a_subtitle_that_keeps_failing_does_not_stop_the_check() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = fake();
+        let downloads = without_subtitles(dir.path(), &server);
+        played_elsewhere(
+            &server,
+            UserData {
+                position: Duration::from_secs(3_000),
+                played: false,
+                play_count: 0,
+                last_played: None,
+            },
+        );
+        let _ = downloads.sync();
+        assert_eq!(
+            kept_film(&downloads).resume,
+            Some(Duration::from_secs(3_000)),
+            "the rest of the check is done"
+        );
+        assert!(
+            matches!(kept(&downloads).state, State::Failed(_)),
+            "not done without its subtitle"
+        );
+    }
+
+    #[test]
+    fn a_download_whose_file_changed_is_not_done_without_its_subtitles() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = fake();
+        let downloads = without_subtitles(dir.path(), &server);
+        {
+            let mut state = server.state.lock().unwrap();
+            state.subtitles_fail = false;
+            state.download_version = "v2".into();
+        }
+        downloads.sync().unwrap();
+        let manifest = kept(&downloads);
+        assert!(manifest.update);
+        assert_ne!(manifest.state, State::Done, "its subtitles are missing");
+    }
 }

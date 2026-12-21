@@ -1158,6 +1158,7 @@ mod tests {
     use crate::fake::{FILM, FakeServer, SERIES, download_bytes};
     use bobine::provider::{SegmentKind, Trickplay};
     use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::mpsc;
     use std::time::Duration;
 
     /// A disk with as many bytes free as a test says.
@@ -1166,6 +1167,24 @@ mod tests {
     impl Disk for FakeDisk {
         fn free(&self, _path: &Path) -> io::Result<u64> {
             Ok(self.0.load(Ordering::SeqCst))
+        }
+    }
+
+    /// A roomy disk on which flushing a file says it began, then waits until the test ends it.
+    struct SlowSync {
+        began: Mutex<mpsc::Sender<()>>,
+        end: Mutex<mpsc::Receiver<()>>,
+    }
+
+    impl Disk for SlowSync {
+        fn free(&self, _path: &Path) -> io::Result<u64> {
+            Ok(1 << 40)
+        }
+
+        fn sync(&self, path: &Path) -> io::Result<()> {
+            let _ = self.began.lock().unwrap().send(());
+            let _ = self.end.lock().unwrap().recv();
+            File::open(path)?.sync_all()
         }
     }
 
@@ -1299,6 +1318,38 @@ mod tests {
             said.to_string(),
             "Not enough space: 18.4 GB needed, 9.1 GB free."
         );
+    }
+
+    #[test]
+    fn the_list_answers_while_a_finished_file_reaches_the_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = fake();
+        let (began, flushing) = mpsc::channel();
+        let (release, end) = mpsc::channel();
+        let disk = Arc::new(SlowSync {
+            began: Mutex::new(began),
+            end: Mutex::new(end),
+        });
+        let downloads = Downloads::open(dir.path(), Arc::new(server.clone()), disk).unwrap();
+        downloads
+            .queue_film(&film(&server, FILM), &source("source-4k"))
+            .unwrap();
+        let downloads = &downloads;
+        std::thread::scope(|scope| {
+            scope.spawn(|| downloads.run());
+            flushing
+                .recv_timeout(Duration::from_secs(10))
+                .expect("the file is flushed");
+            // The window reads the list on every frame: a slow disk must not hold it.
+            let (listed, answered) = mpsc::channel();
+            scope.spawn(move || {
+                let _ = listed.send(downloads.list().len());
+            });
+            let answer = answered.recv_timeout(Duration::from_secs(2));
+            release.send(()).unwrap();
+            assert_eq!(answer, Ok(1), "the list waited for the disk");
+        });
+        assert_eq!(downloads.list()[0].manifest.state, State::Done);
     }
 
     #[test]

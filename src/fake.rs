@@ -311,6 +311,10 @@ pub struct State {
     pub unreachable: bool,
     /// How many bytes each downloaded file is.
     pub download_size: u64,
+    /// The server does not say how big a file to download is.
+    pub download_size_unknown: bool,
+    /// Every subtitle fetched for a download fails.
+    pub subtitles_fail: bool,
     /// What the server's files are now: a new one is a file replaced, which a resume does not
     /// continue.
     pub download_version: String,
@@ -871,6 +875,8 @@ impl FakeServer {
                 between_pages: None,
                 unreachable: false,
                 download_size: 64,
+                download_size_unknown: false,
+                subtitles_fail: false,
                 download_version: "v1".into(),
                 mid_download: None,
                 disk_full_after: None,
@@ -1921,7 +1927,7 @@ impl MediaServer for FakeServer {
             });
         let state = self.state();
         Ok(DownloadPlan {
-            size: Some(state.download_size),
+            size: (!state.download_size_unknown).then_some(state.download_size),
             version: state.download_version.clone(),
             container: state
                 .download_container
@@ -1939,6 +1945,9 @@ impl MediaServer for FakeServer {
         validator: Option<&str>,
         sink: &mut dyn Sink,
     ) -> Result<Fetched, ProviderError> {
+        if matches!(file.kind, DownloadKind::Subtitle { .. }) && self.state().subtitles_fail {
+            return Err(ProviderError::Server(500));
+        }
         let (bytes, etag, delay) = {
             let mut state = self.state();
             state
