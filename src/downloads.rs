@@ -66,6 +66,11 @@ const CLOCK: &str = "clock.json";
 pub trait Disk: Send + Sync {
     /// The bytes free to a user on the disk that holds `path`.
     fn free(&self, path: &Path) -> io::Result<u64>;
+
+    /// Waits until the bytes of the file at `path` are on the disk.
+    fn sync(&self, path: &Path) -> io::Result<()> {
+        File::open(path)?.sync_all()
+    }
 }
 
 /// The real disk, asked through `statvfs`.
@@ -498,6 +503,12 @@ fn save(folder: &Path, manifest: &Manifest) -> io::Result<()> {
 /// the rename can outlive the bytes and leave an empty file.
 fn replace(from: &Path, to: &Path) -> io::Result<()> {
     File::open(from)?.sync_all()?;
+    rename(from, to)
+}
+
+/// Renames `from`, whose bytes are on the disk already, to `to`, and waits for the folder's new
+/// entry to be on it too.
+fn rename(from: &Path, to: &Path) -> io::Result<()> {
     fs::rename(from, to)?;
     let folder = to.parent().ok_or(io::ErrorKind::InvalidInput)?;
     File::open(folder)?.sync_all()
@@ -1030,7 +1041,8 @@ impl Downloads {
         // The new file is in place, then the manifest names it, then the old one goes: a crash
         // at any point leaves the manifest naming a file there.
         if let Some(part) = part {
-            replace(part, &new).map_err(written)?;
+            self.disk.sync(part).map_err(written)?;
+            rename(part, &new).map_err(written)?;
         }
         if *kept != done {
             save(folder, &done).map_err(written)?;
