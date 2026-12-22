@@ -44,7 +44,7 @@ emulator_pid=$!
 # The films, invented: a dark picture with a white frame at its edges and a moving cyan square,
 # never yellow nor magenta, the subtitles' colours, so the tests find a subtitle by its colour.
 step "the films, while it boots"
-command -v ffmpeg >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null; }
+command -v ffmpeg >/dev/null || tools/install-packages.sh -qq ffmpeg >/dev/null
 mkdir -p "$media"
 cat >"$log/plain.srt" <<'EOF'
 1
