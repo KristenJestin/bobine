@@ -298,7 +298,7 @@ impl Core {
             watched: film.watched,
             versions: detail.versions.iter().map(version).collect(),
             cast: detail.cast.iter().map(person).collect(),
-            downloadable: false,
+            downloadable: detail.downloadable,
         })
     }
 
@@ -482,7 +482,7 @@ fn episode_row(episode: &Episode) -> EpisodeRow {
         minutes: minutes(episode.item.runtime),
         progress: progress(&episode.item),
         watched: episode.item.watched,
-        downloadable: false,
+        downloadable: episode.downloadable,
     }
 }
 
