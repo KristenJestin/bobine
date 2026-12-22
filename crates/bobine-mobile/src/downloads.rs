@@ -19,7 +19,7 @@ use bobine_core::downloads::{
     image_name,
 };
 use bobine_core::images;
-use bobine_core::provider::{ImageRef, ItemId, MediaServer, MediaSourceId, ProviderError, Title};
+use bobine_core::provider::{ItemId, MediaServer, MediaSourceId, ProviderError, Title};
 
 use crate::{Core, MobileError, Playing};
 
