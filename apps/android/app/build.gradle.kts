@@ -59,6 +59,41 @@ tasks.withType<Test>().configureEach {
     systemProperty("robolectric.dependency.dir", robolectricJarsDir.get().asFile.absolutePath)
 }
 
+// every_bundled_library_is_in_the_notices: each library the APK carries (the runtime classpath of
+// the debug APK CI keeps and of the release one) is named in THIRD-PARTY-NOTICES.md as
+// `group:name`, so none ships without its licence. A BOM only sets versions and carries nothing.
+val notices = rootProject.layout.projectDirectory.file("../../THIRD-PARTY-NOTICES.md")
+val bundledLibraries = listOf("debugRuntimeClasspath", "releaseRuntimeClasspath").map { name ->
+    configurations.named(name).map { classpath ->
+        classpath.incoming.resolutionResult.allComponents
+            .filterNot { component ->
+                component.variants.any { variant ->
+                    variant.attributes.keySet().any {
+                        it.name == "org.gradle.category" &&
+                            variant.attributes.getAttribute(it).toString() == "platform"
+                    }
+                }
+            }
+            .mapNotNull { it.id as? org.gradle.api.artifacts.component.ModuleComponentIdentifier }
+            .map { "${it.group}:${it.module}" }
+    }
+}
+tasks.register("every_bundled_library_is_in_the_notices") {
+    inputs.file(notices)
+    doLast {
+        val text = notices.asFile.readText()
+        val bundled = bundledLibraries.flatMap { it.get() }.toSortedSet()
+        val missing = bundled.filterNot { "`$it`" in text }
+        if (missing.isNotEmpty()) {
+            throw GradleException(
+                "THIRD-PARTY-NOTICES.md does not name ${missing.size} of the APK's libraries:\n" +
+                    missing.joinToString("\n"),
+            )
+        }
+        logger.lifecycle("every_bundled_library_is_in_the_notices: ${bundled.size} libraries, all named")
+    }
+}
+
 dependencies {
     // libmpv 0.41.0 with ffmpeg 8.1, libass and libplacebo, for Android (THIRD-PARTY-NOTICES.md).
     implementation("dev.jdtech.mpv:libmpv:1.0.0")
