@@ -92,9 +92,10 @@ if [ -n "$lavapipe" ]; then
 fi
 export LIBGL_ALWAYS_SOFTWARE=1
 
-# The player's screen plays a clip: a test pattern, longer than its run, silent.
+# The player plays a clip: a test pattern, silent, one frame a second, longer than the film's
+# resume point (1 h 12 min) that its Resume button starts from.
 media=()
-if ffmpeg -loglevel error -f lavfi -i testsrc2=size=640x360:rate=24 -t 40 -c:v libx264 \
+if ffmpeg -loglevel error -f lavfi -i testsrc2=size=320x180:rate=1 -t 4500 -c:v libx264 \
   -pix_fmt yuv420p "$work/clip.mkv"; then
   media=(--media "$work/clip.mkv")
 else
@@ -119,10 +120,11 @@ since() { awk -v s="${shown:-$EPOCHREALTIME}" -v n="$EPOCHREALTIME" 'BEGIN { pri
 wait_until() { sleep "$(awk -v s="${shown:-$EPOCHREALTIME}" -v a="$1" -v n="$EPOCHREALTIME" 'BEGIN { d = s + a - n; print (d > 0 ? d : 0) }')"; }
 
 # start SCREEN QUIT: the harness on SCREEN, a debug build (it panics where a release build drops
-# a node), until QUIT seconds. `shown` is when its page showed; its log is logs/a11y-bobine-SCREEN.log.
+# a node), until QUIT seconds. `shown` is when its page showed; its log is
+# logs/a11y-bobine-SCREEN.log, or logs/a11y-bobine-NAME.log with a third argument NAME.
 start() {
   local screen=$1 quit=$2
-  log="$out/logs/a11y-bobine-$screen.log"
+  log="$out/logs/a11y-bobine-${3:-$screen}.log"
   timeout $((quit + 60)) "$binary" --screen "$screen" --no-gpu "${media[@]}" --quit-at "$quit" \
     > "$log" 2>&1 &
   bobine=$!
@@ -191,7 +193,7 @@ atspi_find() {
     [ -n "$bus" ] && queue+=("$bus $path")
   done <<< "$(gdbus call --address "$address" --dest org.a11y.atspi.Registry \
     --object-path /org/a11y/atspi/accessible/root --method org.a11y.atspi.Accessible.GetChildren |
-    grep -o "('[^']*', '[^']*')" | tr -d "()' " | tr ',' ' ')"
+    grep -oE "\('[^']*', (objectpath )?'[^']*'\)" | sed 's/objectpath //' | tr -d "()' " | tr ',' ' ')"
   while [ "${#queue[@]}" -gt 0 ] && [ "$seen" -lt 3000 ]; do
     node=${queue[0]}
     queue=("${queue[@]:1}")
@@ -211,7 +213,7 @@ atspi_find() {
       [ -n "$bus2" ] && queue+=("$bus2 $path2")
     done <<< "$(gdbus call --address "$address" --dest "$bus" --object-path "$path" \
       --method org.a11y.atspi.Accessible.GetChildren 2> /dev/null |
-      grep -o "('[^']*', '[^']*')" | tr -d "()' " | tr ',' ' ')"
+      grep -oE "\('[^']*', (objectpath )?'[^']*'\)" | sed 's/objectpath //' | tr -d "()' " | tr ',' ' ')"
   done
   return 1
 }
@@ -295,7 +297,7 @@ do_action_play() {
     --method org.a11y.atspi.Action.DoAction 0
 }
 in_player() { jq -e 'any(.[]; .name == "Seek")' "$out/a11y-names-$1.json" > /dev/null 2>&1; }
-start detail 30
+start detail 30 press
 wait_until 2
 ask snapshot-press snapshot --app bobine --max-depth 60
 press_play
@@ -317,9 +319,12 @@ fi
 wait "$bobine"
 statuses=$(jq -c --argjson v "$?" '. + {"detail-press": $v}' <<< "$statuses")
 left=$(grep -m1 '^PAGE left detail' "$log")
+# What the fake server heard: a play started is the player reached.
+plays=$(grep -m1 '^PLAYS ' "$log")
+[[ "$plays" == *started:* ]] || by=
 pressed=$([ -n "$by" ] && [[ "$left" == *Player* ]] && echo true || echo false)
-checks=$(jq -c --argjson ok "$pressed" --arg by "$by" --arg left "$left" \
-  '. + [{name: "play_can_be_pressed_by_name", screen: "detail", ok: $ok, by: $by, harness: $left,
+checks=$(jq -c --argjson ok "$pressed" --arg by "$by" --arg left "$left" --arg plays "$plays" \
+  '. + [{name: "play_can_be_pressed_by_name", screen: "detail", ok: $ok, by: $by, harness: $left, plays: $plays,
          missing: (if $ok then [] else ["the player after Play"] end)}]' <<< "$checks")
 
 jq -n \
