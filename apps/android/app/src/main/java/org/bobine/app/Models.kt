@@ -31,15 +31,19 @@ sealed interface Load<out T> {
 }
 
 /** Runs [call] off the main thread; what it threw becomes a [Load.Failed] said for the user. */
-suspend fun <T> loaded(io: CoroutineContext, call: () -> T): Load<T> = Load.Failed("not yet: ${io}, ${call}")
+suspend fun <T> loaded(io: CoroutineContext, call: () -> T): Load<T> = try {
+    Load.Ready(withContext(io) { call() })
+} catch (failure: CoreException) {
+    Load.Failed(failure.message ?: "The server could not be asked.", failure.signedOut)
+} catch (failure: RuntimeException) {
+    Load.Failed("The server could not be asked.")
+}
 
 /** A row of the Home as the screen shows it: its heading, its cards, and what See all opens. */
 data class HomeRow(val heading: String, val cards: List<Card>, val library: Library? = null)
 
 /** The Home's rows, in order: the empty ones left out. */
-fun homeRows(home: Home): List<HomeRow> = emptyList<HomeRow>().also { home }
-
-private fun unusedRows(home: Home): List<HomeRow> = buildList {
+fun homeRows(home: Home): List<HomeRow> = buildList {
     if (home.continueWatching.isNotEmpty()) add(HomeRow("Continue watching", home.continueWatching))
     if (home.nextUp.isNotEmpty()) add(HomeRow("Next up", home.nextUp))
     home.recentlyAdded.filter { it.cards.isNotEmpty() }.forEach { shelf ->
@@ -185,4 +189,8 @@ class SearchModel(
 }
 
 /** The facts under a title: `1998 · 1h 50m · PG-13`. */
-fun facts(year: Int?, minutes: Int?, ageRating: String?): String = listOfNotNull(year, minutes, ageRating).joinToString("")
+fn facts(year: Int?, minutes: Int?, ageRating: String?): String = listOfNotNull(
+    year?.toString(),
+    minutes?.let { if (it >= 60) "${it / 60}h ${it % 60}m" else "${it}m" },
+    ageRating,
+).joinToString(" · ")

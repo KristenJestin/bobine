@@ -13,8 +13,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The real app and the real Rust core sign in to a fake Jellyfin server inside the test: the home
- * says who is signed in once the server accepted the token, the token is kept only sealed by the
+ * The real app and the real Rust core sign in to a fake Jellyfin server inside the test: the Home
+ * shows once the server accepted the token, the token is kept only sealed by the
  * Keystore, the app reopened goes straight past the sign-in, and Sign out forgets the token. The
  * screenshots never show the password: its field shows dots.
  */
@@ -44,17 +44,18 @@ class SignInOnTheEmulatorTest : EmulatorTest() {
 
             // The keyboard's Go, as a thumb would: in landscape the keyboard covers the button.
             rule.onNodeWithTag("password").performImeAction()
-            waitFor("check", "The server knows you.")
+            waitFor("home")
             screenshot("signed-in")
-            assertTrue("the server was not asked with the token", server.requests.any { it.startsWith("GET /UserViews") })
+            assertTrue("the server was not asked with the token", server.requests.any { it.startsWith("GET /UserItems/Resume") })
             assertTrue("no sealed token is kept", kept().contains("sealed:"))
             assertFalse("the token is kept in clear", kept().contains(TOKEN))
             assertFalse("the password is kept", kept().contains(PASSWORD))
 
             rule.activityRule.scenario.recreate()
-            waitFor("check", "The server knows you.")
+            waitFor("home")
             screenshot("reopened")
 
+            rule.onNodeWithTag("menu").performClick()
             rule.onNodeWithTag("sign-out").performClick()
             waitFor("address")
             screenshot("signed-out")
@@ -73,6 +74,10 @@ class SignInOnTheEmulatorTest : EmulatorTest() {
             "/Users/AuthenticateByName" to """{"User":{"Name":"$USER","Id":"0f1e2d3c4b5a69788796a5b4c3d2e1f0"},"AccessToken":"$TOKEN"}""",
             "/UserViews" to """{"Items":[{"Name":"Films","Id":"11111111111111111111111111111111","CollectionType":"movies","Type":"CollectionFolder"}],"TotalRecordCount":1}""",
             "/Sessions/Logout" to "",
+            // The Home's rows, empty: this library has nothing yet.
+            "/UserItems/Resume" to """{"Items":[],"TotalRecordCount":0}""",
+            "/Shows/NextUp" to """{"Items":[],"TotalRecordCount":0}""",
+            "/Items/Latest" to "[]",
         )
     }
 }
