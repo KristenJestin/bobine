@@ -262,17 +262,8 @@ fun DownloadsScreen(
                 modifier = Modifier.weight(1f).testTag("downloads-title"),
             )
             AnimatedVisibility(offline, enter = fadeIn(), exit = fadeOut()) {
-                Crossfade(if (asking) "Connecting…" else "Offline", label = "offline") { said ->
-                    Text(
-                        said,
-                        color = Cream,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        modifier = Modifier
-                            .testTag("offline")
-                            .border(1.dp, Line, CircleShape)
-                            .padding(horizontal = 12.dp, vertical = 5.dp),
-                    )
+                Box(Modifier.border(1.dp, Line, CircleShape).padding(horizontal = 12.dp, vertical = 5.dp)) {
+                    Text(if (asking) "Connecting…" else "Offline", color = Cream, fontSize = 12.sp, softWrap = false, modifier = Modifier.testTag("offline"))
                 }
             }
         }
