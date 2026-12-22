@@ -430,9 +430,15 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
                 onHeight = { controlsHeight = it },
             )
         }
+        // Over the controls while they show, low over the picture when they hide.
+        val lift by animateFloatAsState(if (controls) controlsHeight.toFloat() else 0f, if (controls) CONTROLS_IN else CONTROLS_OUT, label = "offers")
+        val offers = Modifier.align(Alignment.BottomEnd).layout { measurable, constraints ->
+            val placed = measurable.measure(constraints)
+            layout(placed.width, placed.height) { placed.place(0, -lift.roundToInt()) }
+        }
         val skip = server?.skip(state.position)
         if (skip != null) {
-            Offer(skip.label, Modifier.align(Alignment.BottomEnd)) { server?.skipNow() }
+            Offer(skip.label, offers) { server?.skipNow() }
         }
         if (server != null && source is PlayerSource.Server) {
             LaunchedEffect(state.loaded) {
@@ -444,7 +450,7 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
                 next = if (state.ended) runCatching { withContext(Dispatchers.IO) { server.nextAtTheEnd() } }.getOrNull() else null
             }
             next?.let { episode ->
-                Offer("Next: ${episode.label}", Modifier.align(Alignment.BottomEnd)) {
+                Offer("Next: ${episode.label}", offers) {
                     leave()
                     source.onNext(episode.id)
                 }
@@ -479,7 +485,8 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
                     panel = Panel.None
                     subtitlePicker.launch(arrayOf("*/*"))
                 },
-                modifier = Modifier.windowInsetsPadding(safe).padding(12.dp),
+                // Under the top bar, its buttons left free.
+                modifier = Modifier.windowInsetsPadding(safe).padding(start = 12.dp, end = 12.dp, top = 72.dp, bottom = 12.dp),
             )
         }
         AnimatedVisibility(
@@ -603,7 +610,7 @@ private fun Controls(
                 .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.65f), Color.Transparent))),
         )
         Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(170.dp)
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(220.dp)
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.8f)))),
         )
 
@@ -631,25 +638,6 @@ private fun Controls(
             }
         }
 
-        Row(
-            Modifier.align(Alignment.Center),
-            horizontalArrangement = Arrangement.spacedBy(48.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            SkipButton("−10", "Back 10 seconds") {
-                onTouch()
-                playback.skipBy(-SKIP_SECONDS)
-            }
-            PlayPause(state.paused) {
-                onTouch()
-                playback.togglePause()
-            }
-            SkipButton("+10", "Forward 10 seconds") {
-                onTouch()
-                playback.skipBy(SKIP_SECONDS)
-            }
-        }
-
         Column(
             Modifier
                 .align(Alignment.BottomCenter)
@@ -658,7 +646,7 @@ private fun Controls(
                 // Before the padding below: the whole bar, insets included.
                 .onSizeChanged { onHeight(it.height) }
                 .windowInsetsPadding(safe)
-                .padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
+                .padding(start = 20.dp, end = 20.dp, bottom = 6.dp),
         ) {
             val position = scrub ?: state.position
             SeekBar(
@@ -673,11 +661,30 @@ private fun Controls(
                     onScrub(null)
                 },
             )
+            // As on the desktop, the buttons sit under the bar, never in the middle of the picture:
+            // the subtitles rise above everything the controls cover, so none is ever under one.
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(clock(position), Modifier.testTag("elapsed"), color = Cream, fontSize = 13.sp)
-                Spacer(Modifier.weight(1f))
-                timeLeft(position, state.duration, state.speed, LocalTime.now())?.let {
-                    Text(it, color = Muted, fontSize = 13.sp)
+                Box(Modifier.weight(1f)) {
+                    Text(clock(position), Modifier.testTag("elapsed"), color = Cream, fontSize = 13.sp)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(32.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SkipButton("−10", "Back 10 seconds") {
+                        onTouch()
+                        playback.skipBy(-SKIP_SECONDS)
+                    }
+                    PlayPause(state.paused) {
+                        onTouch()
+                        playback.togglePause()
+                    }
+                    SkipButton("+10", "Forward 10 seconds") {
+                        onTouch()
+                        playback.skipBy(SKIP_SECONDS)
+                    }
+                }
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                    timeLeft(position, state.duration, state.speed, LocalTime.now())?.let {
+                        Text(it, color = Muted, fontSize = 13.sp, maxLines = 1)
+                    }
                 }
             }
         }
@@ -1026,7 +1033,7 @@ private fun TextRound(text: String, label: String, onClick: () -> Unit) {
 private fun SkipButton(text: String, label: String, onClick: () -> Unit) {
     Box(
         Modifier
-            .size(60.dp)
+            .size(56.dp)
             .clip(CircleShape)
             .background(Color.Black.copy(alpha = 0.35f))
             .border(1.dp, Line, CircleShape)
@@ -1041,7 +1048,7 @@ private fun SkipButton(text: String, label: String, onClick: () -> Unit) {
 private fun PlayPause(paused: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
-            .size(76.dp)
+            .size(64.dp)
             .clip(CircleShape)
             .background(Cream)
             .clickable(onClick = onClick)
@@ -1049,7 +1056,7 @@ private fun PlayPause(paused: Boolean, onClick: () -> Unit) {
             .semantics { contentDescription = if (paused) "Play" else "Pause" },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(if (paused) Icons.Play else Icons.Pause, contentDescription = null, tint = Ink, modifier = Modifier.size(34.dp))
+        Icon(if (paused) Icons.Play else Icons.Pause, contentDescription = null, tint = Ink, modifier = Modifier.size(30.dp))
     }
 }
 
@@ -1161,7 +1168,7 @@ private fun Offer(label: String, modifier: Modifier, onClick: () -> Unit) {
     Box(
         modifier
             .windowInsetsPadding(safe)
-            .padding(end = 24.dp, bottom = 112.dp)
+            .padding(end = 24.dp, bottom = 24.dp)
             .height(48.dp)
             .clip(CircleShape)
             .background(PanelGround)
