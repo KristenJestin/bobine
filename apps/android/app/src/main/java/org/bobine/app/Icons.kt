@@ -58,5 +58,17 @@ object Icons {
         "M3 9h4l5-4.5v15L7 15H3z",
         "M14.5 8.5h2v7h-2zM18.5 6h2v12h-2z",
     )
+    /** Download: an arrow into a tray. */
+    val Download = icon("download", "M11 3h2v9.2l3.3-3.3 1.4 1.4L12 16l-5.7-5.7 1.4-1.4 3.3 3.3z", "M4 18h16v2.5H4z")
+
+    /** Remove: a bin. */
+    val Trash = icon("trash", "M9 2.5h6l1 1.5h4v2.2H4V4h4z", "M5.8 8h12.4l-1.1 13.5H6.9z")
+
+    /** An update: two arrows turning. */
+    val Update = icon(
+        "update",
+        "M12 4a8 8 0 0 1 7.4 5H16.5v2H22.5V5h-2v2.4A10 10 0 0 0 2 12h2a8 8 0 0 1 8-8z",
+        "M12 20a8 8 0 0 1-7.4-5h2.9v-2H1.5v6h2v-2.4A10 10 0 0 0 22 12h-2a8 8 0 0 1-8 8z",
+    )
     val Clear = icon("clear", "M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20zm3.5 5.1l1.4 1.4-3.5 3.5 3.5 3.5-1.4 1.4-3.5-3.5-3.5 3.5-1.4-1.4 3.5-3.5-3.5-3.5 1.4-1.4 3.5 3.5z")
 }
