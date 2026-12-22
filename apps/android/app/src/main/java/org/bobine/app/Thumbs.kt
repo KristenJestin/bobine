@@ -39,12 +39,17 @@ class Thumbs(private val playback: ServerPlayback) {
         for (tile in listOf(n, n + 1, n - 1)) {
             if (tile < 0 || tile >= count || tile in asked) continue
             asked += tile
-            val bytes = withContext(Dispatchers.IO) { runCatching { playback.tile(tile) }.getOrNull() }
-            val picture = withContext(Dispatchers.Default) {
-                bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }?.asImageBitmap()
+            var picture: ImageBitmap? = null
+            try {
+                val bytes = withContext(Dispatchers.IO) { runCatching { playback.tile(tile) }.getOrNull() }
+                picture = withContext(Dispatchers.Default) {
+                    bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }?.asImageBitmap()
+                }
+            } finally {
+                // A tile that did not come, or whose fetch was cut short when the finger moved on
+                // or lifted, is asked again the next time the finger reaches it.
+                picture?.let { tiles[tile] = it } ?: asked.remove(tile)
             }
-            // A tile that did not come is asked again the next time the finger reaches it.
-            if (picture == null) asked -= tile else tiles[tile] = picture
         }
     }
 }
