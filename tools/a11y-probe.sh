@@ -184,8 +184,9 @@ registry_children() {
     --object-path /org/a11y/atspi/accessible/root --method org.a11y.atspi.Accessible.GetChildren
 }
 
-# atspi_find NAME_REGEX ROLE_GLOB: the first node, walking the window's tree with plain gdbus,
-# whose name matches and whose AT-SPI role name matches the glob; prints `bus path role`. What
+# atspi_find NAME_REGEX ROLE_REGEX: the first node, walking the window's tree with plain gdbus,
+# whose name matches and whose AT-SPI role number matches (AccessKit answers GetRole, not
+# GetRoleName: 40 password text, 43 push button, 62 toggle button); prints `bus path role`. What
 # agent-desktop normalises (a password field shows as a text field) is read here as it is.
 atspi_find() {
   local queue=() node name role bus path bus2 path2 seen=0
@@ -203,9 +204,9 @@ atspi_find() {
       --method org.freedesktop.DBus.Properties.Get org.a11y.atspi.Accessible Name 2> /dev/null |
       sed -E "s/^\(<'(.*)'>,\)$/\1/")
     role=$(gdbus call --address "$address" --dest "$bus" --object-path "$path" \
-      --method org.a11y.atspi.Accessible.GetRoleName 2> /dev/null | sed -E "s/^\('(.*)',\)$/\1/")
+      --method org.a11y.atspi.Accessible.GetRole 2> /dev/null | sed -E 's/^\(uint32 ([0-9]+),\)$/\1/')
     echo "$bus $path [$role] $name" >> "$out/a11y-walk.txt"
-    if [[ "$name" =~ ^($1)$ ]] && [[ "$role" == $2 ]]; then
+    if [[ "$name" =~ ^($1)$ ]] && [[ "$role" =~ ^($2)$ ]]; then
       echo "$bus $path $role"
       return 0
     fi
@@ -250,7 +251,7 @@ for screen in login detail playing downloads; do
   snapshot "$screen"
   if [ "$screen" = login ]; then
     echo "== login (+$(since)s)" >> "$out/a11y-walk.txt"
-    password_role=$(atspi_find Password '*' | cut -d' ' -f3-)
+    password_role=$(atspi_find Password '[0-9]+' | cut -d' ' -f3-)
     echo "the field named Password: ${password_role:-not found}"
   fi
   finish "$screen"
@@ -263,7 +264,7 @@ check the_downloads_expose_their_lines downloads \
   "(if any(.[]; (.role | test(\"list.?item|option\"; \"i\")) and .name != null) then [] else [\"a named line\"] end) + (if any(.[]; .name == \"Pause\" or .name == \"Resume\" or .name == \"Play\") then [] else [\"a line's button\"] end)"
 # agent-desktop shows a password field as a text field: its AT-SPI role is read with gdbus.
 check the_password_field_has_no_value login \
-  "(if \"$password_role\" == \"password text\" then [] else [\"a password field (AT-SPI role: $password_role)\"] end) + [.[] | select(.name == \"Password\" and .value != null and .value != \"\") | \"no value on the password\"]"
+  "(if \"$password_role\" == \"40\" then [] else [\"a password field (AT-SPI role $password_role, not 40)\"] end) + [.[] | select(.name == \"Password\" and .value != null and .value != \"\") | \"no value on the password\"]"
 # No node of any screen holds what only requests may: a token, a stream address.
 # (A field's placeholder may be an example address: addresses as such are not looked for.)
 leaks=$(cat "$out"/a11y-names-*.json | grep -c -i -E 'token|api_key|apikey|/Videos/|/Audio/|static=true')
@@ -292,7 +293,7 @@ press_play() {
 do_action_play() {
   local found
   echo "== press (+$(since)s)" >> "$out/a11y-walk.txt"
-  found=$(atspi_find "Play|Resume from[^']*" '*button*') || return 1
+  found=$(atspi_find "Play|Resume from[^']*" '43|62') || return 1
   read -r bus path _ <<< "$found"
   echo "== DoAction on $found"
   gdbus call --address "$address" --dest "$bus" --object-path "$path" \
