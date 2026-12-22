@@ -221,6 +221,9 @@ pub struct Shell {
     /// The downloads were synced once this session; the next syncs are on this timer.
     synced: bool,
     sync_timer: Option<Task<()>>,
+    /// The last reports of the playbacks left, until their workers handle them: the window
+    /// closing keeps in the journal those a hanging server still holds.
+    leaving: Vec<reports::Unsent>,
     /// What the viewer watched, once read: None while there is nothing to show, and no page.
     pub stats: Option<Rc<crate::stats::Stats>>,
     /// The local clock the stats are counted on: a fixed one in the tests and the harness.
@@ -473,6 +476,7 @@ impl Shell {
             offline_pill: Fade::new(motion::quick()),
             synced: false,
             sync_timer: None,
+            leaving: Vec::new(),
             stats: None,
             #[cfg(not(test))]
             clock: bobine::provider::LocalTime::now,
@@ -709,6 +713,11 @@ impl Shell {
     /// Closes the player: the video surface and mpv go before anything else does. The server is
     /// told the playback stopped; the handle ends once it has been.
     pub fn stop_playback(&mut self) -> Option<std::thread::JoinHandle<()>> {
+        let unsent = (self.playback.as_ref())
+            .and_then(|playback| playback.reporting.as_ref())
+            .map(Reporting::unsent);
+        self.leaving.retain(|left| !left.handled());
+        self.leaving.extend(unsent);
         // The covers first: mpv shutting down can take a moment.
         let reports = blackout::stop_with(self.screens.as_mut(), || {
             let Playback {
@@ -730,14 +739,12 @@ impl Shell {
     /// is waited for it, no more), then what the video bound of the compositor goes, while
     /// GPUI's display is still connected.
     pub fn close_video(&mut self) {
-        let unsent = (self.playback.as_ref())
-            .and_then(|playback| playback.reporting.as_ref())
-            .map(Reporting::unsent);
-        if let Some(reports) = self.stop_playback()
-            && !reports::wait(reports, CLOSE_WAITS_FOR_REPORTS)
-            && let Some(unsent) = unsent
-        {
-            // A server that times out holds the last report back: the journal keeps it.
+        if let Some(reports) = self.stop_playback() {
+            reports::wait(reports, CLOSE_WAITS_FOR_REPORTS);
+        }
+        // A server that times out holds the last reports back, this playback's and those of the
+        // ones left just before: the journal keeps them.
+        for unsent in self.leaving.drain(..) {
             unsent.keep();
         }
         self.screens = None;

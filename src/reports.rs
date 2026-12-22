@@ -286,6 +286,11 @@ impl Unsent {
             eprintln!("bobine: the last playback report was lost: {error}");
         }
     }
+
+    /// The worker handled the last report, or there is none: nothing is left to keep.
+    pub fn handled(&self) -> bool {
+        lock(&self.last).report.is_none()
+    }
 }
 
 impl Reporting {
