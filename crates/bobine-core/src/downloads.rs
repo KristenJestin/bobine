@@ -736,7 +736,7 @@ impl Downloads {
         if current.server().id != session.server().id || current.user_id() != session.user_id() {
             return Err(ProviderError::Forbidden);
         }
-        let _ = session;
+        *self.server.lock().unwrap_or_else(PoisonError::into_inner) = session;
         Ok(())
     }
 
@@ -896,9 +896,10 @@ impl Downloads {
     /// cut is queued again and the run waits for it, and a session the server ended stops it.
     /// None of these marks a download failed.
     pub fn run_until(&self, halt: &AtomicBool) -> Ran {
-        let _ = halt;
-        self.run();
-        Ran::Finished
+        self.run_with(&Run {
+            halt,
+            requeue: true,
+        })
     }
 
     fn run_with(&self, run: &Run) -> Ran {
@@ -1083,6 +1084,7 @@ impl Downloads {
                 // Flushed here, off the table's lock, which the window reads on every frame: a
                 // large file on a slow disk takes long.
                 self.disk.sync(&part).map_err(written)?;
+                self.whole(id, &part, plan.size)?;
             }
             self.complete(id, &folder, (!swapped).then_some(part.as_path()))?;
         }
