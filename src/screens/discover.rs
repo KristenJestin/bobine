@@ -8,7 +8,7 @@ use std::rc::Rc;
 use bobine::requests::{Discovered, MediaKind};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Animation, AnimationExt, AnyElement, Context, Div, ElementId, FontWeight, IntoElement,
+    Animation, AnimationExt, AnyElement, Context, Div, ElementId, FontWeight, IntoElement, Role,
     SharedString, Stateful, Window, div, px, rgba,
 };
 
@@ -65,6 +65,10 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                 .child(icon(IconName::Compass, 26.).text_color(theme::accent()))
                 .child(
                     div()
+                        .id("discover-title")
+                        .role(Role::Heading)
+                        .aria_level(1)
+                        .aria_label("Discover")
                         .text_size(px(28.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .child("Discover"),
@@ -270,6 +274,10 @@ pub(super) fn card(
         (None, MediaKind::Tv) => "Series".into(),
     };
     let selector = format!("discover-card {}", title.title);
+    // The card's name for assistive technology, built only while one listens.
+    let named = shell
+        .a11y
+        .then(|| SharedString::from(format!("{}, {caption}", title.title)));
     let heading = title.title.clone();
     let shown = image.clone();
     let draw = move |layer: Stateful<Div>| {
@@ -308,9 +316,10 @@ pub(super) fn card(
         play: Play::Nothing,
         quick: None,
         draw: Rc::new(draw),
-        label: None,
+        label: named,
     };
     let id = ElementId::NamedInteger(name, index as u64);
+    let node = super::card_node(&id, &offer.open);
     let view = shell.card(&id, offer, cx);
-    div().id(id).flex_none().child(view)
+    div().id(node).flex_none().child(view)
 }
