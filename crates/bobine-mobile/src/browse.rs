@@ -234,7 +234,7 @@ impl Core {
     ) -> Result<Posters, MobileError> {
         let session = self.signed_in()?;
         let library = ItemId(library);
-        let (mut sort, descending) = Sort::from(LibrarySort::Title).order();
+        let (mut sort, descending) = Sort::from(ask.sort).order();
         // A series gains episodes: it was added when its newest one was, as on the Home's row.
         if kind == LibraryKind::Series && sort == FilmSort::DateAdded {
             sort = FilmSort::LastAdded;
@@ -242,7 +242,11 @@ impl Core {
         let mut query = FilmQuery {
             sort,
             descending,
-            filters: Filters::default(),
+            filters: Filters {
+                genre: ask.genre.clone(),
+                decade: ask.decade,
+                unwatched: ask.unwatched,
+            },
             before: None,
             start,
             limit,
@@ -267,7 +271,7 @@ impl Core {
                 }
             })
         };
-        if let Some(letter) = letter(ask).filter(|_| false) {
+        if let Some(letter) = letter(ask) {
             // As the desktop finds it: how many titles sort before the letter, under the same
             // filters, is where its first one stands. One title is enough to learn the count.
             let before = FilmQuery {
@@ -382,10 +386,10 @@ impl Core {
 
     /// The genres and decades a library's grid can be narrowed to.
     pub fn library_choices(&self, library: String) -> Result<LibraryChoices, MobileError> {
-        let _ = (self.signed_in()?, library);
+        let choices = self.signed_in()?.filter_choices(&ItemId(library))?;
         Ok(LibraryChoices {
-            genres: vec![],
-            decades: vec![],
+            genres: choices.genres,
+            decades: choices.decades,
         })
     }
 

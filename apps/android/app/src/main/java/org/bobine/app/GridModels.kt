@@ -25,7 +25,7 @@ object LibraryAsks {
     private val kept = ConcurrentHashMap<String, LibraryAsk>()
 
     fun keep(library: Library, ask: LibraryAsk) {
-        if (ask.letter != null) kept[library.id] = ask
+        kept[library.id] = ask.copy(letter = null)
     }
 
     /** Forgets every library's: a test starts from nothing. */
@@ -36,8 +36,8 @@ object LibraryAsks {
      * first from Recently added's See all; else as the library was left, by title at first.
      */
     fun opening(page: Page.Shelf): LibraryAsk = when {
-        page.genre != null -> LibraryAsk()
-        page.newest -> LibraryAsk(sort = LibrarySort.Title)
+        page.genre != null -> LibraryAsk(genre = page.genre)
+        page.newest -> LibraryAsk(sort = LibrarySort.Added)
         else -> kept[page.library.id] ?: LibraryAsk()
     }
 }
@@ -102,7 +102,7 @@ class LibraryModel(
     fun jump(letter: Char) {
         // Sliding along the alphabet asks letter after letter: only the last one lands.
         jumping?.cancel()
-        jumping = null
+        jumping = request(0, ask.copy(letter = letter), jump = true)
     }
 
     fun arrived() {
@@ -115,7 +115,6 @@ class LibraryModel(
         if (next == ask) return
         ask = next
         LibraryAsks.keep(library, next)
-        if (next.letter == null) return
         generation++
         jobs.forEach { it.cancel() }
         jobs.clear()
@@ -138,6 +137,7 @@ class LibraryModel(
 
     /** Asks the genres and decades, once. */
     fun loadChoices() {
+        if (choices is Load.Ready || choices == Load.Loading) return
         choices = Load.Loading
         scope.launch { choices = loaded(io) { core.libraryChoices(library) } }
     }

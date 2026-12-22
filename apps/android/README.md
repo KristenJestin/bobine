@@ -25,6 +25,11 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     film, a series, the search), each sliding over the one it came from; `Models` holds what each
     page asks of the core and shows, tested against the fake core (`BrowseTest`). The core answers
     records (ids, titles, image keys), never the token or an address.
+  - A library's grid (`GridScreens`, `LibraryModel`, #239): the sort, Unwatched, Genre and Decade
+    pills, each asked of the server over the whole library (`Core::library` takes one record), and
+    the alphabet beside a grid by title, which jumps to a letter's first title, loaded or not: the
+    grid keeps each poster at its place in the library. The choices are kept per library while the
+    app lives, and in the saved state (`LibraryTest`).
   - `Images`: an image's bytes are fetched by the core (`BobineCore.image`), the token in a header,
     so the app never holds an image address; they are kept decoded in memory and as files in the
     app's cache, by item, kind, tag and width. `Icons`: the app's few filled icons.

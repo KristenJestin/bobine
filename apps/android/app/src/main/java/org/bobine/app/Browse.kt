@@ -217,7 +217,7 @@ internal fun pagesOf(saved: Bundle?): List<Kept> =
                         page.getBoolean("newest"),
                         page.getString("genre"),
                     ),
-                    page.getString("no-sort")?.let { sort ->
+                    page.getString("sort")?.let { sort ->
                         LibraryAsk(
                             sort = LibrarySort.valueOf(sort),
                             unwatched = page.getBoolean("unwatched"),
