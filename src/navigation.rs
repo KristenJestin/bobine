@@ -196,10 +196,11 @@ impl Navigator {
             .unwrap_or(self.stack[0])
     }
 
-    /// Whether the pill of `entry` is the one highlighted. The Stats page belongs to no section:
-    /// it is reached from the account menu, and no pill stands for it.
+    /// Whether the pill of `entry` is the one highlighted. The Settings and the Stats belong to
+    /// no section: they are reached from the account menu, and no pill stands for them.
     pub fn lights(&self, entry: NavEntry) -> bool {
-        self.current() != Screen::Stats && entry.is_current(self.section())
+        !matches!(self.current(), Screen::Settings | Screen::Stats)
+            && entry.is_current(self.section())
     }
 
     /// Goes deeper (a film from a library, the player from a film): `back` returns here.
