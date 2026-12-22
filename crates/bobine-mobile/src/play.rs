@@ -153,7 +153,7 @@ enum Reach {
     /// it and is told of the play, the journal keeping what it does not take; offline, the
     /// journal alone, and nothing is asked of the server.
     Download {
-        local: Local,
+        local: Box<Local>,
         journal: Journal,
         online: bool,
     },
@@ -586,7 +586,7 @@ impl Playing {
         Ok(Playing {
             server,
             reach: Reach::Download {
-                local,
+                local: Box::new(local),
                 journal,
                 online,
             },
