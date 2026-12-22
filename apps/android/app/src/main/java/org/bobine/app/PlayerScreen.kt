@@ -185,7 +185,7 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
         val fonts = File(context.filesDir, "fonts.conf")
         fonts.writeText(MpvOptions.fontsConf(File(context.cacheDir, "fontconfig").path))
         val authorities = File(context.filesDir, Authorities.FILE)
-        authorities.writeText(Authorities.pem())
+        authorities.writeText(Authorities.pem(Authorities.phone().acceptedIssuers.toList()))
         LibMpv(context.applicationContext, fonts, (source as? PlayerSource.Server)?.playback?.stream()?.header, authorities)
     }
     val playback = remember {
