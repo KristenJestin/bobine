@@ -809,6 +809,32 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn offline_pages_hide_my_list_and_watched(cx: &mut TestAppContext) {
+        let (_server, window, _dir) = offline_start(cx);
+        window
+            .update(cx, |shell, _, cx| shell.open_film(item(FILM), cx))
+            .unwrap();
+        let mut visual = drawn(&window, cx);
+        assert!(visual.debug_bounds("film-play").is_some());
+        assert!(visual.debug_bounds("film-watched").is_none());
+        assert!(visual.debug_bounds("film-list").is_none());
+        window
+            .update(cx, |shell, _, cx| {
+                shell.go_back(cx);
+                shell.open_series(item(SERIES), cx);
+            })
+            .unwrap();
+        let mut visual = drawn(&window, cx);
+        assert!(visual.debug_bounds("episode 0").is_some());
+        assert!(visual.debug_bounds("series-list").is_none());
+        assert!(visual.debug_bounds("season-watched").is_none());
+        assert!(
+            visual.debug_bounds("episode-watched 0").is_none(),
+            "an episode's check needs the server too"
+        );
+    }
+
+    #[gpui_kit::test]
     fn play_still_works_after_pressing_watched_offline(cx: &mut TestAppContext) {
         let (server, window, dir) = offline_start(cx);
         let calls = player_in(&window, vec![PlayerEvent::Loaded], cx);
