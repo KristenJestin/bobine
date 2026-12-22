@@ -22,15 +22,17 @@ class FakeServerPlayback(
     private val marks: List<Marked> = emptyList(),
     private val next: NextEpisode? = null,
     private val first: FirstTracks = FirstTracks(),
+    private val cut: Thumbnails? = null,
+    private val tiles: (Int) -> ByteArray = { ByteArray(0) },
 ) : ServerPlayback {
     override val title = "The Quiet Harbour"
     override val heading = "The Quiet Harbour"
 
     override fun line() = "1998 · 4K HDR10 · direct play"
 
-    override fun thumbnails(): Thumbnails? = null
+    override fun thumbnails(): Thumbnails? = cut
 
-    override fun tile(tile: Int) = ByteArray(0)
+    override fun tile(tile: Int) = tiles(tile)
 
     val begun = mutableListOf<Double>()
     val ticks = mutableListOf<Tick>()

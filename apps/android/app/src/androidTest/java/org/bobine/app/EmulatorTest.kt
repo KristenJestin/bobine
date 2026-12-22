@@ -176,6 +176,27 @@ abstract class EmulatorTest {
         return Inked(count, if (count == 0) null else Rect(left, top, right + 1, bottom + 1))
     }
 
+    /**
+     * Thin black lines across the picture's plain ground, between the top bar and the subtitles:
+     * pixels near black with lighter ground 3 px away on both sides. A clean picture has none.
+     */
+    fun gridLines(shot: Bitmap): Int {
+        val area = pictureArea()
+        val picture = shot.copy(Bitmap.Config.ARGB_8888, false)
+        fun luma(x: Int, y: Int) = picture.getPixel(x, y).let { (Color.red(it) * 3 + Color.green(it) * 6 + Color.blue(it)) / 10 }
+        var lines = 0
+        for (y in 230 until 440 step 2) {
+            for (x in (area.left + 40) until (area.right - 40) step 2) {
+                val c = luma(x, y)
+                if (c > 20) continue
+                val across = luma(x - 3, y) - c > 25 && luma(x + 3, y) - c > 25
+                val down = luma(x, y - 3) - c > 25 && luma(x, y + 3) - c > 25
+                if (across || down) lines++
+            }
+        }
+        return lines
+    }
+
     /** The player's controls shown: a tap on the picture shows them, another hides them. */
     fun showControls() = toggleControlsUntil(shown = true)
 

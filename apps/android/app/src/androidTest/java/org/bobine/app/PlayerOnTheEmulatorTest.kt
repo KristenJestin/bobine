@@ -1,6 +1,8 @@
 package org.bobine.app
 
 import android.graphics.Bitmap
+import android.os.SystemClock
+import android.util.Log
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
@@ -99,24 +101,75 @@ class PlayerOnTheEmulatorTest : EmulatorTest() {
         val hidden = screenshot("hidden")
         val fit = assertSubtitleInside(hidden, SubtitleInk.Yellow, "Fit, controls hidden")
         val place = inked(hidden, SubtitleInk.Yellow).box!!
+        val grids = mutableListOf<String>()
+        fun plain(shot: Bitmap, step: String) = shot.also {
+            val lines = gridLines(it)
+            Log.i("grid", "$step: $lines")
+            if (lines > 3) grids += "$step ($lines)"
+        }
+        plain(hidden, "Fit")
 
         showControls()
         settle()
-        assertAboveControls(screenshot("fit-controls"), "Fit", fit)
+        assertAboveControls(plain(screenshot("fit-controls"), "Fit, controls shown"), "Fit", fit)
 
         hideControls()
         settle()
-        val back = inked(screenshot("hidden-again"), SubtitleInk.Yellow).box!!
+        val back = inked(plain(screenshot("hidden-again"), "Fit, controls hidden again"), SubtitleInk.Yellow).box!!
         assertTrue("the subtitle $back did not go back to its place $place when the controls hid", abs(back.bottom - place.bottom) <= 6)
 
         nextFitMode("Fit", "Fill")
         showControls()
         settle()
-        assertAboveControls(screenshot("fill-controls"), "Fill", fit)
+        assertAboveControls(plain(screenshot("fill-controls"), "Fill, controls shown"), "Fill", fit)
         zoomIn()
         showControls()
         settle()
-        assertAboveControls(screenshot("fill-zoomed-controls"), "Fill zoomed in", fit)
+        assertAboveControls(plain(screenshot("fill-zoomed-controls"), "Fill zoomed in, controls shown"), "Fill zoomed in", fit)
+        // The picture's plain ground holds no line: whatever mpv draws, it draws whole.
+        assertTrue("thin black lines over the picture: $grids", grids.isEmpty())
+    }
+
+    /**
+     * For the review of #205, removed once read: whether thin black lines come with the moment the
+     * film is paused at, the time it stays paused, or the fit mode. It says what it saw in the log
+     * (`grid`) and asserts nothing.
+     */
+    @Test
+    fun diagnostic_grid_against_the_moment_of_the_pause() {
+        openFilm(FILM_4X3)
+        waitForSubtitle(SubtitleInk.Yellow, "playing")
+        pause()
+        fun see(step: String) {
+            settle()
+            val shot = screenshot(step)
+            Log.i("grid", "diagnostic $step at ${if (controlsShown()) elapsed() else -1} s: ${gridLines(shot)}")
+        }
+        showControls()
+        see("early-fit")
+        SystemClock.sleep(14_000)
+        nextFitMode("Fit", "Fill")
+        showControls()
+        see("early-fill-after-a-long-pause")
+        val at = elapsed()
+        rule.onNodeWithTag("play-pause").performClick()
+        SystemClock.sleep((11 - at).coerceAtLeast(0) * 1_000L)
+        showControls()
+        rule.onNodeWithTag("play-pause").performClick()
+        see("late-fill-paused")
+        hideControls()
+        see("late-fill-paused-hidden")
+        openSettings()
+        rule.onNodeWithText("Fit").performClick()
+        closePanels()
+        see("late-fit-paused")
+        openSettings()
+        rule.onNodeWithText("Fill").performClick()
+        closePanels()
+        showControls()
+        rule.onNodeWithTag("play-pause").performClick()
+        hideControls()
+        see("late-fill-playing")
     }
 
     /** The subtitle is whole, inside the screen, and ends above the seek bar's area. */

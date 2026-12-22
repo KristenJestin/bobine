@@ -61,9 +61,27 @@ class PlaybackTest {
         playback.onProperty("time-pos", 4.0)
         playback.skipBy(-10.0)
         assertEquals(listOf("seek", "0.000", "absolute"), mpv.commands.lastOrNull())
+        // A second before the end: a skip never ends the film by surprise.
         playback.onProperty("time-pos", 1195.0)
         playback.skipBy(10.0)
-        assertEquals(listOf("seek", "1200.000", "absolute"), mpv.commands.lastOrNull())
+        assertEquals(listOf("seek", "1199.000", "absolute"), mpv.commands.lastOrNull())
+    }
+
+    @Test
+    fun two_quick_skips_move_by_twenty_seconds() {
+        playback.onProperty("duration", 1200.0)
+        playback.onProperty("time-pos", 30.0)
+        // mpv has not said where it is yet when the second tap comes.
+        playback.skipBy(10.0)
+        playback.skipBy(10.0)
+        assertEquals(listOf("seek", "50.000", "absolute"), mpv.commands.lastOrNull())
+        assertEquals(2L, playback.state.value.seeks)
+        // Once mpv plays from there, a skip starts from where the film is.
+        playback.onEvent(MpvEvent.PLAYBACK_RESTART)
+        playback.onProperty("time-pos", 50.0)
+        playback.onProperty("time-pos", 53.0)
+        playback.skipBy(-10.0)
+        assertEquals(listOf("seek", "43.000", "absolute"), mpv.commands.lastOrNull())
     }
 
     @Test
