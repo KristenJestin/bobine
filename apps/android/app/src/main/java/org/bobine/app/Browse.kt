@@ -213,6 +213,7 @@ private fun HomeScreen(
             is Load.Failed -> Failure(state) { model.load() }
             is Load.Ready -> {
                 val rows = homeRows(state.value)
+                val seen = remember(state) { mutableSetOf<Any>() }
                 LazyColumn(
                     state = list,
                     modifier = Modifier.fillMaxSize().testTag("home"),
@@ -221,7 +222,7 @@ private fun HomeScreen(
                 ) {
                     item(key = "libraries") { Libraries(state.value.libraries) { open(Page.Shelf(it)) } }
                     itemsIndexed(rows, key = { _, row -> row.heading }) { at, row ->
-                        Appearing(at, Modifier.animateItem()) {
+                        Appearing(row.heading, at, seen, Modifier.animateItem()) {
                             ShelfRow(row, open) {
                                 open(row.library?.let { Page.Shelf(it) } ?: Page.All(row.heading, row.cards))
                             }
@@ -324,15 +325,18 @@ private fun Progress(done: Float, modifier: Modifier = Modifier) {
     }
 }
 
-/** What fades and rises in as it first shows, a little after the one before it. */
+/**
+ * What fades and rises in the first time it shows, the first few a little after the one before.
+ * [seen] holds the keys already shown: a row scrolled back into view is there at once.
+ */
 @Composable
-private fun Appearing(order: Int, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    val shown = remember { MutableTransitionState(false).apply { targetState = true } }
+private fun Appearing(key: Any, order: Int, seen: MutableSet<Any>, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val shown = remember { MutableTransitionState(!seen.add(key)).apply { targetState = true } }
+    val delay = if (order < 6) 60 * order else 0
     AnimatedVisibility(
         visibleState = shown,
         modifier = modifier,
-        enter = fadeIn(tween(320, delayMillis = 60 * order.coerceAtMost(6))) +
-            slideInVertically(tween(320, delayMillis = 60 * order.coerceAtMost(6))) { it / 6 },
+        enter = fadeIn(tween(320, delayMillis = delay)) + slideInVertically(tween(320, delayMillis = delay)) { it / 6 },
     ) { content() }
 }
 
@@ -691,6 +695,7 @@ private fun EpisodeRow.place(): String = listOfNotNull(seasonNumber?.let { "S$it
 
 @Composable
 private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListState, back: () -> Unit) {
+    val seen = remember { mutableSetOf<Any>() }
     LazyColumn(
         state = list,
         modifier = Modifier.fillMaxSize().testTag("series"),
@@ -725,7 +730,7 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
             is Load.Ready -> {
                 if (episodes.value.isEmpty()) item(key = "none") { Quiet("No episode in this season.") }
                 itemsIndexed(episodes.value, key = { _, row -> row.id }) { at, episode ->
-                    Appearing(at, Modifier.animateItem()) { Episode(episode, next = episode.id == series.next?.id) }
+                    Appearing(episode.id, at, seen, Modifier.animateItem()) { Episode(episode, next = episode.id == series.next?.id) }
                 }
             }
         }
