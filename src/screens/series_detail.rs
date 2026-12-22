@@ -518,6 +518,9 @@ fn episode_row(
         .child(
             div()
                 .flex_1()
+                // Narrower than its synopsis when the window is: the text wraps inside the line
+                // and the buttons keep their place at its end.
+                .min_w_0()
                 .flex()
                 .flex_col()
                 .gap(px(6.))
@@ -541,6 +544,7 @@ fn episode_row(
                 )
                 .children(episode.overview.clone().map(|overview| {
                     div()
+                        .debug_selector(move || format!("episode-overview {index}"))
                         .max_w(px(TEXT_WIDTH + 200.))
                         .text_size(px(13.))
                         .line_height(px(19.))
@@ -804,5 +808,44 @@ mod tests {
         }
         assert_eq!(frames, usize::from(LAYOUT_FRAMES), "frames asked");
         assert_eq!(*wanted.borrow(), None, "given up");
+    }
+
+    #[gpui_kit::test]
+    fn an_episode_line_fits_a_narrow_window(cx: &mut TestAppContext) {
+        use super::super::film_detail::tests::{NARROW, bounds, drawn_at, signed_in};
+
+        let server = crate::fake::FakeServer::new(6, true);
+        let (window, _dir) = signed_in(&server, cx);
+        window
+            .update(cx, |shell, _, cx| {
+                shell.open_series(ItemId(crate::fake::SERIES.into()), cx)
+            })
+            .unwrap();
+        cx.run_until_parked();
+        let visual = drawn_at(&window, NARROW, cx);
+
+        let line = bounds(visual, "episode 0".into());
+        let text = bounds(visual, "episode-overview 0".into());
+        let download = bounds(visual, "episode-download 0".into());
+        let watched = bounds(visual, "episode-watched 0".into());
+        assert!(
+            f32::from(line.right()) <= NARROW - EDGE,
+            "the line ends at {:?}, past the margin of a window {NARROW} wide",
+            line.right()
+        );
+        assert!(
+            f32::from(watched.right()) <= f32::from(line.right()),
+            "the watched check ends inside its line"
+        );
+        assert!(
+            download.right() <= watched.left(),
+            "the download button stands before the check"
+        );
+        assert!(
+            text.right() <= download.left(),
+            "the synopsis ends at {:?}, under the download button at {:?}",
+            text.right(),
+            download.left()
+        );
     }
 }
