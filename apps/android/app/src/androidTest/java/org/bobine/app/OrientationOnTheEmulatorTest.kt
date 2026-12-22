@@ -78,7 +78,8 @@ class OrientationOnTheEmulatorTest : EmulatorTest() {
         for (opening in 1..OPENINGS) {
             waitFor("opening $opening: the phone is not upright before the film opens", 10_000) { portrait() }
             openFilm(FILM_4X3)
-            waitFor("opening $opening: the film's cover did not show", 10_000) { tagged("player-loading") }
+            // openFilm waits for the app to be idle, which the cover may already have left: a local
+            // film opens fast. The screen is taken as soon as it has.
             waitFor("opening $opening: the film's cover never left", 60_000) { !tagged("player-loading") }
             val shot = automation.takeScreenshot() ?: error("no screenshot of opening $opening")
             save(shot, "opening-$opening")
