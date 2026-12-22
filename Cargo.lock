@@ -708,7 +708,7 @@ dependencies = [
 name = "bobine"
 version = "0.0.0"
 dependencies = [
- "getrandom 0.3.4",
+ "bobine-core",
  "gpui-kit",
  "khronos-egl",
  "libc",
@@ -718,9 +718,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "tiny_http",
  "toml 1.1.8+spec-1.1.0",
- "ureq",
  "uuid",
  "wayland-backend",
  "wayland-client",
@@ -728,6 +726,20 @@ dependencies = [
  "wayland-protocols",
  "wayland-protocols-wlr",
  "zbus",
+]
+
+[[package]]
+name = "bobine-core"
+version = "0.0.0"
+dependencies = [
+ "getrandom 0.3.4",
+ "libc",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tiny_http",
+ "toml 1.1.8+spec-1.1.0",
+ "ureq",
 ]
 
 [[package]]

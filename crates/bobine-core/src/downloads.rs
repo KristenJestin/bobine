@@ -37,7 +37,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, SystemTime};
 
-use bobine::provider::{
+use crate::provider::{
     ClockOffset, DownloadKind, DownloadPlan, Episode, ExternalSubtitle, Fetched, FilmDetail,
     ImageKind, ImageRef, ItemId, MediaServer, MediaSourceId, PlaySessionId, Playback,
     ProviderError, Segment, SeriesDetail, Sink, StreamUrl, Trailers, Trickplay,
@@ -1167,7 +1167,7 @@ impl Downloads {
 mod tests {
     use super::*;
     use crate::fake::{FILM, FakeServer, SERIES, download_bytes};
-    use bobine::provider::{SegmentKind, Trickplay};
+    use crate::provider::{SegmentKind, Trickplay};
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::mpsc;
     use std::time::Duration;
@@ -1217,7 +1217,7 @@ mod tests {
 
     fn episode(server: &FakeServer, id: &str) -> Episode {
         match server.title(&ItemId(id.into())).unwrap() {
-            bobine::provider::Title::Episode(episode) => episode,
+            crate::provider::Title::Episode(episode) => episode,
             _ => panic!("an episode"),
         }
     }
@@ -1276,10 +1276,8 @@ mod tests {
     #[test]
     fn downloads_go_under_the_data_dir_by_server_and_user() {
         let data = tempfile::tempdir().unwrap();
-        let root =
-            crate::config::downloads_path(Some(data.path().into()), Some("/home/ada".into()))
-                .unwrap();
-        assert_eq!(root, data.path().join("bobine").join("downloads"));
+        // Where the desktop puts them (`config::downloads_path`).
+        let root = data.path().join("bobine").join("downloads");
         let server = fake();
         let downloads = open(&root, &server, roomy());
         downloads
@@ -1716,7 +1714,7 @@ mod tests {
         });
         server.state.lock().unwrap().tiles = vec![b"tile".to_vec()];
         // A trailer hosted elsewhere is an address too: the offline page shows none.
-        server.state.lock().unwrap().trailers = bobine::provider::Trailers {
+        server.state.lock().unwrap().trailers = crate::provider::Trailers {
             local: true,
             remote: Some("https://video.example.org/watch?v=tide".into()),
         };

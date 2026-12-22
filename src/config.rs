@@ -354,6 +354,14 @@ mod tests {
     }
 
     #[test]
+    fn downloads_go_under_xdg_data_home() {
+        assert_eq!(
+            downloads_path(Some("/data/ada".into()), Some("/home/ada".into())),
+            Some(PathBuf::from("/data/ada/bobine/downloads"))
+        );
+    }
+
+    #[test]
     fn a_relative_xdg_data_home_is_ignored() {
         assert_eq!(
             downloads_path(Some("relative".into()), Some("/home/ada".into())),

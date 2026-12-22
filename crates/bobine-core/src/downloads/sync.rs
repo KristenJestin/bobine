@@ -34,7 +34,7 @@ use std::path::Path;
 use std::sync::PoisonError;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use bobine::provider::{
+use crate::provider::{
     ClockOffset, DownloadKind, DownloadPlan, Film, ItemId, MediaSource, ProviderError, Title,
     UserData,
 };
@@ -459,7 +459,7 @@ mod tests {
     use super::*;
     use crate::downloads::Disk;
     use crate::fake::{FILM, FakeServer, NOW, download_bytes};
-    use bobine::provider::{ClockOffset, MediaServer, MediaSourceId, Segment, SegmentKind};
+    use crate::provider::{ClockOffset, MediaServer, MediaSourceId, Segment, SegmentKind};
     use std::path::{Path, PathBuf};
     use std::sync::{Arc, Mutex};
 
@@ -529,7 +529,7 @@ mod tests {
         downloads.list()[0].manifest.clone()
     }
 
-    fn kept_film(downloads: &Downloads) -> bobine::provider::Film {
+    fn kept_film(downloads: &Downloads) -> crate::provider::Film {
         match kept(downloads).title {
             Snapshot::Film(film) => film.film,
             Snapshot::Episode(..) => panic!("a film"),
@@ -1184,7 +1184,7 @@ mod tests {
             let state = server.state.lock().unwrap();
             let fetches = state.record.fetches.iter();
             fetches
-                .filter(|(file, ..)| file.kind == bobine::provider::DownloadKind::Media)
+                .filter(|(file, ..)| file.kind == crate::provider::DownloadKind::Media)
                 .count()
         };
         let before = media(&server);

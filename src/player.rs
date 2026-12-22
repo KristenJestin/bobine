@@ -5,6 +5,8 @@
 pub mod controls;
 pub mod libmpv;
 pub mod mpv;
+#[cfg(test)]
+mod reports;
 pub mod scrub;
 pub mod segments;
 pub mod session;

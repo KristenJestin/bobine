@@ -3,12 +3,12 @@
 //! reach a log line, an error or a panic by being formatted.
 //!
 //! ```compile_fail
-//! let token = bobine::provider::Token::new("secret".into());
+//! let token = bobine_core::provider::Token::new("secret".into());
 //! let _ = format!("{token}");
 //! ```
 //!
 //! ```compile_fail
-//! let url = bobine::provider::StreamUrl::new("https://example.invalid/?api_key=secret".into());
+//! let url = bobine_core::provider::StreamUrl::new("https://example.invalid/?api_key=secret".into());
 //! let _ = format!("{url}");
 //! ```
 
