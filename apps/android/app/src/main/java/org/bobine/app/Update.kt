@@ -606,7 +606,8 @@ class UpdateModel(
                 withContext(io) {
                     github.download(release, folder) { done ->
                         ensureActive()
-                        if (done - progress >= 0.01f || done >= 1f) progress = done
+                        // Each whole percent the card shows, and no more: a last small read still counts.
+                        if ((done * 100).toInt() != (progress * 100).toInt() || done >= 1f) progress = done
                     }
                 }
             } catch (e: CancellationException) {
