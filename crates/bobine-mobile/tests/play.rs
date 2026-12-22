@@ -359,11 +359,12 @@ fn the_tracks_playing_are_the_ones_reported() {
         ..shown
     }));
 
+    // The tracks ride in the reports of a playback (a stop names none).
     let reports = phone.reports();
-    let stopped = reports.last().unwrap();
-    assert_eq!(stopped.path, "/Sessions/Playing/Stopped");
-    assert_eq!(stopped.json()["AudioStreamIndex"], 1);
-    assert_eq!(stopped.json()["SubtitleStreamIndex"], 6);
+    let started = &reports[0];
+    assert_eq!(started.path, "/Sessions/Playing");
+    assert_eq!(started.json()["AudioStreamIndex"], 1);
+    assert_eq!(started.json()["SubtitleStreamIndex"], 6);
 }
 
 #[test]
