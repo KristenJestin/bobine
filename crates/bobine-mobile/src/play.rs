@@ -946,11 +946,15 @@ fn opening(error: ProviderError) -> MobileError {
 
 /// The version of the next episode that goes on with `playing`, among its `versions`: the one of
 /// the same name, else one of the same definition (`4K`, `1080p`), else the server's first.
-fn kept_version<'a>(
-    _playing: &MediaSource,
-    versions: &'a [MediaSource],
-) -> Option<&'a MediaSource> {
-    versions.first()
+fn kept_version<'a>(playing: &MediaSource, versions: &'a [MediaSource]) -> Option<&'a MediaSource> {
+    let definition = labels::definition(playing);
+    versions
+        .iter()
+        .find(|v| v.name == playing.name)
+        .or_else(|| {
+            definition.and_then(|d| versions.iter().find(|v| labels::definition(v) == Some(d)))
+        })
+        .or(versions.first())
 }
 
 /// `S2 · E2 · Bell Tower`.
