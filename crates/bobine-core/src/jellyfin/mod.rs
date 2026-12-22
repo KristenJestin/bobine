@@ -1228,6 +1228,12 @@ impl MediaServer for Jellyfin {
         let path = found.transcoding_url.as_deref().ok_or_else(|| {
             ProviderError::BadAnswer("playback: the server converts nothing for it".into())
         })?;
+        // The player would ask another host with the server's token.
+        if is_absolute(path) && !self.http.hosts(path) {
+            return Err(ProviderError::BadAnswer(
+                "playback: the conversion is on another host".into(),
+            ));
+        }
         let stream = self.served(path);
         let mut playback = self.opened(film, source, session, &found, stream);
         playback.converted = true;

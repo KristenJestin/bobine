@@ -254,6 +254,11 @@ impl Http {
         at
     }
 
+    /// Whether the absolute `address` is on the server's own host ([`within`]).
+    pub fn hosts(&self, address: &str) -> bool {
+        within(&self.base, address).is_some()
+    }
+
     pub fn device(&self) -> &Device {
         &self.device
     }
