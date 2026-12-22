@@ -1264,7 +1264,8 @@ impl Render for Shell {
             .then(|| self.offline_pill.level(now));
         if chrome.shows_pill_bar() {
             let discover = self.seerr.client.is_some();
-            let bar = pill_bar(highlight, account, discover, offline, window, cx);
+            let down = self.is_offline();
+            let bar = pill_bar(highlight, account, discover, offline, down, window, cx);
             bars.push(fade_out(bar.into_any_element()));
         }
         // Fading out, they go under the player coming in, and answer nothing.
