@@ -762,6 +762,12 @@ impl Shell {
         self.account_button.get()
     }
 
+    /// The account menu is open.
+    #[cfg(feature = "harness")]
+    pub fn account_menu_is_open(&self) -> bool {
+        self.account_menu.open().is_some()
+    }
+
     /// The "Black out other screens" switch is offered: the compositor can cover a monitor.
     #[cfg(feature = "harness")]
     pub fn blackout_offered(&self) -> bool {

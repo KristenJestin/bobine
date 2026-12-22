@@ -433,6 +433,8 @@ pub struct DetailPage {
     pub menu_fade: Presence<Chip>,
     /// Where each chip was last drawn, so its menu opens under it.
     pub chips: [Rc<Cell<Option<Bounds<Pixels>>>>; 3],
+    /// Where "Add to playlist" was last drawn, for the harness to press it.
+    pub playlist_button: Rc<Cell<Option<Bounds<Pixels>>>>,
     /// "My list".
     pub favourite: Toggle,
     pub scroll: ScrollHandle,
@@ -470,6 +472,7 @@ impl DetailPage {
             menus: Menus::default(),
             menu_fade: Presence::new(motion::quick()),
             chips: Default::default(),
+            playlist_button: Default::default(),
             favourite: Toggle::default(),
             scroll: ScrollHandle::new(),
             rows: Default::default(),
