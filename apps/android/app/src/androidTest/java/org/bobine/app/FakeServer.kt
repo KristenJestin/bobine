@@ -22,6 +22,10 @@ import kotlin.concurrent.thread
  * A route may also name query parameters its request must carry, `/Items?ParentId=1111&SearchTerm=*`
  * (`*`: any value; names in any case): the route that names the most of them wins.
  *
+ * A route given as a function is asked at each request, so a test can change what the server says
+ * (or make it wait) as it goes; it may answer a [Status] for a refusal (`Status(401)`: the token
+ * was revoked), or null for a `404`.
+ *
  * [files] are served by path as a media server streams a film: whole, or from the byte a `Range`
  * asks for. The bodies of the playback reports (`/Sessions/Playing…`) are kept in [reports], and
  * whether each request for a file carried the token in its `Authorization` header in [streamed].
@@ -128,11 +132,16 @@ class FakeServer(
                 serve(file, head, it.getOutputStream())
                 return@use
             }
-            val body = route(line.split(" ").getOrNull(1).orEmpty())
-            val status = if (body == null) "404 Not Found" else "200 OK"
+            val found = route(line.split(" ").getOrNull(1).orEmpty())
+            val body = if (found is Function0<*>) found() else found
+            val status = when (body) {
+                null -> "404 Not Found"
+                is Status -> "${body.code} Refused"
+                else -> "200 OK"
+            }
             val bytes = when (body) {
                 is ByteArray -> body
-                null -> ByteArray(0)
+                null, is Status -> ByteArray(0)
                 else -> body.toString().toByteArray()
             }
             val type = if (body is ByteArray) "image/png" else "application/json"
@@ -192,3 +201,6 @@ class FakeServer(
 
     override fun close() = socket.close()
 }
+
+/** An answer with no body and this status: `Status(401)`, the token refused. */
+data class Status(val code: Int)

@@ -48,14 +48,25 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
         }
     }
 
+    override fun continueWatching() = refused { core.continueWatching().map { it.card() } }
+
+    override fun nextUp() = refused { core.nextUp().map { it.card() } }
+
     override fun library(library: Library, start: Int, limit: Int) = refused {
-        val kind = when (library.kind) {
-            LibraryKind.Films -> FfiLibraryKind.FILMS
-            LibraryKind.Series -> FfiLibraryKind.SERIES
-        }
-        core.library(library.id, kind, start.toUInt(), limit.toUInt()).let { page ->
+        core.library(library.id, library.kind.ffi(), start.toUInt(), limit.toUInt()).let { page ->
             Posters(page.cards.map { it.card() }, page.total.toInt())
         }
+    }
+
+    override fun recentlyAdded(library: Library, start: Int, limit: Int) = refused {
+        core.recentlyAdded(library.id, library.kind.ffi(), start.toUInt(), limit.toUInt()).let { page ->
+            Posters(page.cards.map { it.card() }, page.total.toInt())
+        }
+    }
+
+    private fun LibraryKind.ffi() = when (this) {
+        LibraryKind.Films -> FfiLibraryKind.FILMS
+        LibraryKind.Series -> FfiLibraryKind.SERIES
     }
 
     override fun film(id: String) = refused {
@@ -257,7 +268,13 @@ class RefusedCore(private val why: String, private val afresh: () -> BobineCore)
 
     override fun home() = signedIn().home()
 
+    override fun continueWatching() = signedIn().continueWatching()
+
+    override fun nextUp() = signedIn().nextUp()
+
     override fun library(library: Library, start: Int, limit: Int) = signedIn().library(library, start, limit)
+
+    override fun recentlyAdded(library: Library, start: Int, limit: Int) = signedIn().recentlyAdded(library, start, limit)
 
     override fun film(id: String) = signedIn().film(id)
 

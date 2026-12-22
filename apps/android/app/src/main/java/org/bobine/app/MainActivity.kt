@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -16,7 +17,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -29,7 +35,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -52,7 +61,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // The app is dark whatever the phone's theme: the bars' clock and icons are light.
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
         // The plays made offline reach the server as soon as a network is there.
         Syncing.start(this)
         setContent { BobineTheme { App(core, Phone.downloads(this)) } }
@@ -71,6 +84,12 @@ private sealed interface Gate {
     data class SignIn(val notice: String? = null) : Gate
 
     data class SignedIn(val account: Account) : Gate
+
+    /**
+     * The server is told the session ends (it may take its time): nothing of the account can be
+     * opened meanwhile, and the sign-in waits until it is over, so a new sign-in cannot race it.
+     */
+    data class SigningOut(val account: Account) : Gate
 
     /** The Downloads page; [offline] when the server could not be reached. */
     data class OnDownloads(val account: Account, val offline: Boolean) : Gate
@@ -165,37 +184,48 @@ private fun Gates(
                 LocalDownloads provides downloads,
                 LocalOpenDownloads provides downloads?.let { { onGate(Gate.OnDownloads(now.account, offline = false)) } },
             ) {
+                var leaving by remember { mutableStateOf(false) }
                 Browser(
                     core,
                     now.account,
                     onOpenFile = onOpenFile,
                     onSignOut = {
+                        onGate(Gate.SigningOut(now.account))
+                        // The download running stops; the queue starts again at the next sign-in.
+                        Downloading.stop(context)
                         scope.launch {
                             val failure = runCatching { withContext(Dispatchers.IO) { core.signOut() } }.exceptionOrNull()
                             if (failure == null) {
-                                // The download running stops; the queue starts again at the next sign-in.
-                                Downloading.stop(context)
+                                withContext(Dispatchers.IO) { Images.forget(context.cacheDir) }
                                 onGate(Gate.SignIn())
                             } else {
                                 // Not saved, the next start would sign back in: still signed in, and why.
                                 Log.i("Bobine", "signing out failed")
                                 val why = (failure as? CoreException)?.message ?: "Signing out failed."
                                 Toast.makeText(context, why, Toast.LENGTH_LONG).show()
+                                onGate(Gate.SignedIn(now.account))
                             }
                         }
                     },
                     // The server no longer accepts the token: it is forgotten, and the sign-in says why.
                     onSignedOut = { why ->
-                        scope.launch {
-                            runCatching { withContext(Dispatchers.IO) { core.signOut() } }
+                        // Several pages may say it at once, before the gate has changed: once is enough.
+                        if (!leaving) {
+                            leaving = true
+                            onGate(Gate.SigningOut(now.account))
                             Downloading.stop(context)
-                            onGate(Gate.SignIn(why))
+                            scope.launch {
+                                runCatching { withContext(Dispatchers.IO) { core.signOut() } }
+                                withContext(Dispatchers.IO) { Images.forget(context.cacheDir) }
+                                onGate(Gate.SignIn(why))
+                            }
                         }
                     },
                     onPlay = onPlay,
                     played = played,
                 )
             }
+            is Gate.SigningOut -> SigningOut()
             is Gate.OnDownloads -> if (downloads != null) {
                 val model = remember { DownloadsModel(downloads, scope) { Downloading.start(context) } }
                 val back = { onGate(Gate.SignedIn(now.account)) }
@@ -220,5 +250,18 @@ private fun Gates(
                 DownloadsScreen(model, offline = now.offline, onBack = back.takeUnless { now.offline }, onRetry = retry)
             }
         }
+    }
+}
+
+/** Says the sign-out is under way, over the dark ground: nothing to tap meanwhile. */
+@Composable
+private fun SigningOut() {
+    Column(
+        Modifier.fillMaxSize().background(Ink),
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        CircularProgressIndicator(color = Cream, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
+        Text("Signing out…", color = Muted, fontSize = 14.sp)
     }
 }

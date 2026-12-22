@@ -31,8 +31,17 @@ interface BobineCore {
     /** Continue watching, Next up, what each library gained, and the libraries. */
     fun home(): Home
 
+    /** Continue watching, whole: what its See all shows. */
+    fun continueWatching(): List<Card>
+
+    /** Next up, whole, not only the Home's row: what its See all shows. */
+    fun nextUp(): List<Card>
+
     /** [limit] posters of [library] from [start], by title. */
     fun library(library: Library, start: Int, limit: Int): Posters
+
+    /** [limit] posters of [library] from [start], the newest first: what Recently added's See all shows. */
+    fun recentlyAdded(library: Library, start: Int, limit: Int): Posters
 
     fun film(id: String): FilmPage
 

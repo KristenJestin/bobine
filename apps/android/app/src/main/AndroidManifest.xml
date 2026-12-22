@@ -17,11 +17,13 @@
         android:theme="@style/Theme.Bobine">
         <!-- The app follows the phone; the player alone turns to landscape while a film plays
              (PlayerScreen). No recreation on a configuration change: recreating the activity
-             would tear the player down in the middle of a film. -->
+             would tear the player down in the middle of a film. The keyboard resizes the window,
+             so a page can keep what it shows above it. -->
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboard|keyboardHidden|navigation|uiMode"
-            android:exported="true">
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
