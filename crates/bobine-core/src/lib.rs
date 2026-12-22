@@ -3,6 +3,7 @@
 //! server is told of a playback. It is given the token, and never reads a keyring.
 
 pub mod downloads;
+pub mod episodes;
 #[cfg(any(test, feature = "test-support"))]
 pub mod fake;
 pub mod images;
