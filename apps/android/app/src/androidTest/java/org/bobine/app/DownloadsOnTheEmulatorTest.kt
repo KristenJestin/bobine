@@ -16,7 +16,9 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayOutputStream
 import java.io.File
+import kotlin.concurrent.thread
 import org.bobine.core.DownloadState
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -34,6 +36,16 @@ class DownloadsOnTheEmulatorTest : EmulatorTest() {
     private fun waitFor(tag: String, text: String? = null) = rule.waitUntil(30_000) {
         val matcher = if (text == null) hasTestTag(tag) else hasTestTag(tag) and hasText(text, substring = true)
         rule.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    /** The next test starts signed out, with no download left: as a phone just installed. */
+    @After
+    fun signOut() {
+        val core = rule.activity.core
+        thread {
+            runCatching { Phone.downloads(context)?.remove(FILM) }
+            runCatching { core.signOut() }
+        }.join()
     }
 
     @Test
@@ -84,8 +96,6 @@ class DownloadsOnTheEmulatorTest : EmulatorTest() {
             assertFalse("a manifest carries the token", kept.contains(TOKEN))
             assertTrue("the file was not asked", server.requests.any { it.startsWith("GET /Items/$SOURCE/Download") })
             assertFalse("a request carried the token in its address", server.requests.any { it.contains(TOKEN) })
-
-            downloads.remove(FILM)
         }
     }
 
