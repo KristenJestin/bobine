@@ -215,9 +215,9 @@ pub trait MediaServer: Send + Sync {
     /// the token in its header to whatever host a redirect names. Asked with the token, as the
     /// player will (a sign-on proxy sends a request without it to its login page), and only of
     /// the server's own host. The address reached when nothing moves it further, when a redirect
-    /// leaves the host, or when the server has not answered by `until`: the player then meets
+    /// leaves the host, or when the server has not answered by the deadline: the player then meets
     /// the same and stops there.
-    fn landing(&self, address: &str, until: Instant) -> String {
+    fn landing(&self, address: &str, _until: Instant) -> String {
         address.to_owned()
     }
 }
