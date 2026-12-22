@@ -41,11 +41,18 @@ object MpvOptions {
      *
      * Over https, mpv checks the server's certificate against [authorities], the phone's own
      * ([Authorities]): mpv checks none by default, and would send the token to whoever answers.
+     *
+     * mpv follows no redirect: FFmpeg sends [header] again to whatever host one names. The option
+     * reaches every request FFmpeg makes, a conversion's segments included (mpv passes it on to
+     * what the HLS demuxer opens); the core gives mpv the address the server's own redirects lead
+     * to ([org.bobine.core.ServerPlayback.stream]).
      */
     fun initial(header: String? = null, authorities: File? = null): List<Pair<String, String>> = listOfNotNull(
         header?.let { "http-header-fields" to it },
         "tls-verify" to "yes",
         authorities?.let { "tls-ca-file" to it.path },
+    ) + listOf(
+        "stream-lavf-o" to "max_redirects=0",
     ) + listOf(
         // mpv's OpenGL renderer on the SurfaceView: it decodes, scales and draws the subtitles.
         "vo" to "gpu",

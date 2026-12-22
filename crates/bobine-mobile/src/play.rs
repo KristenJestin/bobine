@@ -200,6 +200,8 @@ pub struct Playing {
 
 struct State {
     playback: Playback,
+    /// Where mpv opens [`State::playback`]'s addresses.
+    landed: Landed,
     method: PlayMethod,
     /// Where the player was told to start.
     start: Duration,
@@ -254,6 +256,7 @@ impl Core {
         let (heading, line) = heading(&title, year, episode.as_ref(), &source);
         let playback = server.play(&id, &source.id).map_err(opening)?;
         let shown = (source.default_audio, source.default_subtitle.flatten());
+        let landed = Landed::of(&*server, &playback);
         Ok(Arc::new(Playing {
             server,
             reach: Reach::Server,
@@ -265,6 +268,7 @@ impl Core {
             source,
             state: Mutex::new(State {
                 playback,
+                landed,
                 method: PlayMethod::DirectPlay,
                 start: Duration::ZERO,
                 reporting: None,
@@ -358,9 +362,9 @@ impl Playing {
         self.resume
     }
 
-    /// The address mpv opens: the server's, without the token.
+    /// The address mpv opens: the server's, without the token, where its own redirects lead.
     pub fn url(&self) -> String {
-        without_token(self.state().playback.stream.expose_for_player()).0
+        self.state().landed.stream.clone()
     }
 
     /// The header mpv sends with every request to the server (`http-header-fields`): the token
@@ -397,17 +401,26 @@ impl Playing {
             .collect()
     }
 
-    /// The address of the subtitle file `index`, without the token; a download's, its path.
+    /// The address of the subtitle file `index`, without the token, where the server's own
+    /// redirects lead; a download's, its path.
     pub fn subtitle_url(&self, index: i32) -> Option<String> {
         let state = self.state();
         state
             .playback
             .external_subtitles
             .iter()
-            .find(|external| {
+            .any(|external| {
                 external.index == index && (self.downloaded() || has_token(&external.url))
             })
-            .map(|external| without_token(external.url.expose_for_player()).0)
+            .then(|| {
+                state
+                    .landed
+                    .subtitles
+                    .iter()
+                    .find(|(at, _)| *at == index)
+                    .map(|(_, url)| url.clone())
+            })
+            .flatten()
     }
 
     /// The tracks to start with: the server's choice for the viewer, which is what it remembers
@@ -564,6 +577,7 @@ impl Playing {
         match self.server.transcode(&request) {
             Ok(converted) => {
                 let previous = state.reporting.take().map(|r| r.finish(&tick));
+                state.landed = Landed::of(&*self.server, &converted);
                 state.playback = converted;
                 state.method = PlayMethod::Transcode;
                 state.start = from;
@@ -689,6 +703,8 @@ impl Playing {
         let playback =
             local.playback(session.unwrap_or_else(|| PlaySessionId(OFFLINE_SESSION.into())));
         let shown = (source.default_audio, source.default_subtitle.flatten());
+        // A download's file and subtitles are paths on the phone: nothing to ask.
+        let landed = Landed::as_given(&playback);
         Ok(Playing {
             server,
             reach: Reach::Download {
@@ -704,6 +720,7 @@ impl Playing {
             source,
             state: Mutex::new(State {
                 playback,
+                landed,
                 method: PlayMethod::DirectPlay,
                 start: Duration::ZERO,
                 reporting: None,
@@ -777,6 +794,44 @@ impl Playing {
             _ => None,
         };
         (audio, subtitle)
+    }
+}
+
+/// Where mpv opens a playback's addresses, the token taken out: the stream's, and each subtitle
+/// file's by its index.
+struct Landed {
+    stream: String,
+    subtitles: Vec<(i32, String)>,
+}
+
+impl Landed {
+    /// A playback of the server: each address where the server's own redirects lead (mpv follows
+    /// none, as it would take the token's header to another host), asked without the token.
+    /// Blocks on the server.
+    fn of(server: &dyn MediaServer, playback: &Playback) -> Landed {
+        let landing = |url: &StreamUrl| server.landing(&without_token(url.expose_for_player()).0);
+        Landed {
+            stream: landing(&playback.stream),
+            subtitles: playback
+                .external_subtitles
+                .iter()
+                .filter(|external| has_token(&external.url))
+                .map(|external| (external.index, landing(&external.url)))
+                .collect(),
+        }
+    }
+
+    /// A download's: its paths as they are.
+    fn as_given(playback: &Playback) -> Landed {
+        let given = |url: &StreamUrl| without_token(url.expose_for_player()).0;
+        Landed {
+            stream: given(&playback.stream),
+            subtitles: playback
+                .external_subtitles
+                .iter()
+                .map(|external| (external.index, given(&external.url)))
+                .collect(),
+        }
     }
 }
 

@@ -62,7 +62,10 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     hands it each second (`ServerPlay`). A server out of reach says so, with Try again; a session
     the server ended goes back to the sign-in. The token never rides
     in an address: the core takes it out and mpv sends it as an `Authorization` header
-    (`http-header-fields`), since mpv logs the address it opens. Over https, mpv checks the
+    (`http-header-fields`), since mpv logs the address it opens. FFmpeg would send that header
+    again to whatever host a redirect names, so mpv follows none (`max_redirects=0`, which reaches
+    a conversion's segments too); the core follows the server's own redirects itself, asking
+    without the token, and gives mpv where they lead (#221). Over https, mpv checks the
     server's certificate (`tls-verify`) against the authorities of the chain the phone itself
     verified for that server, written for it as a PEM file before the player opens (`Authorities`):
     never the whole store, which FFmpeg's mbedTLS refuses when one authority does not parse. The fit mode and the subtitles' size are kept from one film to
