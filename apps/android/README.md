@@ -55,14 +55,18 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     (`NoStorage`): never the app's internal folder, where the downloads would look gone. Signing
     out says the downloads stay on the phone and offers to remove them with it (`SignOutModel`).
   - `PlayFromServer(player, PlayRequest(id, version))`: a film or an episode of the server, what a
-    page's Play calls. It offers **Resume at 1:12:04** / **From the start**, then plays in
+    page's Play calls (an episode in several versions asks which one first, as a film's pills do). It offers **Resume at 1:12:04** / **From the start**, then plays in
     `PlayerScreen`. The core (`RustPlayer`, `crates/bobine-mobile/src/play.rs`) opens the stream,
     direct play first and the server's conversion once when the file does not play (the embedded
     subtitle shown asked of it, as on the desktop), and decides every report from what the player
     hands it each second (`ServerPlay`). A server out of reach says so, with Try again; a session
     the server ended goes back to the sign-in. The token never rides
     in an address: the core takes it out and mpv sends it as an `Authorization` header
-    (`http-header-fields`), since mpv logs the address it opens. Over https, mpv checks the
+    (`http-header-fields`), since mpv logs the address it opens. FFmpeg would send that header
+    again to whatever host a redirect names, so mpv follows none (`max_redirects=0`, which reaches
+    a conversion's segments too); the core follows the server's own redirects itself, with the
+    token in its header but only to the server's host, all at once and 3 s at most, and gives mpv
+    where they lead (#221). Over https, mpv checks the
     server's certificate (`tls-verify`) against the authorities of the chain the phone itself
     verified for that server, written for it as a PEM file before the player opens (`Authorities`):
     never the whole store, which FFmpeg's mbedTLS refuses when one authority does not parse. The fit mode and the subtitles' size are kept from one film to

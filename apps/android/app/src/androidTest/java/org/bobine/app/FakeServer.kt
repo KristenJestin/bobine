@@ -28,10 +28,14 @@ import kotlin.concurrent.thread
  *
  * [files] are served by path as a media server streams a film: whole, or from the byte a `Range`
  * asks for. The bodies of the playback reports (`/Sessions/Playing…`) are kept in [reports], and
- * whether each request for a file carried the token in its `Authorization` header in [streamed].
+ * whether each request for a file carried the token in its `Authorization` header in [streamed]
+ * (a `HEAD`, which reads none of it, left out).
  *
  * With [tls], it answers over https as `localhost`, with the certificate [tls] holds; a client
  * that refuses it is counted in [refused].
+ *
+ * [moved] paths answer a redirect to their address, whatever the method, as a proxy in front of
+ * the server; [heard] keeps, for every request, the host it named and whether it carried the token.
  *
  * ```
  * FakeServer(mapOf("/System/Info/Public" to """{"ServerName":"Invented"}""")).use { server -> … }
@@ -45,6 +49,8 @@ class FakeServer(
     private val tls: SSLContext? = null,
     /** The port to answer on: any free one by default; a closed server's, to bring it back. */
     port: Int = 0,
+    /** A path, and where a redirect sends its request (`302`, `Location`). */
+    private val moved: Map<String, String> = emptyMap(),
 ) : AutoCloseable {
     private val socket: ServerSocket = (tls?.serverSocketFactory ?: ServerSocketFactory.getDefault())
         .createServerSocket(port, 50, InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)))
@@ -65,6 +71,9 @@ class FakeServer(
 
     /** For each request for a file: whether its `Authorization` header carried the token. */
     val streamed: MutableList<Boolean> = Collections.synchronizedList(mutableListOf())
+
+    /** Every request: its line, the host it named (`Host`), and whether it carried the token. */
+    val heard: MutableList<Heard> = Collections.synchronizedList(mutableListOf())
 
     init {
         thread(isDaemon = true) {
@@ -130,11 +139,24 @@ class FakeServer(
             requests += line
             val path = line.split(" ").getOrNull(1)?.substringBefore('?')
             if (path != null && path.startsWith("/Sessions/Playing")) reports += path to kept.toString()
+            val authorization = head.firstOrNull { h -> h.startsWith("Authorization:", ignoreCase = true) }
+            val tokened = token != null && authorization?.contains("Token=\"$token\"") == true
+            val host = head.firstOrNull { h -> h.startsWith("Host:", ignoreCase = true) }?.substringAfter(':')?.trim().orEmpty()
+            heard += Heard(line, host, tokened)
+            val elsewhere = moved[path]
+            if (elsewhere != null) {
+                it.getOutputStream().apply {
+                    write("HTTP/1.1 302 Found\r\nLocation: $elsewhere\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+                    flush()
+                }
+                return@use
+            }
             val file = files[path]
             if (file != null) {
-                val authorization = head.firstOrNull { h -> h.startsWith("Authorization:", ignoreCase = true) }
-                streamed += token != null && authorization?.contains("Token=\"$token\"") == true
-                serve(file, head, it.getOutputStream())
+                // A HEAD asks where the file is, never for it: the core asks it without the token.
+                val asking = line.startsWith("HEAD ")
+                if (!asking) streamed += tokened
+                serve(file, head, it.getOutputStream(), body = !asking)
                 return@use
             }
             val found = route(line.split(" ").getOrNull(1).orEmpty())
@@ -162,7 +184,7 @@ class FakeServer(
     }
 
     /** [file] whole, or from the byte its `Range` asks for. */
-    private fun serve(file: File, head: List<String>, out: java.io.OutputStream) {
+    private fun serve(file: File, head: List<String>, out: java.io.OutputStream, body: Boolean = true) {
         val size = file.length()
         val from = head.firstOrNull { it.startsWith("Range:", ignoreCase = true) }
             ?.substringAfter("bytes=")?.substringBefore('-')?.trim()?.toLongOrNull()
@@ -170,14 +192,23 @@ class FakeServer(
         val status = if (from == null) "200 OK" else "206 Partial Content"
         val start = from ?: 0
         val range = if (from == null) "" else "Content-Range: bytes $start-${size - 1}/$size\r\n"
+        // A conversion's playlist and segments, and a subtitle file, as Jellyfin types them.
+        val type = when (file.extension) {
+            "m3u8" -> "application/vnd.apple.mpegurl"
+            "ts" -> "video/mp2t"
+            "srt" -> "application/x-subrip"
+            else -> "video/x-matroska"
+        }
         try {
             out.write(
-                ("HTTP/1.1 $status\r\nContent-Type: video/x-matroska\r\nAccept-Ranges: bytes\r\n$range" +
+                ("HTTP/1.1 $status\r\nContent-Type: $type\r\nAccept-Ranges: bytes\r\n$range" +
                     "Content-Length: ${size - start}\r\nConnection: close\r\n\r\n").toByteArray(),
             )
-            file.inputStream().use { input ->
-                input.skip(start)
-                input.copyTo(out)
+            if (body) {
+                file.inputStream().use { input ->
+                    input.skip(start)
+                    input.copyTo(out)
+                }
             }
             out.flush()
         } catch (gone: IOException) {
@@ -209,3 +240,6 @@ class FakeServer(
 
 /** An answer with no body and this status: `Status(401)`, the token refused. */
 data class Status(val code: Int)
+
+/** A request as the server heard it: its line, the host it named, whether it carried the token. */
+data class Heard(val line: String, val host: String, val token: Boolean)

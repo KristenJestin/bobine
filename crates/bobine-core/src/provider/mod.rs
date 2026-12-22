@@ -20,7 +20,7 @@ pub use keyring::MemoryStore;
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
@@ -208,6 +208,17 @@ pub trait MediaServer: Send + Sync {
     /// one did, or when no answer gave a date to trust.
     fn clock_offset(&self) -> Option<ClockOffset> {
         None
+    }
+
+    /// Where `address`, one of the server's without its token, lands once the redirects that
+    /// stay on the server's own host are followed: the player follows none, since it would send
+    /// the token in its header to whatever host a redirect names. Asked with the token, as the
+    /// player will (a sign-on proxy sends a request without it to its login page), and only of
+    /// the server's own host. The address reached when nothing moves it further, when a redirect
+    /// leaves the host, or when the server has not answered by the deadline: the player then meets
+    /// the same and stops there.
+    fn landing(&self, address: &str, _until: Instant) -> String {
+        address.to_owned()
     }
 }
 

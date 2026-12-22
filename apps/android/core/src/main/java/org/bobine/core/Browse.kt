@@ -83,6 +83,8 @@ data class EpisodeRow(
     val progress: Float?,
     val watched: Boolean,
     val downloadable: Boolean = false,
+    /** Its versions: with several, the series' page asks which one plays. */
+    val versions: List<Version> = emptyList(),
 )
 
 data class SeriesPage(

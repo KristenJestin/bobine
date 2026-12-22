@@ -62,6 +62,12 @@ class ServerPlayTest {
         playback.seek(30.0)
         play.update(playback.tick())
         assertEquals(1L, server.ticks.last().seeks)
+
+        // The viewer leaves: the server is told where they stopped, once, whichever way they left.
+        val last = play.leave()
+        assertNull("the viewer left twice", play.leave())
+        assertTrue(play.finish(last!!))
+        assertEquals(listOf(last), server.finished)
     }
 
     @Test
@@ -251,6 +257,13 @@ class ServerPlayTest {
         val options = MpvOptions.initial(HEADER, authorities)
         assertTrue("mpv checks no certificate", options.contains("tls-verify" to "yes"))
         assertTrue("mpv is not given the phone's authorities", options.contains("tls-ca-file" to authorities.path))
+    }
+
+    @Test
+    fun mpv_follows_no_redirect() {
+        // FFmpeg sends the header again to whatever host a redirect names: the core follows the
+        // server's own redirects itself, without the token, before mpv opens an address.
+        assertTrue(MpvOptions.initial(HEADER).contains("stream-lavf-o" to "max_redirects=0"))
     }
 
     @Test

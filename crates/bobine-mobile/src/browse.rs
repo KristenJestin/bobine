@@ -157,6 +157,8 @@ pub struct EpisodeRow {
     pub watched: bool,
     /// The server lets the user download it (#149).
     pub downloadable: bool,
+    /// Its versions: with several, the series' page asks which one plays.
+    pub versions: Vec<Version>,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -538,6 +540,7 @@ fn episode_row(episode: &Episode) -> EpisodeRow {
         progress: progress(&episode.item),
         watched: episode.item.watched,
         downloadable: episode.downloadable,
+        versions: episode.versions.iter().map(version).collect(),
     }
 }
 

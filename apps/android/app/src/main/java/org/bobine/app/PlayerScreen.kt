@@ -220,12 +220,12 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
     // The server is told where the viewer stopped once, whichever way they leave.
     var left by remember { mutableStateOf(false) }
     val leave = {
-        if (server != null && !left) {
+        val last = server?.leave()
+        if (server != null && last != null) {
             left = true
-            val last = playback.tick()
             val app = context.applicationContext
             leaving.launch {
-                server.server.finish(last)
+                server.finish(last)
                 // A download's play may be in the journal now: the sync tells it once a network is there.
                 if (server.server.downloaded) Syncing.start(app)
             }
@@ -611,41 +611,35 @@ fun PlayerError(why: String, onBack: () -> Unit, onRemove: (() -> Unit)? = null,
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             Text(why, color = Cream, fontSize = 16.sp, textAlign = TextAlign.Center)
-            if (onRetry != null) {
-                Box(
-                    Modifier
-                        .height(48.dp)
-                        .clip(CircleShape)
-                        .background(Cream)
-                        .clickable(onClick = onRetry)
-                        .padding(horizontal = 28.dp)
-                        .testTag("error-retry"),
-                    contentAlignment = Alignment.Center,
-                ) { Text("Try again", color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
-            }
-            Box(
-                Modifier
-                    .height(48.dp)
-                    .clip(CircleShape)
-                    .background(Cream)
-                    .clickable(onClick = onBack)
-                    .padding(horizontal = 28.dp)
-                    .testTag("error-back"),
-                contentAlignment = Alignment.Center,
-            ) { Text("Back", color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
-            if (onRemove != null) {
-                Box(
-                    Modifier
-                        .height(48.dp)
-                        .clip(CircleShape)
-                        .border(1.dp, Line, CircleShape)
-                        .clickable(onClick = onRemove)
-                        .padding(horizontal = 28.dp)
-                        .testTag("error-remove"),
-                    contentAlignment = Alignment.Center,
-                ) { Text("Remove", color = Cream, fontSize = 15.sp) }
+            // The way out of the error first, filled; Back beside it, the quiet one. Alone, Back is the main action.
+            val main = onRetry?.let { Triple("Try again", "error-retry", it) } ?: onRemove?.let { Triple("Remove", "error-remove", it) }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (main != null) ErrorAction(main.first, main.second, filled = true, onClick = main.third)
+                ErrorAction("Back", "error-back", filled = main == null, onClick = onBack)
             }
         }
+    }
+}
+
+/** A button of [PlayerError]: Cream when [filled], else outlined. */
+@Composable
+private fun ErrorAction(label: String, tag: String, filled: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .height(48.dp)
+            .clip(CircleShape)
+            .then(if (filled) Modifier.background(Cream) else Modifier.border(1.dp, Line, CircleShape))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 28.dp)
+            .testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            color = if (filled) Ink else Cream,
+            fontSize = 15.sp,
+            fontWeight = if (filled) FontWeight.SemiBold else FontWeight.Normal,
+        )
     }
 }
 

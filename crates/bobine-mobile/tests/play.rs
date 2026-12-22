@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use bobine_core::jellyfin::fake::{
-    EPISODE, FILM, FakeServer, LATER_SEASON_EPISODE, PASSWORD, Seen, TILE, TOKEN, USER,
+    EPISODE, FILM, FakeServer, LATER_SEASON_EPISODE, PASSWORD, SOURCE, Seen, TILE, TOKEN, USER,
 };
 use bobine_mobile::{
     Core, FirstTracks, Marked, MobileError, NextEpisode, PlayerTick, Playing, Step, Stretch,
@@ -580,4 +580,102 @@ fn a_server_out_of_reach_at_the_opening_says_so() {
         "a server out of reach is said as a refusal: {:?}",
         opened.err()
     );
+}
+
+#[test]
+fn a_redirect_within_the_server_lands_before_the_player_opens() {
+    let phone = Phone::new();
+    let fake = &phone.fake;
+    fake.state.lock().unwrap().moved = vec![
+        (
+            format!("/Videos/{FILM}/stream"),
+            "/proxied/stream?static=true".into(),
+        ),
+        (
+            format!("/Videos/{FILM}/{SOURCE}/Subtitles/5/Stream.srt"),
+            "/proxied/5.srt".into(),
+        ),
+        (
+            format!("/videos/{FILM}/master.m3u8"),
+            "/proxied/master.m3u8".into(),
+        ),
+    ];
+    let playing = phone.play(FILM);
+    // mpv follows no redirect: it opens where the server's own lead.
+    assert_eq!(
+        playing.url(),
+        format!("{}/proxied/stream?static=true", fake.url)
+    );
+    assert_eq!(
+        playing.subtitle_url(5),
+        Some(format!("{}/proxied/5.srt", fake.url))
+    );
+    playing.begin(0.);
+    let step = playing.update(PlayerTick {
+        loaded: false,
+        position: Some(42.),
+        picture: false,
+        failed: true,
+        ..at(0.)
+    });
+    assert_eq!(step, Step::Reload { from: 42. });
+    assert_eq!(playing.url(), format!("{}/proxied/master.m3u8", fake.url));
+    let asked: Vec<Seen> = fake
+        .seen()
+        .into_iter()
+        .filter(|seen| seen.method == "HEAD")
+        .collect();
+    assert!(
+        asked.iter().all(|seen| seen.authorization.is_some()),
+        "a step was asked without the token the player will send: {asked:?}"
+    );
+}
+
+#[test]
+fn a_server_that_does_not_answer_head_delays_the_opening_three_seconds_at_most() {
+    let phone = Phone::new();
+    phone.fake.state.lock().unwrap().stall_heads = std::time::Duration::from_secs(20);
+    let asked = std::time::Instant::now();
+    let playing = phone.play(FILM);
+    let waited = asked.elapsed();
+    assert!(
+        waited < std::time::Duration::from_secs(6),
+        "the opening waited {waited:?}"
+    );
+    assert!(
+        playing
+            .url()
+            .starts_with(&format!("{}/Videos/{FILM}/stream?", phone.fake.url)),
+        "{}",
+        playing.url()
+    );
+    assert!(
+        playing
+            .subtitle_url(5)
+            .is_some_and(|url| url.starts_with(&format!(
+                "{}/Videos/{FILM}/{SOURCE}/Subtitles/5/",
+                phone.fake.url
+            ))),
+        "{:?}",
+        playing.subtitle_url(5)
+    );
+}
+
+#[test]
+fn a_redirect_to_another_host_is_left_to_the_player_which_follows_none() {
+    let phone = Phone::new();
+    let elsewhere = FakeServer::start();
+    phone.fake.state.lock().unwrap().moved = vec![(
+        format!("/Videos/{FILM}/stream"),
+        format!("{}/elsewhere", elsewhere.url),
+    )];
+    let playing = phone.play(FILM);
+    assert!(
+        playing
+            .url()
+            .starts_with(&format!("{}/Videos/{FILM}/stream?", phone.fake.url)),
+        "{}",
+        playing.url()
+    );
+    assert!(elsewhere.seen().is_empty(), "another host was asked");
 }

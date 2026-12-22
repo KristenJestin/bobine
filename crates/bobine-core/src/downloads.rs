@@ -38,7 +38,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, SystemTime};
 
 use crate::provider::{
-    ClockOffset, DownloadKind, DownloadPlan, Episode, ExternalSubtitle, Fetched, FilmDetail,
+    ClockOffset, DownloadKind, DownloadPlan, Episode, ExternalSubtitle, Fetched, Film, FilmDetail,
     ImageKind, ImageRef, ItemId, MediaServer, MediaSourceId, PlaySessionId, Playback,
     ProviderError, Segment, SeriesDetail, Sink, StreamUrl, Trailers, Trickplay,
 };
@@ -298,6 +298,15 @@ impl Local {
     pub fn tile(&self, tile: u32) -> io::Result<Vec<u8>> {
         let trickplay = self.manifest.trickplay.ok_or(io::ErrorKind::NotFound)?;
         fs::read(self.folder.join(tile_name(&trickplay, tile)))
+    }
+}
+
+/// A title as the viewer left it: the journal's last play over what was downloaded, before the
+/// sync tells the server. The desktop's pages and the phone's Downloads page read it alike.
+pub fn left(film: &mut Film, play: Option<&OfflinePlay>) {
+    if let Some(play) = play {
+        film.watched |= play.played;
+        film.resume = Some(play.position).filter(|position| !position.is_zero());
     }
 }
 
