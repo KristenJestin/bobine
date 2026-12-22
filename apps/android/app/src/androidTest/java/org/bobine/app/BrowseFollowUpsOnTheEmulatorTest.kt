@@ -48,8 +48,6 @@ class BrowseFollowUpsOnTheEmulatorTest : EmulatorTest() {
 
     private fun shown(text: String) = rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
 
-    private fun tagged(tag: String) = rule.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
-
     /** Waits for [text], and says whether it came: the assertion that follows says what is missing. */
     private fun waitFor(text: String, timeoutMs: Long = 20_000): Boolean {
         runCatching { rule.waitUntil(timeoutMs) { shown(text) } }
