@@ -55,7 +55,7 @@ data class PlayerState(
      * a picture drawn for the old size over the new one (the phone turned, #253).
      */
     val drawnAtSurfaceSize: Boolean
-        get() = true
+        get() = surfaceWidth > 0 && drawnWidth == surfaceWidth && drawnHeight == surfaceHeight
 }
 
 /** What hides mpv's surface. */
@@ -75,7 +75,12 @@ enum class Cover {
  * size ([atSize]); once the picture has shown ([revealed]), black while the surface's size changed
  * and mpv has not drawn at it yet. Never a picture stretched by the system.
  */
-fun cover(ready: Boolean, atSize: Boolean, revealed: Boolean): Cover = if (ready) Cover.None else Cover.Opening
+fun cover(ready: Boolean, atSize: Boolean, revealed: Boolean): Cover = when {
+    !ready -> Cover.Opening
+    atSize -> Cover.None
+    revealed -> Cover.Black
+    else -> Cover.Opening
+}
 
 /** mpv's events, as `mpv_event_id` numbers them (client.h). */
 object MpvEvent {
@@ -89,6 +94,7 @@ object MpvEvent {
 val observedProperties = listOf(
     "pause", "time-pos", "duration", "track-list", "hwdec-current", "video-format",
     "video-params/w", "video-params/h", "frame-drop-count", "decoder-frame-drop-count", "eof-reached",
+    "osd-width", "osd-height",
 )
 
 /**
@@ -197,6 +203,7 @@ class Playback(private val mpv: Mpv, private val documents: Documents, private v
     /** The surface's size: mpv is told, the surface does not say it itself (`android-surface-size`). */
     fun resize(width: Int, height: Int) {
         mpv.setProperty("android-surface-size", "${width}x$height")
+        current.update { it.copy(surfaceWidth = width.toLong(), surfaceHeight = height.toLong()) }
     }
 
     /**
@@ -320,6 +327,8 @@ class Playback(private val mpv: Mpv, private val documents: Documents, private v
             "video-params/h" -> current.update { it.copy(height = value as? Long ?: 0) }
             "frame-drop-count" -> current.update { it.copy(droppedFrames = value as? Long ?: 0) }
             "decoder-frame-drop-count" -> current.update { it.copy(decoderDroppedFrames = value as? Long ?: 0) }
+            "osd-width" -> current.update { it.copy(drawnWidth = value as? Long ?: 0) }
+            "osd-height" -> current.update { it.copy(drawnHeight = value as? Long ?: 0) }
         }
     }
 
