@@ -38,6 +38,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -164,7 +167,10 @@ fun Browser(core: BobineCore, account: Account, onOpenFile: () -> Unit, onSignOu
             },
             contentKey = { it.last() },
             label = "pages",
-            modifier = Modifier.fillMaxSize().background(Ink),
+            // In landscape the navigation bar and a camera's cutout sit on a side: the pages keep
+            // clear of them, their ground under.
+            modifier = Modifier.fillMaxSize().background(Ink)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
         ) { now ->
             val entry = now.last()
             val back = { pages.back(from = entry) }
