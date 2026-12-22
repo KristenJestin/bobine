@@ -362,6 +362,33 @@ mod tests {
     }
 
     #[test]
+    fn downloads_go_under_the_data_dir_by_server_and_user_on_the_desktop() {
+        use crate::downloads::{Downloads, Statvfs};
+        use crate::fake::{FILM, FakeServer};
+        use bobine::provider::{ItemId, MediaServer, MediaSourceId};
+        use std::sync::Arc;
+
+        let data = tempfile::tempdir().unwrap();
+        // The root the desktop gives the core, then the core's own layout under it: the two
+        // halves the core's and this file's other tests each check alone.
+        let root = downloads_path(Some(data.path().into()), None).unwrap();
+        let server = FakeServer::new(10, true);
+        let downloads =
+            Downloads::open(&root, Arc::new(server.clone()), Arc::new(Statvfs)).unwrap();
+        let film = server.film(&ItemId(FILM.into())).unwrap();
+        downloads
+            .queue_film(&film, &MediaSourceId("source-4k".into()))
+            .unwrap();
+        assert!(
+            data.path()
+                .join("bobine/downloads/server-1/user-1")
+                .join(FILM)
+                .join("item.json")
+                .is_file()
+        );
+    }
+
+    #[test]
     fn a_relative_xdg_data_home_is_ignored() {
         assert_eq!(
             downloads_path(Some("relative".into()), Some("/home/ada".into())),
