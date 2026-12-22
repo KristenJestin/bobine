@@ -162,6 +162,8 @@ struct State {
     loaded_at: Option<Instant>,
     /// Neither the file nor its conversion plays: nothing more is tried.
     cannot: bool,
+    /// [`Playing::begin`] was called: the player opened the film.
+    begun: bool,
     /// The last update said the film had ended.
     ended: bool,
     /// The server's indexes of the audio and the subtitle shown.
@@ -216,6 +218,7 @@ impl Core {
                 opened_at: Instant::now(),
                 loaded_at: None,
                 cannot: false,
+                begun: false,
                 ended: false,
                 shown,
             }),
@@ -351,6 +354,7 @@ impl Playing {
         let mut state = self.state();
         state.start = Duration::from_secs_f64(at.max(0.));
         state.opened_at = Instant::now();
+        state.begun = true;
         let base = self.base(&state);
         state.reporting = Some(Reporting::to(To::Server(self.server.clone()), base));
     }
@@ -360,6 +364,10 @@ impl Playing {
     pub fn update(&self, tick: PlayerTick) -> Step {
         let now = Instant::now();
         let mut state = self.state();
+        // Before the player opened the film, nothing it says is about it.
+        if !state.begun {
+            return Step::Plays;
+        }
         if tick.loaded && state.loaded_at.is_none() {
             state.loaded_at = Some(now);
         }
