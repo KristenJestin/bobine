@@ -7,10 +7,14 @@ import androidx.work.NetworkType
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.testing.SynchronousExecutor
+import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.testing.WorkManagerTestInitHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.bobine.core.DownloadState
 import org.bobine.core.RunEnd
 import org.junit.After
@@ -193,5 +197,98 @@ class DownloadsTest {
 
         page.remove("f2")
         assertEquals(listOf("f1"), page.page!!.rows.map { it.id })
+    }
+
+    /** Waits for the fake's [call], while the worker runs on its own threads. */
+    private fun waitFor(call: String, seconds: Long = 10) {
+        val until = System.currentTimeMillis() + seconds * 1_000
+        while (call !in downloads.calls && System.currentTimeMillis() < until) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(10)
+        }
+    }
+
+    @Test
+    fun a_worker_the_system_stops_stops_its_transfer() {
+        downloads.blocking = true
+        val worker = TestListenableWorkerBuilder<DownloadWorker>(context).build()
+        runBlocking {
+            val working = launch(Dispatchers.Default) { worker.doWork() }
+            withTimeout(10_000) { while ("run" !in downloads.calls) delay(10) }
+            // What WorkManager does when the Wi-Fi goes or a time limit comes: it cancels the work.
+            working.cancel()
+            withTimeout(15_000) { working.join() }
+        }
+        assertTrue("the transfer went on after the work stopped", "stopped" in downloads.calls)
+    }
+
+    @Test
+    fun signing_out_stops_the_download_running() {
+        downloads.blocking = true
+        Downloading.start(context)
+        constraintsMet(Downloading.WORK)
+        waitFor("run")
+        assertTrue("the queue never ran", "run" in downloads.calls)
+        Downloading.stop(context)
+        waitFor("stopped", seconds = 8)
+        assertTrue("the transfer went on after signing out", "stopped" in downloads.calls)
+    }
+
+    @Test
+    fun a_new_download_does_not_wait_behind_a_retry() {
+        downloads.runEnd = RunEnd.WAITING
+        Downloading.start(context)
+        constraintsMet(Downloading.WORK)
+        assertEquals(1, ran(Downloading.WORK).runAttemptCount)
+        // A title queued while the last run waits for its retry, up to hours away: its run waits
+        // for the Wi-Fi only.
+        Downloading.start(context)
+        val waiting = work.getWorkInfosForUniqueWork(Downloading.WORK).get().filter { !it.state.isFinished }
+        assertEquals(1, waiting.size)
+        assertEquals(0, waiting.single().runAttemptCount)
+    }
+
+    @Test
+    fun a_start_signed_in_runs_a_queue_left_waiting() {
+        downloads.rows += row("f1", "The Quiet Harbour", DownloadState.Done)
+        runBlocking { Downloading.startIfQueued(context, downloads, Dispatchers.Unconfined) }
+        assertTrue("a run with nothing to download", work.getWorkInfosForUniqueWork(Downloading.WORK).get().isEmpty())
+
+        // Queued when its work ended (signed out, a session not found in time): it runs again.
+        downloads.rows += row("f2", "Lone Wolves", DownloadState.Queued, received = 0)
+        runBlocking { Downloading.startIfQueued(context, downloads, Dispatchers.Unconfined) }
+        val infos = work.getWorkInfosForUniqueWork(Downloading.WORK).get()
+        assertEquals(1, infos.size)
+        assertEquals(WorkInfo.State.ENQUEUED, infos.single().state)
+    }
+
+    @Test
+    fun a_paused_download_resumes_from_its_button() {
+        downloads.rows += row("f1", "The Quiet Harbour", DownloadState.Paused("Not enough space"), received = 300_000_000)
+        var started = 0
+        val button = DownloadButtonModel(downloads, Downloadable("f1"), inline, Dispatchers.Unconfined) { started++ }
+        runBlocking { button.refresh() }
+        assertEquals("Resume", button.label)
+        assertEquals("Not enough space", button.why)
+        button.tap()
+        assertEquals(DownloadState.Queued, downloads.status("f1")!!.state)
+        assertEquals(1, started)
+        assertEquals("Queued", button.label)
+    }
+
+    @Test
+    fun removing_a_download_asks_first() {
+        downloads.rows += row("f1", "The Quiet Harbour")
+        val page = DownloadsModel(downloads, inline, Dispatchers.Unconfined) {}
+        page.askRemove(downloads.rows[0])
+        assertEquals("removed at one tap", listOf("f1"), downloads.rows.map { it.id })
+        assertEquals("f1", page.removing?.id)
+        page.keep()
+        assertNull(page.removing)
+        assertEquals(listOf("f1"), downloads.rows.map { it.id })
+
+        page.askRemove(downloads.rows[0])
+        page.confirmRemove()
+        assertTrue(downloads.rows.isEmpty())
     }
 }

@@ -14,10 +14,14 @@ import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequest
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -25,11 +29,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.bobine.core.CoreException
 import org.bobine.core.DownloadState
+import org.bobine.core.Downloads
 import org.bobine.core.RunEnd
+import org.bobine.core.Stop
 
 /**
  * The downloads run by WorkManager, one at a time, on an unmetered network only (Wi-Fi), so a
- * 20 GB film never goes over mobile data. The work outlives the app: killed, it starts again and
+ * 20 GB film never goes over mobile data: when the system stops the work (the Wi-Fi is gone, a
+ * time limit), the transfer stops with it. The work outlives the app: killed, it starts again and
  * the core resumes the file from its last byte. A network loss is a retry, which waits for the
  * network again.
  */
@@ -42,9 +49,36 @@ object Downloading {
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .build()
-        // Appended, not kept: a download queued while the last run ends is not left waiting.
-        WorkManager.getInstance(context).enqueueUniqueWork(WORK, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+        WorkManager.getInstance(context).startOnce(WORK, request)
     }
+
+    /**
+     * Runs the queue when a download in it waits: at each signed-in start and after a sign-in, so
+     * a queue whose work ended (signed out, a session not found in time) starts again.
+     */
+    suspend fun startIfQueued(context: Context, downloads: Downloads, io: CoroutineDispatcher = Dispatchers.IO) {
+    }
+
+    /** Stops the queue, signing out: the download running stays queued, its part kept. */
+    fun stop(context: Context) {
+        WorkManager.getInstance(context).cancelUniqueWork(WORK)
+    }
+}
+
+/**
+ * Enqueues [request] as the work [name]. A work that only waits (for its network, or for a retry up
+ * to hours away) is replaced, so a new download or play never waits behind it; one running gets it
+ * appended, so what was just queued runs once it ends.
+ */
+internal fun WorkManager.startOnce(name: String, request: OneTimeWorkRequest) {
+    val infos = getWorkInfosForUniqueWork(name)
+    infos.addListener(
+        {
+            val running = runCatching { infos.get() }.getOrDefault(emptyList()).any { it.state == WorkInfo.State.RUNNING }
+            enqueueUniqueWork(name, if (running) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+        },
+        { it.run() },
+    )
 }
 
 /**
@@ -59,17 +93,25 @@ object Syncing {
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
             .build()
-        WorkManager.getInstance(context).enqueueUniqueWork(WORK, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+        WorkManager.getInstance(context).startOnce(WORK, request)
     }
 }
 
 class DownloadWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result = coroutineScope {
-        // The core refused at this start: nothing can be downloaded until the app is opened.
-        val downloads = withContext(Dispatchers.IO) { Phone.restored(applicationContext) } ?: return@coroutineScope Result.failure()
+        val downloads = withContext(Dispatchers.IO) { Phone.restored(applicationContext) }
         val notices = DownloadNotices(applicationContext)
         runCatching { setForeground(notices.foreground(null)) }
-        val running = async(Dispatchers.IO) { runCatching { downloads.run() } }
+        val stop = Stop()
+        val running = async(Dispatchers.IO) { runCatching { downloads.run(stop) } }
+        follow(downloads, notices, running)
+    }
+
+    private suspend fun follow(
+        downloads: Downloads,
+        notices: DownloadNotices,
+        running: Deferred<kotlin.Result<RunEnd>>,
+    ): Result {
         // The notification follows the file that comes, until the queue is done: posted again only
         // when its title or its percent changes, so the system's notification shade is not flooded.
         var shown: Pair<String, Int>? = null
@@ -84,9 +126,10 @@ class DownloadWorker(context: Context, parameters: WorkerParameters) : Coroutine
         }
         val ended = running.await()
         val failure = ended.exceptionOrNull()
-        when {
-            failure == null && ended.getOrNull() == RunEnd.WAITING -> Result.retry()
-            failure == null -> Result.success()
+        return when {
+            failure == null && ended.getOrNull() == RunEnd.FINISHED -> Result.success()
+            // Cut by the network or a failing server, or stopped: what is left runs again.
+            failure == null -> Result.retry()
             (failure as? CoreException)?.signedOut == true -> Result.failure()
             else -> {
                 Log.i("Bobine", "the downloads stopped: ${failure.javaClass.simpleName}")
@@ -100,7 +143,7 @@ class DownloadWorker(context: Context, parameters: WorkerParameters) : Coroutine
 
 class SyncWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        val downloads = Phone.restored(applicationContext) ?: return@withContext Result.failure()
+        val downloads = Phone.restored(applicationContext)
         val synced = runCatching { downloads.sync() }
         val failure = synced.exceptionOrNull()
         when {

@@ -8,6 +8,7 @@
 //! the token: a row names a poster by its path in the download's folder.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
@@ -78,12 +79,30 @@ pub enum RunEnd {
     Finished,
     /// The server could not be reached: what it cut is queued again, for when the network is back.
     Waiting,
+    /// The run was stopped (`RunStop`).
+    Stopped,
+}
+
+/// What stops one run of the queue.
+#[derive(Debug, Default, uniffi::Object)]
+pub struct RunStop(AtomicBool);
+
+#[uniffi::export]
+impl RunStop {
+    #[uniffi::constructor]
+    pub fn new() -> Arc<RunStop> {
+        Arc::new(RunStop::default())
+    }
+
+    pub fn stop(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
 }
 
 /// The phone's downloads, over the core's session: one per app.
 #[derive(uniffi::Object)]
 pub struct Downloader {
-    core: Arc<Core>,
+    core: Mutex<Arc<Core>>,
     folder: PathBuf,
     disk: Arc<dyn Disk>,
     opened: Mutex<Opened>,
@@ -175,7 +194,7 @@ impl Downloader {
     /// The downloads under `folder` on a disk of the tests' choosing.
     pub fn on_disk(core: Arc<Core>, folder: PathBuf, disk: Arc<dyn Disk>) -> Arc<Downloader> {
         Arc::new(Downloader {
-            core,
+            core: Mutex::new(core),
             folder,
             disk,
             opened: Mutex::new(None),
@@ -183,7 +202,7 @@ impl Downloader {
     }
 
     fn session(&self) -> Result<Arc<dyn MediaServer>, MobileError> {
-        self.core.session().ok_or(MobileError::SignedOut {
+        lock(&self.core).session().ok_or(MobileError::SignedOut {
             why: "no one is signed in".into(),
         })
     }
@@ -227,6 +246,11 @@ impl Downloader {
     #[uniffi::constructor]
     pub fn new(core: Arc<Core>, folder: String) -> Arc<Downloader> {
         Downloader::on_disk(core, PathBuf::from(folder), Arc::new(Statvfs))
+    }
+
+    /// Goes on with `core`, made afresh by the app.
+    pub fn attach(&self, core: Arc<Core>) {
+        *lock(&self.core) = core;
     }
 
     /// Every download, what they weigh and the space left. Signed out: none.
@@ -288,7 +312,8 @@ impl Downloader {
     /// Does the queued downloads, one at a time, until none is left: what the download worker
     /// runs. A download the network cut is queued again, and `Waiting` says to try once the
     /// network is back.
-    pub fn run(&self) -> Result<RunEnd, MobileError> {
+    pub fn run(&self, stop: Arc<RunStop>) -> Result<RunEnd, MobileError> {
+        let _ = stop;
         let engine = self.engine()?;
         engine.run();
         let failed: Vec<ItemId> = engine

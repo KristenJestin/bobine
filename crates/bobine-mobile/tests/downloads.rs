@@ -12,7 +12,7 @@ use bobine_core::jellyfin::fake::{
     EPISODE, FILM, FakeServer, MEDIA, MEDIA_ETAG, PASSWORD, SEASON, SERIES, SERVER_ID, SOURCE,
     SUBTITLE, TOKEN, USER, USER_ID,
 };
-use bobine_mobile::{Core, DownloadState, Downloader, MobileError, RunEnd, TokenVault};
+use bobine_mobile::{Core, DownloadState, Downloader, MobileError, RunEnd, RunStop, TokenVault};
 use tempfile::TempDir;
 
 #[derive(Default)]
@@ -48,6 +48,7 @@ const ROOMY: u64 = 1 << 40;
 /// A phone signed in to the fake server, its downloads in a folder of their own.
 struct Phone {
     fake: FakeServer,
+    core: Arc<Core>,
     vault: Arc<MemoryVault>,
     files: TempDir,
     downloads: TempDir,
@@ -72,12 +73,13 @@ fn phone(free: u64) -> Phone {
     core.sign_in(fake.url.clone(), USER.into(), PASSWORD.into())
         .unwrap();
     let downloader = Downloader::on_disk(
-        core,
+        core.clone(),
         downloads.path().to_path_buf(),
         Arc::new(FakeDisk(free)),
     );
     Phone {
         fake,
+        core,
         vault,
         files,
         downloads,
@@ -93,7 +95,10 @@ fn folder(downloads: &Path, item: &str) -> PathBuf {
 fn downloaded_film() -> Phone {
     let phone = phone(ROOMY);
     phone.downloader.download_film(FILM.into(), None).unwrap();
-    assert_eq!(phone.downloader.run().unwrap(), RunEnd::Finished);
+    assert_eq!(
+        phone.downloader.run(RunStop::new()).unwrap(),
+        RunEnd::Finished
+    );
     phone
 }
 
@@ -174,7 +179,7 @@ fn a_download_resumes_after_the_app_was_killed() {
     phone.downloader.download_film(FILM.into(), None).unwrap();
     let running = {
         let downloader = phone.downloader.clone();
-        std::thread::spawn(move || downloader.run())
+        std::thread::spawn(move || downloader.run(RunStop::new()))
     };
     // Half of the file came, then nothing: the app is killed there. What it leaves on the disk
     // is the copy of the downloads at that moment.
@@ -204,7 +209,7 @@ fn a_download_resumes_after_the_app_was_killed() {
     assert_eq!(row.state, DownloadState::Queued);
     assert_eq!(row.received, half);
 
-    assert_eq!(downloader.run().unwrap(), RunEnd::Finished);
+    assert_eq!(downloader.run(RunStop::new()).unwrap(), RunEnd::Finished);
     let film = folder(killed.path(), FILM);
     assert_eq!(std::fs::read(film.join("media.mkv")).unwrap(), MEDIA);
     // It went on from the bytes it had, not from zero.
@@ -332,4 +337,183 @@ fn the_pages_say_whether_a_title_can_be_downloaded() {
     phone.fake.state.lock().unwrap().not_downloadable = true;
     assert!(!core.film(FILM.into()).unwrap().downloadable);
     assert!(!episode(&core).downloadable);
+}
+
+/// Waits until half of the film's file is in its part: its transfer stalls there.
+fn half_came(downloads: &Path) {
+    let part = folder(downloads, FILM).join("media.part");
+    let half = (MEDIA.len() / 2) as u64;
+    let until = Instant::now() + Duration::from_secs(10);
+    while std::fs::metadata(&part).map_or(0, |part| part.len()) < half {
+        assert!(Instant::now() < until, "half of the file never came");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// The requests for the film's file and its subtitles.
+fn file_requests(fake: &FakeServer) -> (usize, usize) {
+    let seen = fake.seen();
+    let files = seen
+        .iter()
+        .filter(|seen| seen.path == format!("/Items/{SOURCE}/Download"))
+        .count();
+    let subtitles = seen
+        .iter()
+        .filter(|seen| seen.path.contains("/Subtitles/"))
+        .count();
+    (files, subtitles)
+}
+
+#[test]
+fn a_download_cut_by_the_network_waits_for_it_then_ends() {
+    let phone = phone(ROOMY);
+    phone.downloader.download_film(FILM.into(), None).unwrap();
+    // The Wi-Fi drops halfway through the file, and is back at once.
+    phone.fake.state.lock().unwrap().cut_body = true;
+    assert_eq!(
+        phone.downloader.run(RunStop::new()).unwrap(),
+        RunEnd::Waiting
+    );
+    let row = phone.downloader.status(FILM.into()).unwrap().unwrap();
+    assert_eq!(row.state, DownloadState::Queued);
+    assert_eq!(row.received, (MEDIA.len() / 2) as u64);
+
+    phone.fake.state.lock().unwrap().cut_body = false;
+    assert_eq!(
+        phone.downloader.run(RunStop::new()).unwrap(),
+        RunEnd::Finished
+    );
+    let film = folder(phone.downloads.path(), FILM);
+    assert_eq!(std::fs::read(film.join("media.mkv")).unwrap(), MEDIA);
+}
+
+#[test]
+fn a_server_failing_for_a_moment_keeps_the_download_queued() {
+    let phone = phone(ROOMY);
+    phone.downloader.download_film(FILM.into(), None).unwrap();
+    // A proxy answers 503 while the server restarts behind it.
+    let file = format!("/Items/{SOURCE}/Download");
+    phone.fake.state.lock().unwrap().broken = vec![(file, 503)];
+    assert_eq!(
+        phone.downloader.run(RunStop::new()).unwrap(),
+        RunEnd::Waiting
+    );
+    let row = phone.downloader.status(FILM.into()).unwrap().unwrap();
+    assert_eq!(row.state, DownloadState::Queued);
+
+    phone.fake.state.lock().unwrap().broken.clear();
+    assert_eq!(
+        phone.downloader.run(RunStop::new()).unwrap(),
+        RunEnd::Finished
+    );
+    let row = phone.downloader.status(FILM.into()).unwrap().unwrap();
+    assert_eq!(row.state, DownloadState::Done);
+}
+
+#[test]
+fn a_stopped_run_leaves_the_download_queued_and_fetches_nothing_more() {
+    let phone = phone(ROOMY);
+    phone.fake.state.lock().unwrap().stall_body = true;
+    phone.downloader.download_film(FILM.into(), None).unwrap();
+    let stop = RunStop::new();
+    let running = {
+        let (downloader, stop) = (phone.downloader.clone(), stop.clone());
+        std::thread::spawn(move || downloader.run(stop))
+    };
+    half_came(phone.downloads.path());
+    // The system stops the work: the Wi-Fi is gone, or a time limit came.
+    stop.stop();
+    assert_eq!(running.join().unwrap().unwrap(), RunEnd::Stopped);
+
+    let row = phone.downloader.status(FILM.into()).unwrap().unwrap();
+    assert_eq!(row.state, DownloadState::Queued);
+    assert_eq!(row.received, (MEDIA.len() / 2) as u64);
+    assert_eq!(
+        file_requests(&phone.fake),
+        (1, 0),
+        "something was fetched after the stop"
+    );
+}
+
+#[test]
+fn one_engine_serves_the_app_however_often_it_restores() {
+    let phone = phone(ROOMY);
+    phone.fake.state.lock().unwrap().stall_body = true;
+    phone.downloader.download_film(FILM.into(), None).unwrap();
+    let running = {
+        let downloader = phone.downloader.clone();
+        std::thread::spawn(move || downloader.run(RunStop::new()))
+    };
+    half_came(phone.downloads.path());
+    // Paused while its transfer stalls: the run is still in it, no row is downloading.
+    phone.downloader.pause(FILM.into()).unwrap();
+    // The app is opened again: its core restores a new session, then the viewer resumes the
+    // film and a worker runs the queue.
+    phone.core.restore().unwrap().expect("signed in");
+    phone.downloader.resume(FILM.into()).unwrap();
+    phone.fake.state.lock().unwrap().stall_body = false;
+    assert_eq!(
+        phone.downloader.run(RunStop::new()).unwrap(),
+        RunEnd::Finished
+    );
+    assert_eq!(running.join().unwrap().unwrap(), RunEnd::Finished);
+
+    let film = folder(phone.downloads.path(), FILM);
+    assert_eq!(std::fs::read(film.join("media.mkv")).unwrap(), MEDIA);
+    // What the next start reads from the disk agrees.
+    let again = core(phone.files.path(), &phone.vault);
+    let next = Downloader::on_disk(
+        again,
+        phone.downloads.path().to_path_buf(),
+        Arc::new(FakeDisk(ROOMY)),
+    );
+    let row = next.status(FILM.into()).unwrap().unwrap();
+    assert_eq!(row.state, DownloadState::Done);
+}
+
+#[test]
+fn a_worker_started_before_the_app_restored_its_session_downloads() {
+    let phone = phone(ROOMY);
+    phone.downloader.download_film(FILM.into(), None).unwrap();
+    // The process starts for the worker: a core is made, nothing restored its session yet.
+    let fresh = core(phone.files.path(), &phone.vault);
+    let worker = Downloader::on_disk(
+        fresh,
+        phone.downloads.path().to_path_buf(),
+        Arc::new(FakeDisk(ROOMY)),
+    );
+    assert_eq!(worker.run(RunStop::new()), Ok(RunEnd::Finished));
+    let row = worker.status(FILM.into()).unwrap().unwrap();
+    assert_eq!(row.state, DownloadState::Done);
+}
+
+#[test]
+fn a_revoked_token_stops_the_run_and_fails_nothing() {
+    let phone = phone(ROOMY);
+    phone.downloader.download_film(FILM.into(), None).unwrap();
+    phone.fake.state.lock().unwrap().revoked = true;
+    let ran = phone.downloader.run(RunStop::new());
+    assert!(matches!(ran, Err(MobileError::SignedOut { .. })), "{ran:?}");
+    let row = phone.downloader.status(FILM.into()).unwrap().unwrap();
+    assert_eq!(row.state, DownloadState::Queued);
+}
+
+#[test]
+fn a_play_the_server_refused_for_now_is_tried_again() {
+    let phone = downloaded_film();
+    phone
+        .downloader
+        .record_play(FILM.into(), 600_000, false)
+        .unwrap();
+    let user_data = format!("/UserItems/{FILM}/UserData");
+    phone.fake.state.lock().unwrap().broken = vec![(user_data.clone(), 503)];
+    assert!(
+        !phone.downloader.sync().unwrap(),
+        "said told while the play is left"
+    );
+
+    phone.fake.state.lock().unwrap().broken.clear();
+    assert!(phone.downloader.sync().unwrap());
+    let sent = phone.fake.last("POST", &user_data).json();
+    assert_eq!(sent["PlaybackPositionTicks"], 6_000_000_000_i64);
 }

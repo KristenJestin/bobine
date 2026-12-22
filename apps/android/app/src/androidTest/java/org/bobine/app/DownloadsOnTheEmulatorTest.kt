@@ -19,6 +19,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlin.concurrent.thread
 import org.bobine.core.DownloadState
+import org.bobine.core.Stop
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -48,7 +49,7 @@ class DownloadsOnTheEmulatorTest : EmulatorTest() {
         val core = rule.activity.core
         WorkManager.getInstance(context).cancelUniqueWork(Downloading.WORK).result.get()
         thread {
-            runCatching { Phone.downloads(context)?.remove(FILM) }
+            runCatching { Phone.downloads(context).remove(FILM) }
             runCatching { core.signOut() }
         }.join()
     }
@@ -72,12 +73,12 @@ class DownloadsOnTheEmulatorTest : EmulatorTest() {
             rule.onNodeWithTag("download").performClick()
 
             // The worker waits for Wi-Fi, which the emulator may not say it has: the queue is run
-            // here too, which does nothing while the worker runs it.
-            val downloads = Phone.downloads(context)!!
+            // here too, which waits for the worker's run when it has one.
+            val downloads = Phone.downloads(context)
             val until = SystemClock.uptimeMillis() + 60_000
             while (downloads.status(FILM)?.state != DownloadState.Done) {
                 assertTrue("the film did not download: ${downloads.status(FILM)}", SystemClock.uptimeMillis() < until)
-                downloads.run()
+                downloads.run(Stop())
                 SystemClock.sleep(200)
             }
             assertEquals(MEDIA.length.toLong(), downloads.status(FILM)!!.received)
@@ -91,6 +92,9 @@ class DownloadsOnTheEmulatorTest : EmulatorTest() {
             waitFor("download:$FILM")
             waitFor("space", "used")
             screenshot("downloads")
+            // The system's Back goes back to the Home, not out of the app.
+            rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+            waitFor("home")
 
             val root = File(context.getExternalFilesDir(null), "downloads")
             val media = root.walkTopDown().single { it.name == "media.mkv" }

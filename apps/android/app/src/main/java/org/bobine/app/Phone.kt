@@ -26,21 +26,21 @@ object Phone {
     @Synchronized
     fun core(context: Context): BobineCore = made(context)
 
-    /** The downloads; none when the core was refused. */
+    /** The downloads; signed out when the core was refused. */
     @Synchronized
-    fun downloads(context: Context): Downloads? {
+    fun downloads(context: Context): Downloads {
         fake?.let { return it }
         downloads?.let { return it }
         val app = context.applicationContext
-        val rust = made(app) as? RustCore ?: return null
+        val rust = made(app) as? RustCore
         // The app's own storage, as data: the system never clears it as it clears a cache.
         val root = app.getExternalFilesDir(null) ?: app.filesDir
-        return RustDownloads(rust, File(root, "downloads")).also { downloads = it }
+        return RustDownloads({ rust }, File(root, "downloads")).also { downloads = it }
     }
 
     /** The downloads, the session restored when the process starts for a worker. */
     @Synchronized
-    fun restored(context: Context): Downloads? {
+    fun restored(context: Context): Downloads {
         val fresh = core == null
         val downloads = downloads(context)
         if (fresh && fake == null) runCatching { core?.restore() }

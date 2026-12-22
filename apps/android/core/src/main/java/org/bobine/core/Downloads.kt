@@ -26,10 +26,13 @@ interface Downloads {
     fun downloadSeason(series: String, season: String): Int
 
     /**
-     * Does the queued downloads, one at a time, until none is left: what the download worker runs.
-     * [RunEnd.WAITING]: the server could not be reached, what it cut is queued again.
+     * Does the queued downloads, one at a time, until none is left or [stop] is: what the download
+     * worker runs. [RunEnd.WAITING]: the network or a failing server cut a download, queued again
+     * with its part. [RunEnd.STOPPED]: [stop] ended the transfer, the download stays queued and no
+     * other starts. A session the server ended throws [CoreException.signedOut], the download
+     * queued for the next sign-in.
      */
-    fun run(): RunEnd
+    fun run(stop: Stop): RunEnd
 
     fun pause(id: String)
 
@@ -43,7 +46,7 @@ interface Downloads {
 
     /**
      * Tells the server the plays made offline, then checks each download against it: what the sync
-     * worker runs. False when the server cannot be reached.
+     * worker runs. False while a play is left to tell (no server, or it refused it for now).
      */
     fun sync(): Boolean
 
@@ -96,4 +99,33 @@ data class DownloadRow(
 
 data class DownloadsPage(val rows: List<DownloadRow>, val used: Long, val free: Long)
 
-enum class RunEnd { FINISHED, WAITING }
+enum class RunEnd { FINISHED, WAITING, STOPPED }
+
+/**
+ * What stops one run of the queue ([Downloads.run]): the download worker stops it when the system
+ * stops the work (the Wi-Fi is gone, a time limit, a sign-out), so the transfer ends there and not
+ * later over mobile data.
+ */
+class Stop {
+    private var stopped = false
+    private val then = mutableListOf<() -> Unit>()
+
+    /** Stops the run, now or as soon as it starts. */
+    fun stop() {
+        val actions = synchronized(this) {
+            if (stopped) return
+            stopped = true
+            then.toList()
+        }
+        actions.forEach { it() }
+    }
+
+    /** Runs [action] once the run is stopped: at once when it already is. */
+    fun whenStopped(action: () -> Unit) {
+        val now = synchronized(this) {
+            if (!stopped) then += action
+            stopped
+        }
+        if (now) action()
+    }
+}

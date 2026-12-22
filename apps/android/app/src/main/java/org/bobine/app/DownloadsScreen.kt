@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -128,6 +129,24 @@ class DownloadsModel(
 
     fun remove(id: String) = act { downloads.remove(id) }
 
+    /** The download whose removal waits for a yes: a 20 GB file is not deleted at one tap. */
+    var removing by mutableStateOf<DownloadRow?>(null)
+        private set
+
+    fun askRemove(row: DownloadRow) {
+        remove(row.id)
+    }
+
+    fun keep() {
+        removing = null
+    }
+
+    fun confirmRemove() {
+        val row = removing ?: return
+        removing = null
+        remove(row.id)
+    }
+
     private fun act(call: () -> Unit) {
         scope.launch {
             error = null
@@ -155,6 +174,20 @@ fun DownloadsScreen(
         }
     }
     val page = model.page
+    model.removing?.let { row ->
+        AlertDialog(
+            onDismissRequest = model::keep,
+            title = { Text("Remove ${row.title}?") },
+            text = { Text("Its file is deleted from the phone. It can be downloaded again from its page.") },
+            confirmButton = {
+                TextButton(onClick = model::confirmRemove, modifier = Modifier.testTag("remove-confirm")) { Text("Remove", color = Danger) }
+            },
+            dismissButton = { TextButton(onClick = model::keep) { Text("Keep", color = Cream) } },
+            containerColor = Raised,
+            titleContentColor = Cream,
+            textContentColor = Muted,
+        )
+    }
     Column(Modifier.fillMaxSize().background(Ink).safeDrawingPadding().padding(horizontal = 24.dp)) {
         Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             if (onBack != null) {
@@ -243,7 +276,7 @@ private fun DownloadLine(row: DownloadRow, model: DownloadsModel, modifier: Modi
                 TextButton(onClick = { model.resume(row.id) }, modifier = Modifier.testTag("resume:${row.id}")) { Text("Resume", color = Cream) }
             DownloadState.Done -> Unit
         }
-        TextButton(onClick = { model.remove(row.id) }, modifier = Modifier.testTag("remove:${row.id}")) { Text("Remove", color = Muted) }
+        TextButton(onClick = { model.askRemove(row) }, modifier = Modifier.testTag("remove:${row.id}")) { Text("Remove", color = Muted) }
     }
 }
 

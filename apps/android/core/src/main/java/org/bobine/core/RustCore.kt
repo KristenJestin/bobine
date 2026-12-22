@@ -234,6 +234,10 @@ class RefusedCore(private val why: String, private val afresh: () -> BobineCore)
     @Synchronized
     private fun started(): BobineCore = core ?: afresh().also { core = it }
 
+    /** The core its sign-in made afresh, which the downloads go on with; none before. */
+    val madeAfresh: BobineCore?
+        get() = core
+
     override fun probe(address: String) = started().probe(address)
 
     override fun signIn(address: String, user: String, password: String) = started().signIn(address, user, password)

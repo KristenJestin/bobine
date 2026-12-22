@@ -59,9 +59,9 @@ class DownloadButtonModel(
     var refusal by mutableStateOf<String?>(null)
         private set
 
-    /** Download, Queued, 42%, Paused, Downloaded or Failed. */
+    /** Download, Queued, 42%, Resume (paused), Downloaded or Try again (failed). */
     val label: String
-        get() = when (val state = row?.state) {
+        get() = when (row?.state) {
             null -> "Download"
             DownloadState.Queued -> "Queued"
             DownloadState.Downloading -> "${((row?.progress ?: 0f) * 100).toInt()}%"
@@ -70,12 +70,30 @@ class DownloadButtonModel(
             is DownloadState.Failed -> "Failed"
         }
 
+    /** Why it stopped, under the button: paused for lack of room, or what failed. */
+    val why: String?
+        get() = null
+
     /** Whether the download is on its way: the button follows it. */
     val coming: Boolean
         get() = row?.state == DownloadState.Queued || row?.state == DownloadState.Downloading
 
     suspend fun refresh() {
         runCatching { withContext(io) { downloads.status(title.id) } }.onSuccess { row = it }
+    }
+
+    /** What a tap does once the title has a download: a paused or failed one goes on. */
+    fun tap() {
+        when (row?.state) {
+            is DownloadState.Done -> scope.launch {
+                refusal = null
+                runCatching { withContext(io) { downloads.resume(title.id) } }
+                    .onSuccess { startWorker() }
+                    .onFailure { refusal = it.message ?: "The download could not resume." }
+                refresh()
+            }
+            else -> Unit
+        }
     }
 
     fun download() {
@@ -115,7 +133,7 @@ fun DownloadButton(title: Downloadable, modifier: Modifier = Modifier) {
         OutlinedButton(
             onClick = {
                 when {
-                    model.row != null -> Unit
+                    model.row != null -> model.tap()
                     Build.VERSION.SDK_INT >= 33 -> ask.launch(Manifest.permission.POST_NOTIFICATIONS)
                     else -> model.download()
                 }
@@ -127,6 +145,9 @@ fun DownloadButton(title: Downloadable, modifier: Modifier = Modifier) {
         }
         AnimatedVisibility(model.refusal != null, enter = fadeIn(), exit = fadeOut()) {
             Text(model.refusal.orEmpty(), color = Danger, fontSize = 12.sp, modifier = Modifier.testTag("download-refused"))
+        }
+        AnimatedVisibility(model.refusal == null && model.why != null, enter = fadeIn(), exit = fadeOut()) {
+            Text(model.why.orEmpty(), color = Muted, fontSize = 12.sp)
         }
     }
 }

@@ -6,6 +6,10 @@ import org.bobine.core.DownloadState
 import org.bobine.core.Downloads
 import org.bobine.core.DownloadsPage
 import org.bobine.core.RunEnd
+import org.bobine.core.Stop
+import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** Invented titles: no real server, user or library. */
 fun row(
@@ -40,13 +44,16 @@ fun row(
  */
 class FakeDownloads : Downloads {
     val rows = mutableListOf<DownloadRow>()
-    val calls = mutableListOf<String>()
+    /** Read by the test while a worker writes to it. */
+    val calls: MutableList<String> = Collections.synchronizedList(mutableListOf())
     var free = 50_000_000_000L
     /** What a new download needs: refused beyond [free]. */
     var needed = 0L
     var answers = true
     var runEnd = RunEnd.FINISHED
     var synced = true
+    /** A run goes on until it is stopped, as a long transfer: at most 5 s here. */
+    var blocking = false
     val plays = mutableListOf<Triple<String, Long, Boolean>>()
 
     override fun page() = DownloadsPage(rows.toList(), rows.sumOf { it.received }, free).also { calls += "page" }
@@ -67,7 +74,15 @@ class FakeDownloads : Downloads {
 
     override fun downloadSeason(series: String, season: String) = 0.also { calls += "season $season" }
 
-    override fun run() = runEnd.also { calls += "run" }
+    override fun run(stop: Stop): RunEnd {
+        calls += "run"
+        if (!blocking) return runEnd
+        val stopped = CountDownLatch(1)
+        stop.whenStopped { stopped.countDown() }
+        if (!stopped.await(5, TimeUnit.SECONDS)) return runEnd
+        calls += "stopped"
+        return RunEnd.STOPPED
+    }
 
     override fun pause(id: String) {
         calls += "pause $id"
