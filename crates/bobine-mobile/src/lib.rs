@@ -148,7 +148,6 @@ fn account(session: &dyn MediaServer) -> Account {
 pub struct Core {
     connector: JellyfinConnector,
     /// The app's private folder: the account file, what the checks of new episodes saw.
-    #[allow(dead_code)]
     folder: PathBuf,
     session: Mutex<Option<Arc<dyn MediaServer>>>,
 }
@@ -159,6 +158,18 @@ impl Core {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clone()
+    }
+
+    /// The session signed in, else the last start's, restored (no request): what a work run with
+    /// the app closed starts from.
+    pub(crate) fn restored(&self) -> Result<Arc<dyn MediaServer>, MobileError> {
+        if let Some(session) = self.session() {
+            return Ok(session);
+        }
+        self.restore()?;
+        self.session().ok_or(MobileError::SignedOut {
+            why: "no one is signed in".into(),
+        })
     }
 
     fn set_session(&self, session: Option<Arc<dyn MediaServer>>) {

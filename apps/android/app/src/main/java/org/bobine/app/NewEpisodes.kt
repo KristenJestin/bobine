@@ -42,6 +42,7 @@ object EpisodeChecks {
             .setConstraints(
                 Constraints.Builder()
                     .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .setRequiresBatteryNotLow(true)
                     .build(),
             )
             .build()
@@ -67,7 +68,7 @@ class NewEpisodesWorker(context: Context, parameters: WorkerParameters) : Corout
             failure == null -> NewEpisodeNotices(applicationContext).show(checked.getOrThrow()) { picture ->
                 runCatching { core.image(picture, NOTICE_POSTER_WIDTH) }.getOrNull()
             }
-            (failure as? CoreException)?.signedOut == true -> Unit
+            (failure as? CoreException)?.signedOut == true -> EpisodeChecks.stop(applicationContext)
         }
         Result.success()
     }
@@ -87,12 +88,17 @@ class NewEpisodeNotices(private val context: Context) {
     private val manager = context.getSystemService(NotificationManager::class.java)
 
     init {
-        manager?.createNotificationChannel(NotificationChannel(CHANNEL, "New episodes", NotificationManager.IMPORTANCE_LOW))
+        manager?.createNotificationChannel(NotificationChannel(CHANNEL, "New episodes", NotificationManager.IMPORTANCE_DEFAULT))
     }
 
     /** Shows what [check] told, each series' poster from [poster] (the core's bytes); nothing when it told nothing. */
     fun show(check: EpisodesCheck, poster: (Picture) -> ByteArray?) {
-        // Not yet.
+        if (check.gained.isEmpty() || !allowed()) return
+        for (gained in check.gained) {
+            val icon = gained.poster?.let(poster)?.let(::scaled)
+            manager?.notify(gained.series, ID, notification(check.account, gained, icon))
+        }
+        manager?.notify(SUMMARY, ID, summary())
     }
 
     fun notification(account: String, gained: NewEpisodes, icon: Bitmap?): Notification =
@@ -137,7 +143,7 @@ class NewEpisodeNotices(private val context: Context) {
 fun scaled(bytes: ByteArray): Bitmap? {
     val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
     val largest = maxOf(bitmap.width, bitmap.height)
-    if (largest > 0) return bitmap
+    if (largest <= ICON_PX) return bitmap
     val ratio = ICON_PX.toFloat() / largest
     return Bitmap.createScaledBitmap(bitmap, (bitmap.width * ratio).toInt().coerceAtLeast(1), (bitmap.height * ratio).toInt().coerceAtLeast(1), true)
 }
@@ -152,7 +158,7 @@ data class EpisodesTap(val account: String, val series: String, val season: Stri
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
     /** The series' page on the season, when [signedIn] is the account it was told to; else nothing of it. */
-    fun page(signedIn: String?): Page? = null
+    fun page(signedIn: String?): Page? = Page.Series(series, season).takeIf { signedIn == account }
 
     companion object {
         const val ACTION = "org.bobine.app.OPEN_NEW_EPISODES"
@@ -179,7 +185,7 @@ object NotificationQuestion {
     private const val PREFS = "notifications"
     private const val ASKED = "asked"
 
-    fun shouldAsk(context: Context): Boolean = false && Build.VERSION.SDK_INT >= 33 &&
+    fun shouldAsk(context: Context): Boolean = Build.VERSION.SDK_INT >= 33 &&
         context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
         !context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(ASKED, false)
 

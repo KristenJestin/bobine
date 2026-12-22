@@ -227,7 +227,7 @@ class SeriesModel(
             val page = loaded(io) { core.series(id) }
             state = page
             if (page is Load.Ready) {
-                val first = page.value.next?.season ?: page.value.seasons.firstOrNull()?.id
+                val first = opening ?: page.value.next?.season ?: page.value.seasons.firstOrNull()?.id
                 if (first != null) choose(first) else episodes = Load.Ready(emptyList())
             }
         }
