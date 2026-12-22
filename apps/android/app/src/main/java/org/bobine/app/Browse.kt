@@ -58,16 +58,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -91,6 +94,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
 import org.bobine.core.Account
@@ -194,6 +200,7 @@ private fun Card.page(): Page = when (opens) {
 
 // The Home.
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HomeScreen(
     model: HomeModel,
@@ -216,12 +223,25 @@ private fun HomeScreen(
             }
             Menu(account, onOpenFile, onSignOut)
         }
+        // Asked again each time the Home shows anew: back from a page, or the app back from
+        // another (the observer is told the activity's state at once, then each change).
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        DisposableEffect(lifecycle, model) {
+            val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_START) model.refresh() }
+            lifecycle.addObserver(observer)
+            onDispose { lifecycle.removeObserver(observer) }
+        }
         when (val state = model.state) {
             Load.Loading -> LoadingRows()
             is Load.Failed -> Failure(state) { model.load() }
-            is Load.Ready -> {
+            is Load.Ready -> PullToRefreshBox(
+                isRefreshing = model.pulled,
+                onRefresh = { model.refresh(pull = true) },
+                modifier = Modifier.fillMaxSize(),
+            ) {
                 val rows = homeRows(state.value)
-                val seen = remember(state) { mutableSetOf<Any>() }
+                // Kept across a refresh: rows already shown do not rise in again.
+                val seen = remember(model) { mutableSetOf<Any>() }
                 LazyColumn(
                     state = list,
                     modifier = Modifier.fillMaxSize().testTag("home"),

@@ -101,9 +101,29 @@ class HomeModel(
     var state by mutableStateOf<Load<Home>>(Load.Loading)
         private set
 
+    /** Pulled down: the Home is asked again, and the indicator shows until it answers. */
+    var pulled by mutableStateOf(false)
+        private set
+    private var refreshing: Job? = null
+
     fun load() {
         state = Load.Loading
         scope.launch { state = loaded(io) { core.home() } }
+    }
+
+    /**
+     * Asks the Home again while it stays shown: on the way back to it, when the app comes back, or
+     * [pull]ed down. A failure keeps what is shown, unless the server ended the session. Nothing to
+     * do while it first loads, or failed (Try again is there).
+     */
+    fun refresh(pull: Boolean = false) {
+        if (state !is Load.Ready || refreshing?.isActive == true) return
+        pulled = pull
+        refreshing = scope.launch {
+            val now = loaded(io) { core.home() }
+            if (now is Load.Ready || (now is Load.Failed && now.signedOut)) state = now
+            pulled = false
+        }
     }
 }
 
