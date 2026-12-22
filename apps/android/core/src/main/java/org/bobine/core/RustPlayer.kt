@@ -31,6 +31,8 @@ class RustPlayer(private val core: RustCore) : ServerPlayer {
 
         override fun tile(tile: Int): ByteArray = playing.tile(tile.toUInt())
 
+        override fun poster(): ByteArray? = playing.poster()
+
         override fun stream() = Stream(playing.url(), playing.header())
 
         override fun firstTracks() = playing.firstTracks().let { FirstTracks(it.audio, it.subtitle, it.external, it.none) }
