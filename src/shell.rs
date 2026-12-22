@@ -976,11 +976,7 @@ impl Shell {
             if let Some(reporting) = playback.reporting.take() {
                 playback.stopping = Some(reporting.finish(&playback.session));
             }
-            playback.reporting = Some(Reporting::start_after(
-                fallback.server.clone(),
-                report,
-                playback.stopping.take(),
-            ));
+            playback.reporting = Some(Reporting::to_after(to, report, playback.stopping.take()));
         }
         cx.notify();
     }

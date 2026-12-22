@@ -2,9 +2,12 @@
 //! every `PROGRESS_EVERY` and on each pause and seek, "stopped" when they leave or the film ends.
 //! The calls block: one worker thread per playback sends them, in order, off the window's thread.
 //! While the server cannot be reached, a download's playback writes them to the journal instead.
+//! A playback that has a journal and meets a server that does not take a report goes on to the
+//! journal for the rest of it: the server dated the play at its start, and the journal's last
+//! state, newer, is what the next sync tells it.
 
-use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -33,11 +36,25 @@ pub enum To {
     Journal(Journal),
 }
 
+/// What the worker and the window closing share: the last report until it is handled, and
+/// whether the journal already took it.
+#[derive(Default)]
+struct Last {
+    report: Option<(Kind, PlaybackReport)>,
+    /// The window closing wrote the last report: the worker writes nothing after it.
+    kept: bool,
+    /// The server took the "playing": it counted the play already.
+    started_told: bool,
+}
+
 pub struct Reporting {
     /// The session, film, version and tracks: the position and pause change with each report.
     base: PlaybackReport,
     sender: Sender<(Kind, PlaybackReport)>,
     worker: JoinHandle<()>,
+    /// The journal of the playback, if it has one.
+    journal: Option<Journal>,
+    ending: Arc<Mutex<Last>>,
     started: bool,
     stopped: bool,
     last: Option<Instant>,
@@ -56,35 +73,67 @@ impl Reporting {
         Self::start_to(to, base, None)
     }
 
-    /// Reports another playback of the same film, once `previous` has sent all of its own: the
-    /// "stopped" of an attempt that failed must not reach the server after the first report of
-    /// the conversion that replaces it.
+    /// `to_after`, to the server alone.
+    #[cfg(test)]
     pub fn start_after(
         server: Arc<dyn MediaServer>,
         base: PlaybackReport,
         previous: Option<JoinHandle<()>>,
     ) -> Self {
-        Self::start_to(To::Server(server), base, previous)
+        Self::to_after(To::Server(server), base, previous)
+    }
+
+    /// Reports another playback of the same film to `to`, once `previous` has sent all of its
+    /// own: the "stopped" of an attempt that failed must not reach the server after the first
+    /// report of the conversion that replaces it.
+    pub fn to_after(to: To, base: PlaybackReport, previous: Option<JoinHandle<()>>) -> Self {
+        Self::start_to(to, base, previous)
     }
 
     fn start_to(to: To, base: PlaybackReport, previous: Option<JoinHandle<()>>) -> Self {
         let (sender, receiver) = channel::<(Kind, PlaybackReport)>();
+        let journal = match &to {
+            To::Server(_) => None,
+            To::ServerOrJournal(_, journal) | To::Journal(journal) => Some(journal.clone()),
+        };
+        let last = Arc::new(Mutex::new(Last::default()));
+        let shared = last.clone();
         let worker = std::thread::spawn(move || {
             if let Some(previous) = previous {
                 let _ = previous.join();
             }
+            let (server, journal) = match to {
+                To::Server(server) => (Some(server), None),
+                To::ServerOrJournal(server, journal) => (Some(server), Some(journal)),
+                To::Journal(journal) => (None, Some(journal)),
+            };
+            // Once a report did not reach the server, the rest of the playback goes to the
+            // journal: a report the server takes later would not take the journal's away.
+            let mut switched = server.is_none();
             for (kind, report) in receiver {
-                let sent = match &to {
-                    To::Server(server) => tell(&**server, kind, &report),
-                    // The server's own state stays the latest it took; the journal's play is
-                    // told at the next sync, and loses to what the server heard since.
-                    To::ServerOrJournal(server, journal) => {
-                        tell(&**server, kind, &report).or_else(|error| {
-                            eprintln!("bobine: a playback report goes to the journal: {error}");
-                            write(journal, kind, &report)
-                        })
-                    }
-                    To::Journal(journal) => write(journal, kind, &report),
+                let sent = match (&server, &journal) {
+                    (Some(server), _) if !switched => match tell(&**server, kind, &report) {
+                        Ok(()) => {
+                            let mut last = lock(&shared);
+                            last.started_told |= kind == Kind::Started;
+                            if kind.ends() {
+                                last.report = None;
+                            }
+                            Ok(())
+                        }
+                        Err(error) => match &journal {
+                            Some(journal) => {
+                                eprintln!(
+                                    "bobine: the playback's reports go to the journal: {error}"
+                                );
+                                switched = true;
+                                journal_write(journal, &shared, kind, &report)
+                            }
+                            None => Err(error),
+                        },
+                    },
+                    (_, Some(journal)) => journal_write(journal, &shared, kind, &report),
+                    (_, None) => Ok(()),
                 };
                 // The film plays on: the next report says where the viewer is anyway.
                 if let Err(error) = sent {
@@ -96,6 +145,8 @@ impl Reporting {
             base,
             sender,
             worker,
+            journal,
+            ending: last,
             started: false,
             stopped: false,
             last: None,
@@ -110,6 +161,9 @@ impl Reporting {
             paused,
             ..self.base.clone()
         };
+        if kind.ends() {
+            lock(&self.ending).report = Some((kind, report.clone()));
+        }
         // The worker only stops once this side is dropped.
         let _ = self.sender.send((kind, report));
         self.last = Some(now);
@@ -173,19 +227,67 @@ impl Reporting {
     }
 }
 
+impl Kind {
+    /// The playback's last report.
+    fn ends(self) -> bool {
+        matches!(self, Kind::Stopped | Kind::Ended)
+    }
+}
+
+fn lock(last: &Mutex<Last>) -> std::sync::MutexGuard<'_, Last> {
+    last.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A report written to the journal, unless the window closing wrote the last one already: what
+/// comes after it would be older. The last one written, the window closing has nothing to keep.
+fn journal_write(
+    journal: &Journal,
+    last: &Mutex<Last>,
+    kind: Kind,
+    report: &PlaybackReport,
+) -> Result<(), ProviderError> {
+    let mut last = lock(last);
+    if last.kept {
+        return Ok(());
+    }
+    if kind.ends() {
+        last.report = None;
+    }
+    write(journal, kind, report, last.started_told)
+}
+
 /// The last report of a playback, until its worker handles it: the window closing while the
 /// server is too slow to take it writes it to the journal instead.
-pub struct Unsent;
+pub struct Unsent {
+    journal: Option<Journal>,
+    last: Arc<Mutex<Last>>,
+}
 
 impl Unsent {
-    /// The worker did not get to the last report in time: the journal keeps it.
-    pub fn keep(self) {}
+    /// The worker did not get to the last report in time: the journal keeps it, and the worker
+    /// writes nothing more.
+    pub fn keep(self) {
+        let Some(journal) = self.journal else {
+            return;
+        };
+        let mut last = lock(&self.last);
+        let Some((kind, report)) = last.report.take() else {
+            return;
+        };
+        last.kept = true;
+        if let Err(error) = write(&journal, kind, &report, last.started_told) {
+            eprintln!("bobine: the last playback report was lost: {error}");
+        }
+    }
 }
 
 impl Reporting {
     /// What `keep` writes if the worker does not get to the last report.
     pub fn unsent(&self) -> Unsent {
-        Unsent
+        Unsent {
+            journal: self.journal.clone(),
+            last: self.ending.clone(),
+        }
     }
 }
 
@@ -212,8 +314,13 @@ fn tell(
 }
 
 /// A report as the journal keeps it: the item's last position, or watched when it ended at its
-/// end.
-fn write(journal: &Journal, kind: Kind, report: &PlaybackReport) -> Result<(), ProviderError> {
+/// end. `started_told`: the server counted the play at its start, so its end does not again.
+fn write(
+    journal: &Journal,
+    kind: Kind,
+    report: &PlaybackReport,
+    started_told: bool,
+) -> Result<(), ProviderError> {
     let played = kind == Kind::Ended;
     journal
         .record(OfflinePlay {
@@ -225,7 +332,7 @@ fn write(journal: &Journal, kind: Kind, report: &PlaybackReport) -> Result<(), P
                 report.position
             },
             played,
-            play_count: u32::from(played),
+            play_count: u32::from(played && !started_told),
             at: SystemTime::now(),
             sending: None,
         })

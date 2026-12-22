@@ -1894,7 +1894,7 @@ impl Shell {
 
     /// Where a stream's reports go: the server, and the journal for those it does not take, so
     /// that a server gone in the middle of a film loses no play.
-    fn reports_to(&self, server: Arc<dyn MediaServer>) -> crate::reports::To {
+    pub(super) fn reports_to(&self, server: Arc<dyn MediaServer>) -> crate::reports::To {
         match &self.downloads.store {
             Some(store) => crate::reports::To::ServerOrJournal(server, store.journal()),
             None => crate::reports::To::Server(server),
