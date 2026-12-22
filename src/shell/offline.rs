@@ -1047,6 +1047,32 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn the_dimmed_entries_open_as_soon_as_the_fade_back_online_starts(cx: &mut TestAppContext) {
+        let (server, window, _dir) = offline_start(cx);
+        drawn(&window, cx);
+        server.state.lock().unwrap().down = false;
+        cx.executor().advance_clock(RETRY);
+        cx.run_until_parked();
+        let mut visual = drawn(&window, cx);
+        assert!(
+            visual.debug_bounds("offline-pill").is_some(),
+            "the pill is still fading out"
+        );
+        let at = visual
+            .debug_bounds("nav Movies")
+            .expect("the bar's entry")
+            .center();
+        visual.simulate_click(at, gpui_kit::Modifiers::none());
+        visual.run_until_parked();
+        window
+            .update(cx, |shell, _, _| {
+                assert!(!shell.is_offline());
+                assert_ne!(shell.navigator.current(), Screen::Home, "the entry opened");
+            })
+            .unwrap();
+    }
+
+    #[gpui_kit::test]
     fn play_still_works_after_pressing_watched_offline(cx: &mut TestAppContext) {
         let (server, window, dir) = offline_start(cx);
         let calls = player_in(&window, vec![PlayerEvent::Loaded], cx);
