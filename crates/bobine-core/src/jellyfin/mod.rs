@@ -1536,8 +1536,8 @@ impl MediaServer for Jellyfin {
         self.http.clock_offset()
     }
 
-    fn landing(&self, address: &str) -> String {
-        self.http.landing(address)
+    fn landing(&self, address: &str, until: std::time::Instant) -> String {
+        self.http.landing(address, until)
     }
 }
 

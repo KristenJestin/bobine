@@ -5,7 +5,7 @@ use crate::provider::{ClockOffset, ProviderError, Token};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::sync::{Mutex, PoisonError};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 use ureq::http::Response;
 use ureq::unversioned::resolver::DefaultResolver;
 use ureq::unversioned::transport::{
@@ -89,7 +89,7 @@ impl<T: Transport> Transport for Idle<T> {
 /// A Jellyfin server at one address, with or without a token.
 pub struct Http {
     agent: ureq::Agent,
-    /// Follows no redirect and sends no token: where the server's addresses land ([`Http::landing`]).
+    /// Follows no redirect: where the server's addresses land ([`Http::landing`]).
     unfollowing: ureq::Agent,
     /// Gives up on a wait for the server's bytes that lasts too long, which `agent` does not.
     downloads: ureq::Agent,
@@ -213,12 +213,29 @@ impl Http {
         &self.base
     }
 
-    /// See [`crate::provider::MediaServer::landing`]: a `HEAD` at each step, with no token, each
-    /// redirect followed only when it stays on the server's host ([`within`]).
-    pub fn landing(&self, address: &str) -> String {
+    /// See [`crate::provider::MediaServer::landing`]: a `HEAD` at each step, with the token in
+    /// its header as every request to the server, asked only of the server's host: the first
+    /// address is checked against the server's, each redirect against the step before
+    /// ([`within`], which never steps down to http).
+    pub fn landing(&self, address: &str, until: Instant) -> String {
         let mut at = address.to_owned();
+        if within(&self.base, address).is_none() {
+            return at;
+        }
         for _ in 0..LANDING_HOPS {
-            let Ok(answer) = self.unfollowing.head(&at).call() else {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            let asked = self
+                .unfollowing
+                .head(&at)
+                .header("Authorization", &self.authorization())
+                .config()
+                .timeout_global(Some(left))
+                .build()
+                .call();
+            let Ok(answer) = asked else {
                 break;
             };
             if !answer.status().is_redirection() {

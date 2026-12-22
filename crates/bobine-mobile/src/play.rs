@@ -33,6 +33,8 @@ const OPEN_CONVERTED_WAIT: Duration = Duration::from_secs(90);
 const LAST_REPORTS_WAIT: Duration = Duration::from_secs(3);
 /// How long the end of an episode waits for the server to say which one follows.
 const NEXT_WAIT: Duration = Duration::from_secs(3);
+/// How long the player waits for the server's addresses to land, all of them together.
+const LANDING_WAIT: Duration = Duration::from_secs(3);
 
 /// What the app's player sees, as it hands it to [`Playing::update`].
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -585,7 +587,8 @@ impl Playing {
                 state.playback = converted;
                 state.method = PlayMethod::Transcode;
                 state.start = from;
-                state.opened_at = now;
+                // After the landing, which the wait for the conversion does not count.
+                state.opened_at = Instant::now();
                 state.loaded_at = None;
                 let base = self.base(&state);
                 state.reporting = Some(Reporting::to_after(self.to(), base, previous));
@@ -828,17 +831,37 @@ struct Landed {
 
 impl Landed {
     /// A playback of the server: each address where the server's own redirects lead (mpv follows
-    /// none, as it would take the token's header to another host), asked without the token.
-    /// Blocks on the server.
+    /// none, as it would take the token's header to another host). All asked at once, the player
+    /// waiting [`LANDING_WAIT`] at most: an address with no answer by then stays as it is.
     fn of(server: &dyn MediaServer, playback: &Playback) -> Landed {
-        let landing = |url: &StreamUrl| server.landing(&without_token(url.expose_for_player()).0);
-        Landed {
-            stream: landing(&playback.stream),
-            subtitles: playback
-                .external_subtitles
+        let until = Instant::now() + LANDING_WAIT;
+        let subtitles: Vec<_> = playback
+            .external_subtitles
+            .iter()
+            .filter(|external| has_token(&external.url))
+            .collect();
+        let addresses: Vec<String> = std::iter::once(&playback.stream)
+            .chain(subtitles.iter().map(|external| &external.url))
+            .map(|url| without_token(url.expose_for_player()).0)
+            .collect();
+        let mut landed = std::thread::scope(|scope| {
+            let asked: Vec<_> = addresses
                 .iter()
-                .filter(|external| has_token(&external.url))
-                .map(|external| (external.index, landing(&external.url)))
+                .map(|address| scope.spawn(move || server.landing(address, until)))
+                .collect();
+            asked
+                .into_iter()
+                .zip(&addresses)
+                .map(|(asked, address)| asked.join().unwrap_or_else(|_| address.clone()))
+                .collect::<Vec<_>>()
+        })
+        .into_iter();
+        Landed {
+            stream: landed.next().unwrap_or_default(),
+            subtitles: subtitles
+                .iter()
+                .map(|external| external.index)
+                .zip(landed)
                 .collect(),
         }
     }

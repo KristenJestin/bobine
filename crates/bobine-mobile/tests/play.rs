@@ -626,8 +626,38 @@ fn a_redirect_within_the_server_lands_before_the_player_opens() {
         .filter(|seen| seen.method == "HEAD")
         .collect();
     assert!(
-        asked.iter().all(|seen| seen.authorization.is_none()),
-        "the token went with a request a proxy may send elsewhere"
+        asked.iter().all(|seen| seen.authorization.is_some()),
+        "a step was asked without the token the player will send: {asked:?}"
+    );
+}
+
+#[test]
+fn a_server_that_does_not_answer_head_delays_the_opening_three_seconds_at_most() {
+    let phone = Phone::new();
+    phone.fake.state.lock().unwrap().stall_heads = std::time::Duration::from_secs(20);
+    let asked = std::time::Instant::now();
+    let playing = phone.play(FILM);
+    let waited = asked.elapsed();
+    assert!(
+        waited < std::time::Duration::from_secs(6),
+        "the opening waited {waited:?}"
+    );
+    assert!(
+        playing
+            .url()
+            .starts_with(&format!("{}/Videos/{FILM}/stream?", phone.fake.url)),
+        "{}",
+        playing.url()
+    );
+    assert!(
+        playing
+            .subtitle_url(5)
+            .is_some_and(|url| url.starts_with(&format!(
+                "{}/Videos/{FILM}/{SOURCE}/Subtitles/5/",
+                phone.fake.url
+            ))),
+        "{:?}",
+        playing.subtitle_url(5)
     );
 }
 

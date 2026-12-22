@@ -64,8 +64,9 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     in an address: the core takes it out and mpv sends it as an `Authorization` header
     (`http-header-fields`), since mpv logs the address it opens. FFmpeg would send that header
     again to whatever host a redirect names, so mpv follows none (`max_redirects=0`, which reaches
-    a conversion's segments too); the core follows the server's own redirects itself, asking
-    without the token, and gives mpv where they lead (#221). Over https, mpv checks the
+    a conversion's segments too); the core follows the server's own redirects itself, with the
+    token in its header but only to the server's host, all at once and 3 s at most, and gives mpv
+    where they lead (#221). Over https, mpv checks the
     server's certificate (`tls-verify`) against the authorities of the chain the phone itself
     verified for that server, written for it as a PEM file before the player opens (`Authorities`):
     never the whole store, which FFmpeg's mbedTLS refuses when one authority does not parse. The fit mode and the subtitles' size are kept from one film to
