@@ -182,3 +182,19 @@ fn no_error_carries_the_token_or_the_password() {
     assert!(!shown.contains(TOKEN), "{shown}");
     assert!(!shown.contains(PASSWORD), "{shown}");
 }
+
+#[test]
+fn a_sign_out_that_cannot_be_saved_says_so() {
+    let phone = Phone::new();
+    phone.sign_in().unwrap();
+    // The account file cannot be written anew: the place of its temporary file is taken.
+    std::fs::create_dir(phone.folder.path().join("jellyfin.toml.tmp")).unwrap();
+    let out = phone.core.sign_out();
+    assert!(
+        matches!(&out, Err(MobileError::Refused { .. })),
+        "a sign-out that was not saved says it went well: {out:?}"
+    );
+    // Still signed in, as the next start will be: the screen does not say otherwise.
+    assert_eq!(phone.core.who_am_i(), Ok(zoe()));
+    assert_eq!(phone.restart().restore(), Ok(Some(zoe())));
+}

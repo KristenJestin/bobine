@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12 and later. A phone-to-phone transfer ignores allowBackup="false": it would copy the
+     sealed token and the account file (the device id, who is signed in), but not the Keystore key
+     that opens the token. The new phone signs in afresh instead. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="tokens.xml" />
+        <exclude domain="file" path="jellyfin.toml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="tokens.xml" />
+        <exclude domain="file" path="jellyfin.toml" />
+    </device-transfer>
+</data-extraction-rules>

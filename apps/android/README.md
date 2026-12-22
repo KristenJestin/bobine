@@ -41,6 +41,9 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     in an address: the core takes it out and mpv sends it as an `Authorization` header
     (`http-header-fields`), since mpv logs the address it opens. The fit mode and the subtitles'
     size are kept from one film to the next (`PlayerPrefs`).
+- The debug APK is signed with `app/debug.keystore`, kept in the repository (debug only, public by
+  nature, its password `android`): two debug builds of CI install over each other, downloads kept.
+  It signs nothing that is released.
 - Its version is the repository's (`tools/version.sh`), its `versionCode` from `version-code.sh`,
   given by CI; the release key signs the APK a beta or a release carries, in CI's `android-sign`
   job (docs/releases.md, "The Android app").
