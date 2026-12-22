@@ -92,9 +92,9 @@ if [ -n "$lavapipe" ]; then
 fi
 export LIBGL_ALWAYS_SOFTWARE=1
 
-# The player's screen plays a clip: a test pattern, ten seconds, silent.
+# The player's screen plays a clip: a test pattern, longer than its run, silent.
 media=()
-if ffmpeg -loglevel error -f lavfi -i testsrc2=size=640x360:rate=24 -t 10 -c:v libx264 \
+if ffmpeg -loglevel error -f lavfi -i testsrc2=size=640x360:rate=24 -t 40 -c:v libx264 \
   -pix_fmt yuv420p "$work/clip.mkv"; then
   media=(--media "$work/clip.mkv")
 else
@@ -155,7 +155,7 @@ finish() {
 snapshot() {
   ask "snapshot-$1" snapshot --app bobine --max-depth 60
   jq '[.. | objects | select(.role? != null)
-       | {role, name: (.name // null), value: (.value // null), ref: (.ref // null)}]' \
+       | {role, name: (.name // null), value: (.value // null), ref: (.ref_id // null)}]' \
     "$out/a11y-snapshot-$1.json" > "$out/a11y-names-$1.json" 2> /dev/null ||
     echo '[]' > "$out/a11y-names-$1.json"
 }
@@ -180,6 +180,40 @@ registry_children() {
   echo "== registry children (+$(since)s)"
   gdbus call --address "$address" --dest org.a11y.atspi.Registry \
     --object-path /org/a11y/atspi/accessible/root --method org.a11y.atspi.Accessible.GetChildren
+}
+
+# atspi_find NAME_REGEX ROLE_GLOB: the first node, walking the window's tree with plain gdbus,
+# whose name matches and whose AT-SPI role name matches the glob; prints `bus path role`. What
+# agent-desktop normalises (a password field shows as a text field) is read here as it is.
+atspi_find() {
+  local queue=() node name role bus path bus2 path2 seen=0
+  while read -r bus path; do
+    [ -n "$bus" ] && queue+=("$bus $path")
+  done <<< "$(gdbus call --address "$address" --dest org.a11y.atspi.Registry \
+    --object-path /org/a11y/atspi/accessible/root --method org.a11y.atspi.Accessible.GetChildren |
+    grep -o "('[^']*', '[^']*')" | tr -d "()' " | tr ',' ' ')"
+  while [ "${#queue[@]}" -gt 0 ] && [ "$seen" -lt 3000 ]; do
+    node=${queue[0]}
+    queue=("${queue[@]:1}")
+    seen=$((seen + 1))
+    read -r bus path <<< "$node"
+    name=$(gdbus call --address "$address" --dest "$bus" --object-path "$path" \
+      --method org.freedesktop.DBus.Properties.Get org.a11y.atspi.Accessible Name 2> /dev/null |
+      sed -E "s/^\(<'(.*)'>,\)$/\1/")
+    role=$(gdbus call --address "$address" --dest "$bus" --object-path "$path" \
+      --method org.a11y.atspi.Accessible.GetRoleName 2> /dev/null | sed -E "s/^\('(.*)',\)$/\1/")
+    # shellcheck disable=SC2053
+    if [[ "$name" =~ ^($1)$ ]] && [[ "$role" == $2 ]]; then
+      echo "$bus $path $role"
+      return 0
+    fi
+    while read -r bus2 path2; do
+      [ -n "$bus2" ] && queue+=("$bus2 $path2")
+    done <<< "$(gdbus call --address "$address" --dest "$bus" --object-path "$path" \
+      --method org.a11y.atspi.Accessible.GetChildren 2> /dev/null |
+      grep -o "('[^']*', '[^']*')" | tr -d "()' " | tr ',' ' ')"
+  done
+  return 1
 }
 
 # 1. The home screen for a minute: whether the window is listed, stays, and what it holds.
@@ -207,10 +241,15 @@ registry_children >> "$out/a11y-registry.txt" 2>&1
 finish home
 
 # 2. The other main screens, one snapshot each, two seconds after their page showed.
+password_role=
 for screen in login detail playing downloads; do
   start "$screen" 12
   wait_until 2
   snapshot "$screen"
+  if [ "$screen" = login ]; then
+    password_role=$(atspi_find Password '*' | cut -d' ' -f3-)
+    echo "the field named Password: ${password_role:-not found}"
+  fi
   finish "$screen"
 done
 check the_film_page_exposes_its_actions detail \
@@ -218,20 +257,25 @@ check the_film_page_exposes_its_actions detail \
 check the_player_exposes_its_controls playing \
   "$(lacks '"Back", "Seek", "Back 10 seconds", "Forward 10 seconds", "Audio and subtitles", "Settings", "Fullscreen"') + (if any(.[]; .name == \"Play\" or .name == \"Pause\") then [] else [\"Play or Pause\"] end)"
 check the_downloads_expose_their_lines downloads \
-  "(if any(.[]; (.role | test(\"list.?item\"; \"i\")) and .name != null) then [] else [\"a named line\"] end) + (if any(.[]; .name == \"Pause\" or .name == \"Resume\" or .name == \"Play\") then [] else [\"a line's button\"] end)"
+  "(if any(.[]; (.role | test(\"list.?item|option\"; \"i\")) and .name != null) then [] else [\"a named line\"] end) + (if any(.[]; .name == \"Pause\" or .name == \"Resume\" or .name == \"Play\") then [] else [\"a line's button\"] end)"
+# agent-desktop shows a password field as a text field: its AT-SPI role is read with gdbus.
 check the_password_field_has_no_value login \
-  "(if any(.[]; .role | test(\"pass\"; \"i\")) then [] else [\"a password field\"] end) + [.[] | select((.role | test(\"pass\"; \"i\")) and .value != null and .value != \"\") | \"no value on \\(.name)\"]"
+  "(if \"$password_role\" == \"password text\" then [] else [\"a password field (AT-SPI role: $password_role)\"] end) + [.[] | select(.name == \"Password\" and .value != null and .value != \"\") | \"no value on the password\"]"
 # No node of any screen holds what only requests may: a token, a stream address.
 # (A field's placeholder may be an example address: addresses as such are not looked for.)
 leaks=$(cat "$out"/a11y-names-*.json | grep -c -i -E 'token|api_key|apikey|/Videos/|/Audio/|static=true')
 checks=$(jq -c --argjson n "$leaks" \
   '. + [{name: "no_secret_in_the_tree", screen: "all", ok: ($n == 0), missing: (if $n == 0 then [] else ["\($n) lines hold a token or an address"] end)}]' <<< "$checks")
 
-# 3. "Play" pressed by its name on the film page moves the harness to the player.
+# 3. "Play" pressed by its name on the film page moves the harness to the player. The harness's
+# film was started: the page's play button reads "Resume from …", first in the tree, before the
+# cards' own Play.
 press_play() {
   local ref
-  ref=$(jq -r '.data as $d | [.. | objects | select(.name? == "Play" and (.role? | test("button")))
-      | .ref? // empty | strings][0] // empty
+  ref=$(jq -r '.data as $d | [.. | objects
+      | select(.name? != null and (.name == "Play" or (.name | startswith("Resume from")))
+          and (.role? | test("button")))
+      | .ref_id? // .ref? // empty | strings][0] // empty
       | if test(":") then . else "@\($d.snapshot_id):\(ltrimstr("@"))" end' \
     "$out/a11y-snapshot-press.json" 2> /dev/null)
   if [ -z "$ref" ]; then
@@ -240,39 +284,15 @@ press_play() {
   fi
   ask click click "$ref"
 }
-# The same, through AT-SPI's own Action.DoAction on the node named Play, found by walking the tree
-# with gdbus: what an agent can do where agent-desktop's click cannot.
+# The same, through AT-SPI's own Action.DoAction on that node, found with gdbus: what an agent
+# can do where agent-desktop's click cannot.
 do_action_play() {
-  local app queue=() next node name role
-  app=$(gdbus call --address "$address" --dest org.a11y.atspi.Registry \
-    --object-path /org/a11y/atspi/accessible/root --method org.a11y.atspi.Accessible.GetChildren |
-    grep -o "('[^']*', '[^']*')" | tr -d "()' " | tr ',' ' ')
-  while read -r bus path; do
-    [ -n "$bus" ] && queue+=("$bus $path")
-  done <<< "$app"
-  local seen=0
-  while [ "${#queue[@]}" -gt 0 ] && [ "$seen" -lt 3000 ]; do
-    node=${queue[0]}
-    queue=("${queue[@]:1}")
-    seen=$((seen + 1))
-    read -r bus path <<< "$node"
-    name=$(gdbus call --address "$address" --dest "$bus" --object-path "$path" \
-      --method org.freedesktop.DBus.Properties.Get org.a11y.atspi.Accessible Name 2> /dev/null)
-    role=$(gdbus call --address "$address" --dest "$bus" --object-path "$path" \
-      --method org.a11y.atspi.Accessible.GetRoleName 2> /dev/null)
-    if [ "$name" = "(<'Play'>,)" ] && [[ "$role" == *button* ]]; then
-      echo "== DoAction on $bus $path ($role)"
-      gdbus call --address "$address" --dest "$bus" --object-path "$path" \
-        --method org.a11y.atspi.Action.DoAction 0
-      return 0
-    fi
-    while read -r bus2 path2; do
-      [ -n "$bus2" ] && queue+=("$bus2 $path2")
-    done <<< "$(gdbus call --address "$address" --dest "$bus" --object-path "$path" \
-      --method org.a11y.atspi.Accessible.GetChildren 2> /dev/null |
-      grep -o "('[^']*', '[^']*')" | tr -d "()' " | tr ',' ' ')"
-  done
-  return 1
+  local found
+  found=$(atspi_find "Play|Resume from[^']*" '*button*') || return 1
+  read -r bus path _ <<< "$found"
+  echo "== DoAction on $found"
+  gdbus call --address "$address" --dest "$bus" --object-path "$path" \
+    --method org.a11y.atspi.Action.DoAction 0
 }
 in_player() { jq -e 'any(.[]; .name == "Seek")' "$out/a11y-names-$1.json" > /dev/null 2>&1; }
 start detail 30
