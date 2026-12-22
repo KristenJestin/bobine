@@ -270,6 +270,7 @@ fn titles(
                 play: Play::Target(play),
                 quick: None,
                 draw: Rc::new(move |layer| draw(Some(layer))),
+                label: None,
             };
             super::card(shell, name, offer, cx).into_any_element()
         })
