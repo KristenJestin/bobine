@@ -282,8 +282,9 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
                 if (state.loaded) runCatching { withContext(Dispatchers.IO) { playback.addServerSubtitles() } }
             }
             var next by remember { mutableStateOf<NextEpisode?>(null) }
+            // Gone again once the film plays on: a seek back from the end.
             LaunchedEffect(state.ended) {
-                if (state.ended) next = runCatching { withContext(Dispatchers.IO) { server.nextAtTheEnd() } }.getOrNull()
+                next = if (state.ended) runCatching { withContext(Dispatchers.IO) { server.nextAtTheEnd() } }.getOrNull() else null
             }
             next?.let { episode ->
                 Offer("Next: ${episode.label}", Modifier.align(Alignment.BottomEnd)) {

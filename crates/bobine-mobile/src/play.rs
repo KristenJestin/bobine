@@ -17,7 +17,7 @@ use bobine_core::provider::{
     Episode, ItemId, MediaServer, MediaSource, PlayMethod, Playback, PlaybackReport, SegmentKind,
     StreamUrl, Title, TranscodeRequest,
 };
-use bobine_core::reports::{Playhead, Reporting, To, wait};
+use bobine_core::reports::{Playhead, Reporting, To, reached_the_end, wait};
 
 use crate::{Core, MobileError};
 
@@ -162,6 +162,8 @@ struct State {
     loaded_at: Option<Instant>,
     /// Neither the file nor its conversion plays: nothing more is tried.
     cannot: bool,
+    /// The last update said the film had ended.
+    ended: bool,
 }
 
 #[uniffi::export]
@@ -211,6 +213,7 @@ impl Core {
                 opened_at: Instant::now(),
                 loaded_at: None,
                 cannot: false,
+                ended: false,
             }),
         }))
     }
@@ -333,6 +336,21 @@ impl Playing {
         if tick.loaded && state.loaded_at.is_none() {
             state.loaded_at = Some(now);
         }
+        // mpv says the end at a stream cut short too, and plays on once the viewer seeks back:
+        // the server, told it stopped, is told it plays again, from there.
+        if state.ended && !tick.ended && tick.loaded && state.reporting.is_some() {
+            let previous = state.reporting.take().map(|r| r.finish(&tick));
+            if let Some(position) = tick.position {
+                state.start = Duration::from_secs_f64(position.max(0.));
+            }
+            let base = self.base(&state);
+            state.reporting = Some(Reporting::to_after(
+                To::Server(self.server.clone()),
+                base,
+                previous,
+            ));
+        }
+        state.ended = tick.ended;
         if let Some(reporting) = state.reporting.as_mut() {
             reporting.tick(now, &tick, tick.ended);
         }
@@ -407,9 +425,12 @@ impl Playing {
     }
 
     /// The episode after this one, in its season, else the series' next up: what the end of an
-    /// episode offers. None for a film, or the last episode.
+    /// episode offers, when the player stopped at `position` of `duration` seconds. None for a
+    /// film, the last episode, or a stream cut short before the end.
     pub fn next_episode(&self, position: f64, duration: f64) -> Option<NextEpisode> {
-        let _ = (position, duration);
+        if !reached_the_end(position, duration) {
+            return None;
+        }
         let episode = self.episode.as_ref()?;
         let next = match self.server.episodes(&episode.series, &episode.season) {
             Ok(episodes) => episodes
