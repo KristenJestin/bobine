@@ -413,7 +413,7 @@ impl Chip {
     /// The choice made in this chip's menu, for a film or an episode with `versions`.
     pub fn choose(self, choices: &mut Choices, versions: &[MediaSource], value: Option<i32>) {
         match self {
-            Chip::Version => choices.set_version(versions, value.unwrap_or(0) as usize),
+            Chip::Version => choices.choose_version(versions, value.unwrap_or(0) as usize),
             Chip::Audio => choices.choose_audio(versions, value),
             Chip::Subtitle => choices.choose_subtitle(versions, value),
         }
@@ -1566,24 +1566,33 @@ impl Shell {
             list: Some(plan.film.clone()),
             desktop: Some(crate::mpris::Title::film(&detail.film)),
         };
+        // A downloaded film plays with what the chips chose.
+        let picked = home_page::Picked {
+            versions: detail.versions.clone(),
+            choices: choices.clone(),
+        };
         let origin = Origin::Film(depth, page.id.clone());
         page.busy = true;
         page.error = None;
         let quality = self.settings.default_quality.for_player();
         let asked = plan.clone();
         let downloads = self.downloads.store.clone();
-        let task =
-            cx.background_executor().spawn(async move {
-                // A downloaded film plays from its file, online too.
-                home_page::from_file_or(downloads.as_deref(), &reach, &asked.film, from, || {
-                    match &reach {
-                        Reach::Online(server) => {
-                            crate::fallback::open_first(&**server, &asked, quality)
-                        }
-                        Reach::Offline => Err(home_page::offline()),
+        let task = cx.background_executor().spawn(async move {
+            // A downloaded film plays from its file, online too.
+            home_page::from_file_or(
+                downloads.as_deref(),
+                &reach,
+                &asked.film,
+                from,
+                Some(&picked),
+                || match &reach {
+                    Reach::Online(server) => {
+                        crate::fallback::open_first(&**server, &asked, quality)
                     }
-                })
-            });
+                    Reach::Offline => Err(home_page::offline()),
+                },
+            )
+        });
         cx.spawn_in(window, async move |this, cx| {
             let played = task.await;
             this.update_in(cx, |shell, window, cx| {
