@@ -52,7 +52,7 @@ jobs:
 
   # Shell only, no build: the release archive's install.sh, run into temporary folders, then the
   # release scripts (version, changelog, the note's reminder, the root install.sh) on throwaway
-  # repositories and a local server.
+  # repositories and a local server, and the package install against a fake apt-get.
   install-script:
     runs-on: ubuntu-latest
     steps:
@@ -61,6 +61,7 @@ jobs:
           persist-credentials: false
       - run: tools/test-install.sh
       - run: tools/test-release.sh
+      - run: tools/test-install-packages.sh
 
   # A release moves main to a commit of dev (docs/releases.md): when that commit's push run on dev
   # succeeded, its `verify` passed there and main does not run it again. Anything else (no such
