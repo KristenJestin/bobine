@@ -6,14 +6,17 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.bobine.core.Account
+import org.bobine.core.BobineCore
 import org.bobine.core.CoreException
 import org.bobine.core.SealedTokens
+import org.bobine.core.ServerPlayer
 import org.bobine.core.madeOrRefused
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -129,6 +132,20 @@ class SignInTest {
         assertTrue("signing in did not start afresh", wiped)
         assertEquals("the sign-in after a refused core fails: ${afresh.error}", Account("Lighthouse", USER), signedIn)
         assertEquals("the next start does not go past the sign-in", Account("Lighthouse", USER), core.restore())
+    }
+
+    @Test
+    fun a_core_made_afresh_after_a_refused_start_plays_a_film() {
+        val playback = FakeServerPlayback()
+        val made = object : BobineCore by FakeCore(tokens), ServerPlayer {
+            override fun play(item: String, version: String?) = playback
+        }
+        var refused = true
+        val core = madeOrRefused(make = { if (refused) throw CoreException(DAMAGED) else made }, afresh = { refused = false })
+        assertEquals(Account("Lighthouse", USER), core.signIn(ADDRESS, USER, PASSWORD))
+        // The app plays through the core it was given: a refused start must hand the film on.
+        val played = runCatching { (core as? ServerPlayer)?.play("f1") }.getOrNull()
+        assertSame("a film's Play does nothing after a refused start", playback, played)
     }
 
     @Test
