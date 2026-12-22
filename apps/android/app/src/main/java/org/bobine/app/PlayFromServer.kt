@@ -22,11 +22,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.io.File
+import java.io.IOException
+import javax.net.ssl.SSLException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.bobine.core.CoreException
@@ -43,11 +47,13 @@ data class PlayRequest(val item: String, val version: String? = null)
 private sealed interface Opening {
     data object Asking : Opening
 
-    data class Failed(val why: String) : Opening
+    /** [retry]: trying again can help (the server out of reach, a certificate a network swapped). */
+    data class Failed(val why: String, val retry: Boolean = true) : Opening
 
-    class Choosing(val playback: ServerPlayback, val choices: List<StartChoice>) : Opening
+    /** [authorities]: what mpv checks the server's certificate against ([Authorities.forStream]). */
+    class Choosing(val playback: ServerPlayback, val choices: List<StartChoice>, val authorities: File?) : Opening
 
-    class Ready(val playback: ServerPlayback, val start: Double) : Opening
+    class Ready(val playback: ServerPlayback, val start: Double, val authorities: File?) : Opening
 }
 
 /**
@@ -82,19 +88,29 @@ private fun OpenAndPlay(
     onRetry: () -> Unit,
     onSignedOut: (String) -> Unit,
 ) {
+    val context = LocalContext.current
     var opening by remember { mutableStateOf<Opening>(Opening.Asking) }
     LaunchedEffect(request) {
-        val opened = runCatching { withContext(Dispatchers.IO) { player.play(request.item, request.version) } }
-        opening = opened.fold(
-            { playback ->
+        val opened = runCatching {
+            withContext(Dispatchers.IO) {
+                val playback = player.play(request.item, request.version)
+                val pem = Authorities.forStream(playback.stream().url)
+                val authorities = pem?.let { File(context.filesDir, Authorities.FILE).apply { writeText(it) } }
                 val choices = startChoices(playback.resumeAt)
-                if (choices.isEmpty()) Opening.Ready(playback, 0.0) else Opening.Choosing(playback, choices)
-            },
-            { failure ->
-                if ((failure as? CoreException)?.signedOut == true) onSignedOut(failure.message ?: SIGNED_OUT)
-                Opening.Failed(failure.message ?: "The server could not be asked.")
-            },
-        )
+                if (choices.isEmpty()) Opening.Ready(playback, 0.0, authorities) else Opening.Choosing(playback, choices, authorities)
+            }
+        }
+        opening = opened.getOrElse { failure ->
+            when {
+                (failure as? CoreException)?.signedOut == true -> {
+                    onSignedOut(failure.message ?: SIGNED_OUT)
+                    Opening.Failed(failure.message ?: SIGNED_OUT, retry = false)
+                }
+                failure is SSLException -> Opening.Failed(UNTRUSTED)
+                failure is IOException -> Opening.Failed(UNREACHABLE)
+                else -> Opening.Failed(failure.message ?: "The server could not be asked.", retry = false)
+            }
+        }
     }
     when (val now = opening) {
         is Opening.Ready -> PlayerScreen(
@@ -103,15 +119,16 @@ private fun OpenAndPlay(
                 now.start,
                 onNext,
                 onRemove?.let { { it(request.item) } },
+                now.authorities,
                 onRetry = onRetry,
                 onSignedOut = { onSignedOut(SIGNED_OUT) },
             ),
             onClose,
         )
-        is Opening.Choosing -> StartScreen(now.playback.title, now.choices, onChoose = { opening = Opening.Ready(now.playback, it.at) }, onClose)
+        is Opening.Choosing -> StartScreen(now.playback.title, now.choices, onChoose = { opening = Opening.Ready(now.playback, it.at, now.authorities) }, onClose)
         is Opening.Failed -> {
             BackHandler(onBack = onClose)
-            PlayerError(now.why, onBack = onClose, onRetry = onRetry)
+            PlayerError(now.why, onBack = onClose, onRetry = onRetry.takeIf { now.retry })
         }
         Opening.Asking -> {
             BackHandler(onBack = onClose)

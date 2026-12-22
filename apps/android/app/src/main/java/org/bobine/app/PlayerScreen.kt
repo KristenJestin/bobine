@@ -149,8 +149,11 @@ private const val UPDATE_EVERY_MS = 1000L
 /** What a film of the server that neither plays nor converts says. */
 private const val CANNOT_PLAY = "This film cannot be played: neither its file nor the server's conversion of it plays on this phone."
 
-/** What a film of the server says when the server cannot be reached: it may well play once it answers. */
-private const val UNREACHABLE = "The server cannot be reached. Check the phone's connection, then try again."
+/** What a title of the server says when the server cannot be reached: it may well play once it answers. */
+const val UNREACHABLE = "The server cannot be reached. Check the phone's connection, then try again."
+
+/** What a title of the server says when the phone does not trust its certificate. */
+const val UNTRUSTED = "The phone does not trust this server's certificate. Check the network the phone is on, then try again."
 
 /** What a download that does not play says: it is never converted. */
 private const val CANNOT_PLAY_DOWNLOAD = "This download cannot be played."
@@ -169,6 +172,8 @@ sealed interface PlayerSource {
         val onNext: (String) -> Unit,
         /** Removes the download playing, for one that does not play. */
         val onRemove: (() -> Unit)? = null,
+        /** What mpv checks an https server's certificate against ([Authorities.forStream]). */
+        val authorities: java.io.File? = null,
         /** Opens the title again, once the server could not be reached. */
         val onRetry: (() -> Unit)? = null,
         /** The server no longer accepts the token. */
@@ -191,9 +196,8 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
     val player = remember {
         val fonts = File(context.filesDir, "fonts.conf")
         fonts.writeText(MpvOptions.fontsConf(File(context.cacheDir, "fontconfig").path))
-        val authorities = File(context.filesDir, Authorities.FILE)
-        authorities.writeText(Authorities.pem())
-        LibMpv(context.applicationContext, fonts, (source as? PlayerSource.Server)?.playback?.stream()?.header, authorities)
+        val served = source as? PlayerSource.Server
+        LibMpv(context.applicationContext, fonts, served?.playback?.stream()?.header, served?.authorities)
     }
     val playback = remember {
         val prefs = SharedPlayerPrefs(context.getSharedPreferences(SharedPlayerPrefs.NAME, Context.MODE_PRIVATE))
