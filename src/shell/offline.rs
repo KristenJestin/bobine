@@ -836,6 +836,23 @@ mod tests {
         assert_eq!(downloads.journal().plays().unwrap().len(), 1, "told later");
     }
 
+    #[test]
+    fn a_play_told_once_the_server_is_back_checks_no_download() {
+        let server = FakeServer::new(6, true);
+        let dir = tempfile::tempdir().unwrap();
+        downloaded(&server, dir.path());
+        played_ten_minutes(&server, dir.path());
+        let before = server.asked().len();
+        let store = Arc::new(downloads_in(&server, dir.path()));
+        told_after(std::thread::spawn(|| {}), store).join().unwrap();
+        assert_eq!(journal(&server, dir.path()).plays().unwrap(), [], "told");
+        let asked = asked_since(&server, before);
+        assert!(
+            !asked.contains(&"download_plan") && !asked.contains(&"media_segments"),
+            "the page reload waits for no check of the downloads: {asked:?}"
+        );
+    }
+
     #[gpui_kit::test]
     fn a_play_started_offline_and_ended_online_is_told_at_once(cx: &mut TestAppContext) {
         let (server, window, dir) = offline_start(cx);
