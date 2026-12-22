@@ -80,6 +80,11 @@ impl Shell {
 
     /// An episode has no page: its series has, on its season, the episode in view.
     fn open_episode_page(&mut self, id: ItemId, cx: &mut Context<Self>) {
+        // Offline, nothing would answer: the window says so, as the pill bar's entries do.
+        if self.is_offline() {
+            self.show_notice("This needs the server.", cx);
+            return;
+        }
         self.ask(
             cx,
             move |server| server.title(&id),

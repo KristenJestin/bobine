@@ -487,6 +487,12 @@ impl Shell {
             self.forget_click();
             return;
         }
+        // A playlist is the server's: offline, the window says so, as the pill bar's entries do.
+        if self.is_offline() {
+            self.forget_click();
+            self.show_notice("This needs the server.", cx);
+            return;
+        }
         let Some(server) = self.server.clone() else {
             return;
         };
