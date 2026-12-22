@@ -186,7 +186,6 @@ pub fn start_download(
 /// What the page a title plays from chose on its chips, for the versions it shows: the file of
 /// its download plays with it.
 #[derive(Clone, Debug)]
-#[allow(dead_code, reason = "read by the fix that follows")]
 pub struct Picked {
     pub versions: Vec<MediaSource>,
     pub choices: Choices,
@@ -198,7 +197,7 @@ pub fn start_download_as(
     item: &ItemId,
     reach: Reach,
     from: film_page::From,
-    _picked: Option<&Picked>,
+    picked: Option<&Picked>,
 ) -> Result<StartedDownload, StartError> {
     let local = downloads.local(item).ok_or(StartError::NothingToPlay)?;
     let (film, versions) = match &local.manifest.title {
@@ -217,11 +216,29 @@ pub fn start_download_as(
     if let Some(play) = &journaled {
         film.resume = Some(play.position).filter(|position| !position.is_zero());
     }
+    let mut versions = versions.clone();
     if let Reach::Online(server) = &reach {
-        match server.title(item) {
-            Ok(Title::Film(fresh)) => film.resume = fresh.resume,
-            Ok(Title::Episode(fresh)) => film.resume = fresh.item.resume,
-            _ => {}
+        // A film's versions come with its page alone; the page that plays it has them already.
+        let fresh = match &local.manifest.title {
+            Snapshot::Film(_) if picked.is_none() => server
+                .film(item)
+                .map(|detail| (detail.film.resume, detail.versions)),
+            _ => server.title(item).and_then(|title| match title {
+                Title::Film(fresh) => Ok((fresh.resume, Vec::new())),
+                Title::Episode(fresh) => Ok((fresh.item.resume, fresh.versions)),
+                Title::Series(_) => Err(ProviderError::NotFound),
+            }),
+        };
+        if let Ok((resume, fresh)) = fresh {
+            film.resume = resume;
+            // The tracks the server starts the version with now, which are the viewer's last
+            // ones, not those of the day it was downloaded.
+            for version in &mut versions {
+                if let Some(now) = fresh.iter().find(|f| f.id == version.id) {
+                    version.default_audio = now.default_audio;
+                    version.default_subtitle = now.default_subtitle;
+                }
+            }
         }
     }
     let offline = || {
@@ -250,12 +267,22 @@ pub fn start_download_as(
         },
         Reach::Offline => offline(),
     };
-    let mut choices = Choices::new(versions);
-    if let Some(version) = versions.iter().position(|v| v.id == local.manifest.source) {
-        choices.set_version(versions, version);
-    }
-    let plan = film_page::plan(&film, versions, &choices, from).ok_or(StartError::NothingToPlay)?;
-    let version = choices.source(versions).map(film_page::version_label);
+    let downloaded = versions.iter().position(|v| v.id == local.manifest.source);
+    let choices = match picked {
+        Some(picked) => picked
+            .choices
+            .onto(&picked.versions, &versions, downloaded.unwrap_or(0)),
+        None => {
+            let mut choices = Choices::new(&versions);
+            if let Some(version) = downloaded {
+                choices.set_version(&versions, version);
+            }
+            choices
+        }
+    };
+    let plan =
+        film_page::plan(&film, &versions, &choices, from).ok_or(StartError::NothingToPlay)?;
+    let version = choices.source(&versions).map(film_page::version_label);
     let (title, subtitle, list, desktop) = match &local.manifest.title {
         Snapshot::Film(detail) => {
             let mut parts: Vec<String> = film.year.iter().map(i32::to_string).collect();
@@ -309,7 +336,19 @@ pub fn from_file_or<S>(
     picked: Option<&Picked>,
     stream: impl FnOnce() -> S,
 ) -> Played<S> {
-    match downloads.filter(|downloads| downloads.local(item).is_some()) {
+    // A version picked by hand that is not the one downloaded is streamed, while it can be.
+    let other_version = |local: &Local| {
+        matches!(reach, Reach::Online(_))
+            && picked.is_some_and(|picked| {
+                picked.choices.version_picked
+                    && picked
+                        .choices
+                        .source(&picked.versions)
+                        .is_some_and(|source| source.id != local.manifest.source)
+            })
+    };
+    let file = |downloads: &&Downloads| downloads.local(item).is_some_and(|l| !other_version(&l));
+    match downloads.filter(file) {
         Some(downloads) => Played::File(
             start_download_as(downloads, item, reach.clone(), from, picked).map(Box::new),
         ),
