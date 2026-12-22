@@ -1,13 +1,16 @@
 package org.bobine.app
 
+import android.graphics.Bitmap
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
+import kotlin.math.abs
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -91,6 +94,48 @@ class PlayerOnTheEmulatorTest : EmulatorTest() {
         settle()
         screenshot("stats")
     }
+
+    @Test
+    fun a_subtitle_stays_readable_while_the_controls_show() {
+        openFilm(FILM_4X3)
+        waitForSubtitle(SubtitleInk.Yellow, "playing")
+        pause()
+        hideControls()
+        settle()
+        val hidden = screenshot("hidden")
+        val fit = assertSubtitleInside(hidden, SubtitleInk.Yellow, "Fit, controls hidden")
+        val place = inked(hidden, SubtitleInk.Yellow).box!!
+
+        showControls()
+        settle()
+        assertAboveControls(screenshot("fit-controls"), "Fit", fit)
+
+        hideControls()
+        settle()
+        val back = inked(screenshot("hidden-again"), SubtitleInk.Yellow).box!!
+        assertTrue("the subtitle $back did not go back to its place $place when the controls hid", abs(back.bottom - place.bottom) <= 6)
+
+        nextFitMode("Fit", "Fill")
+        showControls()
+        settle()
+        assertAboveControls(screenshot("fill-controls"), "Fill", fit)
+        zoomIn()
+        showControls()
+        settle()
+        assertAboveControls(screenshot("fill-zoomed-controls"), "Fill zoomed in", fit)
+    }
+
+    /** The subtitle is whole, inside the screen, and ends above the seek bar's area. */
+    private fun assertAboveControls(shot: Bitmap, step: String, reference: Int) {
+        assertSubtitleInside(shot, SubtitleInk.Yellow, "$step, controls shown", reference)
+        val box = inked(shot, SubtitleInk.Yellow).box!!
+        val top = controlsTop()
+        assertTrue("$step: the subtitle $box reaches into the controls, which start at y=$top", box.bottom <= top)
+    }
+
+    /** Where the seek bar's area starts, in the screenshot's pixels (the window fills the screen). */
+    private fun controlsTop(): Int =
+        rule.onNodeWithTag("bottom-controls").fetchSemanticsNode().boundsInWindow.top.toInt()
 
     /** The play button, in the middle of the controls: the picture stays still for the screenshots. */
     private fun pause() {

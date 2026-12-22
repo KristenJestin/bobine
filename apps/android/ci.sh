@@ -34,4 +34,8 @@ if [ "$status" -ne 0 ]; then
 fi
 
 cp "$android/app/build/outputs/apk/debug/app-debug.apk" "$out/bobine-android.apk"
+
+# The APK is a binary distribution: every library it carries has to be in the notices.
+step "every bundled library is in the notices"
+"$android/gradle.sh" :app:every_bundled_library_is_in_the_notices
 step "done: $out/bobine-android.apk"
