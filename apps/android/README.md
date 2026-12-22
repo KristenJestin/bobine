@@ -1,8 +1,9 @@
 # Android app
 
-The Android app: it signs in to a Jellyfin server through Bobine's Rust core (#147), and plays a
-film picked on the phone with libmpv, full screen, its subtitles whole and readable in every fit
-mode (#145). The browsing screens come next (#147, part B).
+The Android app: it signs in to a Jellyfin server through Bobine's Rust core (#147), browses it
+(the Home's rows, the libraries, a film's and a series' pages, the search: #194), and plays a film
+picked on the phone with libmpv, full screen, its subtitles whole and readable in every fit mode
+(#145).
 
 - `core/`: the Kotlin side of the Rust core. Its Gradle build runs `cargo ndk` (pinned by
   `rust.sh`, API 29, the app's minSdk) to build `crates/bobine-mobile` for `arm64-v8a` and
@@ -19,8 +20,14 @@ mode (#145). The browsing screens come next (#147, part B).
 - `app/`: Kotlin and Jetpack Compose. `minSdk` 29, `targetSdk` 35, `compileSdk` 36 (the libmpv
   AAR asks for it).
   - `SignIn`: the sign-in (server address, user, password), the desktop's look. `MainActivity`'s
-    `App`: a user signed in at the last start goes straight past it; the home says who is signed
-    in, proved by a call to the server with the token, and has Sign out.
+    `App`: a user signed in at the last start goes straight past it, to the browser.
+  - `Browse`: the browser's pages on a back stack (the Home, a library's grid, a row's See all, a
+    film, a series, the search), each sliding over the one it came from; `Models` holds what each
+    page asks of the core and shows, tested against the fake core (`BrowseTest`). The core answers
+    records (ids, titles, image keys), never the token or an address.
+  - `Images`: an image's bytes are fetched by the core (`BobineCore.image`), the token in a header,
+    so the app never holds an image address; they are kept decoded in memory and as files in the
+    app's cache, by item, kind, tag and width. `Icons`: the app's few filled icons.
   - `Mpv` is the player as the logic sees it; `LibMpv` is the real one, over the prebuilt AAR
     `dev.jdtech.mpv:libmpv` (THIRD-PARTY-NOTICES.md). The tests use a fake (`app/src/test`).
   - `MpvOptions`: every option the app sets on mpv, and why: the renderer and the hardware decoder,
@@ -66,7 +73,8 @@ A test extends `EmulatorTest` (`app/src/androidTest`), which holds the real `Mai
   `screens/<test>-<step>.png`. A test takes one at each moment a reviewer should see.
 - `waitForSubtitle` and `assertSubtitleInside` find a subtitle by its colour (yellow SRT, magenta
   ASS, colours the films' pictures never use) and fail when it leaves the picture's area.
-- `FakeServer(routes)` is a media server inside the test (JSON per path, invented titles): the
+- `FakeServer(routes)` is a media server inside the test (JSON or a PNG per path, a route able to
+  ask for query parameters too, invented titles): the
   screens that talk to a server (#147 to #149) point the app at its `address`
   (`SignInOnTheEmulatorTest`). The core reaches it in cleartext HTTP from Rust, which Android's
   network security config does not govern.

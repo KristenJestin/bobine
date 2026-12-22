@@ -13,13 +13,13 @@
         android:label="Bobine"
         android:roundIcon="@mipmap/ic_launcher"
         android:theme="@style/Theme.Bobine">
-        <!-- Landscape for the whole app, and no recreation on a configuration change: recreating
-             the activity would tear the player down in the middle of a film. -->
+        <!-- The app follows the phone; the player alone turns to landscape while a film plays
+             (PlayerScreen). No recreation on a configuration change: recreating the activity
+             would tear the player down in the middle of a film. -->
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboard|keyboardHidden|navigation|uiMode"
-            android:exported="true"
-            android:screenOrientation="sensorLandscape">
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

@@ -9,24 +9,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,14 +25,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -87,9 +70,10 @@ private sealed interface Gate {
 }
 
 /**
- * The sign-in, or, signed in, the home; a film playing over both. A user signed in at the last
- * start goes straight past the sign-in, to the downloads when the server cannot be reached.
- * `start` is a film already open: the emulator's tests pass one.
+ * The sign-in, or, signed in, the browser (the Home and what it opens); a film playing over both.
+ * A user signed in at the last start goes straight past the sign-in, the Home proving the token
+ * with the server, or the Downloads page when the server cannot be reached. `start` is a film
+ * already open: the emulator's tests pass one.
  */
 @Composable
 fun App(core: BobineCore, downloads: Downloads? = null, start: Uri? = null) {
@@ -129,12 +113,24 @@ fun App(core: BobineCore, downloads: Downloads? = null, start: Uri? = null) {
                 val model = remember { SignInModel(core, scope).apply { error = now.notice; start() } }
                 SignInScreen(model, onSignedIn = { gate = Gate.SignedIn(it) })
             }
-            is Gate.SignedIn -> Home(
+            is Gate.SignedIn -> Browser(
                 core,
                 now.account,
-                onOpen = { picker.launch(arrayOf("video/*")) },
-                onSignedOut = { notice -> gate = Gate.SignIn(notice) },
-                onDownloads = downloads?.let { { gate = Gate.OnDownloads(now.account, offline = false) } },
+                onOpenFile = { picker.launch(arrayOf("video/*")) },
+                onSignOut = {
+                    scope.launch {
+                        val out = runCatching { withContext(Dispatchers.IO) { core.signOut() } }
+                        if (out.isFailure) Log.i("Bobine", "signing out failed")
+                        gate = Gate.SignIn()
+                    }
+                },
+                // The server no longer accepts the token: it is forgotten, and the sign-in says why.
+                onSignedOut = { why ->
+                    scope.launch {
+                        runCatching { withContext(Dispatchers.IO) { core.signOut() } }
+                        gate = Gate.SignIn(why)
+                    }
+                },
             )
             is Gate.OnDownloads -> if (downloads != null) {
                 val context = LocalContext.current
@@ -158,84 +154,6 @@ fun App(core: BobineCore, downloads: Downloads? = null, start: Uri? = null) {
                 }
                 DownloadsScreen(model, offline = now.offline, onBack = back.takeUnless { now.offline }, onRetry = retry)
             }
-        }
-    }
-}
-
-/** What the server says of the token: asked once the home shows. */
-private sealed interface Check {
-    data object Asking : Check
-
-    data object Known : Check
-
-    data class Failed(val why: String) : Check
-}
-
-/**
- * Signed in: who, on which server, proved by a call to the server with the token; a film to open
- * from the phone, and Sign out. The libraries come with the next screens (#147, part B).
- */
-@Composable
-fun Home(
-    core: BobineCore,
-    account: Account,
-    onOpen: () -> Unit,
-    onSignedOut: (String?) -> Unit,
-    onDownloads: (() -> Unit)? = null,
-) {
-    var check by remember { mutableStateOf<Check>(Check.Asking) }
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(account) {
-        val answer = runCatching { withContext(Dispatchers.IO) { core.whoAmI() } }
-        val failure = answer.exceptionOrNull() as? CoreException
-        when {
-            answer.isSuccess -> check = Check.Known
-            failure?.signedOut == true -> {
-                runCatching { withContext(Dispatchers.IO) { core.signOut() } }
-                onSignedOut(failure.message)
-            }
-            else -> check = Check.Failed(failure?.message ?: "The server could not be asked.")
-        }
-    }
-    Column(
-        Modifier.fillMaxSize().background(Ink).safeDrawingPadding(),
-        verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Image(painterResource(R.drawable.mark), contentDescription = "Bobine", Modifier.size(44.dp))
-        Text(account.userName, color = Cream, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
-        Text("Signed in to ${account.serverName}", color = Muted, fontSize = 14.sp)
-        Crossfade(check, label = "check") { now ->
-            val (line, color) = when (now) {
-                Check.Asking -> "Asking the server…" to Muted
-                Check.Known -> "The server knows you." to Cream
-                is Check.Failed -> now.why to Danger
-            }
-            Text(line, color = color, fontSize = 13.sp, modifier = Modifier.testTag("check"))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(
-                onClick = onOpen,
-                colors = ButtonDefaults.buttonColors(containerColor = Cream, contentColor = Ink),
-            ) { Text("Open a file", fontWeight = FontWeight.SemiBold) }
-            if (onDownloads != null) {
-                OutlinedButton(
-                    onClick = onDownloads,
-                    modifier = Modifier.testTag("downloads-page"),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Cream),
-                ) { Text("Downloads") }
-            }
-            OutlinedButton(
-                onClick = {
-                    scope.launch {
-                        val out = runCatching { withContext(Dispatchers.IO) { core.signOut() } }
-                        if (out.isFailure) Log.i("Bobine", "signing out failed")
-                        onSignedOut(null)
-                    }
-                },
-                modifier = Modifier.testTag("sign-out"),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = Cream),
-            ) { Text("Sign out") }
         }
     }
 }
