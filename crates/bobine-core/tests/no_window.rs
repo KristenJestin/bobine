@@ -6,14 +6,32 @@ use std::process::Command;
 
 use serde_json::Value;
 
-/// The crates of the desktop alone, by the start of their names.
-const WINDOW: [&str; 5] = ["gpui", "zbus", "secret-service", "wayland-", "libmpv"];
+/// The crates of the desktop alone, by the start of their names: `keyring`'s Secret Service
+/// backend brings `dbus-secret-service`, `dbus` and `libdbus-sys` with it, none of them named like
+/// the others.
+const WINDOW: [&str; 8] = [
+    "gpui",
+    "zbus",
+    "secret-service",
+    "wayland-",
+    "libmpv",
+    "dbus",
+    "libdbus",
+    "keyring",
+];
 
 #[test]
 fn the_core_depends_on_no_window_crate() {
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
     let output = Command::new(cargo)
-        .args(["metadata", "--format-version", "1", "--locked"])
+        // Every feature: one behind a flag is still the core's, for whoever turns it on.
+        .args([
+            "metadata",
+            "--format-version",
+            "1",
+            "--locked",
+            "--all-features",
+        ])
         .arg("--manifest-path")
         .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"))
         .output()
