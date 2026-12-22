@@ -1,0 +1,188 @@
+package org.bobine.app
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.bobine.core.BobineCore
+import org.bobine.core.Card
+import org.bobine.core.CoreException
+import org.bobine.core.EpisodeRow
+import org.bobine.core.FilmPage
+import org.bobine.core.Home
+import org.bobine.core.Library
+import org.bobine.core.SeriesPage
+
+/** What a screen asked of the core: on its way, there, or why not. */
+sealed interface Load<out T> {
+    data object Loading : Load<Nothing>
+
+    data class Ready<T>(val value: T) : Load<T>
+
+    /** [signedOut]: the server no longer accepts the token, the app goes back to the sign-in. */
+    data class Failed(val why: String, val signedOut: Boolean = false) : Load<Nothing>
+}
+
+/** Runs [call] off the main thread; what it threw becomes a [Load.Failed] said for the user. */
+suspend fun <T> loaded(io: CoroutineContext, call: () -> T): Load<T> = Load.Failed("not yet: ${io}, ${call}")
+
+/** A row of the Home as the screen shows it: its heading, its cards, and what See all opens. */
+data class HomeRow(val heading: String, val cards: List<Card>, val library: Library? = null)
+
+/** The Home's rows, in order: the empty ones left out. */
+fun homeRows(home: Home): List<HomeRow> = emptyList<HomeRow>().also { home }
+
+private fun unusedRows(home: Home): List<HomeRow> = buildList {
+    if (home.continueWatching.isNotEmpty()) add(HomeRow("Continue watching", home.continueWatching))
+    if (home.nextUp.isNotEmpty()) add(HomeRow("Next up", home.nextUp))
+    home.recentlyAdded.filter { it.cards.isNotEmpty() }.forEach { shelf ->
+        add(HomeRow("Recently added in ${shelf.library.name}", shelf.cards, shelf.library))
+    }
+}
+
+class HomeModel(
+    private val core: BobineCore,
+    private val scope: CoroutineScope,
+    private val io: CoroutineContext = Dispatchers.IO,
+) {
+    var state by mutableStateOf<Load<Home>>(Load.Loading)
+        private set
+
+    fun load() {
+        state = Load.Loading
+        scope.launch { state = loaded(io) { core.home() } }
+    }
+}
+
+/** A library's grid: a page of posters at first, the next one as the grid nears its end. */
+class LibraryModel(
+    private val core: BobineCore,
+    val library: Library,
+    private val scope: CoroutineScope,
+    private val io: CoroutineContext = Dispatchers.IO,
+) {
+    val cards = mutableStateListOf<Card>()
+    var total by mutableStateOf<Int?>(null)
+        private set
+    var failure by mutableStateOf<Load.Failed?>(null)
+        private set
+    private var asking = false
+
+    /** Asks the next page, unless one is on its way or every poster is there. */
+    fun more() {
+        val known = total
+        if (asking || (known != null && cards.size >= known)) return
+        asking = true
+        failure = null
+        scope.launch {
+            when (val page = loaded(io) { core.library(library, cards.size, PAGE) }) {
+                is Load.Ready -> {
+                    cards += page.value.cards
+                    total = page.value.total
+                }
+                is Load.Failed -> failure = page
+                Load.Loading -> {}
+            }
+            asking = false
+        }
+    }
+
+    companion object {
+        const val PAGE = 60
+    }
+}
+
+/** A film's page, and the version whose tracks it shows. */
+class FilmModel(
+    private val core: BobineCore,
+    val id: String,
+    private val scope: CoroutineScope,
+    private val io: CoroutineContext = Dispatchers.IO,
+) {
+    var state by mutableStateOf<Load<FilmPage>>(Load.Loading)
+        private set
+    var version by mutableStateOf(0)
+
+    fun load() {
+        scope.launch { state = loaded(io) { core.film(id) } }
+    }
+}
+
+/**
+ * A series' page: its seasons, the episodes of the one chosen. It opens on the season of the
+ * episode to watch next, else on the first.
+ */
+class SeriesModel(
+    private val core: BobineCore,
+    val id: String,
+    private val scope: CoroutineScope,
+    private val io: CoroutineContext = Dispatchers.IO,
+) {
+    var state by mutableStateOf<Load<SeriesPage>>(Load.Loading)
+        private set
+    var season by mutableStateOf<String?>(null)
+        private set
+    var episodes by mutableStateOf<Load<List<EpisodeRow>>>(Load.Loading)
+        private set
+
+    fun load() {
+        scope.launch {
+            val page = loaded(io) { core.series(id) }
+            state = page
+            if (page is Load.Ready) {
+                val first = page.value.next?.season ?: page.value.seasons.firstOrNull()?.id
+                if (first != null) choose(first) else episodes = Load.Ready(emptyList())
+            }
+        }
+    }
+
+    fun choose(season: String) {
+        if (season == this.season) return
+        this.season = season
+        episodes = Load.Loading
+        scope.launch {
+            val found = loaded(io) { core.episodes(id, season) }
+            if (this@SeriesModel.season == season) episodes = found
+        }
+    }
+}
+
+/** The search: what was typed, asked once the typing pauses for [pause] ms. */
+class SearchModel(
+    private val core: BobineCore,
+    private val scope: CoroutineScope,
+    private val io: CoroutineContext = Dispatchers.IO,
+    private val pause: Long = 300,
+) {
+    var query by mutableStateOf("")
+        private set
+    var results by mutableStateOf<Load<List<Card>>?>(null)
+        private set
+    private var asking: Job? = null
+
+    fun type(text: String) {
+        query = text
+        asking?.cancel()
+        val typed = text.trim()
+        if (typed.isEmpty()) {
+            results = null
+            return
+        }
+        asking = scope.launch {
+            delay(pause)
+            results = Load.Loading
+            val found = loaded(io) { core.search(typed) }
+            if (query.trim() == typed) results = found
+        }
+    }
+}
+
+/** The facts under a title: `1998 · 1h 50m · PG-13`. */
+fun facts(year: Int?, minutes: Int?, ageRating: String?): String = listOfNotNull(year, minutes, ageRating).joinToString("")

@@ -1,12 +1,20 @@
 //! Bobine's core for the Android app (#147): `bobine-core` behind a coarse boundary the Kotlin app
-//! reaches through UniFFI. For now, what signing in needs: a server's public information, the
-//! sign-in itself, the session of the last start and a call that proves its token still works.
+//! reaches through UniFFI: what signing in needs (a server's public information, the sign-in
+//! itself, the session of the last start and a call that proves its token still works), then
+//! what the screens browse (`browse`, #194).
 //!
 //! The token crosses to Kotlin once, as bytes handed to the app's [`TokenVault`], which seals them
 //! with the Android Keystore at once and keeps only the sealed form. The password is a parameter
 //! of [`Core::sign_in`] and nothing keeps it.
 
 uniffi::setup_scaffolding!();
+
+mod browse;
+
+pub use browse::{
+    Card, EpisodeRow, FilmPage, Home, Library, LibraryKind, Opens, Person, Picture, PictureKind,
+    Posters, SeasonRow, SeriesPage, Shelf, Version,
+};
 
 use std::fmt;
 use std::path::PathBuf;
