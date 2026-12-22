@@ -383,7 +383,7 @@ private fun DownloadLine(row: DownloadRow, model: DownloadsModel, offline: Boole
                 label = "state-ink",
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                AnimatedVisibility(!coming, enter = fadeIn(), exit = fadeOut()) {
+                AnimatedVisibility(!coming && row.playable, enter = fadeIn(), exit = fadeOut()) {
                     Icon(Icons.Check, contentDescription = null, tint = Cream, modifier = Modifier.size(14.dp))
                 }
                 Crossfade(said(row, offline), label = "state") { Text(it, color = ink, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
