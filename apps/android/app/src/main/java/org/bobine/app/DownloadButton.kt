@@ -34,7 +34,7 @@ import org.bobine.core.DownloadState
 import org.bobine.core.Downloads
 
 /** What a Download button queues: a film or an episode, [version] or its first one. */
-data class Downloadable(val id: String, val episode: Boolean, val version: String? = null)
+data class Downloadable(val id: String, val episode: Boolean = false, val version: String? = null)
 
 /**
  * The state of a title's Download button: its download as the core says it, and the refusal of
