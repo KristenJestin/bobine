@@ -63,22 +63,24 @@ tasks.withType<Test>().configureEach {
 // the debug APK CI keeps and of the release one) is named in THIRD-PARTY-NOTICES.md as
 // `group:name`, so none ships without its licence. A BOM only sets versions and carries nothing.
 val notices = rootProject.layout.projectDirectory.file("../../THIRD-PARTY-NOTICES.md")
-val bundledLibraries = listOf("debugRuntimeClasspath", "releaseRuntimeClasspath").map { name ->
-    configurations.named(name).map { classpath ->
-        classpath.incoming.resolutionResult.allComponents
-            .filterNot { component ->
-                component.variants.any { variant ->
-                    variant.attributes.keySet().any {
-                        it.name == "org.gradle.category" &&
-                            variant.attributes.getAttribute(it).toString() == "platform"
+tasks.register("every_bundled_library_is_in_the_notices") {
+    // Looked up here, when the task is configured: the Android plugin makes these configurations
+    // only after this script has run.
+    val bundledLibraries = listOf("debugRuntimeClasspath", "releaseRuntimeClasspath").map { name ->
+        configurations.named(name).map { classpath ->
+            classpath.incoming.resolutionResult.allComponents
+                .filterNot { component ->
+                    component.variants.any { variant ->
+                        variant.attributes.keySet().any {
+                            it.name == "org.gradle.category" &&
+                                variant.attributes.getAttribute(it).toString() == "platform"
+                        }
                     }
                 }
-            }
-            .mapNotNull { it.id as? org.gradle.api.artifacts.component.ModuleComponentIdentifier }
-            .map { "${it.group}:${it.module}" }
+                .mapNotNull { it.id as? org.gradle.api.artifacts.component.ModuleComponentIdentifier }
+                .map { "${it.group}:${it.module}" }
+        }
     }
-}
-tasks.register("every_bundled_library_is_in_the_notices") {
     inputs.file(notices)
     doLast {
         val text = notices.asFile.readText()
