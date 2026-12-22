@@ -26,8 +26,8 @@ pub mod stats;
 pub use card::{Card, Cards, Offer, Open, Play, Quick, open_card, play_card};
 #[cfg(test)]
 pub use film_detail::{FILM_TRAILER, SERIES_TRAILER};
-pub use home::HeroView;
 pub use home::pill as notice_pill;
+pub use home::{HeroView, Leaving};
 #[cfg(test)]
 pub use request::REQUEST_TRAILER;
 pub use series_detail::up_next_card;

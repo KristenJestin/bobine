@@ -335,8 +335,8 @@ impl Shell {
             left: Arc::default(),
         });
         self.hero_ticker = None;
-        // The Home changes whole: it fades in again.
-        self.page_turns += 1;
+        // The page stays: the Home's rows cross-fade to the downloads'.
+        self.cross_fade_home(cx);
         self.load_offline_home(cx);
         cx.notify();
     }
@@ -403,8 +403,8 @@ impl Shell {
             self.synced = true;
             self.sync_every(cx);
         }
+        self.cross_fade_home(cx);
         self.home.offline = None;
-        self.page_turns += 1;
         self.load_home(cx);
         self.load_stats(cx);
         self.refresh_downloads(cx);
@@ -422,6 +422,13 @@ impl Shell {
         for depth in 0..self.series_pages.len() {
             self.load_series(depth, false, None, cx);
         }
+    }
+
+    /// The rows the Home shows now fade out under those that come: the page is not drawn
+    /// again from nothing.
+    fn cross_fade_home(&mut self, cx: &mut Context<Self>) {
+        let now = cx.background_executor().now();
+        self.home.leaving = crate::screens::Leaving::of(self, now);
     }
 
     /// The downloads are told to the server and checked against it: at a start online, then

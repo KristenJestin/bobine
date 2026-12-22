@@ -69,6 +69,8 @@ pub struct HomePage {
     asked: Asks,
     /// The rows from the downloads, while the server cannot be reached.
     pub offline: Option<super::offline::OfflineHome>,
+    /// The rows shown before the server went away or came back, fading out.
+    pub leaving: Option<crate::screens::Leaving>,
 }
 
 impl Default for HomePage {
@@ -87,6 +89,7 @@ impl Default for HomePage {
             busy: false,
             asked: Asks::default(),
             offline: None,
+            leaving: None,
         }
     }
 }
