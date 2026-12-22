@@ -987,7 +987,8 @@ impl Downloads {
                 }
                 // From the download's own error, not from a later look at the server: the network
                 // or a server restarting cut it, and it goes on from its part once they are back.
-                ProviderError::Unreachable(_) | ProviderError::Server(500..=599) if run.requeue => {
+                // Another 5xx is the server failing on this file: waiting would block the queue.
+                ProviderError::Unreachable(_) | ProviderError::Server(502..=504) if run.requeue => {
                     Left::Again(Ran::Waiting)
                 }
                 ProviderError::SessionExpired if run.requeue => Left::Again(Ran::SignedOut),
@@ -1078,13 +1079,24 @@ impl Downloads {
                     .iter()
                     .find(|file| file.kind == DownloadKind::Media)
                     .ok_or(State::Failed(ProviderError::NotFound.to_string()))?;
-                self.server()
+                let fetched = self
+                    .server()
                     .fetch(file, have, validator.as_deref(), &mut sink)
                     .map_err(failed)?;
                 // Flushed here, off the table's lock, which the window reads on every frame: a
                 // large file on a slow disk takes long.
                 self.disk.sync(&part).map_err(written)?;
-                self.whole(id, &part, plan.size)?;
+                // What the server sent, not what its library said at the last scan: a file
+                // rewritten since is kept, with its own length.
+                let size = fetched.length.or(plan.size);
+                self.whole(id, &part, size)?;
+                if size != plan.size {
+                    self.update(id, |kept| match kept.next.as_mut() {
+                        Some(next) => next.size = size,
+                        None => kept.size = size,
+                    })
+                    .map_err(written)?;
+                }
             }
             self.complete(id, &folder, (!swapped).then_some(part.as_path()))?;
         }
@@ -1131,7 +1143,7 @@ impl Downloads {
         Ok(())
     }
 
-    /// The part holds the file whole: as many bytes as the server said, when it said. Else its
+    /// The part holds the file whole: as many bytes as the server sent, when it said. Else its
     /// bytes came from two writers or from a file other than the one planned: never shown as
     /// downloaded, the part goes (its validator first) and a resume brings the file again.
     fn whole(&self, id: &str, part: &Path, size: Option<u64>) -> Result<(), State> {
