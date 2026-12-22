@@ -57,7 +57,7 @@ enum class Row(val heading: String) {
  * [library] its titles were added to, or the [row] whole.
  */
 data class HomeRow(val heading: String, val cards: List<Card>, val library: Library? = null, val row: Row? = null) {
-    val seeAll: Page get() = library?.let { Page.Shelf(it) } ?: Page.All(row ?: Row.ContinueWatching)
+    val seeAll: Page get() = library?.let { Page.Shelf(it, newest = true) } ?: Page.All(row ?: Row.ContinueWatching)
 }
 
 /** The Home's rows, in order: the empty ones left out. */
@@ -83,10 +83,9 @@ class RowModel(
         state = Load.Loading
         scope.launch {
             state = loaded(io) {
-                val home = core.home()
                 when (row) {
-                    Row.ContinueWatching -> home.continueWatching
-                    Row.NextUp -> home.nextUp
+                    Row.ContinueWatching -> core.continueWatching()
+                    Row.NextUp -> core.nextUp()
                 }
             }
         }
@@ -161,7 +160,8 @@ class LibraryModel(
         asking = true
         failure = null
         scope.launch {
-            when (val page = loaded(io) { core.library(library, received, PAGE) }) {
+            val asked = loaded(io) { if (newest) core.recentlyAdded(library, received, PAGE) else core.library(library, received, PAGE) }
+            when (val page = asked) {
                 is Load.Ready -> {
                     received += page.value.cards.size
                     ended = page.value.cards.isEmpty()

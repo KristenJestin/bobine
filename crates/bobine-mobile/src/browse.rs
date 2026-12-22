@@ -282,7 +282,7 @@ impl Core {
             .iter()
             .map(card_of_title)
             .collect();
-        Ok(next_cards(session.as_ref(), &watching, HOME_ROW)?)
+        Ok(next_cards(session.as_ref(), &watching, NEXT_UP_ALL)?)
     }
 
     /// `limit` posters of a library from `start`, by title.
@@ -297,7 +297,8 @@ impl Core {
     }
 
     /// `limit` posters of a library from `start`, the newest first: what Recently added's See
-    /// all opens.
+    /// all opens. A film by the day it was added, a series by its newest episode, as the
+    /// desktop's Home sorts them.
     pub fn recently_added(
         &self,
         library: String,
@@ -305,7 +306,11 @@ impl Core {
         start: u32,
         limit: u32,
     ) -> Result<Posters, MobileError> {
-        self.posters(library, kind, (FilmSort::Title, false), start, limit)
+        let sort = match kind {
+            LibraryKind::Films => FilmSort::DateAdded,
+            LibraryKind::Series => FilmSort::LastAdded,
+        };
+        self.posters(library, kind, (sort, true), start, limit)
     }
     pub fn film(&self, id: String) -> Result<FilmPage, MobileError> {
         let detail = self.signed_in()?.film(&ItemId(id))?;
@@ -402,6 +407,9 @@ impl Core {
 
 /// How many titles a row of the Home holds.
 const HOME_ROW: u32 = 20;
+/// How many next episodes See all of Next up shows at most: one per series in progress, so in
+/// practice all of them.
+const NEXT_UP_ALL: u32 = 200;
 
 /// The next episode of each series in progress, `limit` of them at most, those in `watching`
 /// (Continue watching) left out.

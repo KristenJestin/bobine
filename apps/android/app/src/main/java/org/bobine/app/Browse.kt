@@ -473,7 +473,7 @@ private fun LibraryScreen(model: LibraryModel, grid: LazyGridState, open: (Page)
             .collect { last -> if (last >= model.cards.size - 12) model.more() }
     }
     Column(Modifier.fillMaxSize().background(Ink)) {
-        Bar(model.library.name, back) {
+        Bar(if (model.newest) "Recently added in ${model.library.name}" else model.library.name, back) {
             model.total?.let { Text("$it", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(end = 16.dp)) }
         }
         val failed = model.failure
