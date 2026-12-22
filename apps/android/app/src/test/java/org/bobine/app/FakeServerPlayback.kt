@@ -7,6 +7,7 @@ import org.bobine.core.PlayStep
 import org.bobine.core.ServerPlayback
 import org.bobine.core.ServerSubtitle
 import org.bobine.core.Stream
+import org.bobine.core.Thumbnails
 import org.bobine.core.Tick
 
 /** Invented: the address mpv opens, which carries no token, and the header that does. */
@@ -23,6 +24,13 @@ class FakeServerPlayback(
     private val first: FirstTracks = FirstTracks(),
 ) : ServerPlayback {
     override val title = "The Quiet Harbour"
+    override val heading = "The Quiet Harbour"
+
+    override fun line() = "1998 · 4K HDR10 · direct play"
+
+    override fun thumbnails(): Thumbnails? = null
+
+    override fun tile(tile: Int) = ByteArray(0)
 
     val begun = mutableListOf<Double>()
     val ticks = mutableListOf<Tick>()

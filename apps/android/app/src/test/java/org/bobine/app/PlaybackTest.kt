@@ -50,4 +50,26 @@ class PlaybackTest {
         playback.raiseSubtitles(0f)
         assertEquals("100", mpv.properties["sub-pos"])
     }
+
+    @Test
+    fun skipping_ten_seconds_seeks_from_where_the_film_is() {
+        playback.onProperty("duration", 1200.0)
+        playback.onProperty("time-pos", 30.0)
+        playback.skipBy(10.0)
+        assertEquals(listOf("seek", "40.000", "absolute"), mpv.commands.lastOrNull())
+        // Never before the start, nor past the end.
+        playback.onProperty("time-pos", 4.0)
+        playback.skipBy(-10.0)
+        assertEquals(listOf("seek", "0.000", "absolute"), mpv.commands.lastOrNull())
+        playback.onProperty("time-pos", 1195.0)
+        playback.skipBy(10.0)
+        assertEquals(listOf("seek", "1200.000", "absolute"), mpv.commands.lastOrNull())
+    }
+
+    @Test
+    fun the_speed_is_set_on_mpv() {
+        playback.setSpeed(1.5)
+        assertEquals("1.500", mpv.properties["speed"])
+        assertEquals(1.5, playback.state.value.speed, 0.0)
+    }
 }

@@ -141,6 +141,18 @@ pub struct NextEpisode {
     pub label: String,
 }
 
+/// How the server cut the version playing into trickplay thumbnails: `columns` by `rows` of them,
+/// each `width` by `height` pixels, to a tile; `count` in all, one every `interval` seconds.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct Thumbnails {
+    pub width: u32,
+    pub height: u32,
+    pub columns: u32,
+    pub rows: u32,
+    pub count: u32,
+    pub interval: f64,
+}
+
 /// One playback of a film or an episode of the server.
 #[derive(uniffi::Object)]
 pub struct Playing {
@@ -231,6 +243,26 @@ impl Playing {
     /// What the player's title says.
     pub fn title(&self) -> String {
         self.title.clone()
+    }
+
+    /// The title over the player: the film's, or the series' for an episode.
+    pub fn heading(&self) -> String {
+        String::new()
+    }
+
+    /// The line under it.
+    pub fn line(&self) -> String {
+        String::new()
+    }
+
+    /// Blocks: how the server cut the version playing into thumbnails.
+    pub fn thumbnails(&self) -> Option<Thumbnails> {
+        None
+    }
+
+    /// Blocks: the picture of one tile of [`Playing::thumbnails`].
+    pub fn tile(&self, _tile: u32) -> Result<Vec<u8>, MobileError> {
+        Ok(Vec::new())
     }
 
     /// Where the viewer stopped last time, on any device, in seconds: what Resume offers.

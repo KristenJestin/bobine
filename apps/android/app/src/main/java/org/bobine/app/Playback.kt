@@ -39,6 +39,8 @@ data class PlayerState(
     val picture: Boolean = false,
     /** How many seeks the viewer asked for. */
     val seeks: Long = 0,
+    /** The playback speed, 1 for the film's own. */
+    val speed: Double = 1.0,
 )
 
 /** mpv's events, as `mpv_event_id` numbers them (client.h). */
@@ -174,10 +176,18 @@ class Playback(private val mpv: Mpv, private val documents: Documents, private v
         mpv.command("seek", MpvOptions.number(seconds), "absolute")
     }
 
+    /** [seconds] forward, or back when negative, from where the film is. */
+    fun skipBy(seconds: Double) {}
+
+    fun setSpeed(speed: Double) {}
+
     fun selectAudio(id: Int) = mpv.setProperty("aid", id.toString())
 
     /** A subtitle track, or none. */
     fun selectSubtitle(id: Int?) = mpv.setProperty("sid", id?.toString() ?: "no")
+
+    /** A fit mode, from an unzoomed picture. */
+    fun setFitMode(mode: FitMode) {}
 
     /** The next fit mode, from an unzoomed picture. */
     fun cycleFitMode() {

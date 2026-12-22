@@ -2,8 +2,8 @@ package org.bobine.app
 
 import android.graphics.Bitmap
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -43,9 +43,7 @@ class PlayerOnTheEmulatorTest : EmulatorTest() {
         zoomIn()
         assertSubtitleInside(screenshot("fill-zoomed"), SubtitleInk.Yellow, "Fill zoomed in", fit)
 
-        showControls()
-        rule.onNodeWithText("Stats").performClick()
-        settle()
+        showStats()
         screenshot("stats")
     }
 
@@ -57,8 +55,7 @@ class PlayerOnTheEmulatorTest : EmulatorTest() {
         settle()
         assertSubtitleInside(screenshot("plain"), SubtitleInk.Yellow, "Plain")
 
-        showControls()
-        rule.onNodeWithText("Subtitles").performClick()
+        openTracks()
         rule.onNodeWithText("Styled", substring = true).assertExists()
         screenshot("menu")
         rule.onNodeWithText("Styled", substring = true).performClick()
@@ -71,10 +68,9 @@ class PlayerOnTheEmulatorTest : EmulatorTest() {
             inked(styled, SubtitleInk.Yellow).pixels < MIN_INK,
         )
 
-        showControls()
-        rule.onNodeWithText("Subtitles").performClick()
-        // The menu ticks the track mpv says is selected.
-        rule.onNode(hasText("Styled", substring = true) and hasText("✓", substring = true)).assertExists()
+        openTracks()
+        // The panel ticks the track mpv says is selected.
+        rule.onNode(hasText("Styled", substring = true) and isSelected()).assertExists()
         screenshot("menu-after")
     }
 
@@ -89,9 +85,7 @@ class PlayerOnTheEmulatorTest : EmulatorTest() {
         nextFitMode("Fit", "Fill")
         assertSubtitleInside(screenshot("fill"), SubtitleInk.Yellow, "Fill", fit)
 
-        showControls()
-        rule.onNodeWithText("Stats").performClick()
-        settle()
+        showStats()
         screenshot("stats")
     }
 
@@ -137,19 +131,22 @@ class PlayerOnTheEmulatorTest : EmulatorTest() {
     private fun controlsTop(): Int =
         rule.onNodeWithTag("bottom-controls").fetchSemanticsNode().boundsInWindow.top.toInt()
 
-    /** The play button, in the middle of the controls: the picture stays still for the screenshots. */
-    private fun pause() {
-        showControls()
-        rule.onRoot().performTouchInput { click(center) }
-        rule.waitForIdle()
+    /** The settings sheet ticks the fit mode in use; a press on another one changes to it. */
+    private fun nextFitMode(current: String, next: String) {
+        openSettings()
+        rule.onNode(hasText(current) and isSelected()).assertExists()
+        rule.onNodeWithText(next).performClick()
+        rule.onNode(hasText(next) and isSelected()).assertExists()
+        hideControls()
+        settle()
     }
 
-    /** The fit mode's button shows the mode in use; a press moves to the next one. */
-    private fun nextFitMode(current: String, next: String) {
-        showControls()
-        rule.onNodeWithText(current).performClick()
-        rule.onNodeWithText(next).assertExists()
-        hideControls()
+    /** The statistics, the settings' last line, over the picture. */
+    private fun showStats() {
+        openSettings()
+        rule.onNodeWithText("Statistics").performClick()
+        closePanels()
+        waitFor("the statistics did not show", 5_000) { tagged("stats") }
         settle()
     }
 

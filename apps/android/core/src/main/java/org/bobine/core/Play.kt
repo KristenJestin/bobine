@@ -16,8 +16,26 @@ interface ServerPlayer {
  * the file does not play, converts it once.
  */
 interface ServerPlayback {
-    /** What the player's title says: the film's, or `Series · S2 · E1 · Episode`. */
+    /** What the start choice says: the film's title, or `Series · S2 · E1 · Episode`. */
     val title: String
+
+    /** The title over the player: the film's, or the series' for an episode. */
+    val heading: String
+
+    /**
+     * The line under it: `1998 · 4K HDR10 · direct play`, which says `converted by the server` once
+     * the server converts; `S2 · E1 · Low Water · 1080p` for an episode.
+     */
+    fun line(): String
+
+    /** How the server cut the version playing into thumbnails; none when it made none. Asks the server. */
+    fun thumbnails(): Thumbnails?
+
+    /**
+     * The picture of one tile of [thumbnails], a JPEG: the core fetches it with the token in a
+     * header, so no address reaches the app. Asks the server.
+     */
+    fun tile(tile: Int): ByteArray
 
     /** Where the viewer stopped last time, on any device, in seconds: what Resume offers. */
     val resumeAt: Double?
@@ -102,6 +120,18 @@ enum class StretchKind { Intro, Credits, Recap, Preview }
 
 /** A stretch the server marked, in seconds. */
 data class Marked(val kind: StretchKind, val start: Double, val end: Double)
+
+/**
+ * How the server cut a version into trickplay thumbnails: [columns] by [rows] of them, each [width]
+ * by [height] pixels, to a tile's picture; [count] in all, one every [interval] seconds.
+ */
+data class Thumbnails(val width: Int, val height: Int, val columns: Int, val rows: Int, val count: Int, val interval: Double) {
+    /** The thumbnail of the moment [seconds] into the film: the first before the start, the last past the end. */
+    fun cellAt(seconds: Double): Cell = Cell(0, 0, 0)
+}
+
+/** Where a thumbnail is: its [tile], and its [column] and [row] in it. */
+data class Cell(val tile: Int, val column: Int, val row: Int)
 
 /** A subtitle file of the server: [index] is the server's. */
 data class ServerSubtitle(val index: Int, val title: String, val language: String?)
