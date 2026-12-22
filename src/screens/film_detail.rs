@@ -13,8 +13,8 @@ use bobine::requests::MediaKind;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, Bounds, Context, Div, FontWeight, IntoElement, MouseButton, MouseDownEvent,
-    ObjectFit, Pixels, Point, ScrollHandle, SharedString, Stateful, Window, anchored, canvas,
-    deferred, div, img, linear_color_stop, linear_gradient, point, px, rgb, rgba,
+    ObjectFit, Pixels, Point, Role, ScrollHandle, SharedString, Stateful, Toggled, Window,
+    anchored, canvas, deferred, div, img, linear_color_stop, linear_gradient, point, px, rgb, rgba,
 };
 
 use super::{centered, note, picture, poster, progress_bar, row_heading};
@@ -227,6 +227,7 @@ fn hero(
     let trailer = trailer::choose(&detail.trailers, shell.ytdlp)
         .map(|_| trailer_button(FILM_TRAILER, window, cx));
     let watched = theme::ghost_button("film-watched", Some(IconName::Check), "Watched", window, cx)
+        .aria_toggled(Toggled::from(film.watched))
         .when(film.watched, |button| {
             button
                 .text_color(theme::accent())
@@ -372,6 +373,7 @@ pub(super) fn list_button(
         window,
         cx,
     )
+    .aria_toggled(Toggled::from(in_list))
     .text_color(motion::mix(theme::text(), theme::accent(), level))
     .border_color(motion::mix(rgb(0x3a3a40), theme::accent(), level))
     .on_click(cx.listener(|shell, _, _, cx| shell.toggle_favourite(cx)))
@@ -526,6 +528,16 @@ pub(super) fn heading(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
+    // The page's title for assistive technology, whether the logo or the text shows.
+    let named = |heading: Div, window: &Window| {
+        heading
+            .id("page-heading")
+            .role(Role::Heading)
+            .aria_level(1)
+            .when(window.is_a11y_active(), |heading| {
+                heading.aria_label(title.to_string())
+            })
+    };
     let drawn = logo
         .zip(shell.image(logo, images::LOGO, cx))
         .and_then(|(logo, image)| {
@@ -535,7 +547,7 @@ pub(super) fn heading(
             Some((logo, image, fit))
         });
     let Some((logo, image, (width, height))) = drawn else {
-        return title_text(title.to_string()).into_any_element();
+        return named(title_text(title.to_string()), &*window).into_any_element();
     };
     let fade = window.use_keyed_state(
         SharedString::from(format!("page-logo-{}", logo.item.0)),
@@ -549,7 +561,7 @@ pub(super) fn heading(
     if fade.moving(now) {
         window.request_animation_frame();
     }
-    logo_over_title(
+    let heading = logo_over_title(
         img(image)
             .debug_selector(|| "detail-logo".to_string())
             .w(px(width))
@@ -559,8 +571,8 @@ pub(super) fn heading(
         TEXT_WIDTH,
         fade.level(now),
     )
-    .debug_selector(|| "detail-heading".to_string())
-    .into_any_element()
+    .debug_selector(|| "detail-heading".to_string());
+    named(heading, &*window).into_any_element()
 }
 
 /// A logo come in place of its title: the logo's box holds the place, the logo fades in
@@ -841,7 +853,13 @@ pub(super) fn chip<K: Copy + PartialEq + 'static>(
         hover: theme::line(),
         press: rgb(0x2e2e33),
     };
+    // Its current choice is its value, for assistive technology only while it listens.
+    let current = window.is_a11y_active().then(|| value.clone()).flatten();
     let button = theme::eased(("chip", id), shades, window, cx)
+        .role(Role::ComboBox)
+        .aria_label(label)
+        .aria_expanded(open)
+        .when_some(current, |chip, value| chip.aria_value(value))
         .flex()
         .items_center()
         .gap(px(8.))
@@ -905,6 +923,9 @@ fn menu<K: Copy + 'static>(
             .enumerate()
             .map(|(index, (value, label, current))| {
                 theme::eased(("choice", index), theme::Shades::line(), window, cx)
+                    .role(Role::MenuItem)
+                    .aria_label(label.clone())
+                    .aria_selected(current)
                     .flex()
                     .items_center()
                     .gap(px(10.))
@@ -941,6 +962,7 @@ fn menu<K: Copy + 'static>(
             .child(
                 div()
                     .id("chip-menu")
+                    .role(Role::Menu)
                     .opacity(shown)
                     .h(px(height))
                     .overflow_y_scroll()
