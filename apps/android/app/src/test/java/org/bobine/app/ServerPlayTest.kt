@@ -67,7 +67,7 @@ class ServerPlayTest {
         val last = play.leave()
         assertNull("the viewer left twice", play.leave())
         assertTrue(play.finish(last!!))
-        assertEquals(listOf(30.0), server.finished.map { it.position })
+        assertEquals(listOf(last), server.finished)
     }
 
     @Test
