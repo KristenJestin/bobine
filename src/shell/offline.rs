@@ -409,6 +409,13 @@ impl Shell {
         self.load_stats(cx);
         self.refresh_downloads(cx);
         self.run_downloads(cx);
+        // The pages open were built from the downloads: the server's whole ones replace them.
+        for depth in 0..self.details.len() {
+            self.load_detail(depth, true, cx);
+        }
+        for depth in 0..self.series_pages.len() {
+            self.load_series(depth, false, None, cx);
+        }
     }
 
     /// The downloads are told to the server and checked against it: at a start online, then
