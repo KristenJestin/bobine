@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 
 use bobine_core::downloads::Disk;
 use bobine_core::jellyfin::fake::{
-    FILM, FakeServer, MEDIA, MEDIA_ETAG, PASSWORD, SERVER_ID, SOURCE, SUBTITLE, TOKEN, USER,
-    USER_ID,
+    EPISODE, FILM, FakeServer, MEDIA, MEDIA_ETAG, PASSWORD, SEASON, SERIES, SERVER_ID, SOURCE,
+    SUBTITLE, TOKEN, USER, USER_ID,
 };
 use bobine_mobile::{Core, DownloadState, Downloader, MobileError, RunEnd, TokenVault};
 use tempfile::TempDir;
@@ -312,4 +312,24 @@ fn with_no_network_the_downloads_list_and_the_sync_waits() {
     downloader.record_play(FILM.into(), 600_000, false).unwrap();
     // The play waits in the journal for the server.
     assert!(!downloader.sync().unwrap());
+}
+
+#[test]
+fn the_pages_say_whether_a_title_can_be_downloaded() {
+    let phone = phone(ROOMY);
+    let core = core(phone.files.path(), &phone.vault);
+    core.restore().unwrap().expect("signed in");
+    let episode = |core: &Core| {
+        core.episodes(SERIES.into(), SEASON.into())
+            .unwrap()
+            .into_iter()
+            .find(|row| row.id == EPISODE)
+            .expect("the episode in its season")
+    };
+    assert!(core.film(FILM.into()).unwrap().downloadable);
+    assert!(episode(&core).downloadable);
+
+    phone.fake.state.lock().unwrap().not_downloadable = true;
+    assert!(!core.film(FILM.into()).unwrap().downloadable);
+    assert!(!episode(&core).downloadable);
 }
