@@ -31,7 +31,8 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
   - `Mpv` is the player as the logic sees it; `LibMpv` is the real one, over the prebuilt AAR
     `dev.jdtech.mpv:libmpv` (THIRD-PARTY-NOTICES.md). The tests use a fake (`app/src/test`).
   - `MpvOptions`: every option the app sets on mpv, and why: the renderer and the hardware decoder,
-    the subtitles kept on the screen, the fit modes, the fonts.
+    the scalers (bilinear: no table of weights, #226), the subtitles kept on the screen, the fit
+    modes, the fonts.
   - `Playback`: what the controls do, and the state they show. `PlayerScreen`: the player's screen,
     the desktop's look made for a thumb (#205): the title and its line, −10 s, play, +10 s, the seek
     bar with the trickplay thumbnail above the finger (tiles fetched by the core as bytes), the
@@ -104,7 +105,9 @@ A test extends `EmulatorTest` (`app/src/androidTest`), which holds the real `Mai
 - `openFilm("<asset>")` opens a film of `app/build/emulator-media` as a picked one is, without the
   system picker; a new film is one more ffmpeg line in `emulator.sh`.
 - `screenshot("<step>")` keeps the whole screen (mpv's `SurfaceView` included) as
-  `screens/<test>-<step>.png`. A test takes one at each moment a reviewer should see.
+  `screens/<test>-<step>.png`. A test takes one at each moment a reviewer should see. Every
+  capture with the player on it fails when the picture is drawn under a black grid (`gridLines`,
+  #226).
 - `waitForSubtitle` and `assertSubtitleInside` find a subtitle by its colour (yellow SRT, magenta
   ASS, colours the films' pictures never use) and fail when it leaves the picture's area.
 - `FakeServer(routes)` is a media server inside the test (JSON or a PNG per path, a route able to
