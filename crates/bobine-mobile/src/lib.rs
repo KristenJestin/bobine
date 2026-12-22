@@ -23,6 +23,7 @@ pub use downloads::{
 };
 pub use play::{
     FirstTracks, Marked, NextEpisode, PlayerTick, Playing, ServerSubtitle, Step, Stretch,
+    Thumbnails,
 };
 
 use std::fmt;

@@ -25,7 +25,9 @@ data class Skip(val label: String, val to: Double)
  * screen makes them off the main thread, everything else on it.
  */
 class ServerPlay(private val playback: Playback, val server: ServerPlayback) {
-    private var marked: List<Marked> = emptyList()
+    /** The stretches the server marked, once [loadMarked] asked: the seek bar shows them. */
+    var marked: List<Marked> = emptyList()
+        private set
 
     /** The film opens at [at] seconds, and the server will be told once it is loaded. */
     fun start(at: Double) {

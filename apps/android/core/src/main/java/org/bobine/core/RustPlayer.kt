@@ -19,6 +19,16 @@ class RustPlayer(private val core: RustCore) : ServerPlayer {
 
         override val resumeAt: Double? = playing.resumeAt()
 
+        override val heading: String = playing.heading()
+
+        override fun line() = playing.line()
+
+        override fun thumbnails() = playing.thumbnails()?.let {
+            Thumbnails(it.width.toInt(), it.height.toInt(), it.columns.toInt(), it.rows.toInt(), it.count.toInt(), it.interval)
+        }
+
+        override fun tile(tile: Int): ByteArray = playing.tile(tile.toUInt())
+
         override fun stream() = Stream(playing.url(), playing.header())
 
         override fun firstTracks() = playing.firstTracks().let { FirstTracks(it.audio, it.subtitle, it.external, it.none) }
