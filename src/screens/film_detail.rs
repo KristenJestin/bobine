@@ -234,18 +234,25 @@ fn hero(
                 .border_color(theme::accent())
         })
         .on_click(cx.listener(|shell, _, _, cx| shell.toggle_watched(cx)));
-    let in_list = list_button("film-list", favourite, window, cx);
+    let in_list = list_button("film-list", favourite, false, window, cx);
     let drawn = shell
         .details
         .last()
         .map(|page| page.playlist_button.clone())
         .unwrap_or_default();
-    let add = super::playlist::playlist_button("film-playlist", film.id.clone(), false, window, cx)
-        .child(
-            canvas(move |at, _, _| drawn.set(Some(at)), |_, _, _, _| {})
-                .absolute()
-                .inset_0(),
-        );
+    let add = super::playlist::playlist_button(
+        "film-playlist",
+        film.id.clone(),
+        false,
+        false,
+        window,
+        cx,
+    )
+    .child(
+        canvas(move |at, _, _| drawn.set(Some(at)), |_, _, _, _| {})
+            .absolute()
+            .inset_0(),
+    );
     let download = (detail.downloadable && shell.downloads.store.is_some()).then(|| {
         let label = super::downloads::button_label(shell.downloads.of(&film.id));
         download_button("film-download", label, window, cx)
@@ -336,6 +343,7 @@ fn hero(
 pub(super) fn list_button(
     id: &'static str,
     in_list: bool,
+    unseen: bool,
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
@@ -366,7 +374,7 @@ pub(super) fn list_button(
                 .inset_0()
                 .opacity(level),
         );
-    theme::ghost_button_with(
+    let button = theme::ghost_button_with(
         id,
         Some(icons.into_any_element()),
         favourite::LABEL,
@@ -375,8 +383,12 @@ pub(super) fn list_button(
     )
     .aria_toggled(Toggled::from(in_list))
     .text_color(motion::mix(theme::text(), theme::accent(), level))
-    .border_color(motion::mix(rgb(0x3a3a40), theme::accent(), level))
-    .on_click(cx.listener(|shell, _, _, cx| shell.toggle_favourite(cx)))
+    .border_color(motion::mix(rgb(0x3a3a40), theme::accent(), level));
+    theme::on_press(
+        button,
+        unseen,
+        cx.listener(|shell, _, _, cx| shell.toggle_favourite(cx)),
+    )
 }
 
 /// Download, beside Play: how much has come while it comes, then Downloaded. It fades in the
@@ -862,6 +874,9 @@ pub(super) fn chip<K: Copy + PartialEq + 'static>(
             "VERSION" => "Version",
             "AUDIO" => "Audio",
             "SUBTITLES" => "Subtitles",
+            "GENRE" => "Genre",
+            "YEAR" => "Year",
+            "SORT" => "Sort",
             other => other,
         })
         .aria_expanded(open)

@@ -5,8 +5,8 @@ use std::time::Instant;
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Div, ElementId, FontWeight, MouseButton, Rgba, Role, SharedString, Stateful,
-    Window, div, px, rgb, rgba,
+    AccessibleAction, AnyElement, App, ClickEvent, Div, ElementId, FontWeight, MouseButton, Rgba,
+    Role, SharedString, Stateful, Window, div, px, rgb, rgba,
 };
 
 use crate::icons::{IconName, icon};
@@ -157,6 +157,24 @@ pub fn eased(
         .on_mouse_up_out(MouseButton::Left, move |_, _, cx| {
             press(&released_out, false, cx)
         })
+}
+
+/// What a press on `element` does. `unseen`: the button is drawn only so that assistive
+/// technology finds it (`Window::is_a11y_active`). It then answers the technology's own "click"
+/// and takes no mouse event, so that the pointer goes through it to what is under it: a click
+/// there is not a press.
+pub fn on_press<E: StatefulInteractiveElement>(
+    element: E,
+    unseen: bool,
+    listener: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> E {
+    if unseen {
+        element.on_a11y_action(AccessibleAction::Click, move |_, window, cx| {
+            listener(&ClickEvent::default(), window, cx)
+        })
+    } else {
+        element.on_click(listener)
+    }
 }
 
 /// What every button shares: one height, whatever its border, so that a filled one and an
