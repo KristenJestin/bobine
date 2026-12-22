@@ -470,7 +470,7 @@ impl Downloader {
                 answer.recv_timeout(SERVER_WAIT).ok().flatten()
             }
         };
-        let playing = Playing::download(server, local, engine.journal(), opened)?;
+        let playing = Playing::download(server, local, engine, opened)?;
         Ok(Arc::new(playing))
     }
 
