@@ -194,7 +194,7 @@ impl Downloads {
         // The offset of the last sync is the one closest to the plays made since.
         let kept = journal.clock();
         let synced = self.tell_and_check(kept, check);
-        if let Some(clock) = self.server.clock_offset()
+        if let Some(clock) = self.server().clock_offset()
             && Some(clock) != kept
         {
             // Not kept, the plays to come are dated by the next sync's clock.
@@ -246,7 +246,7 @@ impl Downloads {
     /// elsewhere since, one running slow would drop the play.
     fn tell(&self, item: &ItemId, clock: Option<ClockOffset>) -> Result<(), ProviderError> {
         let journal = self.journal();
-        let held = match self.server.user_data(item) {
+        let held = match self.server().user_data(item) {
             Err(ProviderError::NotFound) => return self.gone(item),
             held => held?,
         };
@@ -257,7 +257,7 @@ impl Downloads {
             return Ok(());
         };
         // The server's offset, as known before the plays, or else as this sync found it.
-        let clock = clock.or_else(|| self.server.clock_offset());
+        let clock = clock.or_else(|| self.server().clock_offset());
         if last.is_some_and(|last| last >= second(server_time(clock, play.at))) {
             self.follow(item, &held)?;
             return journal.told(&play).map_err(storage);
@@ -275,7 +275,7 @@ impl Downloads {
             play_count: held.play_count + play.play_count,
             last_played: Some(UNIX_EPOCH + Duration::from_secs(sent.at)),
         };
-        self.server.set_user_data(item, &data)?;
+        self.server().set_user_data(item, &data)?;
         self.follow(item, &data)?;
         journal.told(&play).map_err(storage)
     }
@@ -284,7 +284,7 @@ impl Downloads {
     /// is nothing to tell it, and the check marks its download. Still there (a server that does
     /// not answer for user data), they wait for the next sync.
     fn gone(&self, item: &ItemId) -> Result<(), ProviderError> {
-        match self.server.title(item) {
+        match self.server().title(item) {
             Err(ProviderError::NotFound) => {}
             other => return other.map(drop),
         }
@@ -317,7 +317,7 @@ impl Downloads {
             .iter()
             .any(|version| version.id == manifest.source);
         let plan = match kept_version {
-            true => match self.server.download_plan(item, &manifest.source) {
+            true => match self.server().download_plan(item, &manifest.source) {
                 Ok(plan) => Some(plan),
                 Err(ProviderError::NotFound) => None,
                 Err(error) => return Err(error),
@@ -336,8 +336,8 @@ impl Downloads {
             .unwrap_or_default()
             .iter()
             .any(|play| play.item == *item);
-        let segments = self.server.media_segments(item)?;
-        let trickplay = self.server.trickplay(item, &manifest.source)?;
+        let segments = self.server().media_segments(item)?;
+        let trickplay = self.server().trickplay(item, &manifest.source)?;
         let folder = self.folder(item);
         // The kept file's subtitles, fetched when they are not all there: an update's, when what
         // came after its file failed. A file replaced on the server keeps the ones it has. One
@@ -363,7 +363,7 @@ impl Downloads {
                 .flat_map(|layout| (0..layout.tiles()).map(move |tile| (layout, tile)))
             {
                 let bytes = self
-                    .server
+                    .server()
                     .trickplay_tile(item, &manifest.source, layout, tile)?;
                 write_file(&folder.join(tile_name(layout, tile)), &bytes).map_err(storage)?;
             }
@@ -375,7 +375,7 @@ impl Downloads {
             if before.contains(&(image.clone(), width)) && name.is_file() {
                 continue;
             }
-            let bytes = self.server.image(&image, width)?;
+            let bytes = self.server().image(&image, width)?;
             write_file(&name, &bytes).map_err(storage)?;
         }
         self.update(id, |kept| {
@@ -408,7 +408,7 @@ impl Downloads {
                 continue;
             };
             let mut sink = Memory(Vec::new());
-            self.server.fetch(file, 0, None, &mut sink)?;
+            self.server().fetch(file, 0, None, &mut sink)?;
             let name = subtitle_name(&SubtitleFile {
                 index: *index,
                 format: format.clone(),
@@ -421,12 +421,14 @@ impl Downloads {
     /// The title of a download as the server shows it now.
     fn title(&self, manifest: &Manifest) -> Result<Snapshot, ProviderError> {
         match &manifest.title {
-            Snapshot::Film(_) => Ok(Snapshot::Film(Box::new(self.server.film(manifest.item())?))),
+            Snapshot::Film(_) => Ok(Snapshot::Film(Box::new(
+                self.server().film(manifest.item())?,
+            ))),
             Snapshot::Episode(..) => {
-                let Title::Episode(episode) = self.server.title(manifest.item())? else {
+                let Title::Episode(episode) = self.server().title(manifest.item())? else {
                     return Err(ProviderError::NotFound);
                 };
-                let series = self.server.series_detail(&episode.series)?;
+                let series = self.server().series_detail(&episode.series)?;
                 Ok(Snapshot::Episode(Box::new(episode), Box::new(series)))
             }
         }
@@ -453,7 +455,7 @@ impl Downloads {
             .map(|version| version.id.clone())
             .ok_or(DownloadError::Server(ProviderError::NotFound))?;
         let plan = self
-            .server
+            .server()
             .download_plan(item, &source)
             .map_err(DownloadError::Server)?;
         self.room(plan.size.unwrap_or(0))?;

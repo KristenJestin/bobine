@@ -10,6 +10,7 @@
 uniffi::setup_scaffolding!();
 
 mod browse;
+mod downloads;
 mod labels;
 mod play;
 
@@ -17,6 +18,7 @@ pub use browse::{
     Card, EpisodeRow, FilmPage, Home, LibraryKind, MediaLibrary, Opens, Person, Picture,
     PictureKind, Posters, SeasonRow, SeriesPage, Shelf, Version,
 };
+pub use downloads::{DownloadRow, DownloadState, Downloader, DownloadsPage, RunEnd, RunStop};
 pub use play::{
     FirstTracks, Marked, NextEpisode, PlayerTick, Playing, ServerSubtitle, Step, Stretch,
     Thumbnails,

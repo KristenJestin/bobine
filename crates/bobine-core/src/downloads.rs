@@ -558,12 +558,14 @@ fn subtitles_of(plan: &DownloadPlan) -> Vec<SubtitleFile> {
 struct Part<'a> {
     file: File,
     stop: &'a AtomicBool,
+    /// The run's own stop: set, the transfer ends and the download stays queued.
+    halt: &'a AtomicBool,
     started: &'a dyn Fn(Option<String>) -> io::Result<()>,
 }
 
 impl Write for Part<'_> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        if self.stop.load(Ordering::SeqCst) {
+        if self.stop.load(Ordering::SeqCst) || self.halt.load(Ordering::SeqCst) {
             return Err(io::Error::other("stopped"));
         }
         self.file.write(bytes)
@@ -603,6 +605,42 @@ impl Sink for Memory {
     }
 }
 
+/// How a run of the queue that can be stopped ended (`run_until`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ran {
+    /// Nothing queued is left: what is not done waits for the viewer (paused, failed).
+    Finished,
+    /// Another run holds the queue: this one did nothing.
+    Busy,
+    /// The run was halted: the download it brought is queued again, at its place, and no other
+    /// started.
+    Halted,
+    /// The network or a failing server (5xx) cut a download: it is queued again, its part kept,
+    /// for a run once they are back.
+    Waiting,
+    /// The server no longer accepts the session: the download is queued again for the next one.
+    SignedOut,
+}
+
+/// What a run was asked: when to stop, and whether a cut download is queued again.
+struct Run<'a> {
+    halt: &'a AtomicBool,
+    requeue: bool,
+}
+
+/// What a download that did not end is left in.
+enum Left {
+    State(State),
+    /// Queued again, and the run stops: why.
+    Again(Ran),
+}
+
+impl From<State> for Left {
+    fn from(state: State) -> Left {
+        Left::State(state)
+    }
+}
+
 #[derive(Default)]
 struct Table {
     /// By item id.
@@ -614,7 +652,8 @@ struct Table {
 /// One account's downloads, and the queue that brings them.
 pub struct Downloads {
     root: PathBuf,
-    server: Arc<dyn MediaServer>,
+    /// The account's session: another one of the same account takes its place (`serve`).
+    server: Mutex<Arc<dyn MediaServer>>,
     disk: Arc<dyn Disk>,
     table: Mutex<Table>,
     /// Held while downloads run: one at a time.
@@ -664,7 +703,7 @@ impl Downloads {
         }
         Ok(Downloads {
             root,
-            server,
+            server: Mutex::new(server),
             disk,
             table: Mutex::new(Table {
                 items,
@@ -680,6 +719,25 @@ impl Downloads {
     /// The folder of an item's download.
     pub fn folder(&self, item: &ItemId) -> PathBuf {
         self.root.join(safe(&item.0))
+    }
+
+    fn server(&self) -> Arc<dyn MediaServer> {
+        self.server
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Goes on with `session`, a newer session of the same account (signed in again, or restored
+    /// by another start of the app): one engine per account, never two on the same folder. A
+    /// session of another account is refused: its downloads live in another folder.
+    pub fn serve(&self, session: Arc<dyn MediaServer>) -> Result<(), ProviderError> {
+        let current = self.server();
+        if current.server().id != session.server().id || current.user_id() != session.user_id() {
+            return Err(ProviderError::Forbidden);
+        }
+        *self.server.lock().unwrap_or_else(PoisonError::into_inner) = session;
+        Ok(())
     }
 
     fn table(&self) -> MutexGuard<'_, Table> {
@@ -700,7 +758,7 @@ impl Downloads {
             return Ok(());
         }
         let plan = self
-            .server
+            .server()
             .download_plan(&film.film.id, source)
             .map_err(DownloadError::Server)?;
         self.room(plan.size.unwrap_or(0))?;
@@ -717,12 +775,12 @@ impl Downloads {
             return Ok(());
         }
         let plan = self
-            .server
+            .server()
             .download_plan(&episode.item.id, source)
             .map_err(DownloadError::Server)?;
         self.room(plan.size.unwrap_or(0))?;
         let series = self
-            .server
+            .server()
             .series_detail(&episode.series)
             .map_err(DownloadError::Server)?;
         let title = Snapshot::Episode(Box::new(episode.clone()), Box::new(series));
@@ -733,7 +791,7 @@ impl Downloads {
     /// when the disk has room for them all: how many it queued.
     pub fn queue_season(&self, series: &ItemId, season: &ItemId) -> Result<usize, DownloadError> {
         let wanted: Vec<(Episode, MediaSourceId)> = self
-            .server
+            .server()
             .episodes(series, season)
             .map_err(DownloadError::Server)?
             .into_iter()
@@ -748,12 +806,12 @@ impl Downloads {
         }
         let plans = wanted
             .iter()
-            .map(|(episode, source)| self.server.download_plan(&episode.item.id, source))
+            .map(|(episode, source)| self.server().download_plan(&episode.item.id, source))
             .collect::<Result<Vec<_>, _>>()
             .map_err(DownloadError::Server)?;
         self.room(plans.iter().map(|plan| plan.size.unwrap_or(0)).sum())?;
         let detail = self
-            .server
+            .server()
             .series_detail(series)
             .map_err(DownloadError::Server)?;
         let queued = wanted.len();
@@ -826,19 +884,43 @@ impl Downloads {
 
     /// Does the queued downloads, one at a time, in order, until none is left.
     pub fn run(&self) {
+        let never = AtomicBool::new(false);
+        self.run_with(&Run {
+            halt: &never,
+            requeue: false,
+        });
+    }
+
+    /// Does the queued downloads like `run`, for a caller that runs it again by itself (the
+    /// phone's worker): it stops once `halt` is set, a download the network or a failing server
+    /// cut is queued again and the run waits for it, and a session the server ended stops it.
+    /// None of these marks a download failed.
+    pub fn run_until(&self, halt: &AtomicBool) -> Ran {
+        self.run_with(&Run {
+            halt,
+            requeue: true,
+        })
+    }
+
+    fn run_with(&self, run: &Run) -> Ran {
         loop {
             let running = match self.running.try_lock() {
                 Ok(running) => running,
                 Err(TryLockError::Poisoned(running)) => running.into_inner(),
-                Err(TryLockError::WouldBlock) => return,
+                Err(TryLockError::WouldBlock) => return Ran::Busy,
             };
             while let Some(id) = self.next() {
-                self.download(&id);
+                if run.halt.load(Ordering::SeqCst) {
+                    return Ran::Halted;
+                }
+                if let Some(stopped) = self.download(&id, run) {
+                    return stopped;
+                }
             }
             drop(running);
             // One queued as this run ended found it still running.
             if self.next().is_none() {
-                return;
+                return Ran::Finished;
             }
         }
     }
@@ -853,30 +935,37 @@ impl Downloads {
             .map(|(id, _)| id.clone())
     }
 
-    fn download(&self, id: &str) {
-        let outcome = self.bring(id);
+    /// Brings one download: why the run stops, when it does.
+    fn download(&self, id: &str, run: &Run) -> Option<Ran> {
+        let outcome = self.bring(id, run);
         let mut table = self.table();
         table.current = None;
         let Some(manifest) = table.items.get_mut(id) else {
             // Removed while it ran: what it wrote since goes too.
             let _ = fs::remove_dir_all(self.root.join(safe(id)));
-            return;
+            return None;
+        };
+        let (state, stopped) = match outcome {
+            Ok(()) => (State::Done, None),
+            Err(Left::State(state)) => (state, None),
+            Err(Left::Again(stopped)) => (State::Queued, Some(stopped)),
         };
         // Paused or queued again meanwhile, it stays so.
         if manifest.state == State::Downloading {
-            manifest.state = outcome.err().unwrap_or(State::Done);
+            manifest.state = state;
         }
         let _ = save(&self.folder(manifest.item()), manifest);
+        stopped
     }
 
     /// Brings the file, its subtitles and its extras: what the download is left in otherwise.
-    fn bring(&self, id: &str) -> Result<(), State> {
+    fn bring(&self, id: &str, run: &Run) -> Result<(), Left> {
         let manifest = {
             let mut table = self.table();
             let manifest = table.items.get_mut(id).ok_or(State::Done)?;
             // Paused or removed since `next` picked it: not ours to start.
             if manifest.state != State::Queued {
-                return Err(State::Done);
+                return Err(State::Done.into());
             }
             manifest.state = State::Downloading;
             let kept = manifest.clone();
@@ -887,11 +976,26 @@ impl Downloads {
         };
         let item = manifest.item().clone();
         let folder = self.folder(&item);
-        let failed = |error: ProviderError| match error {
-            _ if self.stop.load(Ordering::SeqCst) => State::Paused(Halt::Asked),
-            ProviderError::Write(io::ErrorKind::StorageFull) => State::Paused(Halt::DiskFull),
-            error => State::Failed(error.to_string()),
+        let failed = |error: ProviderError| -> Left {
+            if run.halt.load(Ordering::SeqCst) {
+                return Left::Again(Ran::Halted);
+            }
+            match error {
+                _ if self.stop.load(Ordering::SeqCst) => State::Paused(Halt::Asked).into(),
+                ProviderError::Write(io::ErrorKind::StorageFull) => {
+                    State::Paused(Halt::DiskFull).into()
+                }
+                // From the download's own error, not from a later look at the server: the network
+                // or a server restarting cut it, and it goes on from its part once they are back.
+                // Another 5xx is the server failing on this file: waiting would block the queue.
+                ProviderError::Unreachable(_) | ProviderError::Server(502..=504) if run.requeue => {
+                    Left::Again(Ran::Waiting)
+                }
+                ProviderError::SessionExpired if run.requeue => Left::Again(Ran::SignedOut),
+                error => State::Failed(error.to_string()).into(),
+            }
         };
+        self.halted(run)?;
         // An update brings the new file beside the kept one, which plays until it is complete.
         let updating = manifest.next.is_some();
         let source = manifest
@@ -899,7 +1003,10 @@ impl Downloads {
             .as_ref()
             .map_or(&manifest.source, |next| &next.source)
             .clone();
-        let plan = self.server.download_plan(&item, &source).map_err(failed)?;
+        let plan = self
+            .server()
+            .download_plan(&item, &source)
+            .map_err(failed)?;
         let media = folder.join(manifest.media_name());
         if updating || !media.exists() {
             let part = folder.join(if updating { UPDATE_PART } else { PART });
@@ -948,7 +1055,7 @@ impl Downloads {
                     .room(plan.size.unwrap_or(0).saturating_sub(have))
                     .is_err()
                 {
-                    return Err(State::Paused(Halt::NoRoom));
+                    return Err(State::Paused(Halt::NoRoom).into());
                 }
                 let file = fs::OpenOptions::new()
                     .create(true)
@@ -964,6 +1071,7 @@ impl Downloads {
                 let mut sink = Part {
                     file,
                     stop: &self.stop,
+                    halt: run.halt,
                     started: &started,
                 };
                 let file = plan
@@ -971,12 +1079,24 @@ impl Downloads {
                     .iter()
                     .find(|file| file.kind == DownloadKind::Media)
                     .ok_or(State::Failed(ProviderError::NotFound.to_string()))?;
-                self.server
+                let fetched = self
+                    .server()
                     .fetch(file, have, validator.as_deref(), &mut sink)
                     .map_err(failed)?;
                 // Flushed here, off the table's lock, which the window reads on every frame: a
                 // large file on a slow disk takes long.
                 self.disk.sync(&part).map_err(written)?;
+                // What the server sent, not what its library said at the last scan: a file
+                // rewritten since is kept, with its own length.
+                let size = fetched.length.or(plan.size);
+                self.whole(id, &part, size)?;
+                if size != plan.size {
+                    self.update(id, |kept| match kept.next.as_mut() {
+                        Some(next) => next.size = size,
+                        None => kept.size = size,
+                    })
+                    .map_err(written)?;
+                }
             }
             self.complete(id, &folder, (!swapped).then_some(part.as_path()))?;
         }
@@ -984,9 +1104,9 @@ impl Downloads {
             let DownloadKind::Subtitle { index, format } = &file.kind else {
                 continue;
             };
-            self.halted()?;
+            self.halted(run)?;
             let mut sink = Memory(Vec::new());
-            self.server
+            self.server()
                 .fetch(file, 0, None, &mut sink)
                 .map_err(failed)?;
             let name = subtitle_name(&SubtitleFile {
@@ -998,28 +1118,51 @@ impl Downloads {
         // Every subtitle is there: the player may now look for them.
         self.update(id, |kept| kept.subtitles = subtitles_of(&plan))
             .map_err(written)?;
-        self.halted()?;
-        let segments = self.server.media_segments(&item).map_err(failed)?;
-        let trickplay = self.server.trickplay(&item, &source).map_err(failed)?;
+        self.halted(run)?;
+        let segments = self.server().media_segments(&item).map_err(failed)?;
+        let trickplay = self.server().trickplay(&item, &source).map_err(failed)?;
         for tile in trickplay.iter().flat_map(|trickplay| 0..trickplay.tiles()) {
-            self.halted()?;
+            self.halted(run)?;
             let trickplay = trickplay.as_ref().expect("tiles come from a layout");
             let bytes = self
-                .server
+                .server()
                 .trickplay_tile(&item, &source, trickplay, tile)
                 .map_err(failed)?;
             write_file(&folder.join(tile_name(trickplay, tile)), &bytes).map_err(written)?;
         }
         for (image, width) in manifest.title.images() {
-            self.halted()?;
-            let bytes = self.server.image(&image, width).map_err(failed)?;
+            self.halted(run)?;
+            let bytes = self.server().image(&image, width).map_err(failed)?;
             write_file(&folder.join(image_name(&image, width)), &bytes).map_err(written)?;
         }
         self.update(id, |kept| {
             kept.segments = segments;
             kept.trickplay = trickplay;
         })
-        .map_err(written)
+        .map_err(written)?;
+        Ok(())
+    }
+
+    /// The part holds the file whole: as many bytes as the server sent, when it said. Else its
+    /// bytes came from two writers or from a file other than the one planned: never shown as
+    /// downloaded, the part goes (its validator first) and a resume brings the file again.
+    fn whole(&self, id: &str, part: &Path, size: Option<u64>) -> Result<(), State> {
+        let Some(size) = size else {
+            return Ok(());
+        };
+        let have = fs::metadata(part).map_err(written)?.len();
+        if have == size {
+            return Ok(());
+        }
+        self.update(id, |kept| match kept.next.as_mut() {
+            Some(next) => next.validator = None,
+            None => kept.validator = None,
+        })
+        .map_err(written)?;
+        let _ = fs::remove_file(part);
+        Err(State::Failed(format!(
+            "the file came with {have} bytes, not the {size} the server said: resume to download it again"
+        )))
     }
 
     /// The file of a download is complete in `part`, its bytes on the disk: it takes its name,
@@ -1062,10 +1205,13 @@ impl Downloads {
         Ok(())
     }
 
-    /// The download was stopped between two files.
-    fn halted(&self) -> Result<(), State> {
+    /// The download was stopped between two files: paused or removed, or the run halted.
+    fn halted(&self, run: &Run) -> Result<(), Left> {
+        if run.halt.load(Ordering::SeqCst) {
+            return Err(Left::Again(Ran::Halted));
+        }
         match self.stop.load(Ordering::SeqCst) {
-            true => Err(State::Paused(Halt::Asked)),
+            true => Err(State::Paused(Halt::Asked).into()),
             false => Ok(()),
         }
     }
@@ -1517,7 +1663,14 @@ mod tests {
         // `run` picked it, then the viewer paused it before it started.
         let picked = downloads.next().unwrap();
         downloads.pause(&item(FILM)).unwrap();
-        downloads.download(&picked);
+        let never = AtomicBool::new(false);
+        downloads.download(
+            &picked,
+            &Run {
+                halt: &never,
+                requeue: false,
+            },
+        );
         assert_eq!(manifest(dir.path(), FILM).state, State::Paused(Halt::Asked));
         assert_eq!(
             downloads.list()[0].manifest.state,
@@ -1870,5 +2023,194 @@ mod tests {
         running.join().unwrap();
         assert!(!account(dir.path()).join(FILM).exists());
         assert!(downloads.list().is_empty());
+    }
+
+    #[test]
+    fn a_halted_run_stops_the_transfer_and_starts_no_other_download() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = fake();
+        let downloads = open(dir.path(), &server, roomy());
+        for id in ["film-1", "film-2"] {
+            downloads
+                .queue_film(&film(&server, id), &source("source-1080"))
+                .unwrap();
+        }
+        // Halfway through the first file, the phone's worker is stopped: the Wi-Fi is gone.
+        let halt = Arc::new(AtomicBool::new(false));
+        let halting = halt.clone();
+        server.state.lock().unwrap().mid_download =
+            Some((24, Box::new(move || halting.store(true, Ordering::SeqCst))));
+        assert_eq!(downloads.run_until(&halt), Ran::Halted);
+        let list = downloads.list();
+        // Queued, not paused: it goes on by itself once a run is allowed again.
+        assert_eq!(list[0].manifest.state, State::Queued);
+        assert!(
+            (24..64).contains(&list[0].received),
+            "the part is kept: {}",
+            list[0].received
+        );
+        assert_eq!(list[1].manifest.state, State::Queued);
+        let fetches = server.state.lock().unwrap().record.fetches.clone();
+        assert!(
+            fetches
+                .iter()
+                .all(|fetch| fetch.0.handle == "film-1/source-1080"),
+            "nothing else was fetched: {fetches:?}"
+        );
+    }
+
+    #[test]
+    fn a_download_the_network_cut_is_queued_again_and_the_run_waits() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = fake();
+        let downloads = open(dir.path(), &server, roomy());
+        downloads
+            .queue_film(&film(&server, FILM), &source("source-4k"))
+            .unwrap();
+        let never = AtomicBool::new(false);
+        server.state.lock().unwrap().down = true;
+        assert_eq!(downloads.run_until(&never), Ran::Waiting);
+        assert_eq!(downloads.list()[0].manifest.state, State::Queued);
+
+        // The network is back: the same run goes on with it, to the end.
+        server.state.lock().unwrap().down = false;
+        assert_eq!(downloads.run_until(&never), Ran::Finished);
+        assert_eq!(downloads.list()[0].manifest.state, State::Done);
+        assert_eq!(
+            std::fs::read(account(dir.path()).join(FILM).join("media.mkv")).unwrap(),
+            download_bytes("film-0/source-4k", 64)
+        );
+    }
+
+    #[test]
+    fn a_file_the_server_cannot_give_does_not_block_the_queue() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = fake();
+        let downloads = open(dir.path(), &server, roomy());
+        for id in ["film-1", "film-2"] {
+            downloads
+                .queue_film(&film(&server, id), &source("source-1080"))
+                .unwrap();
+        }
+        // The first file always fails on the server's side: no wait makes it come.
+        server
+            .state
+            .lock()
+            .unwrap()
+            .media_fails
+            .push((item("film-1"), 500));
+        let never = AtomicBool::new(false);
+        assert_eq!(downloads.run_until(&never), Ran::Finished);
+        let state = |id: &str| {
+            downloads
+                .list()
+                .into_iter()
+                .find(|kept| kept.manifest.item() == &item(id))
+                .unwrap()
+                .manifest
+                .state
+        };
+        assert_eq!(
+            state("film-1"),
+            State::Failed(ProviderError::Server(500).to_string())
+        );
+        assert_eq!(state("film-2"), State::Done);
+    }
+
+    #[test]
+    fn a_file_larger_than_the_library_says_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = fake();
+        // Rewritten since the library's last scan: the server sends 64 bytes, the library says 40.
+        server.state.lock().unwrap().library_size = Some(40);
+        let downloads = open(dir.path(), &server, roomy());
+        downloads
+            .queue_film(&film(&server, FILM), &source("source-4k"))
+            .unwrap();
+        downloads.run();
+        let kept = downloads.list()[0].clone();
+        assert_eq!(kept.manifest.state, State::Done);
+        assert_eq!(kept.manifest.size, Some(64));
+        assert_eq!(
+            std::fs::read(account(dir.path()).join(FILM).join("media.mkv")).unwrap(),
+            download_bytes("film-0/source-4k", 64)
+        );
+        // Kept: no later run fetches it again.
+        downloads.run();
+        let record = &server.state.lock().unwrap().record;
+        let media = record.fetches.iter();
+        let media = media.filter(|fetch| fetch.0.kind == DownloadKind::Media);
+        assert_eq!(media.count(), 1);
+    }
+
+    #[test]
+    fn a_file_with_bytes_from_two_writers_is_never_shown_downloaded() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = fake();
+        let downloads = open(dir.path(), &server, roomy());
+        downloads
+            .queue_film(&film(&server, FILM), &source("source-4k"))
+            .unwrap();
+        // Halfway, another writer appends to the same part, as a second engine on the folder
+        // would.
+        let part = account(dir.path()).join(FILM).join("media.part");
+        server.state.lock().unwrap().mid_download = Some((
+            24,
+            Box::new(move || {
+                let mut file = std::fs::OpenOptions::new()
+                    .append(true)
+                    .open(&part)
+                    .unwrap();
+                file.write_all(b"another").unwrap();
+            }),
+        ));
+        downloads.run();
+        let kept = downloads.list()[0].clone();
+        assert!(
+            matches!(kept.manifest.state, State::Failed(_)),
+            "{:?}",
+            kept.manifest.state
+        );
+        let folder = account(dir.path()).join(FILM);
+        assert!(!folder.join("media.mkv").exists());
+        assert!(
+            !folder.join("media.part").exists(),
+            "the mixed part is kept"
+        );
+        assert_eq!(kept.manifest.validator, None);
+
+        // Resumed, it comes again from its first byte, whole.
+        downloads.resume(&item(FILM)).unwrap();
+        downloads.run();
+        assert_eq!(downloads.list()[0].manifest.state, State::Done);
+        assert_eq!(
+            std::fs::read(folder.join("media.mkv")).unwrap(),
+            download_bytes("film-0/source-4k", 64)
+        );
+    }
+
+    #[test]
+    fn a_new_session_of_the_same_account_goes_on_with_the_same_queue() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = fake();
+        let downloads = open(dir.path(), &server, roomy());
+        downloads
+            .queue_film(&film(&server, FILM), &source("source-4k"))
+            .unwrap();
+        // Signed in again: the same account, another session.
+        let again = fake();
+        downloads.serve(Arc::new(again.clone())).unwrap();
+        downloads.run();
+        assert_eq!(downloads.list()[0].manifest.state, State::Done);
+        assert!(
+            server.state.lock().unwrap().record.fetches.is_empty(),
+            "the old session was asked"
+        );
+        assert!(!again.state.lock().unwrap().record.fetches.is_empty());
+        // Another account's session is refused: its downloads live in another folder.
+        assert_eq!(
+            downloads.serve(Arc::new(fake().on_server("server-2"))),
+            Err(ProviderError::Forbidden)
+        );
     }
 }

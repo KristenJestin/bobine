@@ -1,12 +1,12 @@
 package org.bobine.app
 
-import android.content.Context
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -25,6 +25,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -41,24 +42,22 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.bobine.core.Account
 import org.bobine.core.BobineCore
 import org.bobine.core.CoreException
-import org.bobine.core.KeystoreSealer
-import org.bobine.core.RustCore
+import org.bobine.core.Downloads
 import org.bobine.core.ServerPlayer
-import org.bobine.core.SealedTokens
 
 class MainActivity : ComponentActivity() {
     /**
      * The core, over the app's private folder and the tokens sealed by the Keystore; refused, the
-     * sign-in says why instead of the app crashing at every start.
+     * sign-in says why instead of the app crashing at every start. Made at each start, the
+     * downloads following it ([Phone]).
      */
-    val core: BobineCore by lazy {
-        RustCore.open(this, SealedTokens(getSharedPreferences(TOKENS, Context.MODE_PRIVATE), KeystoreSealer()))
-    }
+    val core: BobineCore by lazy { Phone.open(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -67,7 +66,9 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
-        setContent { BobineTheme { App(core) } }
+        // The plays made offline reach the server as soon as a network is there.
+        Syncing.start(this)
+        setContent { BobineTheme { App(core, Phone.downloads(this)) } }
     }
 
     companion object {
@@ -89,24 +90,40 @@ private sealed interface Gate {
      * opened meanwhile, and the sign-in waits until it is over, so a new sign-in cannot race it.
      */
     data class SigningOut(val account: Account) : Gate
+
+    /** The Downloads page; [offline] when the server could not be reached. */
+    data class OnDownloads(val account: Account, val offline: Boolean) : Gate
 }
 
 /**
  * The sign-in, or, signed in, the browser (the Home and what it opens); a film playing over both.
  * A user signed in at the last start goes straight past the sign-in, the Home proving the token
- * with the server. `start` is a film already open: the emulator's tests pass one.
+ * with the server, or the Downloads page when the server cannot be reached. `start` is a film
+ * already open: the emulator's tests pass one.
  */
 @Composable
-fun App(core: BobineCore, start: Uri? = null, player: ServerPlayer? = core as? ServerPlayer) {
+fun App(core: BobineCore, downloads: Downloads? = null, start: Uri? = null, player: ServerPlayer? = core as? ServerPlayer) {
     var playing by rememberSaveable { mutableStateOf(start) }
     var fromServer by remember { mutableStateOf<PlayRequest?>(null) }
     var played by remember { mutableIntStateOf(0) }
     var gate by remember { mutableStateOf<Gate>(Gate.Starting) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val signedIn = gate is Gate.SignedIn
+    // A queue left waiting (signed out, its work ended) starts again once signed in.
+    LaunchedEffect(signedIn) {
+        if (signedIn && downloads != null) Downloading.startIfQueued(context, downloads)
+    }
     LaunchedEffect(core) {
         val restored = runCatching { withContext(Dispatchers.IO) { core.restore() } }
         gate = restored.fold(
-            { account -> account?.let { Gate.SignedIn(it) } ?: Gate.SignIn() },
+            { account ->
+                when {
+                    account == null -> Gate.SignIn()
+                    opening(downloads) == StartsOn.DOWNLOADS -> Gate.OnDownloads(account, offline = true)
+                    else -> Gate.SignedIn(account)
+                }
+            },
             { failure -> Gate.SignIn((failure as? CoreException)?.message) },
         )
     }
@@ -119,7 +136,7 @@ fun App(core: BobineCore, start: Uri? = null, player: ServerPlayer? = core as? S
         val film = playing
         // A file opened before anyone signed in plays alone: the sign-in's field would take the keyboard.
         if (film == null || gate is Gate.SignedIn) {
-            Gates(core, gate, { gate = it }, scope, onOpenFile = { picker.launch(arrayOf("video/*")) }, onPlay = { fromServer = it }, played = played)
+            Gates(core, downloads, gate, { gate = it }, scope, onOpenFile = { picker.launch(arrayOf("video/*")) }, onPlay = { fromServer = it }, played = played)
         }
         val request = fromServer
         if (film != null) {
@@ -142,6 +159,7 @@ fun App(core: BobineCore, start: Uri? = null, player: ServerPlayer? = core as? S
 @Composable
 private fun Gates(
     core: BobineCore,
+    downloads: Downloads?,
     gate: Gate,
     onGate: (Gate) -> Unit,
     scope: CoroutineScope,
@@ -162,7 +180,10 @@ private fun Gates(
                 val model = remember { SignInModel(core, scope).apply { error = now.notice; start() } }
                 SignInScreen(model, onSignedIn = { onGate(Gate.SignedIn(it)) })
             }
-            is Gate.SignedIn -> {
+            is Gate.SignedIn -> CompositionLocalProvider(
+                LocalDownloads provides downloads,
+                LocalOpenDownloads provides downloads?.let { { onGate(Gate.OnDownloads(now.account, offline = false)) } },
+            ) {
                 var leaving by remember { mutableStateOf(false) }
                 Browser(
                     core,
@@ -170,6 +191,8 @@ private fun Gates(
                     onOpenFile = onOpenFile,
                     onSignOut = {
                         onGate(Gate.SigningOut(now.account))
+                        // The download running stops; the queue starts again at the next sign-in.
+                        Downloading.stop(context)
                         scope.launch {
                             val failure = runCatching { withContext(Dispatchers.IO) { core.signOut() } }.exceptionOrNull()
                             if (failure == null) {
@@ -190,6 +213,7 @@ private fun Gates(
                         if (!leaving) {
                             leaving = true
                             onGate(Gate.SigningOut(now.account))
+                            Downloading.stop(context)
                             scope.launch {
                                 runCatching { withContext(Dispatchers.IO) { core.signOut() } }
                                 withContext(Dispatchers.IO) { Images.forget(context.cacheDir) }
@@ -202,6 +226,29 @@ private fun Gates(
                 )
             }
             is Gate.SigningOut -> SigningOut()
+            is Gate.OnDownloads -> if (downloads != null) {
+                val model = remember { DownloadsModel(downloads, scope) { Downloading.start(context) } }
+                val back = { onGate(Gate.SignedIn(now.account)) }
+                // Opened from the Home, Back goes back to it; opened offline, it is the app's first page.
+                BackHandler(enabled = !now.offline) { back() }
+                val retry: () -> Unit = {
+                    scope.launch {
+                        if (opening(downloads) == StartsOn.HOME) {
+                            Syncing.start(context)
+                            back()
+                        }
+                    }
+                }
+                if (now.offline) {
+                    LaunchedEffect(now) {
+                        while (true) {
+                            delay(RETRY_EVERY_MS)
+                            retry()
+                        }
+                    }
+                }
+                DownloadsScreen(model, offline = now.offline, onBack = back.takeUnless { now.offline }, onRetry = retry)
+            }
         }
     }
 }
