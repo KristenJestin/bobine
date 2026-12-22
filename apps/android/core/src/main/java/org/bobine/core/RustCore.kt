@@ -7,7 +7,7 @@ import org.bobine.core.ffi.MobileException
 import org.bobine.core.ffi.TokenVault
 import org.bobine.core.ffi.Card as FfiCard
 import org.bobine.core.ffi.EpisodeRow as FfiEpisode
-import org.bobine.core.ffi.Library as FfiLibrary
+import org.bobine.core.ffi.MediaLibrary as FfiLibrary
 import org.bobine.core.ffi.LibraryKind as FfiLibraryKind
 import org.bobine.core.ffi.Opens as FfiOpens
 import org.bobine.core.ffi.Person as FfiPerson

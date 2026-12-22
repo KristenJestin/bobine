@@ -12,8 +12,8 @@ uniffi::setup_scaffolding!();
 mod browse;
 
 pub use browse::{
-    Card, EpisodeRow, FilmPage, Home, Library, LibraryKind, Opens, Person, Picture, PictureKind,
-    Posters, SeasonRow, SeriesPage, Shelf, Version,
+    Card, EpisodeRow, FilmPage, Home, LibraryKind, MediaLibrary, Opens, Person, Picture,
+    PictureKind, Posters, SeasonRow, SeriesPage, Shelf, Version,
 };
 
 use std::fmt;

@@ -58,9 +58,10 @@ pub enum LibraryKind {
     Series,
 }
 
-/// A library of films or of series: the others (collections, music) are not browsed here.
+/// A library of films or of series: the others (collections, music) are not browsed here. Not
+/// `Library`: the Kotlin bindings import JNA's `Library`, which that name would hide.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct Library {
+pub struct MediaLibrary {
     pub id: String,
     pub name: String,
     pub kind: LibraryKind,
@@ -69,7 +70,7 @@ pub struct Library {
 /// What a library gained lately.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct Shelf {
-    pub library: Library,
+    pub library: MediaLibrary,
     pub cards: Vec<Card>,
 }
 
@@ -80,7 +81,7 @@ pub struct Home {
     pub next_up: Vec<Card>,
     /// One row per library of films or series, the newest first.
     pub recently_added: Vec<Shelf>,
-    pub libraries: Vec<Library>,
+    pub libraries: Vec<MediaLibrary>,
 }
 
 /// One page of a library's posters, and how many there are in all.
