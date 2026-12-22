@@ -27,6 +27,7 @@ class ServerStreamsOnTheEmulatorTest : EmulatorTest() {
     @Test
     fun a_converted_film_leaves_nothing_in_the_log() {
         play(ROUTES, conversion()) { server ->
+            converted(server, "/videos/$FILM/master.m3u8")
             waitForSubtitle(SubtitleInk.Yellow, "converted-playing")
             showControls()
             assertTrue("the line does not say the server converts it", shown("converted by the server"))
@@ -56,6 +57,7 @@ class ServerStreamsOnTheEmulatorTest : EmulatorTest() {
         )
         val files = conversion().mapKeys { (path, _) -> moved[path] ?: path.replace("/videos/$FILM/", "/proxied/$FILM/") }
         play(ROUTES, files, moved) { server ->
+            converted(server, "/proxied/$FILM/master.m3u8")
             waitForSubtitle(SubtitleInk.Yellow, "moved-playing")
             showControls()
             assertTrue("the line does not say the server converts it", shown("converted by the server"))
@@ -79,6 +81,15 @@ class ServerStreamsOnTheEmulatorTest : EmulatorTest() {
             assertTrue("the redirect was followed to another host: ${elsewhere.map { it.line }}", elsewhere.isEmpty())
         }
     }
+
+    /**
+     * Waits until mpv reads the conversion's [playlist]: the player asks the core every second, on
+     * the test's clock, which only [waitFor] moves on.
+     */
+    private fun converted(server: FakeServer, playlist: String) =
+        waitFor("the conversion was not opened: ${server.requests.filter { it.contains("/videos/", ignoreCase = true) || it.contains("/proxied/") }}", 90_000) {
+            server.requests.any { it.startsWith("GET $playlist") }
+        }
 
     /** The files of the conversion, a broken direct play's and the subtitle's, by the path the server serves them at. */
     private fun conversion(): Map<String, File> {
