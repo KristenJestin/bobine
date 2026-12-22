@@ -490,6 +490,11 @@ impl Shell {
         };
         let quality = self.settings.default_quality.for_player();
         let asked = plan.clone();
+        // A downloaded episode plays with what the chips chose, or the languages carried.
+        let picked = home_page::Picked {
+            versions: episode.versions.clone(),
+            choices,
+        };
         let downloads = self.downloads.store.clone();
         let task = cx.background_executor().spawn(async move {
             // A downloaded episode plays from its file, online too.
@@ -499,7 +504,7 @@ impl Shell {
                 &reach,
                 &item,
                 From::Resume,
-                None,
+                Some(&picked),
                 || match &reach {
                     Reach::Online(server) => {
                         series_page::open_episode(&**server, &episode, &asked, quality)

@@ -1566,6 +1566,11 @@ impl Shell {
             list: Some(plan.film.clone()),
             desktop: Some(crate::mpris::Title::film(&detail.film)),
         };
+        // A downloaded film plays with what the chips chose.
+        let picked = home_page::Picked {
+            versions: detail.versions.clone(),
+            choices: choices.clone(),
+        };
         let origin = Origin::Film(depth, page.id.clone());
         page.busy = true;
         page.error = None;
@@ -1579,7 +1584,7 @@ impl Shell {
                 &reach,
                 &asked.film,
                 from,
-                None,
+                Some(&picked),
                 || match &reach {
                     Reach::Online(server) => {
                         crate::fallback::open_first(&**server, &asked, quality)

@@ -186,6 +186,7 @@ pub fn start_download(
 /// What the page a title plays from chose on its chips, for the versions it shows: the file of
 /// its download plays with it.
 #[derive(Clone, Debug)]
+#[allow(dead_code, reason = "read by the fix that follows")]
 pub struct Picked {
     pub versions: Vec<MediaSource>,
     pub choices: Choices,
