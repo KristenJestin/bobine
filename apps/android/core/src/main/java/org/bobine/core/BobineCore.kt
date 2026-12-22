@@ -3,7 +3,8 @@ package org.bobine.core
 /**
  * What the screens ask of the core (`crates/bobine-mobile`), in plain Kotlin: [RustCore] is the
  * real one, over the generated bindings; the screens' tests use a fake. Every call blocks until the
- * server answers: the screens make them off the main thread.
+ * server answers: the screens make them off the main thread. What they browse is in `Browse.kt`:
+ * records of ids, titles and image keys, never the token or an address.
  */
 interface BobineCore {
     /** Whether a Jellyfin server answers at [address], and its name. */
@@ -26,6 +27,28 @@ interface BobineCore {
 
     /** The address of the server signed in, or of the last one. */
     fun lastAddress(): String?
+
+    /** Continue watching, Next up, what each library gained, and the libraries. */
+    fun home(): Home
+
+    /** [limit] posters of [library] from [start], by title. */
+    fun library(library: Library, start: Int, limit: Int): Posters
+
+    fun film(id: String): FilmPage
+
+    fun series(id: String): SeriesPage
+
+    /** The episodes of one season, in order. */
+    fun episodes(series: String, season: String): List<EpisodeRow>
+
+    /** The films and series whose title holds [query]. */
+    fun search(query: String): List<Card>
+
+    /**
+     * The bytes of an image, [width] pixels wide at most, fetched by the core with the token in a
+     * header: the app never sees an image's address.
+     */
+    fun image(picture: Picture, width: Int): ByteArray
 }
 
 /** A server, as it names itself before anyone signs in. */

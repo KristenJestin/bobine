@@ -6,6 +6,14 @@ import java.io.File
 import org.bobine.core.ffi.Core
 import org.bobine.core.ffi.MobileException
 import org.bobine.core.ffi.TokenVault
+import org.bobine.core.ffi.Card as FfiCard
+import org.bobine.core.ffi.EpisodeRow as FfiEpisode
+import org.bobine.core.ffi.MediaLibrary as FfiLibrary
+import org.bobine.core.ffi.LibraryKind as FfiLibraryKind
+import org.bobine.core.ffi.Opens as FfiOpens
+import org.bobine.core.ffi.Person as FfiPerson
+import org.bobine.core.ffi.Picture as FfiPicture
+import org.bobine.core.ffi.PictureKind as FfiPictureKind
 
 /**
  * The core, over the generated bindings: the app's private folder keeps the account file (nothing
@@ -29,6 +37,82 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore {
 
     override fun lastAddress() = core.lastAddress()
 
+    override fun home() = refused {
+        core.home().let { home ->
+            Home(
+                continueWatching = home.continueWatching.map { it.card() },
+                nextUp = home.nextUp.map { it.card() },
+                recentlyAdded = home.recentlyAdded.map { shelf -> Shelf(shelf.library.library(), shelf.cards.map { it.card() }) },
+                libraries = home.libraries.map { it.library() },
+            )
+        }
+    }
+
+    override fun library(library: Library, start: Int, limit: Int) = refused {
+        val kind = when (library.kind) {
+            LibraryKind.Films -> FfiLibraryKind.FILMS
+            LibraryKind.Series -> FfiLibraryKind.SERIES
+        }
+        core.library(library.id, kind, start.toUInt(), limit.toUInt()).let { page ->
+            Posters(page.cards.map { it.card() }, page.total.toInt())
+        }
+    }
+
+    override fun film(id: String) = refused {
+        core.film(id).run {
+            FilmPage(
+                id = id,
+                title = title,
+                year = year,
+                rating = rating,
+                minutes = minutes?.toInt(),
+                ageRating = ageRating,
+                genres = genres,
+                directors = directors,
+                overview = overview,
+                poster = poster?.picture(),
+                backdrop = backdrop?.picture(),
+                progress = progress,
+                watched = watched,
+                versions = versions.map { Version(it.id, it.name, it.audio, it.subtitles) },
+                cast = cast.map { it.person() },
+            )
+        }
+    }
+
+    override fun series(id: String) = refused {
+        core.series(id).run {
+            SeriesPage(
+                id = id,
+                title = title,
+                year = year,
+                endYear = endYear,
+                rating = rating,
+                ageRating = ageRating,
+                genres = genres,
+                overview = overview,
+                poster = poster?.picture(),
+                backdrop = backdrop?.picture(),
+                cast = cast.map { it.person() },
+                seasons = seasons.map { SeasonRow(it.id, it.name, it.unwatched.toInt()) },
+                next = next?.episode(),
+            )
+        }
+    }
+
+    override fun episodes(series: String, season: String) = refused { core.episodes(series, season).map { it.episode() } }
+
+    override fun search(query: String) = refused { core.search(query).map { it.card() } }
+
+    override fun image(picture: Picture, width: Int) = refused {
+        val kind = when (picture.kind) {
+            PictureKind.Primary -> FfiPictureKind.PRIMARY
+            PictureKind.Backdrop -> FfiPictureKind.BACKDROP
+            PictureKind.Logo -> FfiPictureKind.LOGO
+        }
+        core.image(FfiPicture(picture.item, kind, picture.tag), width.toUInt())
+    }
+
     override fun toString() = "RustCore"
 
     companion object {
@@ -46,6 +130,53 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore {
     }
 
     private fun org.bobine.core.ffi.Account.account() = Account(serverName, userName)
+
+    private fun FfiPicture.picture() = Picture(
+        item,
+        when (kind) {
+            FfiPictureKind.PRIMARY -> PictureKind.Primary
+            FfiPictureKind.BACKDROP -> PictureKind.Backdrop
+            FfiPictureKind.LOGO -> PictureKind.Logo
+        },
+        tag,
+    )
+
+    private fun FfiCard.card() = Card(
+        key = key,
+        opens = when (opens) {
+            FfiOpens.FILM -> Opens.Film
+            FfiOpens.SERIES -> Opens.Series
+        },
+        id = id,
+        title = title,
+        caption = caption,
+        poster = poster?.picture(),
+        progress = progress,
+    )
+
+    private fun FfiLibrary.library() = Library(
+        id,
+        name,
+        when (kind) {
+            FfiLibraryKind.FILMS -> LibraryKind.Films
+            FfiLibraryKind.SERIES -> LibraryKind.Series
+        },
+    )
+
+    private fun FfiPerson.person() = Person(id, name, role, photo?.picture())
+
+    private fun FfiEpisode.episode() = EpisodeRow(
+        id = id,
+        season = season,
+        seasonNumber = seasonNumber?.toInt(),
+        number = number?.toInt(),
+        title = title,
+        overview = overview,
+        still = still?.picture(),
+        minutes = minutes?.toInt(),
+        progress = progress,
+        watched = watched,
+    )
 
     private fun <T> refused(call: () -> T): T = try {
         call()
@@ -102,13 +233,30 @@ class RefusedCore(private val why: String, private val afresh: () -> BobineCore)
 
     override fun restore(): Account? = (core ?: throw CoreException(why)).restore()
 
-    override fun whoAmI() = core?.whoAmI() ?: throw CoreException("no one is signed in", signedOut = true)
+    /** The core made afresh by a sign-in; none yet, no one is signed in. */
+    private fun signedIn() = core ?: throw CoreException("no one is signed in", signedOut = true)
+
+    override fun whoAmI() = signedIn().whoAmI()
 
     override fun signOut() {
         core?.signOut()
     }
 
     override fun lastAddress() = core?.lastAddress()
+
+    override fun home() = signedIn().home()
+
+    override fun library(library: Library, start: Int, limit: Int) = signedIn().library(library, start, limit)
+
+    override fun film(id: String) = signedIn().film(id)
+
+    override fun series(id: String) = signedIn().series(id)
+
+    override fun episodes(series: String, season: String) = signedIn().episodes(series, season)
+
+    override fun search(query: String) = signedIn().search(query)
+
+    override fun image(picture: Picture, width: Int) = signedIn().image(picture, width)
 
     override fun toString() = "RefusedCore"
 }

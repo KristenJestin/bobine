@@ -1,0 +1,280 @@
+//! What the phone's screens browse, against the core's fake Jellyfin server: records for the
+//! screens, never the token, and images fetched by the core with the token in a header.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use bobine_core::jellyfin::fake::{
+    EPISODE, FILM, FILMS_LIBRARY, FakeServer, IMAGE, PASSWORD, SEASON, SERIES, SERIES_LIBRARY,
+    TOKEN, USER,
+};
+use bobine_mobile::{Core, LibraryKind, MobileError, Opens, Picture, PictureKind, TokenVault};
+use tempfile::TempDir;
+
+#[derive(Default)]
+struct MemoryVault(Mutex<HashMap<String, Vec<u8>>>);
+
+impl TokenVault for MemoryVault {
+    fn keep(&self, account: String, token: Vec<u8>) -> Result<(), MobileError> {
+        self.0.lock().unwrap().insert(account, token);
+        Ok(())
+    }
+
+    fn read(&self, account: String) -> Result<Option<Vec<u8>>, MobileError> {
+        Ok(self.0.lock().unwrap().get(&account).cloned())
+    }
+
+    fn forget(&self, account: String) -> Result<(), MobileError> {
+        self.0.lock().unwrap().remove(&account);
+        Ok(())
+    }
+}
+
+struct Phone {
+    fake: FakeServer,
+    _folder: TempDir,
+    core: Arc<Core>,
+}
+
+/// A phone signed in to the fake server.
+fn signed_in() -> Phone {
+    let fake = FakeServer::start();
+    let folder = tempfile::tempdir().unwrap();
+    let core = Core::new(
+        folder.path().to_string_lossy().into_owned(),
+        "Invented Phone".into(),
+        Arc::new(MemoryVault::default()),
+    )
+    .unwrap();
+    core.sign_in(fake.url.clone(), USER.into(), PASSWORD.into())
+        .unwrap();
+    Phone {
+        fake,
+        _folder: folder,
+        core,
+    }
+}
+
+fn titles(cards: &[bobine_mobile::Card]) -> Vec<&str> {
+    cards.iter().map(|card| card.title.as_str()).collect()
+}
+
+#[test]
+fn the_home_holds_continue_watching_next_up_and_what_each_library_gained() {
+    let phone = signed_in();
+    let home = phone.core.home().unwrap();
+
+    assert_eq!(
+        titles(&home.continue_watching),
+        ["The Quiet Harbour", "Tidewater"]
+    );
+    let episode = &home.continue_watching[1];
+    assert_eq!(episode.key, EPISODE, "an episode is keyed by its own id");
+    assert_eq!(
+        (episode.opens, episode.id.as_str()),
+        (Opens::Series, SERIES),
+        "an episode opens its series"
+    );
+    assert_eq!(episode.caption.as_deref(), Some("S2 · E1 · Low Water"));
+    let started = home.continue_watching[0].progress.unwrap();
+    assert!((0.17..0.19).contains(&started), "{started}");
+
+    assert_eq!(
+        titles(&home.next_up),
+        ["Glass Orchard"],
+        "an episode already in Continue watching is not repeated"
+    );
+
+    let libraries: Vec<(&str, LibraryKind)> = home
+        .libraries
+        .iter()
+        .map(|library| (library.name.as_str(), library.kind))
+        .collect();
+    assert_eq!(
+        libraries,
+        [
+            ("Films", LibraryKind::Films),
+            ("Series", LibraryKind::Series)
+        ]
+    );
+    let shelves: Vec<&str> = home
+        .recently_added
+        .iter()
+        .map(|shelf| shelf.library.name.as_str())
+        .collect();
+    assert_eq!(shelves, ["Films", "Series"]);
+    assert_eq!(home.recently_added[0].cards[0].title, "The Quiet Harbour");
+    assert_eq!(
+        home.recently_added[0].cards[0].caption.as_deref(),
+        Some("1998")
+    );
+}
+
+#[test]
+fn a_library_gives_its_posters_a_page_at_a_time_by_title() {
+    let phone = signed_in();
+    let page = phone
+        .core
+        .library(FILMS_LIBRARY.into(), LibraryKind::Films, 0, 3)
+        .unwrap();
+    assert_eq!(page.total, 5);
+    assert_eq!(
+        titles(&page.cards),
+        ["Amber Fields", "Copper Sky", "Lanterns"]
+    );
+    let rest = phone
+        .core
+        .library(FILMS_LIBRARY.into(), LibraryKind::Films, 3, 3)
+        .unwrap();
+    assert_eq!(titles(&rest.cards), ["Northbound", "The Quiet Harbour"]);
+    assert_eq!(rest.cards[0].poster, None, "Northbound has no poster");
+
+    let series = phone
+        .core
+        .library(SERIES_LIBRARY.into(), LibraryKind::Series, 0, 10)
+        .unwrap();
+    assert_eq!(
+        titles(&series.cards),
+        ["Bramble Line", "Glass Orchard", "Tidewater"]
+    );
+    assert!(series.cards.iter().all(|card| card.opens == Opens::Series));
+    assert_eq!(series.cards[2].caption.as_deref(), Some("2021–2024"));
+}
+
+#[test]
+fn a_film_page_holds_its_versions_tracks_and_cast() {
+    let phone = signed_in();
+    let film = phone.core.film(FILM.into()).unwrap();
+    assert_eq!(film.title, "The Quiet Harbour");
+    assert_eq!(film.year, Some(1998));
+    assert_eq!(film.age_rating.as_deref(), Some("PG-13"));
+    assert_eq!(film.directors, ["Ines Varga"]);
+    assert!(film.backdrop.is_some());
+
+    let versions: Vec<&str> = film.versions.iter().map(|v| v.name.as_str()).collect();
+    assert_eq!(versions, ["4K HDR10", "1080p"]);
+    assert_eq!(
+        film.versions[0].audio,
+        ["English · TrueHD 7.1 · English Atmos", "French · AC-3 5.1"]
+    );
+    assert_eq!(
+        film.versions[0].subtitles,
+        [
+            "English · SRT",
+            "French · PGS · forced",
+            "Spanish · SRT · external file",
+            "German · ASS · forced · external file",
+        ]
+    );
+    let cast: Vec<(&str, Option<&str>)> = film
+        .cast
+        .iter()
+        .map(|person| (person.name.as_str(), person.role.as_deref()))
+        .collect();
+    assert_eq!(cast, [("Tomas Brell", Some("Keeper")), ("Lena Sato", None)]);
+}
+
+#[test]
+fn a_series_page_holds_its_seasons_and_the_episode_to_watch_next() {
+    let phone = signed_in();
+    let series = phone.core.series(SERIES.into()).unwrap();
+    assert_eq!(series.title, "Tidewater");
+    let seasons: Vec<&str> = series.seasons.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(seasons, ["Season 1", "Season 2"]);
+    let next = series.next.expect("no next episode");
+    assert_eq!((next.id.as_str(), next.season.as_str()), (EPISODE, SEASON));
+    assert_eq!(next.title, "Low Water");
+
+    let episodes = phone.core.episodes(SERIES.into(), SEASON.into()).unwrap();
+    let listed: Vec<(Option<u32>, &str)> = episodes
+        .iter()
+        .map(|episode| (episode.number, episode.title.as_str()))
+        .collect();
+    assert_eq!(listed, [(Some(1), "Low Water"), (Some(2), "Bell Tower")]);
+    assert_eq!(episodes[0].minutes, Some(52));
+    assert!(episodes[0].progress.is_some(), "Low Water was started");
+}
+
+#[test]
+fn search_finds_films_and_series_by_their_title() {
+    let phone = signed_in();
+    let found = phone.core.search("harbour".into()).unwrap();
+    assert_eq!(
+        titles(&found),
+        [
+            "The Quiet Harbour",
+            "Harbour Lights",
+            "Quiet Harbour Chronicles"
+        ]
+    );
+    assert_eq!(found[0].opens, Opens::Film);
+    assert_eq!(found[1].opens, Opens::Series);
+}
+
+#[test]
+fn an_image_comes_with_the_token_in_a_header_never_in_its_address() {
+    let phone = signed_in();
+    let picture = Picture {
+        item: FILM.into(),
+        kind: PictureKind::Primary,
+        tag: "poster-qh".into(),
+    };
+    assert_eq!(phone.core.image(picture, 300).unwrap(), IMAGE);
+    let seen = phone.fake.state.lock().unwrap().seen.clone();
+    let asked = seen
+        .iter()
+        .find(|request| request.path.contains("/Images/"))
+        .expect("no image was asked");
+    assert!(
+        asked
+            .authorization
+            .as_deref()
+            .is_some_and(|a| a.contains(TOKEN)),
+        "the image was asked without the token"
+    );
+    let address = format!("{} {:?}", asked.path, asked.query);
+    assert!(!address.contains(TOKEN), "the token is in the address");
+    assert!(!address.to_lowercase().contains("api_key"), "{address}");
+    assert!(!address.to_lowercase().contains("apikey"), "{address}");
+}
+
+#[test]
+fn no_record_carries_the_token() {
+    let phone = signed_in();
+    let shown = format!(
+        "{:?} {:?} {:?} {:?} {:?}",
+        phone.core.home(),
+        phone
+            .core
+            .library(FILMS_LIBRARY.into(), LibraryKind::Films, 0, 50),
+        phone.core.film(FILM.into()),
+        phone.core.series(SERIES.into()),
+        phone.core.search("harbour".into()),
+    );
+    assert!(shown.contains("The Quiet Harbour"), "{shown}");
+    assert!(!shown.contains(TOKEN), "a record carries the token");
+}
+
+#[test]
+fn browsing_without_a_session_says_to_sign_in() {
+    let fake = FakeServer::start();
+    let folder = tempfile::tempdir().unwrap();
+    let core = Core::new(
+        folder.path().to_string_lossy().into_owned(),
+        "Invented Phone".into(),
+        Arc::new(MemoryVault::default()),
+    )
+    .unwrap();
+    assert!(matches!(core.home(), Err(MobileError::SignedOut { .. })));
+    drop(fake);
+}
+
+#[test]
+fn a_token_the_server_revoked_signs_out_of_the_home() {
+    let phone = signed_in();
+    phone.fake.state.lock().unwrap().revoked = true;
+    assert!(
+        matches!(phone.core.home(), Err(MobileError::SignedOut { .. })),
+        "a revoked token still browses"
+    );
+}
