@@ -71,8 +71,14 @@ private fun OpenAndPlay(player: ServerPlayer, request: PlayRequest, onClose: () 
     when (val now = opening) {
         is Opening.Ready -> PlayerScreen(PlayerSource.Server(now.playback, now.start, onNext), onClose)
         is Opening.Choosing -> StartScreen(now.playback.title, now.choices, onChoose = { opening = Opening.Ready(now.playback, it.at) }, onClose)
-        is Opening.Failed -> StartScreen(now.why, emptyList(), onChoose = {}, onClose)
-        Opening.Asking -> StartScreen("Opening…", emptyList(), onChoose = {}, onClose)
+        is Opening.Failed -> {
+            BackHandler(onBack = onClose)
+            PlayerError(now.why, onBack = onClose)
+        }
+        Opening.Asking -> {
+            BackHandler(onBack = onClose)
+            PlayerLoading(title = null, onBack = onClose)
+        }
     }
 }
 
@@ -101,9 +107,6 @@ private fun StartScreen(title: String, choices: List<StartChoice>, onChoose: (St
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = Cream),
                 ) { Text(choice.label) }
             }
-        }
-        if (choices.isEmpty()) {
-            OutlinedButton(onClick = onClose, colors = ButtonDefaults.outlinedButtonColors(contentColor = Cream)) { Text("Close") }
         }
     }
 }

@@ -32,7 +32,13 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     `dev.jdtech.mpv:libmpv` (THIRD-PARTY-NOTICES.md). The tests use a fake (`app/src/test`).
   - `MpvOptions`: every option the app sets on mpv, and why: the renderer and the hardware decoder,
     the subtitles kept on the screen, the fit modes, the fonts.
-  - `Playback`: what the controls do, and the state they show. `PlayerScreen`: the player's screen.
+  - `Playback`: what the controls do, and the state they show. `PlayerScreen`: the player's screen,
+    the desktop's look made for a thumb (#205): the title and its line, −10 s, play, +10 s, the seek
+    bar with the trickplay thumbnail above the finger (tiles fetched by the core as bytes), the
+    audio and subtitles panel, the settings sheet (fit, speed, statistics); a double tap on either
+    half skips 10 s, a drag up or down on the left half changes the brightness (the phone's comes
+    back when the player closes), on the right half the volume. Until the first picture it shows
+    the title over black, so nothing mpv draws while the phone turns is seen.
   - `PlayFromServer(player, PlayRequest(id, version))`: a film or an episode of the server, what a
     page's Play calls. It offers **Resume at 1:12:04** / **From the start**, then plays in
     `PlayerScreen`. The core (`RustPlayer`, `crates/bobine-mobile/src/play.rs`) opens the stream,
