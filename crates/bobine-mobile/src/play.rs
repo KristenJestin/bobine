@@ -10,10 +10,10 @@
 //! and gives it apart, as the `Authorization` header mpv sends ([`Playing::header`]). mpv logs the
 //! address it opens; it does not log its header fields.
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
-use bobine_core::downloads::{Journal, Local, Snapshot};
+use bobine_core::downloads::{Downloads, Journal, Local, Snapshot};
 use bobine_core::provider::{
     Episode, ItemId, MediaServer, MediaSource, PlayMethod, PlaySessionId, Playback, PlaybackReport,
     ProviderError, SegmentKind, StreamUrl, Title, TranscodeRequest, Trickplay, following,
@@ -31,6 +31,8 @@ const OPEN_WAIT: Duration = Duration::from_secs(60);
 const OPEN_CONVERTED_WAIT: Duration = Duration::from_secs(90);
 /// How long leaving waits for the last reports: a slow server does not keep the player open.
 const LAST_REPORTS_WAIT: Duration = Duration::from_secs(3);
+/// How long the end of an episode waits for the server to say which one follows.
+const NEXT_WAIT: Duration = Duration::from_secs(3);
 
 /// What the app's player sees, as it hands it to [`Playing::update`].
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -178,6 +180,8 @@ enum Reach {
     /// journal alone, and nothing is asked of the server.
     Download {
         local: Box<Local>,
+        /// The downloads it is one of: the next episode, offline, is one of them.
+        downloads: Arc<Downloads>,
         journal: Journal,
         online: bool,
     },
@@ -620,25 +624,41 @@ impl Playing {
 
     /// The episode after this one, in its season, else the first of the next season, as the
     /// desktop's series page has it: what the end of an episode offers, when the player stopped at `position` of `duration` seconds. None for a
-    /// film, the last episode, or a stream cut short before the end.
+    /// film, the last episode, or a stream cut short before the end. A download's, offline or when
+    /// the server does not answer in time, is the next downloaded one (`Downloads::next_episode`).
     pub fn next_episode(&self, position: f64, duration: f64) -> Option<NextEpisode> {
         if !reached_the_end(position, duration) {
             return None;
         }
-        // Offline, nothing is asked of the server.
-        if let Reach::Download { online: false, .. } = self.reach {
-            return None;
-        }
         let episode = self.episode.as_ref()?;
-        // Not Next Up, which the server may not have updated yet, the stop being reported now.
-        let next = following(&*self.server, episode)
-            .ok()
-            .flatten()
-            .filter(|next| next.item.id != episode.item.id)?;
-        Some(NextEpisode {
+        let offered = |next: Episode| NextEpisode {
             id: next.item.id.0.clone(),
             label: episode_label(&next),
-        })
+        };
+        let downloaded = match &self.reach {
+            // Offline, nothing is asked of the server: the next one is a download.
+            Reach::Download {
+                downloads,
+                online: false,
+                ..
+            } => return downloads.next_episode(episode).map(offered),
+            Reach::Download { downloads, .. } => Some(downloads),
+            Reach::Server => None,
+        };
+        // Not Next Up, which the server may not have updated yet, the stop being reported now.
+        // Asked off this thread and waited for a moment only: a server that stopped answering
+        // is as good as none, and a download's next one is then a download.
+        let (said, answer) = mpsc::channel();
+        let (server, asked) = (self.server.clone(), episode.clone());
+        std::thread::spawn(move || {
+            let _ = said.send(following(&*server, &asked));
+        });
+        match answer.recv_timeout(NEXT_WAIT) {
+            Ok(Ok(next)) => next
+                .filter(|next| next.item.id != episode.item.id)
+                .map(offered),
+            _ => downloaded?.next_episode(episode).map(offered),
+        }
     }
 }
 
@@ -650,9 +670,10 @@ impl Playing {
     pub(crate) fn download(
         server: Arc<dyn MediaServer>,
         local: Local,
-        journal: Journal,
+        downloads: Arc<Downloads>,
         opened: Option<Opened>,
     ) -> Result<Playing, MobileError> {
+        let journal = downloads.journal();
         let item = local.manifest.item().clone();
         let (title, mut resume, versions, episode, year) = match &local.manifest.title {
             Snapshot::Film(detail) => (
@@ -709,6 +730,7 @@ impl Playing {
             server,
             reach: Reach::Download {
                 local: Box::new(local),
+                downloads,
                 journal,
                 online,
             },
@@ -942,6 +964,113 @@ fn percent_decoded(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bobine_core::downloads::Disk;
+    use bobine_core::fake::FakeServer;
+    use std::path::Path;
+
+    struct Roomy;
+
+    impl Disk for Roomy {
+        fn free(&self, _path: &Path) -> std::io::Result<u64> {
+            Ok(1 << 40)
+        }
+    }
+
+    /// The episodes `ids` of the fake server's first series, downloaded whole.
+    fn downloaded(dir: &Path, server: &FakeServer, ids: &[&str]) -> Arc<Downloads> {
+        let downloads =
+            Arc::new(Downloads::open(dir, Arc::new(server.clone()), Arc::new(Roomy)).unwrap());
+        for id in ids {
+            let Title::Episode(episode) = server.title(&ItemId((*id).into())).unwrap() else {
+                panic!("an episode");
+            };
+            let source = episode.versions[0].id.clone();
+            downloads.queue_episode(&episode, &source).unwrap();
+        }
+        downloads.run();
+        downloads
+    }
+
+    /// The download of `id` playing, offline, or online in a session the server opened.
+    fn play_download(
+        server: &FakeServer,
+        downloads: &Arc<Downloads>,
+        id: &str,
+        online: bool,
+    ) -> Playing {
+        let local = downloads.local(&ItemId(id.into())).unwrap();
+        let opened = online.then(|| Opened {
+            session: PlaySessionId("session-1".into()),
+            resume: None,
+            versions: Vec::new(),
+        });
+        Playing::download(Arc::new(server.clone()), local, downloads.clone(), opened).unwrap()
+    }
+
+    /// The end of an episode of 48 minutes.
+    const END: (f64, f64) = (2879., 2880.);
+
+    #[test]
+    fn the_next_downloaded_episode_is_offered_offline() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = FakeServer::new(1, true);
+        let downloads = downloaded(
+            dir.path(),
+            &server,
+            &["series-0-s1-e2", "series-0-s1-e3", "series-0-s2-e1"],
+        );
+        let asked = server.asked().len();
+        let playing = play_download(&server, &downloads, "series-0-s1-e3", false);
+        assert_eq!(playing.next_episode(1200., END.1), None, "before the end");
+        // Across the end of its season.
+        let next = playing
+            .next_episode(END.0, END.1)
+            .expect("the next one offered");
+        assert_eq!(next.id, "series-0-s2-e1");
+        assert!(next.label.starts_with("S2 · E1 · "), "{}", next.label);
+        assert_eq!(
+            play_download(&server, &downloads, "series-0-s1-e2", false)
+                .next_episode(END.0, END.1)
+                .map(|next| next.id)
+                .as_deref(),
+            Some("series-0-s1-e3")
+        );
+        assert_eq!(server.asked().len(), asked, "the server was asked");
+        // The last one on the phone: nothing follows it.
+        let last = play_download(&server, &downloads, "series-0-s2-e1", false);
+        assert_eq!(last.next_episode(END.0, END.1), None);
+    }
+
+    #[test]
+    fn a_silent_server_at_the_end_of_an_episode_offers_the_downloaded_next() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = FakeServer::new(1, true);
+        let downloads = downloaded(dir.path(), &server, &["series-0-s1-e1", "series-0-s1-e2"]);
+        let playing = play_download(&server, &downloads, "series-0-s1-e1", true);
+        // Online, the server says which episode follows.
+        assert_eq!(
+            playing
+                .next_episode(END.0, END.1)
+                .map(|next| next.id)
+                .as_deref(),
+            Some("series-0-s1-e2")
+        );
+        // Then it stops answering: every call waits for it, a while.
+        let state = server.state.clone();
+        let (holding, held) = std::sync::mpsc::channel();
+        let silence = std::thread::spawn(move || {
+            let _silent = state.lock().unwrap();
+            holding.send(()).unwrap();
+            std::thread::sleep(Duration::from_secs(8));
+        });
+        held.recv().unwrap();
+        let asked = Instant::now();
+        let next = playing.next_episode(END.0, END.1);
+        let waited = asked.elapsed();
+        assert!(waited < Duration::from_millis(4_500), "waited {waited:?}");
+        assert_eq!(next.map(|next| next.id).as_deref(), Some("series-0-s1-e2"));
+        silence.join().unwrap();
+    }
 
     #[test]
     fn the_token_is_taken_out_of_an_address() {

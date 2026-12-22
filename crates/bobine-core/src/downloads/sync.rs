@@ -280,8 +280,9 @@ impl Downloads {
         journal.told(&play).map_err(storage)
     }
 
-    /// The server has no user data for `item`. Gone from the server, its plays are dropped: there
-    /// is nothing to tell it, and the check marks its download. Still there (a server that does
+    /// The server has no user data for `item`. Gone from the server, its play leaves the journal
+    /// for its download, which keeps where the viewer stopped: there is nothing to tell the
+    /// server, and the check marks the download. Still there (a server that does
     /// not answer for user data), they wait for the next sync.
     fn gone(&self, item: &ItemId) -> Result<(), ProviderError> {
         match self.server().title(item) {
@@ -289,10 +290,22 @@ impl Downloads {
             other => return other.map(drop),
         }
         let journal = self.journal();
-        match journal.settle(item, |_| false).map_err(storage)? {
-            Some(play) => journal.told(&play).map_err(storage),
-            None => Ok(()),
-        }
+        let Some(play) = journal.settle(item, |_| false).map_err(storage)? else {
+            return Ok(());
+        };
+        // The kept download is where the next play resumes from: it keeps the play.
+        self.update(&item.0, |kept| {
+            let data = UserData {
+                position: play.position,
+                // A partial play offline does not unwatch.
+                played: play.played || kept.title.film().watched,
+                play_count: 0,
+                last_played: None,
+            };
+            kept.title.follow(&data);
+        })
+        .map_err(storage)?;
+        journal.told(&play).map_err(storage)
     }
 
     /// The download of `item`, if any, takes the user's state on the server.
@@ -766,6 +779,47 @@ mod tests {
         // Never removed: the same at the next start.
         let reopened = Downloads::open(dir.path(), Arc::new(server.clone()), Arc::new(Roomy));
         assert!(reopened.unwrap().list()[0].manifest.gone);
+    }
+
+    #[test]
+    fn a_title_gone_from_the_server_keeps_its_resume_point() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = fake();
+        let downloads = downloaded(dir.path(), &server);
+        downloads
+            .journal()
+            .record(play(1_200, false, at(NOON - 3_600)))
+            .unwrap();
+        server
+            .state
+            .lock()
+            .unwrap()
+            .films
+            .retain(|film| film.id.0 != FILM);
+
+        downloads.sync().unwrap();
+        assert!(downloads.journal().plays().unwrap().is_empty());
+        // The play left the journal for the download, where the next one resumes from.
+        let film = kept_film(&downloads);
+        assert_eq!(film.resume, Some(Duration::from_secs(1_200)));
+        assert!(!film.watched);
+        // A play to the end marks it watched, and a partial one after it does not unwatch it.
+        downloads
+            .journal()
+            .record(play(0, true, at(NOON - 1_800)))
+            .unwrap();
+        downloads.sync().unwrap();
+        let film = kept_film(&downloads);
+        assert!(film.watched);
+        assert_eq!(film.resume, None);
+        downloads
+            .journal()
+            .record(play(300, false, at(NOON - 600)))
+            .unwrap();
+        downloads.sync().unwrap();
+        let film = kept_film(&downloads);
+        assert!(film.watched, "a partial play unwatched it");
+        assert_eq!(film.resume, Some(Duration::from_secs(300)));
     }
 
     #[test]

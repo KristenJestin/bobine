@@ -1273,6 +1273,36 @@ impl Downloads {
             .then_some(Local { folder, manifest })
     }
 
+    /// The episode after `episode` whose download plays, from the downloads alone: what the end
+    /// of an episode offers offline. The next number of its season, else, once none of its season
+    /// after it is downloaded, the first of the next season: the downloads do not know how many
+    /// episodes a season has. None when that one is not downloaded whole, even if a later one is:
+    /// an episode is never skipped silently.
+    pub fn next_episode(&self, episode: &Episode) -> Option<Episode> {
+        let (season, number) = (episode.season_number?, episode.number?);
+        let downloaded: Vec<Episode> = self
+            .list()
+            .into_iter()
+            .filter_map(|download| match download.manifest.title {
+                Snapshot::Episode(other, _) if other.series == episode.series => Some(*other),
+                _ => None,
+            })
+            .collect();
+        let at = |season: u32, number: u32| {
+            downloaded
+                .iter()
+                .find(|other| other.season_number == Some(season) && other.number == Some(number))
+        };
+        let later_in_season = downloaded.iter().any(|other| {
+            other.season_number == Some(season) && other.number.is_some_and(|n| n > number)
+        });
+        let next = match later_in_season {
+            true => at(season, number + 1),
+            false => at(season + 1, 1),
+        }?;
+        self.local(&next.item.id).map(|_| next.clone())
+    }
+
     /// Waits for a sync running now to end, and runs none after it: removing the downloads, a
     /// sync would write into folders gone.
     pub fn end_syncs(&self) {
@@ -1855,6 +1885,45 @@ mod tests {
         }
         // Queued again, nothing is downloaded twice.
         assert_eq!(downloads.queue_season(&item(SERIES), &season), Ok(0));
+    }
+
+    #[test]
+    fn the_next_downloaded_episode_follows_by_season_and_number() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = fake();
+        let downloads = open(dir.path(), &server, roomy());
+        let queue = |id: &str| {
+            let episode = episode(&server, id);
+            let source = episode.versions[0].id.clone();
+            downloads.queue_episode(&episode, &source).unwrap();
+        };
+        for id in [
+            "series-0-s1-e1",
+            "series-0-s1-e2",
+            "series-0-s1-e3",
+            "series-0-s2-e1",
+            "series-0-s2-e3",
+        ] {
+            queue(id);
+        }
+        downloads.run();
+        let next = |id: &str| {
+            downloads
+                .next_episode(&episode(&server, id))
+                .map(|next| next.item.id.0)
+        };
+        assert_eq!(next("series-0-s1-e1").as_deref(), Some("series-0-s1-e2"));
+        // Across the end of its season.
+        assert_eq!(next("series-0-s1-e3").as_deref(), Some("series-0-s2-e1"));
+        // The very next one is not downloaded: the one after it is not offered in its place.
+        assert_eq!(next("series-0-s2-e1"), None);
+        // Queued, not finished: it does not play yet.
+        queue("series-0-s2-e2");
+        assert_eq!(next("series-0-s2-e1"), None);
+        downloads.run();
+        assert_eq!(next("series-0-s2-e1").as_deref(), Some("series-0-s2-e2"));
+        // The last one downloaded.
+        assert_eq!(next("series-0-s2-e3"), None);
     }
 
     #[test]
