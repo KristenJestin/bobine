@@ -2,6 +2,7 @@ package org.bobine.app
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -79,7 +81,8 @@ private fun OpenAndPlay(player: ServerPlayer, request: PlayRequest, onClose: () 
 private fun StartScreen(title: String, choices: List<StartChoice>, onChoose: (StartChoice) -> Unit, onClose: () -> Unit) {
     BackHandler(onBack = onClose)
     Column(
-        Modifier.fillMaxSize().background(Ink).safeDrawingPadding(),
+        // The page stays under it: a touch beside the buttons must not reach it.
+        Modifier.fillMaxSize().background(Ink).pointerInput(Unit) { detectTapGestures {} }.safeDrawingPadding(),
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
