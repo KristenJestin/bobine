@@ -1,5 +1,6 @@
 package org.bobine.app
 
+import java.io.File
 import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.log2
@@ -38,7 +39,7 @@ object MpvOptions {
      * with every request of a film of the server: an option set before `init`, because mpv logs
      * the value of a property set after it (`Set property: …`), and so would log the token.
      */
-    fun initial(header: String? = null): List<Pair<String, String>> = listOfNotNull(
+    fun initial(header: String? = null, authorities: File? = null): List<Pair<String, String>> = listOfNotNull(
         header?.let { "http-header-fields" to it },
     ) + listOf(
         // mpv's OpenGL renderer on the SurfaceView: it decodes, scales and draws the subtitles.

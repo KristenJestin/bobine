@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.Shader
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -105,6 +106,10 @@ class BrowseOnTheEmulatorTest : EmulatorTest() {
             // The film's page was asked once, and the player asked the film again to play it.
             val asked = server.requests.count { it.startsWith("GET /Items/$HARBOUR?") }
             assertTrue("Resume on the film's page asks nothing", asks && shown("From the start"))
+            // A tap beside the choice, on the page's Back under it, stays on the choice.
+            runCatching { rule.onAllNodesWithContentDescription("Back").onFirst().performClick() }
+            rule.waitForIdle()
+            assertTrue("a tap beside Resume went through to the film's page", shown("4K HDR10") && shown("From the start"))
             if (asks) tap("From the start")
             waitForSubtitle(SubtitleInk.Yellow, "film-playing")
             runCatching { rule.waitUntil(20_000) { server.reports.any { it.first == "/Sessions/Playing" } } }
@@ -115,9 +120,11 @@ class BrowseOnTheEmulatorTest : EmulatorTest() {
             assertTrue("closing the player did not come back to the film's page", again)
             runCatching { rule.waitUntil(10_000) { server.reports.any { it.first == "/Sessions/Playing/Stopped" } } }
             assertTrue("the server was not told the film stopped", server.reports.any { it.first == "/Sessions/Playing/Stopped" })
+            // The page stayed, and is asked again for what the player changed (its progress).
+            runCatching { rule.waitUntil(10_000) { server.requests.count { it.startsWith("GET /Items/$HARBOUR?") } > asked } }
             assertTrue(
-                "the film's page was asked again: the player did not keep it",
-                server.requests.count { it.startsWith("GET /Items/$HARBOUR?") } == asked,
+                "the film's page was not asked again after the player",
+                server.requests.count { it.startsWith("GET /Items/$HARBOUR?") } > asked,
             )
 
             back()

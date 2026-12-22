@@ -60,11 +60,11 @@ class ServerPlay(private val playback: Playback, val server: ServerPlayback) {
         skip(playback.state.value.position)?.let { playback.seek(it.to) }
     }
 
-    /** Blocks: the next episode, once the film reached its end. */
-    fun nextAtTheEnd(): NextEpisode? = if (playback.state.value.ended) server.nextEpisode() else null
+    /** Blocks: the next episode, once the film reached its end; none on a stream cut short. */
+    fun nextAtTheEnd(): NextEpisode? = playback.state.value.let { if (it.ended) server.nextEpisode(it.position, it.duration) else null }
 
     private fun open(at: Double) {
         val subtitles = server.subtitles().mapNotNull { subtitle -> server.subtitleUrl(subtitle.index)?.let { it to subtitle } }
-        playback.openStream(server.stream(), at, subtitles)
+        playback.openStream(server.stream(), at, subtitles, server.firstTracks())
     }
 }

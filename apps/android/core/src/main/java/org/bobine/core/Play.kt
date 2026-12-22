@@ -25,6 +25,9 @@ interface ServerPlayback {
     /** What mpv opens now. */
     fun stream(): Stream
 
+    /** The tracks to start with: the server's choice for the viewer. */
+    fun firstTracks(): FirstTracks
+
     /** The subtitle files the server holds beside the film. */
     fun subtitles(): List<ServerSubtitle>
 
@@ -43,8 +46,11 @@ interface ServerPlayback {
     /** The viewer leaves: the last report, waited for a few seconds. Whether it went. */
     fun finish(tick: Tick): Boolean
 
-    /** The episode after this one; none for a film or the last episode. Asks the server. */
-    fun nextEpisode(): NextEpisode?
+    /**
+     * The episode after this one, the player having stopped at [position] of [duration] seconds;
+     * none for a film, the last episode, or a stream cut short before the end. Asks the server.
+     */
+    fun nextEpisode(position: Double, duration: Double): NextEpisode?
 }
 
 /**
@@ -66,7 +72,21 @@ data class Tick(
     val ended: Boolean,
     val failed: Boolean,
     val picture: Boolean,
+    /** mpv listed the file's tracks: the three below say what it shows. */
+    val tracksKnown: Boolean = false,
+    /** The audio shown: its place among the file's own audio tracks, from 0. */
+    val audio: Int? = null,
+    /** The subtitle shown, when it is one of the file's: its place among them, from 0. */
+    val subtitle: Int? = null,
+    /** The subtitle shown, when it is a file of the server: its index ([ServerSubtitle.index]). */
+    val externalSubtitle: Int? = null,
 )
+
+/**
+ * The tracks a film starts with: mpv's `aid` and `sid` ([audio], [subtitle], from 1; null: mpv's
+ * own choice), or the server's subtitle file [external], selected once added, or [none].
+ */
+data class FirstTracks(val audio: Long? = null, val subtitle: Long? = null, val external: Int? = null, val none: Boolean = false)
 
 /** What the player does after an update. */
 sealed interface PlayStep {

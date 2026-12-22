@@ -20,6 +20,8 @@ class RustPlayer(private val core: RustCore) : ServerPlayer {
 
         override fun stream() = Stream(playing.url(), playing.header())
 
+        override fun firstTracks() = playing.firstTracks().let { FirstTracks(it.audio, it.subtitle, it.external, it.none) }
+
         override fun subtitles() = playing.subtitles().map { ServerSubtitle(it.index, it.title, it.language) }
 
         override fun subtitleUrl(index: Int) = playing.subtitleUrl(index)
@@ -44,11 +46,15 @@ class RustPlayer(private val core: RustCore) : ServerPlayer {
 
         override fun finish(tick: Tick) = playing.finish(tick.ffi())
 
-        override fun nextEpisode() = playing.nextEpisode()?.let { NextEpisode(it.id, it.label) }
+        override fun nextEpisode(position: Double, duration: Double) =
+            playing.nextEpisode(position, duration)?.let { NextEpisode(it.id, it.label) }
 
         override fun toString() = "RustPlayback"
 
-        private fun Tick.ffi() = PlayerTick(loaded, position, paused, seeks.toULong(), duration, ended, failed, picture)
+        private fun Tick.ffi() = PlayerTick(
+            loaded, position, paused, seeks.toULong(), duration, ended, failed, picture,
+            tracksKnown, audio?.toUInt(), subtitle?.toUInt(), externalSubtitle,
+        )
     }
 
     private fun <T> refused(call: () -> T): T = try {

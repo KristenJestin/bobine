@@ -6,7 +6,8 @@ use std::sync::{Arc, Mutex};
 
 use bobine_core::jellyfin::fake::{EPISODE, FILM, FakeServer, PASSWORD, Seen, TOKEN, USER};
 use bobine_mobile::{
-    Core, Marked, MobileError, NextEpisode, PlayerTick, Playing, Step, Stretch, TokenVault,
+    Core, FirstTracks, Marked, MobileError, NextEpisode, PlayerTick, Playing, Step, Stretch,
+    TokenVault,
 };
 use tempfile::TempDir;
 
@@ -86,6 +87,10 @@ fn at(position: f64) -> PlayerTick {
         ended: false,
         failed: false,
         picture: true,
+        tracks_known: false,
+        audio: None,
+        subtitle: None,
+        external_subtitle: None,
     }
 }
 
@@ -253,13 +258,112 @@ fn the_next_episode_is_offered_at_the_end() {
     let playing = phone.play(EPISODE);
     assert_eq!(playing.title(), "Tidewater · S2 · E1 · Low Water");
     assert_eq!(
-        playing.next_episode(),
+        playing.next_episode(2875., 2880.),
         Some(NextEpisode {
             id: "e0000000000000000000000000000022".into(),
             label: "S2 · E2 · Bell Tower".into(),
         })
     );
-    assert_eq!(phone.play(FILM).next_episode(), None);
+    assert_eq!(phone.play(FILM).next_episode(6598., 6600.), None);
+}
+
+#[test]
+fn a_cut_stream_offers_no_next_episode() {
+    let phone = Phone::new();
+    let playing = phone.play(EPISODE);
+    assert_eq!(
+        playing.next_episode(40. * 60., 48. * 60.),
+        None,
+        "an episode whose stream ended at 40 minutes of 48 offers the next"
+    );
+}
+
+#[test]
+fn a_film_that_plays_on_after_its_stream_ended_reports_where_it_stops() {
+    let phone = Phone::new();
+    let playing = phone.play(FILM);
+    playing.begin(0.);
+    playing.update(at(60.));
+    // The network went: mpv played its cache out and said the end, at 40 minutes of 110.
+    playing.update(PlayerTick {
+        ended: true,
+        ..at(2400.)
+    });
+    // The viewer seeks: the film plays on.
+    playing.update(PlayerTick {
+        seeks: 1,
+        ..at(3000.)
+    });
+    assert!(playing.finish(PlayerTick {
+        seeks: 1,
+        ..at(3600.)
+    }));
+
+    let reports = phone.reports();
+    let last = reports.last().unwrap();
+    assert_eq!(last.path, "/Sessions/Playing/Stopped");
+    assert_eq!(
+        last.json()["PositionTicks"],
+        ticks(3600.),
+        "the server keeps where the stream ended, not where the viewer left"
+    );
+}
+
+#[test]
+fn nothing_is_converted_before_the_film_begins() {
+    let phone = Phone::new();
+    let playing = phone.play(FILM);
+    // The start choice is still open: the player has opened nothing yet.
+    let step = playing.update(PlayerTick {
+        loaded: false,
+        position: None,
+        failed: true,
+        picture: false,
+        ..at(0.)
+    });
+    assert_eq!(step, Step::Plays);
+    assert_eq!(phone.paths(), Vec::<String>::new(), "told before it began");
+}
+
+#[test]
+fn the_server_default_tracks_are_played_first() {
+    let phone = Phone::new();
+    // The server's choice: the French audio (the second of the file), the French subtitle (the
+    // second of the file's own).
+    assert_eq!(
+        phone.play(FILM).first_tracks(),
+        FirstTracks {
+            audio: Some(2),
+            subtitle: Some(2),
+            external: None,
+            none: false,
+        }
+    );
+}
+
+#[test]
+fn the_tracks_playing_are_the_ones_reported() {
+    let phone = Phone::new();
+    let playing = phone.play(FILM);
+    playing.begin(0.);
+    // The viewer picked the English audio and the German subtitle file of the server.
+    let shown = PlayerTick {
+        tracks_known: true,
+        audio: Some(0),
+        external_subtitle: Some(6),
+        ..at(1.)
+    };
+    playing.update(shown.clone());
+    assert!(playing.finish(PlayerTick {
+        position: Some(30.),
+        ..shown
+    }));
+
+    let reports = phone.reports();
+    let stopped = reports.last().unwrap();
+    assert_eq!(stopped.path, "/Sessions/Playing/Stopped");
+    assert_eq!(stopped.json()["AudioStreamIndex"], 1);
+    assert_eq!(stopped.json()["SubtitleStreamIndex"], 6);
 }
 
 #[test]

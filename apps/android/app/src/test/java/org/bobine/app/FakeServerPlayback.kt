@@ -1,5 +1,6 @@
 package org.bobine.app
 
+import org.bobine.core.FirstTracks
 import org.bobine.core.Marked
 import org.bobine.core.NextEpisode
 import org.bobine.core.PlayStep
@@ -11,12 +12,15 @@ import org.bobine.core.Tick
 /** Invented: the address mpv opens, which carries no token, and the header that does. */
 const val STREAM = "https://media.invalid/Videos/f1/stream?static=true&mediaSourceId=s1"
 const val HEADER = "Authorization: MediaBrowser Token=\"$TOKEN\""
+const val SPANISH = "https://media.invalid/Videos/f1/s1/Subtitles/5/Stream.srt"
+const val GERMAN = "https://media.invalid/Videos/f1/s1/Subtitles/6/Stream.ass"
 
 /** The core's playback as the player's tests see it: it keeps what it was handed. */
 class FakeServerPlayback(
     override val resumeAt: Double? = null,
     private val marks: List<Marked> = emptyList(),
     private val next: NextEpisode? = null,
+    private val first: FirstTracks = FirstTracks(),
 ) : ServerPlayback {
     override val title = "The Quiet Harbour"
 
@@ -30,9 +34,18 @@ class FakeServerPlayback(
 
     override fun stream() = Stream(url, HEADER)
 
-    override fun subtitles() = listOf(ServerSubtitle(5, "Spanish - SUBRIP - External", "spa"))
+    override fun firstTracks() = first
 
-    override fun subtitleUrl(index: Int) = if (index == 5) "https://media.invalid/Videos/f1/s1/Subtitles/5/Stream.srt" else null
+    override fun subtitles() = listOf(
+        ServerSubtitle(5, "Spanish - SUBRIP - External", "spa"),
+        ServerSubtitle(6, "German - ASS - External", "ger"),
+    )
+
+    override fun subtitleUrl(index: Int) = when (index) {
+        5 -> SPANISH
+        6 -> GERMAN
+        else -> null
+    }
 
     override fun marked() = marks
 
@@ -50,5 +63,5 @@ class FakeServerPlayback(
         return true
     }
 
-    override fun nextEpisode(): NextEpisode? = next
+    override fun nextEpisode(position: Double, duration: Double): NextEpisode? = next
 }

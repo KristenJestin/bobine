@@ -14,7 +14,7 @@ import java.io.File
  * the player opens, [destroy]ed when it closes. Called from the main thread, and its observer is
  * called there too: see [observe].
  */
-class LibMpv(context: Context, fontsConf: File, header: String? = null) : Mpv {
+class LibMpv(context: Context, fontsConf: File, header: String? = null, authorities: File? = null) : Mpv {
     private val lib: MPVLib
     private var attached = false
     @Volatile private var destroyed = false

@@ -135,6 +135,8 @@ class FilmModel(
         state = Load.Loading
         scope.launch { state = loaded(io) { core.film(id) } }
     }
+
+    fun refresh() {}
 }
 
 /**

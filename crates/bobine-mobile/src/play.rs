@@ -49,6 +49,14 @@ pub struct PlayerTick {
     pub failed: bool,
     /// A picture showed.
     pub picture: bool,
+    /// mpv listed the file's tracks: the four fields below say what it shows.
+    pub tracks_known: bool,
+    /// The audio shown: its place among the file's own audio tracks, from 0.
+    pub audio: Option<u32>,
+    /// The subtitle shown, when it is one of the file's: its place among them, from 0.
+    pub subtitle: Option<u32>,
+    /// The subtitle shown, when it is a file of the server ([`Playing::subtitles`]): its index.
+    pub external_subtitle: Option<i32>,
 }
 
 impl Playhead for PlayerTick {
@@ -71,6 +79,20 @@ impl Playhead for PlayerTick {
     fn duration(&self) -> f64 {
         self.duration
     }
+}
+
+/// The tracks the player starts with: the server's choice for the viewer, as the desktop plays it.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FirstTracks {
+    /// mpv's `aid`: the place of the audio among the file's, from 1. None: mpv's own choice.
+    pub audio: Option<i64>,
+    /// mpv's `sid`: the place of the subtitle among the file's, from 1.
+    pub subtitle: Option<i64>,
+    /// The subtitle is a file of the server ([`Playing::subtitles`]), by its index: selected
+    /// once it is added.
+    pub external: Option<i32>,
+    /// No subtitle at all.
+    pub none: bool,
 }
 
 /// What the player does after an update.
@@ -259,6 +281,16 @@ impl Playing {
             .map(|external| without_token(external.url.expose_for_player()).0)
     }
 
+    /// The tracks to start with.
+    pub fn first_tracks(&self) -> FirstTracks {
+        FirstTracks {
+            audio: None,
+            subtitle: None,
+            external: None,
+            none: false,
+        }
+    }
+
     /// The stretches the server marked (intro, credits…), by start. None when it knows none.
     pub fn marked(&self) -> Vec<Marked> {
         let item = self.state().playback.film.clone();
@@ -376,7 +408,8 @@ impl Playing {
 
     /// The episode after this one, in its season, else the series' next up: what the end of an
     /// episode offers. None for a film, or the last episode.
-    pub fn next_episode(&self) -> Option<NextEpisode> {
+    pub fn next_episode(&self, position: f64, duration: f64) -> Option<NextEpisode> {
+        let _ = (position, duration);
         let episode = self.episode.as_ref()?;
         let next = match self.server.episodes(&episode.series, &episode.season) {
             Ok(episodes) => episodes

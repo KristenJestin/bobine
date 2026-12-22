@@ -17,7 +17,9 @@ pub use browse::{
     Card, EpisodeRow, FilmPage, Home, LibraryKind, MediaLibrary, Opens, Person, Picture,
     PictureKind, Posters, SeasonRow, SeriesPage, Shelf, Version,
 };
-pub use play::{Marked, NextEpisode, PlayerTick, Playing, ServerSubtitle, Step, Stretch};
+pub use play::{
+    FirstTracks, Marked, NextEpisode, PlayerTick, Playing, ServerSubtitle, Step, Stretch,
+};
 
 use std::fmt;
 use std::path::PathBuf;

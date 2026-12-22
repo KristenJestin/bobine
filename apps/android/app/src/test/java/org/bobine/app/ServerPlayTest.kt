@@ -1,5 +1,6 @@
 package org.bobine.app
 
+import org.bobine.core.FirstTracks
 import org.bobine.core.Marked
 import org.bobine.core.NextEpisode
 import org.bobine.core.PlayStep
@@ -93,9 +94,9 @@ class ServerPlayTest {
         playback.onEvent(MpvEvent.FILE_LOADED)
         playback.addServerSubtitles()
 
-        val added = mpv.commands.single { it.first() == "sub-add" }
+        val added = mpv.commands.first { it.first() == "sub-add" }
         assertEquals(
-            listOf("sub-add", "https://media.invalid/Videos/f1/s1/Subtitles/5/Stream.srt", "auto", "Spanish - SUBRIP - External", "spa"),
+            listOf("sub-add", SPANISH, "auto", "Spanish - SUBRIP - External", "spa"),
             added,
         )
         val spanish = playback.state.value.subtitleTracks.single { it.title == "Spanish - SUBRIP - External" }
@@ -160,6 +161,58 @@ class ServerPlayTest {
         assertNull("offered before the end", play.nextAtTheEnd())
         playback.onProperty("eof-reached", true)
         assertEquals(following, play.nextAtTheEnd())
+    }
+
+    @Test
+    fun the_server_default_tracks_are_played_first() {
+        // The server's choice: the second audio of the file, its German subtitle file.
+        play(FakeServerPlayback(first = FirstTracks(audio = 2, external = 6)))
+        assertEquals("2", mpv.properties["aid"])
+        assertEquals("the file's own subtitle shows over the server's choice", "no", mpv.properties["sid"])
+        playback.onEvent(MpvEvent.FILE_LOADED)
+        playback.addServerSubtitles()
+        val german = mpv.commands.single { it.first() == "sub-add" && it[1] == GERMAN }
+        assertEquals("the server's default subtitle file is not shown", "select", german[2])
+        assertEquals("auto", mpv.commands.single { it.first() == "sub-add" && it[1] == SPANISH }[2])
+
+        val embedded = FakeServerPlayback(first = FirstTracks(audio = 1, subtitle = 2))
+        play(embedded)
+        assertEquals("1", mpv.properties["aid"])
+        assertEquals("2", mpv.properties["sid"])
+    }
+
+    @Test
+    fun the_tracks_playing_are_told_to_the_core() {
+        val server = FakeServerPlayback()
+        val play = play(server)
+        mpv.track(0, id = 1, type = "video")
+        mpv.track(1, id = 1, type = "audio")
+        mpv.track(2, id = 2, type = "audio", selected = true)
+        mpv.track(3, id = 1, type = "sub", selected = true)
+        shows(12.0)
+        playback.addServerSubtitles()
+        play.update(playback.tick())
+        var seen = server.ticks.last()
+        assertTrue(seen.tracksKnown)
+        assertEquals("the second audio of the file", 1, seen.audio)
+        assertEquals("the first subtitle of the file", 0, seen.subtitle)
+        assertNull(seen.externalSubtitle)
+
+        // The viewer picks the German file, added last: mpv shows it instead.
+        mpv.properties["track-list/3/selected"] = "no"
+        mpv.properties["track-list/5/selected"] = "yes"
+        playback.refreshTracks()
+        play.update(playback.tick())
+        seen = server.ticks.last()
+        assertEquals("the server's German file", 6, seen.externalSubtitle)
+    }
+
+    @Test
+    fun a_film_of_the_server_is_checked_against_the_phone_authorities() {
+        val authorities = java.io.File("/data/authorities.pem")
+        val options = MpvOptions.initial(HEADER, authorities)
+        assertTrue("mpv checks no certificate", options.contains("tls-verify" to "yes"))
+        assertTrue("mpv is not given the phone's authorities", options.contains("tls-ca-file" to authorities.path))
     }
 
     @Test

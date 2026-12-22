@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlin.math.roundToInt
+import org.bobine.core.FirstTracks
 import org.bobine.core.Stream
 import org.bobine.core.ServerSubtitle
 import org.bobine.core.Tick
@@ -79,7 +80,7 @@ class Playback(private val mpv: Mpv, private val documents: Documents, private v
      * token, since mpv logs it: the token went to mpv as a header field before it started
      * ([MpvOptions.initial]), never as a property, whose value mpv logs too.
      */
-    fun openStream(stream: Stream, start: Double, subtitles: List<Pair<String, ServerSubtitle>>) {
+    fun openStream(stream: Stream, start: Double, subtitles: List<Pair<String, ServerSubtitle>>, first: FirstTracks = FirstTracks()) {
         applyKept()
         serverSubtitles = subtitles
         starting = false
