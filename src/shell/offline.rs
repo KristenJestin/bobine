@@ -1357,4 +1357,158 @@ mod tests {
         assert_eq!(plays[0].position, Duration::from_secs(600));
         assert_eq!(asked_since(&server, before), [] as [&str; 0]);
     }
+
+    /// The backdrop of the film, as the server names it.
+    fn backdrop_of_the_film(server: &FakeServer) -> bobine::provider::ImageRef {
+        (server.state.lock().unwrap().films.iter())
+            .find(|film| film.id.0 == FILM)
+            .and_then(|film| film.backdrop.clone())
+            .expect("a backdrop")
+    }
+
+    #[gpui_kit::test]
+    fn a_picture_landing_after_going_online_is_not_kept_as_offline(cx: &mut TestAppContext) {
+        let (server, window, _dir) = offline_start(cx);
+        let backdrop = backdrop_of_the_film(&server);
+        let key = crate::images::Key::new(&backdrop, crate::images::BACKDROP);
+        server.state.lock().unwrap().down = false;
+        window
+            .update(cx, |shell, _, cx| {
+                // Read from the download while offline, it lands once the server answered.
+                let here = shell.image(Some(&backdrop), crate::images::BACKDROP, cx);
+                assert!(here.is_none(), "not read yet");
+                shell.go_online(cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        let asked = server.state.lock().unwrap().record.images.clone();
+        window
+            .update(cx, |shell, _, _| {
+                assert!(!shell.is_offline());
+                assert!(
+                    !shell.read_offline.contains(&key),
+                    "nobody would let it go: {:?}",
+                    shell.read_offline
+                );
+                let from_server = asked.iter().any(|(image, _)| image == &backdrop);
+                assert!(
+                    shell.images.cache.peek(&key).is_none() || from_server,
+                    "the download's picture stays for the session"
+                );
+            })
+            .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn reset_session_forgets_the_pictures_read_offline(cx: &mut TestAppContext) {
+        let (_server, window, _dir) = offline_start(cx);
+        window
+            .update(cx, |shell, _, cx| shell.open_film(item(FILM), cx))
+            .unwrap();
+        drawn(&window, cx);
+        window
+            .update(cx, |shell, _, _| {
+                assert!(!shell.read_offline.is_empty(), "read from the download");
+            })
+            .unwrap();
+        window
+            .update(cx, |shell, window, cx| shell.sign_out(window, cx))
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, _, _| {
+                assert!(
+                    shell.read_offline.is_empty(),
+                    "the session before's: {:?}",
+                    shell.read_offline
+                );
+            })
+            .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn the_queue_resumes_when_the_libraries_fail(cx: &mut TestAppContext) {
+        let server = FakeServer::new(6, true);
+        let dir = tempfile::tempdir().unwrap();
+        // Queued, then the window closed before it ran: what a crash leaves.
+        {
+            let downloads = downloads_in(&server, dir.path());
+            let film = server.film(&item(FILM)).unwrap();
+            downloads.queue_film(&film, &film.versions[0].id).unwrap();
+        }
+        server.state.lock().unwrap().libraries_error = Some(ProviderError::Server(500));
+        let window = window_on(&server, dir.path(), cx);
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, _, _| {
+                assert!(!shell.is_offline(), "the server answers")
+            })
+            .unwrap();
+        let state = downloads_in(&server, dir.path())
+            .list()
+            .into_iter()
+            .find(|download| download.item.0 == FILM)
+            .map(|download| download.manifest.state);
+        assert_eq!(state, Some(State::Done), "the queue went on");
+    }
+
+    #[gpui_kit::test]
+    fn going_offline_and_back_cross_fades_the_page(cx: &mut TestAppContext) {
+        let server = FakeServer::new(6, true);
+        let dir = tempfile::tempdir().unwrap();
+        downloaded(&server, dir.path());
+        let window = window_on(&server, dir.path(), cx);
+        drawn(&window, cx);
+        let turns =
+            |cx: &mut TestAppContext| window.update(cx, |shell, _, _| shell.page_turns).unwrap();
+        let before = turns(cx);
+        // Drawn again whether or not anything asked for a frame.
+        let redrawn = |cx: &mut TestAppContext| {
+            window.update(cx, |_, window, _| window.refresh()).unwrap();
+            drawn(&window, cx)
+        };
+        // Each way, the page stays: the rows it showed fade out under the new ones.
+        let check = |way: &str, cx: &mut TestAppContext| {
+            let mut visual = redrawn(cx);
+            assert_eq!(
+                turns(cx),
+                before,
+                "{way}: the page fades in again from nothing"
+            );
+            assert!(
+                visual.debug_bounds("home-leaving").is_some(),
+                "{way}: the rows before fade out"
+            );
+            cx.executor().advance_clock(crate::motion::crossfade() / 2);
+            let mut visual = redrawn(cx);
+            assert!(
+                visual.debug_bounds("home-leaving").is_some(),
+                "{way}: still fading out halfway"
+            );
+            cx.executor().advance_clock(crate::motion::crossfade());
+            let mut visual = redrawn(cx);
+            assert!(
+                visual.debug_bounds("home-leaving").is_none(),
+                "{way}: the change is over"
+            );
+        };
+
+        down(&server);
+        window
+            .update(cx, |shell, _, cx| shell.load_home(cx))
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, _, _| assert!(shell.is_offline()))
+            .unwrap();
+        check("offline", cx);
+
+        server.state.lock().unwrap().down = false;
+        cx.executor().advance_clock(RETRY);
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, _, _| assert!(!shell.is_offline()))
+            .unwrap();
+        check("online", cx);
+    }
 }

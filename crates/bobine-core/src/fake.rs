@@ -343,6 +343,8 @@ pub struct State {
     pub not_downloadable: Vec<ItemId>,
     /// The server cannot be reached at all: every request fails as unreachable.
     pub down: bool,
+    /// `libraries` fails with this while it is set, the server answering everything else.
+    pub libraries_error: Option<ProviderError>,
     /// How far the server's clock is from the machine's, as its answers tell it.
     pub clock_offset: Option<ClockOffset>,
     /// Runs as each item's media segments are asked, the server not held: a test sees what
@@ -914,6 +916,7 @@ impl FakeServer {
                 download_container: None,
                 not_downloadable: Vec::new(),
                 down: false,
+                libraries_error: None,
                 clock_offset: None,
                 asking_segments: None,
                 last_tracks: Vec::new(),
@@ -1121,6 +1124,9 @@ impl MediaServer for FakeServer {
 
     fn libraries(&self) -> Result<Vec<Library>, ProviderError> {
         self.knock("libraries")?;
+        if let Some(error) = self.state().libraries_error.clone() {
+            return Err(error);
+        }
         Ok(vec![
             Library {
                 id: ItemId("series".into()),
