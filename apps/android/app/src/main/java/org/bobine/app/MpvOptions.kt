@@ -9,6 +9,13 @@ const val MAX_ZOOM = 4f
 /** What the app sets on mpv, kept apart from the player so the tests can read it. */
 object MpvOptions {
     /**
+     * MediaCodec into the renderer without a copy (an AImageReader the GPU reads), so the
+     * subtitles are still drawn by mpv over the hardware-decoded picture; where that fails, the
+     * copy back to memory, still on the hardware decoder.
+     */
+    const val HWDEC = "mediacodec,mediacodec-copy"
+
+    /**
      * Subtitles placed on the screen, not on the picture. When the picture is larger than the
      * screen (Fill, a zoom), the picture's edges are off screen; mpv tells libass that the screen
      * starts inside the picture, and with these options libass places the subtitles in the screen:
@@ -30,10 +37,7 @@ object MpvOptions {
         // mpv's OpenGL renderer on the SurfaceView: it decodes, scales and draws the subtitles.
         "vo" to "gpu",
         "gpu-context" to "android",
-        // MediaCodec into the renderer without a copy (an AImageReader the GPU reads), so the
-        // subtitles are still drawn by mpv over the hardware-decoded picture; where that fails, the
-        // copy back to memory, still on the hardware decoder.
-        "hwdec" to "mediacodec,mediacodec-copy",
+        "hwdec" to HWDEC,
         // libass finds the phone's fonts through fontconfig (`fontsConf`).
         "sub-font-provider" to "fontconfig",
         // The last frame stays at the end, instead of a black screen.
