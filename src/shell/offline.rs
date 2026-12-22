@@ -1025,6 +1025,28 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn nothing_is_asked_of_seerr_offline(cx: &mut TestAppContext) {
+        let (_server, window, _dir) = offline_start(cx);
+        let poster = bobine::requests::TmdbImage("/poster-offline".into());
+        window
+            .update(cx, |shell, _, cx| {
+                shell.seerr.client = Some(Arc::new(crate::fake_seerr::FakeSeerr::default()));
+                shell.tmdb_image(Some(&poster), 300, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, _, _| {
+                let key = crate::images::Key::tmdb(&poster, 300);
+                assert!(
+                    shell.images.cache.peek(&key).is_none(),
+                    "no picture from Seerr"
+                );
+            })
+            .unwrap();
+    }
+
+    #[gpui_kit::test]
     fn play_still_works_after_pressing_watched_offline(cx: &mut TestAppContext) {
         let (server, window, dir) = offline_start(cx);
         let calls = player_in(&window, vec![PlayerEvent::Loaded], cx);
