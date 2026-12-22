@@ -8,8 +8,8 @@ use std::time::Instant;
 use bobine::provider::FilterChoices;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, Context, Div, FontWeight, IntoElement, ScrollStrategy, Stateful, Window, div, px,
-    rgb, rgba, uniform_list,
+    AnyElement, Context, Div, FontWeight, IntoElement, Role, ScrollStrategy, Stateful, Toggled,
+    Window, div, px, rgb, rgba, uniform_list,
 };
 
 use super::film_detail::{Actions, ChipBounds, MenuState, chip};
@@ -401,6 +401,9 @@ fn unwatched_chip(on: f32, window: &mut Window, cx: &mut Context<Shell>) -> Stat
     };
     let lit = |off, on_| motion::mix(off, on_, on);
     theme::eased("unwatched", shades, window, cx)
+        .role(Role::Button)
+        .aria_label("Unwatched")
+        .aria_toggled(Toggled::from(on > 0.5))
         .flex()
         .items_center()
         .gap(px(8.))
@@ -436,6 +439,7 @@ fn alphabet(highlight: f32, shown: f32, window: &mut Window, cx: &mut Context<Sh
         .justify_between()
         .children(LETTERS.iter().enumerate().map(|(index, &letter)| {
             let here = letter_weight(highlight, index);
+            let name = letter.to_string();
             theme::eased(("letter", index), theme::Shades::veil(), window, cx)
                 .flex()
                 .items_center()
@@ -451,7 +455,9 @@ fn alphabet(highlight: f32, shown: f32, window: &mut Window, cx: &mut Context<Sh
                 })
                 .text_color(motion::mix(theme::dim(), theme::text(), here))
                 .cursor_pointer()
+                .role(Role::Button)
+                .aria_label(name.clone())
                 .on_click(cx.listener(move |shell, _, _, cx| shell.jump_to_letter(letter, cx)))
-                .child(letter.to_string())
+                .child(name)
         }))
 }

@@ -874,6 +874,9 @@ pub(super) fn chip<K: Copy + PartialEq + 'static>(
             "VERSION" => "Version",
             "AUDIO" => "Audio",
             "SUBTITLES" => "Subtitles",
+            "GENRE" => "Genre",
+            "YEAR" => "Year",
+            "SORT" => "Sort",
             other => other,
         })
         .aria_expanded(open)
