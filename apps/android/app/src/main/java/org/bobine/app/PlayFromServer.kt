@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -28,8 +29,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.bobine.core.CoreException
 import org.bobine.core.ServerPlayback
 import org.bobine.core.ServerPlayer
+
+/** What the sign-in says once the server ended the session while a title played. */
+private const val SIGNED_OUT = "The server ended the session: sign in again."
 
 /** A film or an episode of the server to play: its id, and the version chosen, if one was. */
 data class PlayRequest(val item: String, val version: String? = null)
@@ -47,16 +52,36 @@ private sealed interface Opening {
 
 /**
  * Plays [request] from the server: what a film or an episode page calls. A title started elsewhere
- * offers to resume or to start again; the end of an episode offers the next, which plays here.
+ * offers to resume or to start again; the end of an episode offers the next, which plays here. A
+ * server out of reach offers to try again; one that no longer accepts the token calls [onSignedOut]
+ * with why.
  */
 @Composable
-fun PlayFromServer(player: ServerPlayer, request: PlayRequest, onClose: () -> Unit, onRemove: ((String) -> Unit)? = null) {
+fun PlayFromServer(
+    player: ServerPlayer,
+    request: PlayRequest,
+    onClose: () -> Unit,
+    onRemove: ((String) -> Unit)? = null,
+    onSignedOut: (String) -> Unit = {},
+) {
     var playing by remember { mutableStateOf(request) }
-    key(playing) { OpenAndPlay(player, playing, onClose, onNext = { playing = PlayRequest(it) }, onRemove) }
+    // Each try opens the title again, as the first did.
+    var tries by remember { mutableIntStateOf(0) }
+    key(playing, tries) {
+        OpenAndPlay(player, playing, onClose, onNext = { playing = PlayRequest(it) }, onRemove, onRetry = { tries++ }, onSignedOut)
+    }
 }
 
 @Composable
-private fun OpenAndPlay(player: ServerPlayer, request: PlayRequest, onClose: () -> Unit, onNext: (String) -> Unit, onRemove: ((String) -> Unit)?) {
+private fun OpenAndPlay(
+    player: ServerPlayer,
+    request: PlayRequest,
+    onClose: () -> Unit,
+    onNext: (String) -> Unit,
+    onRemove: ((String) -> Unit)?,
+    onRetry: () -> Unit,
+    onSignedOut: (String) -> Unit,
+) {
     var opening by remember { mutableStateOf<Opening>(Opening.Asking) }
     LaunchedEffect(request) {
         val opened = runCatching { withContext(Dispatchers.IO) { player.play(request.item, request.version) } }
@@ -65,15 +90,28 @@ private fun OpenAndPlay(player: ServerPlayer, request: PlayRequest, onClose: () 
                 val choices = startChoices(playback.resumeAt)
                 if (choices.isEmpty()) Opening.Ready(playback, 0.0) else Opening.Choosing(playback, choices)
             },
-            { failure -> Opening.Failed(failure.message ?: "The server could not be asked.") },
+            { failure ->
+                if ((failure as? CoreException)?.signedOut == true) onSignedOut(failure.message ?: SIGNED_OUT)
+                Opening.Failed(failure.message ?: "The server could not be asked.")
+            },
         )
     }
     when (val now = opening) {
-        is Opening.Ready -> PlayerScreen(PlayerSource.Server(now.playback, now.start, onNext, onRemove?.let { { it(request.item) } }), onClose)
+        is Opening.Ready -> PlayerScreen(
+            PlayerSource.Server(
+                now.playback,
+                now.start,
+                onNext,
+                onRemove?.let { { it(request.item) } },
+                onRetry = onRetry,
+                onSignedOut = { onSignedOut(SIGNED_OUT) },
+            ),
+            onClose,
+        )
         is Opening.Choosing -> StartScreen(now.playback.title, now.choices, onChoose = { opening = Opening.Ready(now.playback, it.at) }, onClose)
         is Opening.Failed -> {
             BackHandler(onBack = onClose)
-            PlayerError(now.why, onBack = onClose)
+            PlayerError(now.why, onBack = onClose, onRetry = onRetry)
         }
         Opening.Asking -> {
             BackHandler(onBack = onClose)

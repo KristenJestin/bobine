@@ -52,8 +52,10 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
   - `PlayFromServer(player, PlayRequest(id, version))`: a film or an episode of the server, what a
     page's Play calls. It offers **Resume at 1:12:04** / **From the start**, then plays in
     `PlayerScreen`. The core (`RustPlayer`, `crates/bobine-mobile/src/play.rs`) opens the stream,
-    direct play first and the server's conversion once when the file does not play, and decides
-    every report from what the player hands it each second (`ServerPlay`). The token never rides
+    direct play first and the server's conversion once when the file does not play (the embedded
+    subtitle shown asked of it, as on the desktop), and decides every report from what the player
+    hands it each second (`ServerPlay`). A server out of reach says so, with Try again; a session
+    the server ended goes back to the sign-in. The token never rides
     in an address: the core takes it out and mpv sends it as an `Authorization` header
     (`http-header-fields`), since mpv logs the address it opens. Over https, mpv checks the
     server's certificate (`tls-verify`) against the authorities the phone trusts, written for it

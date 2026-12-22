@@ -1,5 +1,6 @@
 package org.bobine.app
 
+import android.content.Context
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
@@ -156,6 +157,10 @@ fun App(core: BobineCore, downloads: Downloads? = null, start: Uri? = null, play
                         fromServer = null
                         played++
                     },
+                    onSignedOut = { why ->
+                        fromServer = null
+                        (gate as? Gate.SignedIn)?.let { sessionEnded(core, context, scope, it.account, why) { next -> gate = next } }
+                    },
                     onRemove = downloads?.let { kept ->
                         { id: String ->
                             scope.launch(Dispatchers.IO) { runCatching { kept.remove(id) } }
@@ -165,6 +170,17 @@ fun App(core: BobineCore, downloads: Downloads? = null, start: Uri? = null, play
                 )
             }
         }
+    }
+}
+
+/** The server no longer accepts the token of [account]: it is forgotten, and the sign-in says [why]. */
+private fun sessionEnded(core: BobineCore, context: Context, scope: CoroutineScope, account: Account, why: String, onGate: (Gate) -> Unit) {
+    onGate(Gate.SigningOut(account))
+    Downloading.stop(context)
+    scope.launch {
+        runCatching { withContext(Dispatchers.IO) { core.signOut() } }
+        withContext(Dispatchers.IO) { Images.forget(context.cacheDir) }
+        onGate(Gate.SignIn(why))
     }
 }
 
@@ -224,13 +240,7 @@ private fun Gates(
                         // Several pages may say it at once, before the gate has changed: once is enough.
                         if (!leaving) {
                             leaving = true
-                            onGate(Gate.SigningOut(now.account))
-                            Downloading.stop(context)
-                            scope.launch {
-                                runCatching { withContext(Dispatchers.IO) { core.signOut() } }
-                                withContext(Dispatchers.IO) { Images.forget(context.cacheDir) }
-                                onGate(Gate.SignIn(why))
-                            }
+                            sessionEnded(core, context, scope, now.account, why, onGate)
                         }
                     },
                     onPlay = onPlay,

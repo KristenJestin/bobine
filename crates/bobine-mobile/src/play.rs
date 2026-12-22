@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use bobine_core::downloads::{Journal, Local, Snapshot};
 use bobine_core::provider::{
     Episode, ItemId, MediaServer, MediaSource, PlayMethod, PlaySessionId, Playback, PlaybackReport,
-    SegmentKind, StreamUrl, Title, TranscodeRequest, Trickplay, following,
+    ProviderError, SegmentKind, StreamUrl, Title, TranscodeRequest, Trickplay, following,
 };
 use bobine_core::reports::{Playhead, Reporting, To, reached_the_end, wait};
 
@@ -578,7 +578,12 @@ impl Playing {
             Err(error) => {
                 eprintln!("bobine: the server does not convert the film: {error}");
                 state.cannot = true;
-                Step::CannotPlay
+                // The file may well play: the server is what failed.
+                match error {
+                    ProviderError::Unreachable(_) => Step::Unreachable,
+                    ProviderError::SessionExpired => Step::SignedOut,
+                    _ => Step::CannotPlay,
+                }
             }
         }
     }
