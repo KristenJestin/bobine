@@ -929,6 +929,61 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn downloads_opened_from_a_film_draws_the_back_link_and_turns_forward(cx: &mut TestAppContext) {
+        let server = FakeServer::new(6, true);
+        let (window, _dir) = start(&server, ROOMY, cx);
+        let downloads = store(&window, cx);
+        queue_film(&downloads, &server, OTHER_FILM);
+        refresh(&window, cx);
+        open_film(&window, OTHER_FILM, cx);
+        let mut visual = drawn(&window, cx);
+        assert!(visual.debug_bounds("back-link").is_some(), "the film's own");
+        click(&mut visual, "film-download");
+
+        let mut visual = drawn(&window, cx);
+        window
+            .update(cx, |shell, _, _| {
+                assert_eq!(shell.navigator.current(), Screen::Downloads);
+                assert_eq!(shell.navigator.back_label(), Some("Details"));
+                assert!(
+                    shell.turned_forward,
+                    "a page pushed comes in from the right"
+                );
+            })
+            .unwrap();
+        assert!(visual.debug_bounds("back-link").is_some());
+
+        // Its Back returns to the film, the way the other pushed pages go back.
+        click(&mut visual, "back-link");
+        let visual = drawn(&window, cx);
+        window
+            .update(cx, |shell, _, _| {
+                assert_eq!(shell.navigator.current(), Screen::FilmDetail);
+                assert!(!shell.turned_forward, "and goes back to the left");
+            })
+            .unwrap();
+        assert!(visual.debug_bounds("film-download").is_some());
+    }
+
+    #[gpui_kit::test]
+    fn downloads_opened_from_the_bar_draws_no_back_link(cx: &mut TestAppContext) {
+        let server = FakeServer::new(6, true);
+        let (window, _dir) = start(&server, ROOMY, cx);
+        open_film(&window, OTHER_FILM, cx);
+        window
+            .update(cx, |shell, _, cx| shell.open_downloads_page(cx))
+            .unwrap();
+        let visual = drawn(&window, cx);
+        window
+            .update(cx, |shell, _, _| {
+                assert_eq!(shell.navigator.current(), Screen::Downloads);
+                assert_eq!(shell.navigator.back_label(), None);
+            })
+            .unwrap();
+        assert!(visual.debug_bounds("back-link").is_none());
+    }
+
+    #[gpui_kit::test]
     fn back_from_downloads_returns_to_the_film_page(cx: &mut TestAppContext) {
         let server = FakeServer::new(6, true);
         let (window, _dir) = start(&server, ROOMY, cx);

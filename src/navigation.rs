@@ -586,6 +586,29 @@ mod tests {
     }
 
     #[test]
+    fn downloads_opened_from_a_film_shows_back() {
+        let mut nav = on_library();
+        nav.open(Screen::FilmDetail);
+        nav.open(Screen::Downloads);
+        assert!(Screen::Downloads.shows_pill_bar() && Screen::Downloads.shows_back_link());
+        assert_eq!(nav.back_label(), Some("Details"));
+        assert_eq!(nav.section(), Screen::Downloads, "its own pill is lit");
+        assert!(nav.back());
+        assert_eq!(nav.current(), Screen::FilmDetail);
+    }
+
+    #[test]
+    fn downloads_opened_from_the_bar_shows_no_back() {
+        let mut nav = on_library();
+        nav.open(Screen::FilmDetail);
+        // The pill, Alt+7 and the Home's "See all" all make it the root.
+        assert!(nav.select(NavEntry::Downloads));
+        assert_eq!(nav.current(), Screen::Downloads);
+        assert_eq!(nav.back_label(), None);
+        assert!(!nav.back(), "nothing is left to go back to");
+    }
+
+    #[test]
     fn the_pill_bar_marks_the_entry_of_the_current_screen() {
         let current: Vec<NavEntry> = NavEntry::ALL
             .into_iter()
