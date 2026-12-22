@@ -15,6 +15,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
@@ -53,9 +54,15 @@ class DownloadsLookOnTheEmulatorTest : EmulatorTest() {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private val context get() = instrumentation.targetContext
 
-    private fun waitFor(tag: String, text: String? = null) = rule.waitUntil(30_000) {
+    /** Waits for [tag] (showing [text]); the screen is kept when it never comes, to see why. */
+    private fun waitFor(tag: String, text: String? = null) {
         val matcher = if (text == null) hasTestTag(tag) else hasTestTag(tag) and hasText(text, substring = true)
-        rule.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
+        try {
+            rule.waitUntil(30_000) { rule.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
+        } catch (timeout: ComposeTimeoutException) {
+            runCatching { screenshot("$tag-timeout") }
+            throw timeout
+        }
     }
 
     private fun signInTo(server: FakeServer) {
