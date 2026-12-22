@@ -10,7 +10,7 @@
 //! and gives it apart, as the `Authorization` header mpv sends ([`Playing::header`]). mpv logs the
 //! address it opens; it does not log its header fields.
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
 use bobine_core::downloads::{Downloads, Journal, Local, Snapshot};
@@ -31,6 +31,8 @@ const OPEN_WAIT: Duration = Duration::from_secs(60);
 const OPEN_CONVERTED_WAIT: Duration = Duration::from_secs(90);
 /// How long leaving waits for the last reports: a slow server does not keep the player open.
 const LAST_REPORTS_WAIT: Duration = Duration::from_secs(3);
+/// How long the end of an episode waits for the server to say which one follows.
+const NEXT_WAIT: Duration = Duration::from_secs(3);
 
 /// What the app's player sees, as it hands it to [`Playing::update`].
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -608,33 +610,41 @@ impl Playing {
 
     /// The episode after this one, in its season, else the first of the next season, as the
     /// desktop's series page has it: what the end of an episode offers, when the player stopped at `position` of `duration` seconds. None for a
-    /// film, the last episode, or a stream cut short before the end.
+    /// film, the last episode, or a stream cut short before the end. A download's, offline or when
+    /// the server does not answer in time, is the next downloaded one (`Downloads::next_episode`).
     pub fn next_episode(&self, position: f64, duration: f64) -> Option<NextEpisode> {
         if !reached_the_end(position, duration) {
             return None;
         }
         let episode = self.episode.as_ref()?;
-        // Offline, nothing is asked of the server: the next one is a download.
-        if let Reach::Download {
-            downloads,
-            online: false,
-            ..
-        } = &self.reach
-        {
-            return downloads.next_episode(episode).map(|next| NextEpisode {
-                id: next.item.id.0.clone(),
-                label: episode_label(&next),
-            });
-        }
-        // Not Next Up, which the server may not have updated yet, the stop being reported now.
-        let next = following(&*self.server, episode)
-            .ok()
-            .flatten()
-            .filter(|next| next.item.id != episode.item.id)?;
-        Some(NextEpisode {
+        let offered = |next: Episode| NextEpisode {
             id: next.item.id.0.clone(),
             label: episode_label(&next),
-        })
+        };
+        let downloaded = match &self.reach {
+            // Offline, nothing is asked of the server: the next one is a download.
+            Reach::Download {
+                downloads,
+                online: false,
+                ..
+            } => return downloads.next_episode(episode).map(offered),
+            Reach::Download { downloads, .. } => Some(downloads),
+            Reach::Server => None,
+        };
+        // Not Next Up, which the server may not have updated yet, the stop being reported now.
+        // Asked off this thread and waited for a moment only: a server that stopped answering
+        // is as good as none, and a download's next one is then a download.
+        let (said, answer) = mpsc::channel();
+        let (server, asked) = (self.server.clone(), episode.clone());
+        std::thread::spawn(move || {
+            let _ = said.send(following(&*server, &asked));
+        });
+        match answer.recv_timeout(NEXT_WAIT) {
+            Ok(Ok(next)) => next
+                .filter(|next| next.item.id != episode.item.id)
+                .map(offered),
+            _ => downloaded?.next_episode(episode).map(offered),
+        }
     }
 }
 

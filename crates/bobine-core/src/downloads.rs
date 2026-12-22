@@ -1274,9 +1274,33 @@ impl Downloads {
     }
 
     /// The episode after `episode` whose download plays, from the downloads alone: what the end
-    /// of an episode offers offline.
-    pub fn next_episode(&self, _episode: &Episode) -> Option<Episode> {
-        None
+    /// of an episode offers offline. The next number of its season, else, once none of its season
+    /// after it is downloaded, the first of the next season: the downloads do not know how many
+    /// episodes a season has. None when that one is not downloaded whole, even if a later one is:
+    /// an episode is never skipped silently.
+    pub fn next_episode(&self, episode: &Episode) -> Option<Episode> {
+        let (season, number) = (episode.season_number?, episode.number?);
+        let downloaded: Vec<Episode> = self
+            .list()
+            .into_iter()
+            .filter_map(|download| match download.manifest.title {
+                Snapshot::Episode(other, _) if other.series == episode.series => Some(*other),
+                _ => None,
+            })
+            .collect();
+        let at = |season: u32, number: u32| {
+            downloaded
+                .iter()
+                .find(|other| other.season_number == Some(season) && other.number == Some(number))
+        };
+        let later_in_season = downloaded.iter().any(|other| {
+            other.season_number == Some(season) && other.number.is_some_and(|n| n > number)
+        });
+        let next = match later_in_season {
+            true => at(season, number + 1),
+            false => at(season + 1, 1),
+        }?;
+        self.local(&next.item.id).map(|_| next.clone())
     }
 
     /// Waits for a sync running now to end, and runs none after it: removing the downloads, a
