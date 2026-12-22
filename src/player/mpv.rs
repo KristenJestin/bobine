@@ -21,6 +21,13 @@ pub const OBSERVED: [&str; 8] = [
     "paused-for-cache",
 ];
 
+/// How mpv checks a server's certificate over https, given when it is made: the authorities file
+/// it is given is the first of these that `exists`.
+pub fn tls_options(exists: impl Fn(&str) -> bool) -> Vec<(&'static str, &'static str)> {
+    let _ = exists;
+    Vec::new()
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MpvEvent {
     /// One of `OBSERVED` changed: its value is read again.
@@ -485,6 +492,24 @@ mod tests {
             language: Some("eng"),
         },
     ];
+
+    #[test]
+    fn the_player_checks_the_server_certificate() {
+        // No authorities file found: mpv's TLS uses the system's own, and still checks.
+        assert_eq!(tls_options(|_| false), [("tls-verify", "yes")]);
+    }
+
+    #[test]
+    fn the_player_is_given_the_system_authorities_when_their_file_exists() {
+        let options = tls_options(|path| path == "/etc/pki/tls/certs/ca-bundle.crt");
+        assert_eq!(
+            options,
+            [
+                ("tls-verify", "yes"),
+                ("tls-ca-file", "/etc/pki/tls/certs/ca-bundle.crt"),
+            ]
+        );
+    }
 
     #[test]
     fn the_loaded_file_is_reported() {
