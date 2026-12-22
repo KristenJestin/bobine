@@ -225,9 +225,9 @@ impl Core {
     pub fn play(&self, item: String, version: Option<String>) -> Result<Arc<Playing>, MobileError> {
         let server = self.signed_in()?;
         let id = ItemId(item);
-        let (title, resume, versions, episode, year) = match server.title(&id)? {
+        let (title, resume, versions, episode, year) = match server.title(&id).map_err(opening)? {
             Title::Film(_) => {
-                let detail = server.film(&id)?;
+                let detail = server.film(&id).map_err(opening)?;
                 let film = detail.film;
                 (film.title, film.resume, detail.versions, None, film.year)
             }
@@ -252,7 +252,7 @@ impl Core {
             why: "the server has no such version to play".into(),
         })?;
         let (heading, line) = heading(&title, year, episode.as_ref(), &source);
-        let playback = server.play(&id, &source.id)?;
+        let playback = server.play(&id, &source.id).map_err(opening)?;
         let shown = (source.default_audio, source.default_subtitle.flatten());
         Ok(Arc::new(Playing {
             server,
@@ -797,6 +797,17 @@ fn heading(
     };
     line.push(labels::version(source));
     (heading, line)
+}
+
+/// Why a playback did not open: a server out of reach said apart from a refusal, since trying
+/// again may do.
+fn opening(error: ProviderError) -> MobileError {
+    match error {
+        ProviderError::Unreachable(_) => MobileError::Unreachable {
+            why: error.to_string(),
+        },
+        error => error.into(),
+    }
 }
 
 /// `S2 · E2 · Bell Tower`.
