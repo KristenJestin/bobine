@@ -12,6 +12,7 @@ import org.bobine.core.madeOrRefused
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -21,6 +22,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLog
+import org.xmlpull.v1.XmlPullParser
 
 /** The sign-in against a fake core, over the real sealed tokens and a stand-in for the Keystore. */
 @RunWith(RobolectricTestRunner::class)
@@ -127,6 +129,57 @@ class SignInTest {
         assertTrue("signing in did not start afresh", wiped)
         assertEquals("the sign-in after a refused core fails: ${afresh.error}", Account("Lighthouse", USER), signedIn)
         assertEquals("the next start does not go past the sign-in", Account("Lighthouse", USER), core.restore())
+    }
+
+    @Test
+    fun a_device_transfer_does_not_carry_the_token() {
+        // What the core writes: the account file (the device id, who is signed in) and the sealed
+        // token. Copied to a new phone, the first would sign in with a token the second's Keystore
+        // cannot open.
+        val kept = setOf("sharedpref" to "${MainActivity.TOKENS}.xml", "file" to "jellyfin.toml")
+        val manifest = File("src/main/AndroidManifest.xml").readText()
+        assertTrue(
+            "the manifest names no rules for Android 12's transfers",
+            manifest.contains("android:dataExtractionRules=\"@xml/data_extraction_rules\""),
+        )
+        assertTrue(
+            "the manifest names no rules for Android 11's",
+            manifest.contains("android:fullBackupContent=\"@xml/backup_rules\""),
+        )
+        val sections = mapOf(
+            "data_extraction_rules" to listOf("device-transfer", "cloud-backup"),
+            "backup_rules" to listOf("full-backup-content"),
+        )
+        for ((rules, wanted) in sections) {
+            val excluded = excludes(rules)
+            for (section in wanted) {
+                val missing = kept - excluded[section].orEmpty()
+                assertTrue("res/xml/$rules.xml, $section, carries $missing", missing.isEmpty())
+            }
+        }
+    }
+
+    /** The files each section of the rules [name] (`res/xml/<name>.xml`) excludes, by domain and path. */
+    private fun excludes(name: String): Map<String, Set<Pair<String, String>>> {
+        val id = context.resources.getIdentifier(name, "xml", context.packageName)
+        assertNotEquals("there is no res/xml/$name.xml", 0, id)
+        val found = mutableMapOf<String, MutableSet<Pair<String, String>>>()
+        val parser = context.resources.getXml(id)
+        val open = ArrayDeque<String>()
+        while (parser.next() != XmlPullParser.END_DOCUMENT) {
+            when (parser.eventType) {
+                XmlPullParser.START_TAG -> {
+                    if (parser.name == "exclude") {
+                        val domain = parser.getAttributeValue(null, "domain")
+                        val path = parser.getAttributeValue(null, "path")
+                        found.getOrPut(open.last()) { mutableSetOf() } += domain to path
+                    }
+                    open.addLast(parser.name)
+                }
+                XmlPullParser.END_TAG -> open.removeLast()
+            }
+        }
+        return found
     }
 
     @Test
