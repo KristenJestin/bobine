@@ -363,6 +363,15 @@ impl Shell {
                     }
                     Err(error) => {
                         shell.home_failed(&error, cx);
+                        // The server answered all the same: what a crash left in the queue goes
+                        // on. An expired session is signed in again first.
+                        let answered = !matches!(
+                            error,
+                            ProviderError::Unreachable(_) | ProviderError::SessionExpired
+                        );
+                        if answered && !shell.is_offline() {
+                            shell.sync_once(cx);
+                        }
                         let why = shell.failed(error, cx);
                         if !shell.is_offline() {
                             shell.home.libraries_failed(asked, why);
