@@ -1,6 +1,8 @@
 package org.bobine.app
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.system.Os
 import android.view.Surface
 import dev.jdtech.mpv.MPVLib
@@ -9,13 +11,14 @@ import java.io.File
 
 /**
  * [Mpv] on libmpv, through the AAR's `MPVLib` (THIRD-PARTY-NOTICES.md). One per film: made when
- * the player opens, [destroy]ed when it closes. Called from the main thread; its observer is
- * called on mpv's own thread.
+ * the player opens, [destroy]ed when it closes. Called from the main thread, and its observer is
+ * called there too: see [observe].
  */
 class LibMpv(context: Context, fontsConf: File) : Mpv {
     private val lib: MPVLib
     private var attached = false
-    private var destroyed = false
+    @Volatile private var destroyed = false
+    private val main = Handler(Looper.getMainLooper())
 
     init {
         // fontconfig reads its file when libass first starts it: set before mpv exists.
@@ -40,17 +43,20 @@ class LibMpv(context: Context, fontsConf: File) : Mpv {
     override fun getBoolean(name: String): Boolean? = if (destroyed) null else lib.getPropertyBoolean(name)
 
     /**
-     * [observedProperties], each in the type mpv gives it, passed to [onProperty]; mpv's events
-     * ([MpvEvent]) to [onEvent].
+     * [observedProperties], each in the type mpv gives it, passed to [onProperty], and mpv's events
+     * ([MpvEvent]) to [onEvent], on the main thread, until [destroy]. mpv's thread only posts them:
+     * were it to change the screen's state itself, it could wait for the composition while the main
+     * thread, disposing the player, waits for it in [destroy] (the emulator's tests hung so, #194).
      */
     fun observe(onProperty: (String, Any?) -> Unit, onEvent: (Int) -> Unit = {}) {
+        val post = { name: String, value: Any? -> main.post { if (!destroyed) onProperty(name, value) } }
         lib.addObserver(object : MPVLib.EventObserver {
-            override fun eventProperty(property: String) = onProperty(property, null)
-            override fun eventProperty(property: String, value: Long) = onProperty(property, value)
-            override fun eventProperty(property: String, value: Double) = onProperty(property, value)
-            override fun eventProperty(property: String, value: Boolean) = onProperty(property, value)
-            override fun eventProperty(property: String, value: String) = onProperty(property, value)
-            override fun event(eventId: Int) = onEvent(eventId)
+            override fun eventProperty(property: String) { post(property, null) }
+            override fun eventProperty(property: String, value: Long) { post(property, value) }
+            override fun eventProperty(property: String, value: Double) { post(property, value) }
+            override fun eventProperty(property: String, value: Boolean) { post(property, value) }
+            override fun eventProperty(property: String, value: String) { post(property, value) }
+            override fun event(eventId: Int) { main.post { if (!destroyed) onEvent(eventId) } }
         })
         observedProperties.forEach { lib.observeProperty(it, format(it)) }
     }

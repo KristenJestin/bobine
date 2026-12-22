@@ -186,7 +186,7 @@ class Playback(private val mpv: Mpv, private val documents: Documents, private v
         }
     }
 
-    /** A change of one of [observedProperties], on mpv's thread. */
+    /** A change of one of [observedProperties], on the main thread (`LibMpv` posts it there). */
     fun onProperty(name: String, value: Any?) {
         when (name) {
             "track-list" -> refreshTracks()

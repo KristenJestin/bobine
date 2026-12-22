@@ -1,0 +1,38 @@
+package org.bobine.app
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.unit.dp
+
+/**
+ * The app's icons, filled as the desktop's are, drawn here on a 24-unit grid: no icon library for
+ * these few. They take the tint they are shown in.
+ */
+object Icons {
+    private fun icon(name: String, vararg paths: String): ImageVector =
+        ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply {
+            for (d in paths) {
+                addPath(pathData = addPathNodes(d), fill = SolidColor(Color.Black), pathFillType = PathFillType.EvenOdd)
+            }
+        }.build()
+
+    val Back = icon("back", "M20 11H8.4l5.3-5.3L12.3 4.3 4.6 12l7.7 7.7 1.4-1.4L8.4 13H20z")
+    val Forward = icon("forward", "M4 11h11.6l-5.3-5.3 1.4-1.4 7.7 7.7-7.7 7.7-1.4-1.4 5.3-5.3H4z")
+    val Search = icon(
+        "search",
+        "M10.5 3a7.5 7.5 0 1 0 0 15a7.5 7.5 0 1 0 0-15zm0 2.4a5.1 5.1 0 1 1 0 10.2a5.1 5.1 0 1 1 0-10.2z",
+        "M15.4 17.1l1.7-1.7 4.6 4.6-1.7 1.7z",
+    )
+    val Star = icon("star", "M12 2.6l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.5l-5.9 3.1 1.2-6.5-4.8-4.6 6.6-.9z")
+    val More = icon(
+        "more",
+        "M12 4a2 2 0 1 0 0 4a2 2 0 1 0 0-4z",
+        "M12 10a2 2 0 1 0 0 4a2 2 0 1 0 0-4z",
+        "M12 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4z",
+    )
+    val Check = icon("check", "M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20zm-1.4 13.6l-4-4 1.4-1.4 2.6 2.6 5.4-5.4 1.4 1.4z")
+    val Clear = icon("clear", "M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20zm3.5 5.1l1.4 1.4-3.5 3.5 3.5 3.5-1.4 1.4-3.5-3.5-3.5 3.5-1.4-1.4 3.5-3.5-3.5-3.5 1.4-1.4 3.5 3.5z")
+}
