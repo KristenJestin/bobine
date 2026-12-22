@@ -537,6 +537,23 @@ mod tests {
     }
 
     #[test]
+    fn no_sync_runs_once_the_removal_of_the_downloads_began() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = fake();
+        let downloads = downloaded(dir.path(), &server);
+        downloads
+            .journal()
+            .record(play(1_200, false, at(NOON - 3_600)))
+            .unwrap();
+        // A sign-out removing the downloads waited for the sync running; a retry's starts after.
+        downloads.wait_for_sync();
+        let before = server.asked().len();
+        downloads.sync().unwrap();
+        assert_eq!(server.asked()[before..], [] as [&str; 0]);
+        assert!(told(&server).is_empty());
+    }
+
+    #[test]
     fn an_offline_play_reaches_the_server_with_its_own_date() {
         let dir = tempfile::tempdir().unwrap();
         let server = fake();
