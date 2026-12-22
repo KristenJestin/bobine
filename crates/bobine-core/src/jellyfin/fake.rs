@@ -28,6 +28,10 @@ pub const SERIES_LIBRARY: &str = "22222222222222222222222222222222";
 pub const SERIES: &str = "50000000000000000000000000000001";
 pub const SEASON: &str = "5e000000000000000000000000000002";
 pub const EPISODE: &str = "e0000000000000000000000000000021";
+/// The season after `EPISODE`'s, when `State::later_season`.
+pub const LATER_SEASON: &str = "5e000000000000000000000000000003";
+/// Its first episode.
+pub const LATER_SEASON_EPISODE: &str = "e0000000000000000000000000000031";
 /// The playlist that holds titles; the others hold none, or music.
 pub const PLAYLIST: &str = "p0000000000000000000000000000001";
 /// The id the server gives the playlist it makes.
@@ -205,6 +209,9 @@ pub struct State {
     pub user_data: Option<Value>,
     /// The `Date` every answer carries, instead of the time it is sent.
     pub date: Option<String>,
+    /// The series has a third season, `LATER_SEASON`, whose first episode is
+    /// `LATER_SEASON_EPISODE`, and `EPISODE` is the last of its own.
+    pub later_season: bool,
 }
 
 /// How long a stalled body sends nothing.
@@ -883,12 +890,33 @@ fn answer(state: &State, seen: &Seen) -> Answer {
             Answer::Json(200, fixture("series_similar"))
         }
         ("GET", path) if path == format!("/Shows/{SERIES}/Seasons") => {
-            Answer::Json(200, fixture("seasons"))
+            let mut seasons = fixture("seasons");
+            if state.later_season {
+                let mut later = seasons["Items"][1].clone();
+                later["Id"] = json!(LATER_SEASON);
+                later["Name"] = json!("Season 3");
+                later["IndexNumber"] = json!(3);
+                seasons["Items"].as_array_mut().unwrap().push(later);
+            }
+            Answer::Json(200, seasons)
         }
         ("GET", path) if path == format!("/Shows/{SERIES}/Episodes") => {
             match seen.param("SeasonId") {
+                Some(LATER_SEASON) if state.later_season => {
+                    let mut episode = fixture("episodes")["Items"][1].clone();
+                    episode["Id"] = json!(LATER_SEASON_EPISODE);
+                    episode["Name"] = json!("Slack Tide");
+                    episode["IndexNumber"] = json!(1);
+                    episode["ParentIndexNumber"] = json!(3);
+                    episode["SeasonId"] = json!(LATER_SEASON);
+                    Answer::Json(200, json!({ "Items": [episode], "TotalRecordCount": 1 }))
+                }
                 Some(SEASON) => {
                     let mut episodes = fixture("episodes");
+                    if state.later_season {
+                        episodes["Items"].as_array_mut().unwrap().truncate(1);
+                        episodes["TotalRecordCount"] = json!(1);
+                    }
                     // A list gives what an item can do only when asked.
                     if seen
                         .param("Fields")

@@ -106,6 +106,10 @@ pub enum Step {
     Reload { from: f64 },
     /// Neither the file nor its conversion plays.
     CannotPlay,
+    /// The server cannot be reached: the film may play once it answers again.
+    Unreachable,
+    /// The server no longer accepts the token: the user signs in again.
+    SignedOut,
 }
 
 /// What a marked stretch of the film is, as the player offers to skip it.
