@@ -62,6 +62,12 @@ class ServerPlayTest {
         playback.seek(30.0)
         play.update(playback.tick())
         assertEquals(1L, server.ticks.last().seeks)
+
+        // The viewer leaves: the server is told where they stopped, once, whichever way they left.
+        val last = play.leave()
+        assertNull("the viewer left twice", play.leave())
+        assertTrue(play.finish(last!!))
+        assertEquals(listOf(30.0), server.finished.map { it.position })
     }
 
     @Test

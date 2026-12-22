@@ -157,6 +157,10 @@ class PlayFromServerOnTheEmulatorTest : EmulatorTest() {
         assertFalse("a server out of reach is said to be a film that cannot play", shown("This film cannot be played", substring = true))
         settle()
         screenshot("out-of-reach")
+        // Back is the quiet way out, beside Try again, not a second main action under it.
+        val back = rule.onNodeWithTag("error-back").fetchSemanticsNode().boundsInRoot
+        val retry = rule.onNodeWithTag("error-retry").fetchSemanticsNode().boundsInRoot
+        assertTrue("Back is not beside Try again: $back, $retry", kotlin.math.abs(back.center.y - retry.center.y) < 1f && back.left >= retry.right)
 
         FakeServer(ROUTES, files = files, token = TOKEN, port = port).use {
             rule.onNodeWithTag("error-retry").performClick()
