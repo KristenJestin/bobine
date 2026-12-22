@@ -734,6 +734,10 @@ pub struct Playback {
     pub external_subtitles: Vec<ExternalSubtitle>,
     /// The stream is the server's conversion, not the file as it is.
     pub converted: bool,
+    /// The version's body is not a file of the server's: the server passes on what another host
+    /// gives (a `.strm`, an address), which may name further hosts the player would send the
+    /// server's token to.
+    pub remote: bool,
 }
 
 /// What downloading one version takes: its weight, what tells it changed, and its files.

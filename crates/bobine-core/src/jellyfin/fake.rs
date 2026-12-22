@@ -162,6 +162,11 @@ pub struct State {
     pub no_transcoding: bool,
     /// The extracted subtitle comes from another host, as an absolute address.
     pub absolute_delivery: bool,
+    /// The film's version is not a file on the server's disks: its `Protocol` and `IsRemote`, as
+    /// Jellyfin gives a `.strm` that names an address.
+    pub source_origin: Option<(&'static str, bool)>,
+    /// The conversion's address is an absolute one, on another host.
+    pub transcoding_elsewhere: bool,
     /// The entries put in the playlist that holds titles so far: a series goes in as its
     /// episodes, as Jellyfin 10.9 and later do.
     pub playlist_added: usize,
@@ -1024,6 +1029,10 @@ fn answer(state: &State, seen: &Seen) -> Answer {
 /// version only converts; then the transcoding address, unless the server converts nothing.
 fn playback_info(state: &State, seen: &Seen) -> Value {
     let mut info = fixture("playback_info");
+    if let Some((protocol, remote)) = state.source_origin {
+        info["MediaSources"][0]["Protocol"] = json!(protocol);
+        info["MediaSources"][0]["IsRemote"] = json!(remote);
+    }
     let direct = seen.json()["EnableDirectPlay"] != false && !state.transcode_only;
     if direct {
         return info;
@@ -1033,8 +1042,13 @@ fn playback_info(state: &State, seen: &Seen) -> Value {
     source["SupportsDirectPlay"] = json!(false);
     source["SupportsDirectStream"] = json!(false);
     if !state.no_transcoding {
+        let host = if state.transcoding_elsewhere {
+            "https://elsewhere.example.test"
+        } else {
+            ""
+        };
         source["TranscodingUrl"] = json!(format!(
-            "/videos/{FILM}/master.m3u8?DeviceId=d&MediaSourceId={SOURCE}\
+            "{host}/videos/{FILM}/master.m3u8?DeviceId=d&MediaSourceId={SOURCE}\
              &VideoCodec=h264&AudioCodec=aac&PlaySessionId={TRANSCODE_SESSION}\
              &SegmentContainer=ts&ApiKey={TOKEN}"
         ));

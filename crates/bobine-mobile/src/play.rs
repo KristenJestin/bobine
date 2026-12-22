@@ -218,6 +218,8 @@ struct State {
     cannot: bool,
     /// [`Playing::begin`] was called: the player opened the film.
     begun: bool,
+    /// [`Playing::finish`] was called: the viewer left, nothing more is asked of the server.
+    left: bool,
     /// The last update said the film had ended.
     ended: bool,
     /// The server's indexes of the audio and the subtitle shown.
@@ -260,8 +262,29 @@ impl Core {
             why: "the server has no such version to play".into(),
         })?;
         let (heading, line) = heading(&title, year, episode.as_ref(), &source);
-        let playback = server.play(&id, &source.id).map_err(opening)?;
+        let opened = server.play(&id, &source.id).map_err(opening)?;
         let shown = (source.default_audio, source.default_subtitle.flatten());
+        // A body another host gives may be a playlist naming further hosts, which mpv would ask
+        // with the token's header: the server's own conversion plays instead.
+        let (playback, method) = if opened.remote {
+            let request = TranscodeRequest {
+                film: id.clone(),
+                source: source.id.clone(),
+                start: Duration::ZERO,
+                audio_track: shown.0,
+                subtitle_track: shown.1.filter(|index| {
+                    source
+                        .subtitles
+                        .iter()
+                        .any(|t| t.index == *index && !t.external)
+                }),
+                max_bitrate: None,
+            };
+            let converted = server.transcode(&request).map_err(opening)?;
+            (converted, PlayMethod::Transcode)
+        } else {
+            (opened, PlayMethod::DirectPlay)
+        };
         let landed = Landed::of(&*server, &playback);
         Ok(Arc::new(Playing {
             server,
@@ -275,13 +298,14 @@ impl Core {
             state: Mutex::new(State {
                 playback,
                 landed,
-                method: PlayMethod::DirectPlay,
+                method,
                 start: Duration::ZERO,
                 reporting: None,
                 opened_at: Instant::now(),
                 loaded_at: None,
                 cannot: false,
                 begun: false,
+                left: false,
                 ended: false,
                 shown,
                 trickplay: None,
@@ -514,8 +538,9 @@ impl Playing {
     pub fn update(&self, tick: PlayerTick) -> Step {
         let now = Instant::now();
         let mut state = self.state();
-        // Before the player opened the film, nothing it says is about it.
-        if !state.begun {
+        // Before the player opened the film, nothing it says is about it; after the viewer left,
+        // an update the screen sent before is answered by nothing.
+        if !state.begun || state.left {
             return Step::Plays;
         }
         if tick.loaded && state.loaded_at.is_none() {
@@ -614,7 +639,12 @@ impl Playing {
     /// whose server did not take its end in time leaves it to the journal, as the desktop does on
     /// quitting: the app may be gone before the server answers.
     pub fn finish(&self, tick: PlayerTick) -> bool {
-        let Some(reporting) = self.state().reporting.take() else {
+        let reporting = {
+            let mut state = self.state();
+            state.left = true;
+            state.reporting.take()
+        };
+        let Some(reporting) = reporting else {
             return true;
         };
         let unsent = reporting.unsent();
@@ -753,6 +783,7 @@ impl Playing {
                 loaded_at: None,
                 cannot: false,
                 begun: false,
+                left: false,
                 ended: false,
                 shown,
                 trickplay: None,

@@ -679,3 +679,52 @@ fn a_redirect_to_another_host_is_left_to_the_player_which_follows_none() {
     );
     assert!(elsewhere.seen().is_empty(), "another host was asked");
 }
+
+#[test]
+fn a_remote_playlist_never_gets_the_token() {
+    let phone = Phone::new();
+    // A `.strm` that names an address: the server would pass on its body, a playlist whose own
+    // addresses mpv would ask with the token's header.
+    phone.fake.state.lock().unwrap().source_origin = Some(("Http", true));
+    let playing = phone.play(FILM);
+    let url = playing.url();
+    assert!(
+        url.starts_with(&format!("{}/videos/{FILM}/master.m3u8?", phone.fake.url)),
+        "the server's own conversion plays: {url}"
+    );
+    assert!(!url.contains(TOKEN), "{url}");
+    assert!(
+        playing.header().is_some(),
+        "the server's conversion is asked with the token"
+    );
+    assert!(
+        !phone
+            .fake
+            .seen()
+            .iter()
+            .any(|seen| seen.path.starts_with(&format!("/Videos/{FILM}/stream"))),
+        "the remote body was asked"
+    );
+}
+
+#[test]
+fn leaving_starts_no_conversion() {
+    let phone = Phone::new();
+    let playing = phone.play(FILM);
+    playing.begin(0.);
+    let failed = PlayerTick {
+        loaded: false,
+        position: Some(42.),
+        picture: false,
+        failed: true,
+        ..at(0.)
+    };
+    playing.finish(failed.clone());
+    // An update the screen sent before it left, answered after.
+    let step = playing.update(failed);
+    assert_ne!(step, Step::Reload { from: 42. });
+    let converting = phone.fake.seen().into_iter().any(|seen| {
+        seen.path.ends_with("/PlaybackInfo") && seen.json()["EnableTranscoding"] == true
+    });
+    assert!(!converting, "a conversion was asked after the viewer left");
+}

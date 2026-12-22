@@ -352,6 +352,11 @@ pub struct MediaSourceInfo {
     pub id: String,
     pub name: Option<String>,
     pub container: Option<String>,
+    /// `File` for a file on the server's disks; `Http`, `Rtsp`… for a body another host gives.
+    pub protocol: Option<String>,
+    /// A `.strm` that names an address: the server passes on what that host gives.
+    #[serde(default)]
+    pub is_remote: bool,
     /// The file's size in bytes.
     pub size: Option<u64>,
     /// Changes when the file does.
