@@ -623,6 +623,8 @@ pub struct Downloads {
     stop: AtomicBool,
     /// Held while the server is synced, and while an update starts: one at a time.
     syncing: Mutex<()>,
+    /// The downloads are being removed: no sync runs any more, it would write into folders gone.
+    syncs_ended: AtomicBool,
 }
 
 impl Downloads {
@@ -671,6 +673,7 @@ impl Downloads {
             running: Mutex::new(()),
             stop: AtomicBool::new(false),
             syncing: Mutex::new(()),
+            syncs_ended: AtomicBool::new(false),
         })
     }
 
@@ -1124,10 +1127,11 @@ impl Downloads {
             .then_some(Local { folder, manifest })
     }
 
-    /// Waits for a sync running now to end: removing the downloads meanwhile, it would write into
-    /// folders gone.
-    pub fn wait_for_sync(&self) {
-        drop(self.syncing.lock().unwrap_or_else(PoisonError::into_inner));
+    /// Waits for a sync running now to end, and runs none after it: removing the downloads, a
+    /// sync would write into folders gone.
+    pub fn end_syncs(&self) {
+        let _one = self.syncing.lock().unwrap_or_else(PoisonError::into_inner);
+        self.syncs_ended.store(true, Ordering::SeqCst);
     }
 
     /// The account's offline plays.

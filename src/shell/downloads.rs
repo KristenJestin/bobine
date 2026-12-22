@@ -197,7 +197,7 @@ impl Shell {
                 .spawn(async move {
                     // A sync of the account still running writes into the folders it checks.
                     if remove {
-                        store.wait_for_sync();
+                        store.end_syncs();
                     }
                     // The queued first: the running one ending would start the next of them.
                     let mut active = store.list();

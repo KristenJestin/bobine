@@ -32,6 +32,7 @@
 use std::io;
 use std::path::Path;
 use std::sync::PoisonError;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use bobine::provider::{
@@ -176,6 +177,9 @@ impl Downloads {
     /// called while another runs waits for it.
     pub fn sync(&self) -> Result<(), ProviderError> {
         let _one = self.syncing.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.syncs_ended.load(Ordering::SeqCst) {
+            return Ok(());
+        }
         let journal = self.journal();
         // The offset of the last sync is the one closest to the plays made since.
         let kept = journal.clock();
@@ -545,8 +549,8 @@ mod tests {
             .journal()
             .record(play(1_200, false, at(NOON - 3_600)))
             .unwrap();
-        // A sign-out removing the downloads waited for the sync running; a retry's starts after.
-        downloads.wait_for_sync();
+        // A sign-out removing the downloads ended the syncs; a retry's comes after.
+        downloads.end_syncs();
         let before = server.asked().len();
         downloads.sync().unwrap();
         assert_eq!(server.asked()[before..], [] as [&str; 0]);
