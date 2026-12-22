@@ -15,8 +15,9 @@ mod labels;
 mod play;
 
 pub use browse::{
-    Card, EpisodeRow, FilmPage, Home, LibraryKind, MediaLibrary, Opens, Person, Picture,
-    PictureKind, Posters, SeasonRow, SeriesPage, Shelf, Version,
+    Card, EpisodeRow, FilmPage, Home, LibraryAsk, LibraryChoices, LibraryKind, LibrarySort,
+    MediaLibrary, Opens, Person, Picture, PictureKind, Posters, SeasonRow, SeriesPage, Shelf,
+    Version,
 };
 pub use downloads::{
     DownloadRow, DownloadState, DownloadedTitle, Downloader, DownloadsPage, RunEnd, RunStop,

@@ -8,7 +8,10 @@ use bobine_core::jellyfin::fake::{
     EPISODE, FILM, FILMS_LIBRARY, FakeServer, IMAGE, PASSWORD, SEASON, SERIES, SERIES_LIBRARY,
     TOKEN, USER,
 };
-use bobine_mobile::{Core, LibraryKind, MobileError, Opens, Picture, PictureKind, TokenVault};
+use bobine_mobile::{
+    Core, LibraryAsk, LibraryKind, LibrarySort, MobileError, Opens, Picture, PictureKind,
+    TokenVault,
+};
 use tempfile::TempDir;
 
 #[derive(Default)]
@@ -57,6 +60,21 @@ fn signed_in() -> Phone {
 
 fn titles(cards: &[bobine_mobile::Card]) -> Vec<&str> {
     cards.iter().map(|card| card.title.as_str()).collect()
+}
+
+/// The whole library, by title: what a grid opens on.
+fn by_title() -> LibraryAsk {
+    sorted(LibrarySort::Title)
+}
+
+fn sorted(sort: LibrarySort) -> LibraryAsk {
+    LibraryAsk {
+        sort,
+        unwatched: false,
+        genre: None,
+        decade: None,
+        letter: None,
+    }
 }
 
 #[test]
@@ -115,7 +133,7 @@ fn a_library_gives_its_posters_a_page_at_a_time_by_title() {
     let phone = signed_in();
     let page = phone
         .core
-        .library(FILMS_LIBRARY.into(), LibraryKind::Films, 0, 3)
+        .library(FILMS_LIBRARY.into(), LibraryKind::Films, by_title(), 0, 3)
         .unwrap();
     assert_eq!(page.total, 5);
     assert_eq!(
@@ -124,14 +142,20 @@ fn a_library_gives_its_posters_a_page_at_a_time_by_title() {
     );
     let rest = phone
         .core
-        .library(FILMS_LIBRARY.into(), LibraryKind::Films, 3, 3)
+        .library(FILMS_LIBRARY.into(), LibraryKind::Films, by_title(), 3, 3)
         .unwrap();
     assert_eq!(titles(&rest.cards), ["Northbound", "The Quiet Harbour"]);
     assert_eq!(rest.cards[0].poster, None, "Northbound has no poster");
 
     let series = phone
         .core
-        .library(SERIES_LIBRARY.into(), LibraryKind::Series, 0, 10)
+        .library(
+            SERIES_LIBRARY.into(),
+            LibraryKind::Series,
+            by_title(),
+            0,
+            10,
+        )
         .unwrap();
     assert_eq!(
         titles(&series.cards),
@@ -246,7 +270,7 @@ fn no_record_carries_the_token() {
         phone.core.home(),
         phone
             .core
-            .library(FILMS_LIBRARY.into(), LibraryKind::Films, 0, 50),
+            .library(FILMS_LIBRARY.into(), LibraryKind::Films, by_title(), 0, 50),
         phone.core.film(FILM.into()),
         phone.core.series(SERIES.into()),
         phone.core.search("harbour".into()),
@@ -284,7 +308,13 @@ fn recently_added_opens_by_date_added() {
     let phone = signed_in();
     let films = phone
         .core
-        .recently_added(FILMS_LIBRARY.into(), LibraryKind::Films, 0, 10)
+        .library(
+            FILMS_LIBRARY.into(),
+            LibraryKind::Films,
+            sorted(LibrarySort::Added),
+            0,
+            10,
+        )
         .unwrap();
     assert_eq!(films.total, 5);
     assert_eq!(
@@ -301,7 +331,13 @@ fn recently_added_opens_by_date_added() {
 
     phone
         .core
-        .recently_added(SERIES_LIBRARY.into(), LibraryKind::Series, 0, 10)
+        .library(
+            SERIES_LIBRARY.into(),
+            LibraryKind::Series,
+            sorted(LibrarySort::Added),
+            0,
+            10,
+        )
         .unwrap();
     let asked = phone.fake.last("GET", "/Items");
     assert_eq!(
@@ -341,4 +377,181 @@ fn see_all_of_continue_watching_is_the_whole_row() {
     let phone = signed_in();
     let cards = phone.core.continue_watching().unwrap();
     assert_eq!(titles(&cards), ["The Quiet Harbour", "Tidewater"]);
+}
+
+fn films(phone: &Phone, ask: LibraryAsk, start: u32, limit: u32) -> bobine_mobile::Posters {
+    phone
+        .core
+        .library(FILMS_LIBRARY.into(), LibraryKind::Films, ask, start, limit)
+        .unwrap()
+}
+
+#[test]
+fn sorting_by_rating_asks_the_server_the_best_rated_first() {
+    let phone = signed_in();
+    let page = films(&phone, sorted(LibrarySort::Rating), 0, 10);
+    assert_eq!(
+        titles(&page.cards),
+        [
+            "Copper Sky",
+            "The Quiet Harbour",
+            "Amber Fields",
+            "Lanterns",
+            "Northbound"
+        ],
+        "a film with no rating comes last"
+    );
+    let asked = phone.fake.last("GET", "/Items");
+    assert_eq!(asked.param("SortBy"), Some("CommunityRating,SortName"));
+    assert_eq!(
+        asked
+            .param("SortOrder")
+            .map(|o| o.split(',').next().unwrap()),
+        Some("Descending")
+    );
+}
+
+#[test]
+fn each_sort_goes_the_desktop_s_way() {
+    let phone = signed_in();
+    let first = |sort| films(&phone, sorted(sort), 0, 1).cards[0].title.clone();
+    assert_eq!(first(LibrarySort::Added), "Lanterns", "the newest first");
+    assert_eq!(
+        first(LibrarySort::Year),
+        "Northbound",
+        "the latest year first"
+    );
+    assert_eq!(first(LibrarySort::Title), "Amber Fields", "from A");
+}
+
+#[test]
+fn a_genre_and_a_decade_narrow_the_whole_library() {
+    let phone = signed_in();
+    let nineties_drama = LibraryAsk {
+        genre: Some("Drama".into()),
+        decade: Some(1990),
+        ..by_title()
+    };
+    let page = films(&phone, nineties_drama, 0, 2);
+    assert_eq!(titles(&page.cards), ["The Quiet Harbour"]);
+    assert_eq!(page.total, 1, "the count is the filtered library's");
+    let asked = phone.fake.last("GET", "/Items");
+    assert_eq!(asked.param("Genres"), Some("Drama"));
+    assert!(
+        asked.param("Years").unwrap().starts_with("1990,1991"),
+        "{:?}",
+        asked.param("Years")
+    );
+
+    let drama = films(
+        &phone,
+        LibraryAsk {
+            genre: Some("Drama".into()),
+            ..by_title()
+        },
+        0,
+        2,
+    );
+    assert_eq!(drama.total, 3, "the server counts past the page asked");
+}
+
+#[test]
+fn unwatched_only_leaves_out_what_was_watched() {
+    let phone = signed_in();
+    let page = films(
+        &phone,
+        LibraryAsk {
+            unwatched: true,
+            ..by_title()
+        },
+        0,
+        10,
+    );
+    assert_eq!(
+        titles(&page.cards),
+        ["Copper Sky", "Lanterns", "Northbound", "The Quiet Harbour"],
+        "Amber Fields was watched"
+    );
+    assert_eq!(page.total, 4);
+}
+
+#[test]
+fn clearing_the_filters_shows_the_library_again() {
+    let phone = signed_in();
+    films(
+        &phone,
+        LibraryAsk {
+            unwatched: true,
+            genre: Some("Thriller".into()),
+            ..by_title()
+        },
+        0,
+        10,
+    );
+    let all = films(&phone, by_title(), 0, 10);
+    assert_eq!(all.total, 5);
+    let asked = phone.fake.last("GET", "/Items");
+    assert_eq!(
+        (
+            asked.param("Genres"),
+            asked.param("Years"),
+            asked.param("IsPlayed")
+        ),
+        (None, None, None),
+        "a filter cleared is still asked"
+    );
+}
+
+#[test]
+fn a_letter_jumps_to_its_first_title_even_on_a_page_not_loaded_yet() {
+    let phone = signed_in();
+    let jump = |letter: &str| {
+        films(
+            &phone,
+            LibraryAsk {
+                letter: Some(letter.into()),
+                ..by_title()
+            },
+            0,
+            2,
+        )
+    };
+    let n = jump("N");
+    assert_eq!(
+        n.start, 3,
+        "Amber Fields, Copper Sky and Lanterns come before"
+    );
+    assert_eq!(titles(&n.cards), ["Northbound", "The Quiet Harbour"]);
+    assert_eq!(n.total, 5, "the count is the library's, not the page's");
+    assert_eq!(jump("n").start, 3, "a letter in lowercase is the same");
+    let hash = jump("#");
+    assert_eq!((hash.start, titles(&hash.cards)[0]), (0, "Amber Fields"));
+    assert_eq!(jump("Z").cards, [], "past the last title: nothing");
+}
+
+#[test]
+fn a_page_says_where_it_starts() {
+    let phone = signed_in();
+    assert_eq!(films(&phone, by_title(), 3, 2).start, 3);
+}
+
+#[test]
+fn a_letter_is_found_under_the_filters_of_the_grid() {
+    let phone = signed_in();
+    let unwatched_from_n = LibraryAsk {
+        unwatched: true,
+        letter: Some("N".into()),
+        ..by_title()
+    };
+    let page = films(&phone, unwatched_from_n, 0, 2);
+    assert_eq!(page.start, 2, "Amber Fields, watched, is not counted");
+    assert_eq!(titles(&page.cards), ["Northbound", "The Quiet Harbour"]);
+}
+
+#[test]
+fn a_library_offers_its_genres_and_decades() {
+    let phone = signed_in();
+    let choices = phone.core.library_choices(FILMS_LIBRARY.into()).unwrap();
+    assert_eq!(choices.genres, ["Drama", "Mystery", "Thriller"]);
+    assert_eq!(choices.decades, [2020, 2010, 2000, 1990, 1980]);
 }

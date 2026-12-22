@@ -41,8 +41,38 @@ data class Home(
     val libraries: List<Library>,
 )
 
-/** One page of a library's posters, and how many there are in all. */
-data class Posters(val cards: List<Card>, val total: Int)
+/**
+ * One page of a library's posters, and how many there are in all; [start] is where its first card
+ * stands in the whole library (the first title of the letter asked, after a jump).
+ */
+data class Posters(val cards: List<Card>, val total: Int, val start: Int = 0)
+
+/** How a library's grid is ordered, each way in the desktop's direction. */
+enum class LibrarySort(val label: String) {
+    Added("Date added"),
+    Title("Title"),
+    Year("Release year"),
+    Rating("Rating"),
+}
+
+/**
+ * What a library's grid asks: its order and what narrows it, which the server applies over the
+ * whole library, and the [letter] (`A` to `Z`, or `#`) its page starts at.
+ */
+data class LibraryAsk(
+    val sort: LibrarySort = LibrarySort.Title,
+    val unwatched: Boolean = false,
+    val genre: String? = null,
+    /** The first year of a decade, `1990` for the nineties. */
+    val decade: Int? = null,
+    val letter: Char? = null,
+) {
+    /** Whether anything narrows the grid. */
+    val narrowed: Boolean get() = unwatched || genre != null || decade != null
+}
+
+/** What a library's grid can be narrowed to: its genres, its decades the latest first. */
+data class LibraryChoices(val genres: List<String>, val decades: List<Int>)
 
 data class Person(val id: String, val name: String, val role: String?, val photo: Picture?)
 

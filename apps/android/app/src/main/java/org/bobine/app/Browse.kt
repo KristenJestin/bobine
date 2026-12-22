@@ -38,15 +38,20 @@ import org.bobine.core.Account
 import org.bobine.core.BobineCore
 import org.bobine.core.Card
 import org.bobine.core.Library
+import org.bobine.core.LibraryAsk
 import org.bobine.core.LibraryKind
+import org.bobine.core.LibrarySort
 import org.bobine.core.Opens
 
 /** A page of the browser: what the back stack holds. */
 sealed interface Page {
     data object Home : Page
 
-    /** A library's grid, by title, or the [newest] first (Recently added's See all). */
-    data class Shelf(val library: Library, val newest: Boolean = false) : Page
+    /**
+     * A library's grid: as it was left, by title at first; the [newest] first from Recently added's
+     * See all; that [genre] alone, by title, when it names one (#240).
+     */
+    data class Shelf(val library: Library, val newest: Boolean = false, val genre: String? = null) : Page
 
     /** A row's See all, when the row is its own list (Continue watching, Next up). */
     data class All(val row: Row) : Page
@@ -71,9 +76,10 @@ internal val LocalSignedOut = compositionLocalOf<(String) -> Unit> { {} }
 /** Plays a film or an episode of the server: the player opens over the page, which stays as it was. */
 internal val LocalPlay = compositionLocalOf<(PlayRequest) -> Unit> { {} }
 
-private fun model(page: Page, core: BobineCore, scope: CoroutineScope): Any? = when (page) {
+/** The model of [page]; a library's grid opens on [restored] when the saved state kept one. */
+private fun model(page: Page, core: BobineCore, scope: CoroutineScope, restored: LibraryAsk? = null): Any? = when (page) {
     Page.Home -> HomeModel(core, scope).apply { load() }
-    is Page.Shelf -> LibraryModel(core, page.library, scope, newest = page.newest).apply { more() }
+    is Page.Shelf -> LibraryModel(core, page.library, scope, ask = restored ?: LibraryAsks.opening(page)).apply { need(0) }
     is Page.All -> RowModel(core, page.row, scope).apply { load() }
     is Page.Film -> FilmModel(core, page.id, scope).apply { load() }
     is Page.Series -> SeriesModel(core, page.id, scope).apply { load() }
@@ -104,12 +110,14 @@ fun Browser(
     val pages = remember {
         val saved = registry?.takeIf { it.isRestored }?.consumeRestoredStateForKey(SAVED_PAGES)
         BackStack(Entry(Page.Home, model(Page.Home, core, scope))).apply {
-            pagesOf(saved).filter { it != Page.Home }.forEach { push(Entry(it, model(it, core, scope))) }
+            pagesOf(saved).filter { it.page != Page.Home }.forEach { push(Entry(it.page, model(it.page, core, scope, it.ask))) }
         }
     }
     DisposableEffect(registry) {
         registry?.unregisterSavedStateProvider(SAVED_PAGES)
-        registry?.registerSavedStateProvider(SAVED_PAGES) { saved(pages.entries.map { it.page }) }
+        registry?.registerSavedStateProvider(SAVED_PAGES) {
+            saved(pages.entries.map { Kept(it.page, (it.model as? LibraryModel)?.ask) })
+        }
         onDispose { registry?.unregisterSavedStateProvider(SAVED_PAGES) }
     }
     val open: (Page) -> Unit = { page ->
@@ -161,12 +169,15 @@ fun Browser(
 
 private const val SAVED_PAGES = "org.bobine.app.pages"
 
-/** The pages as the saved state keeps them: ids and titles, never a token or an address. */
-private fun saved(pages: List<Page>): Bundle = Bundle().apply {
+/** A page as the saved state keeps it, and the order and filters of a library's grid. */
+internal data class Kept(val page: Page, val ask: LibraryAsk? = null)
+
+/** The pages as the saved state keeps them: ids, titles and filters, never a token or an address. */
+internal fun saved(pages: List<Kept>): Bundle = Bundle().apply {
     putParcelableArrayList(
         "pages",
         ArrayList(
-            pages.map { page ->
+            pages.map { (page, ask) ->
                 when (page) {
                     Page.Home -> bundleOf("page" to "home")
                     is Page.Shelf -> bundleOf(
@@ -175,7 +186,15 @@ private fun saved(pages: List<Page>): Bundle = Bundle().apply {
                         "name" to page.library.name,
                         "kind" to page.library.kind.name,
                         "newest" to page.newest,
-                    )
+                        "genre" to page.genre,
+                    ).apply {
+                        if (ask != null) {
+                            putString("sort", ask.sort.name)
+                            putBoolean("unwatched", ask.unwatched)
+                            putString("filter-genre", ask.genre)
+                            ask.decade?.let { putInt("decade", it) }
+                        }
+                    }
                     is Page.All -> bundleOf("page" to "all", "row" to page.row.name)
                     is Page.Film -> bundleOf("page" to "film", "id" to page.id)
                     is Page.Series -> bundleOf("page" to "series", "id" to page.id)
@@ -187,19 +206,30 @@ private fun saved(pages: List<Page>): Bundle = Bundle().apply {
 }
 
 /** The pages [saved] kept; what cannot be read again is left out. */
-private fun pagesOf(saved: Bundle?): List<Page> =
+internal fun pagesOf(saved: Bundle?): List<Kept> =
     saved?.let { BundleCompat.getParcelableArrayList(it, "pages", Bundle::class.java) }.orEmpty().mapNotNull { page ->
         runCatching {
             when (page.getString("page")) {
-                "home" -> Page.Home
-                "shelf" -> Page.Shelf(
-                    Library(page.getString("id")!!, page.getString("name")!!, LibraryKind.valueOf(page.getString("kind")!!)),
-                    page.getBoolean("newest"),
+                "home" -> Kept(Page.Home)
+                "shelf" -> Kept(
+                    Page.Shelf(
+                        Library(page.getString("id")!!, page.getString("name")!!, LibraryKind.valueOf(page.getString("kind")!!)),
+                        page.getBoolean("newest"),
+                        page.getString("genre"),
+                    ),
+                    page.getString("no-sort")?.let { sort ->
+                        LibraryAsk(
+                            sort = LibrarySort.valueOf(sort),
+                            unwatched = page.getBoolean("unwatched"),
+                            genre = page.getString("filter-genre"),
+                            decade = if (page.containsKey("decade")) page.getInt("decade") else null,
+                        )
+                    },
                 )
-                "all" -> Page.All(Row.valueOf(page.getString("row")!!))
-                "film" -> Page.Film(page.getString("id")!!)
-                "series" -> Page.Series(page.getString("id")!!)
-                "search" -> Page.Search
+                "all" -> Kept(Page.All(Row.valueOf(page.getString("row")!!)))
+                "film" -> Kept(Page.Film(page.getString("id")!!))
+                "series" -> Kept(Page.Series(page.getString("id")!!))
+                "search" -> Kept(Page.Search)
                 else -> null
             }
         }.getOrNull()
