@@ -5,6 +5,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
@@ -34,6 +35,8 @@ class SignInOnTheEmulatorTest : EmulatorTest() {
             waitFor("address")
             screenshot("sign-in")
 
+            // A test before this one may have left its server's address, as a sign-out does.
+            rule.onNodeWithTag("address").performTextClearance()
             rule.onNodeWithTag("address").performTextInput(server.address)
             rule.onNodeWithTag("user").performTextInput(USER)
             rule.onNodeWithTag("password").performTextInput(PASSWORD)

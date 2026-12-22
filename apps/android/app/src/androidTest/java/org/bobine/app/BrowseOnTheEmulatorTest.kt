@@ -11,6 +11,9 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import java.io.ByteArrayOutputStream
 import kotlin.concurrent.thread
@@ -34,6 +37,13 @@ class BrowseOnTheEmulatorTest : EmulatorTest() {
         return shown(text)
     }
 
+    /** Scrolls the lazy list tagged [list] until [text] is composed, and says whether it is. */
+    private fun scrolledTo(list: String, text: String): Boolean {
+        runCatching { rule.onNodeWithTag(list).performScrollToNode(hasText(text, substring = true)) }
+        rule.waitForIdle()
+        return shown(text)
+    }
+
     private fun tap(text: String) = rule.onAllNodes(hasText(text)).onFirst().performClick()
 
     private fun back() {
@@ -52,6 +62,7 @@ class BrowseOnTheEmulatorTest : EmulatorTest() {
     fun browsing_walks_from_the_home_to_a_library_a_film_a_series_and_the_search() {
         FakeServer(ROUTES).use { server ->
             rule.waitUntil(20_000) { rule.onAllNodes(hasTestTag("address")).fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithTag("address").performTextClearance()
             rule.onNodeWithTag("address").performTextInput(server.address)
             rule.onNodeWithTag("user").performTextInput(USER)
             rule.onNodeWithTag("password").performTextInput(PASSWORD)
@@ -60,9 +71,12 @@ class BrowseOnTheEmulatorTest : EmulatorTest() {
             val home = waitFor("Continue watching")
             screenshot("home")
             assertTrue("the Home shows no Continue watching", home)
-            assertTrue("the Home shows no Next up", shown("Next up"))
-            assertTrue("the Home shows no Recently added", shown("Recently added in Films"))
-            assertTrue("the Home shows no episode of Tidewater", shown("S2 · E1 · Low Water"))
+            // The rows below the screen are composed once scrolled to (the emulator is in landscape).
+            assertTrue("the Home shows no episode of Tidewater", scrolledTo("home", "S2 · E1 · Low Water"))
+            assertTrue("the Home shows no Next up", scrolledTo("home", "Next up"))
+            assertTrue("the Home shows no Recently added", scrolledTo("home", "Recently added in Films"))
+            screenshot("home-rows")
+            runCatching { rule.onNodeWithTag("home").performScrollToIndex(0) }
 
             if (home) tap("Films")
             val library = waitFor("Copper Sky")
@@ -79,10 +93,12 @@ class BrowseOnTheEmulatorTest : EmulatorTest() {
             back()
             back()
             if (waitFor("Continue watching")) tap("Tidewater")
-            val series = waitFor("Bell Tower")
+            waitFor("Tidewater")
+            val series = scrolledTo("series", "Season 2")
             screenshot("series")
-            assertTrue("the series' page shows no episode", series)
-            assertTrue("the series' page shows no season", shown("Season 1") && shown("Season 2"))
+            assertTrue("the series' page shows no season", series && shown("Season 1"))
+            assertTrue("the series' page shows no episode", scrolledTo("series", "Bell Tower"))
+            screenshot("series-episodes")
 
             back()
             if (waitFor("Continue watching")) rule.onNodeWithTag("search").performClick()

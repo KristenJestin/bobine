@@ -163,7 +163,7 @@ fn a_film_page_holds_its_versions_tracks_and_cast() {
             "English · SRT",
             "French · PGS · forced",
             "Spanish · SRT · external file",
-            "German · ASS · external file",
+            "German · ASS · forced · external file",
         ]
     );
     let cast: Vec<(&str, Option<&str>)> = film
