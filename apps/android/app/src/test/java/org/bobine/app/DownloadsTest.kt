@@ -346,6 +346,19 @@ class DownloadsTest {
     }
 
     @Test
+    fun a_downloaded_next_episode_plays_from_its_file_whatever_its_version() {
+        // Kept in the version s1; the one before it played in s2.
+        downloads.rows += row("e2", "Bell Tower")
+        val server = Server()
+        val player = LocalFirst(server, downloads) { false }
+        player.playNext("e2", "s2")
+        assertEquals(listOf("play e2 online"), downloads.calls.filter { it.startsWith("play") })
+        // Not downloaded: the server's stream, in the version asked.
+        player.playNext("e3", "s2")
+        assertEquals(listOf("e3 s2"), server.played)
+    }
+
+    @Test
     fun a_download_without_its_file_plays_from_the_server() {
         // Its file deleted outside the app: the download is finished, and its file does not play.
         downloads.rows += row("f1", "The Quiet Harbour", playable = false)
