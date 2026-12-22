@@ -138,7 +138,10 @@ class DownloadsModel(
     fun remove(id: String) = act { downloads.remove(id) }
 
     /** Brings the server's new file of a download marked as updated, the kept one playing meanwhile. */
-    fun update(id: String) = Unit
+    fun update(id: String) = act {
+        downloads.startUpdate(id)
+        startWorker()
+    }
 
     /** The download whose removal waits for a yes: a 20 GB file is not deleted at one tap. */
     var removing by mutableStateOf<DownloadRow?>(null)

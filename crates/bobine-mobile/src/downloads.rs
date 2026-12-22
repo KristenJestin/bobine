@@ -428,6 +428,12 @@ impl Downloader {
         self.engine()?.resume(&ItemId(id)).map_err(disk)
     }
 
+    /// Downloads the server's new file of a download marked `update`, beside the kept one, which
+    /// plays on until the new one is whole: queued like a new download, when the disk has room.
+    pub fn start_update(&self, id: String) -> Result<(), MobileError> {
+        Ok(self.engine()?.start_update(&ItemId(id))?)
+    }
+
     /// Stops a download if it runs and deletes its folder.
     pub fn remove(&self, id: String) -> Result<(), MobileError> {
         self.engine()?.remove(&ItemId(id)).map_err(disk)

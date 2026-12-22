@@ -58,7 +58,7 @@ class RustDownloads(private val coreOf: () -> RustCore?, private val folder: Fil
 
     override fun resume(id: String) = refused { downloader().resume(id) }
 
-    override fun startUpdate(id: String) = Unit
+    override fun startUpdate(id: String) = refused { downloader().startUpdate(id) }
 
     override fun remove(id: String) = refused { downloader().remove(id) }
 
