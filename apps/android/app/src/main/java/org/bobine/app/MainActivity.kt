@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -27,6 +28,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -38,9 +40,12 @@ import org.bobine.core.RustCore
 import org.bobine.core.SealedTokens
 
 class MainActivity : ComponentActivity() {
-    /** The core, over the app's private folder and the tokens sealed by the Keystore. */
+    /**
+     * The core, over the app's private folder and the tokens sealed by the Keystore; refused, the
+     * sign-in says why instead of the app crashing at every start.
+     */
     val core: BobineCore by lazy {
-        RustCore(this, SealedTokens(getSharedPreferences(TOKENS, Context.MODE_PRIVATE), KeystoreSealer()))
+        RustCore.open(this, SealedTokens(getSharedPreferences(TOKENS, Context.MODE_PRIVATE), KeystoreSealer()))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -74,6 +79,7 @@ fun App(core: BobineCore, start: Uri? = null) {
     var playing by rememberSaveable { mutableStateOf(start) }
     var gate by remember { mutableStateOf<Gate>(Gate.Starting) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     LaunchedEffect(core) {
         val restored = runCatching { withContext(Dispatchers.IO) { core.restore() } }
         gate = restored.fold(
@@ -107,9 +113,15 @@ fun App(core: BobineCore, start: Uri? = null) {
                 onOpenFile = { picker.launch(arrayOf("video/*")) },
                 onSignOut = {
                     scope.launch {
-                        val out = runCatching { withContext(Dispatchers.IO) { core.signOut() } }
-                        if (out.isFailure) Log.i("Bobine", "signing out failed")
-                        gate = Gate.SignIn()
+                        val failure = runCatching { withContext(Dispatchers.IO) { core.signOut() } }.exceptionOrNull()
+                        if (failure == null) {
+                            gate = Gate.SignIn()
+                        } else {
+                            // Not saved, the next start would sign back in: still signed in, and why.
+                            Log.i("Bobine", "signing out failed")
+                            val why = (failure as? CoreException)?.message ?: "Signing out failed."
+                            Toast.makeText(context, why, Toast.LENGTH_LONG).show()
+                        }
                     }
                 },
                 // The server no longer accepts the token: it is forgotten, and the sign-in says why.
