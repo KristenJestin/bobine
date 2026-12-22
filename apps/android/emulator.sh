@@ -1,8 +1,9 @@
 #!/bin/bash
 # The emulator's job (`.github/workflows/android-emulator.yml`), from the repository's root on a
-# GitHub runner (ubuntu, the Android SDK, KVM): the films the tests play, generated with ffmpeg;
-# the debug APK and its test APK; an x86_64 emulator (API 34, google_apis); the instrumentation
-# tests (`app/src/androidTest`), then their screenshots and report, copied to $OUT:
+# GitHub runner (ubuntu, the Android SDK and NDK, KVM): the films the tests play, generated with
+# ffmpeg; the debug APK (the Rust core in it) and its test APK; an x86_64 emulator (API 34,
+# google_apis); the instrumentation tests (`app/src/androidTest`), then their screenshots and
+# report, copied to $OUT:
 #   $OUT/screens/<test>-<step>.png, $OUT/instrument.txt, $OUT/logcat.txt
 #   OUT=<folder> apps/android/emulator.sh
 set -euo pipefail
@@ -86,6 +87,9 @@ film 960x400 -i "$log/plain.srt" \
   -c:a aac -c:s copy -metadata:s:s:0 language=eng -metadata:s:s:0 title=Plain -disposition:s:0 default \
   "$media/film-cinema-hevc.mkv"
 ls -l "$media"
+
+step "Rust's Android targets and cargo-ndk"
+"$android/rust.sh"
 
 # Gradle's downloads are the one step that needs the network (Maven Central answered 429 once): a
 # build that failed on one is tried again; a build that failed on the code is not.

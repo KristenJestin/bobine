@@ -1,7 +1,11 @@
 #!/bin/bash
-# CI's `android` job, from the repository's root on a GitHub runner (ubuntu, the Android SDK): the
-# unit tests (Robolectric, offline), then the debug APK, copied to $APK_OUT/bobine-android.apk.
-#   apps/android/ci.sh
+# CI's `android` job, from the repository's root on a GitHub runner (ubuntu, the Android SDK and
+# NDK): the Rust core for the phone and the emulator, the unit tests (Robolectric, offline), the
+# debug APK, copied to $APK_OUT/bobine-android.apk, and the release APK, unsigned, copied to
+# $APK_OUT/unsigned/bobine-<version>-unsigned.apk for CI's `android-sign` job. BOBINE_VERSION is the
+# version `tools/version.sh` computed (docs/releases.md, "The Android app"); without it the APK is
+# `0.0.0-local`.
+#   BOBINE_VERSION=<version> APK_OUT=<folder> apps/android/ci.sh
 set -euo pipefail
 started=$SECONDS
 android=$(pwd)/apps/android
@@ -9,6 +13,17 @@ out=${APK_OUT:?the folder the APK goes to}
 log=$(mktemp -d)
 mkdir -p "$out"
 step() { echo "== $(( SECONDS - started )) s: $*"; }
+
+version=${BOBINE_VERSION:-}
+gradle_version=()
+if [ -n "$version" ]; then
+  code=$("$android/version-code.sh" "$version")
+  gradle_version=("-Pbobine.version=$version" "-Pbobine.versionCode=$code")
+  echo "the APK is $version, versionCode $code"
+fi
+
+step "Rust's Android targets and cargo-ndk"
+"$android/rust.sh"
 
 # Robolectric loads an `android-all` jar per SDK; resolved as Gradle dependencies before any test
 # (`app/build.gradle.kts`), the tests fetch nothing. This is the one step that needs Maven's
@@ -21,9 +36,10 @@ for attempt in 1 2 3; do
   sleep 20
 done
 
-step "the unit tests and the debug APK"
+step "the core, the unit tests, the debug APK and the release APK"
 status=0
-"$android/gradle.sh" :app:testDebugUnitTest :app:assembleDebug >"$log/gradle.log" 2>&1 || status=$?
+"$android/gradle.sh" "${gradle_version[@]}" :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease \
+  >"$log/gradle.log" 2>&1 || status=$?
 for result in "$android"/app/build/test-results/testDebugUnitTest/*.xml; do
   [ -f "$result" ] || continue
   grep -oE 'testcase name="[^"]*"|<failure message="[^"]{0,300}' "$result" || true
@@ -34,6 +50,8 @@ if [ "$status" -ne 0 ]; then
 fi
 
 cp "$android/app/build/outputs/apk/debug/app-debug.apk" "$out/bobine-android.apk"
+mkdir -p "$out/unsigned"
+cp "$android/app/build/outputs/apk/release/app-release-unsigned.apk" "$out/unsigned/bobine-${version:-0.0.0-local}-unsigned.apk"
 
 # The APK is a binary distribution: every library it carries has to be in the notices.
 step "every bundled library is in the notices"

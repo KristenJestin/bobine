@@ -54,7 +54,7 @@ abstract class EmulatorTest {
             return
         }
         input.use { from -> file.outputStream().use { from.copyTo(it) } }
-        rule.runOnUiThread { rule.activity.setContent { BobineTheme { App(start = Uri.fromFile(file)) } } }
+        rule.runOnUiThread { rule.activity.setContent { BobineTheme { App(rule.activity.core, start = Uri.fromFile(file)) } } }
         rule.waitForIdle()
     }
 

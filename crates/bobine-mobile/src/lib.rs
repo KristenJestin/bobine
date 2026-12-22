@@ -1,0 +1,213 @@
+//! Bobine's core for the Android app (#147): `bobine-core` behind a coarse boundary the Kotlin app
+//! reaches through UniFFI. For now, what signing in needs: a server's public information, the
+//! sign-in itself, the session of the last start and a call that proves its token still works.
+//!
+//! The token crosses to Kotlin once, as bytes handed to the app's [`TokenVault`], which seals them
+//! with the Android Keystore at once and keeps only the sealed form. The password is a parameter
+//! of [`Core::sign_in`] and nothing keeps it.
+
+uniffi::setup_scaffolding!();
+
+use std::fmt;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use bobine_core::jellyfin::JellyfinConnector;
+use bobine_core::provider::{Connector, MediaServer, ProviderError, Token, TokenStore};
+
+/// Why the core could not do what it was asked: a sentence for the user, never the token.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Error)]
+pub enum MobileError {
+    /// The server, the network or the phone refused: wrong password, no server at the address.
+    Refused { why: String },
+    /// The server no longer accepts the token: the user signs in again.
+    SignedOut { why: String },
+}
+
+impl fmt::Display for MobileError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            MobileError::Refused { why } | MobileError::SignedOut { why } => f.write_str(why),
+        }
+    }
+}
+
+impl std::error::Error for MobileError {}
+
+impl From<ProviderError> for MobileError {
+    fn from(error: ProviderError) -> MobileError {
+        let why = error.to_string();
+        match error {
+            ProviderError::SessionExpired => MobileError::SignedOut { why },
+            _ => MobileError::Refused { why },
+        }
+    }
+}
+
+/// What the app's side threw that is not a `MobileError` (the Keystore's unexpected exception):
+/// a refusal said, never a panic of the core.
+impl From<uniffi::UnexpectedUniFFICallbackError> for MobileError {
+    fn from(error: uniffi::UnexpectedUniFFICallbackError) -> MobileError {
+        MobileError::Refused {
+            why: format!("the app failed: {}", error.reason),
+        }
+    }
+}
+
+/// Where the app keeps the token: sealed with a key of the Android Keystore, which never leaves
+/// it. `keep` is handed the token in clear and seals it before it keeps anything; `read` gives it
+/// back opened. One token per account (an opaque key the core chooses).
+#[uniffi::export(with_foreign)]
+pub trait TokenVault: Send + Sync {
+    fn keep(&self, account: String, token: Vec<u8>) -> Result<(), MobileError>;
+    fn read(&self, account: String) -> Result<Option<Vec<u8>>, MobileError>;
+    fn forget(&self, account: String) -> Result<(), MobileError>;
+}
+
+/// The core's keyring port over the app's vault.
+struct Vault(Arc<dyn TokenVault>);
+
+fn keyring(error: MobileError) -> ProviderError {
+    ProviderError::Keyring(error.to_string())
+}
+
+impl TokenStore for Vault {
+    fn save(&self, account: &str, token: &Token) -> Result<(), ProviderError> {
+        let bytes = token.expose_secret().as_bytes().to_vec();
+        self.0.keep(account.to_owned(), bytes).map_err(keyring)
+    }
+
+    fn load(&self, account: &str) -> Result<Option<Token>, ProviderError> {
+        let Some(bytes) = self.0.read(account.to_owned()).map_err(keyring)? else {
+            return Ok(None);
+        };
+        let token = String::from_utf8(bytes)
+            .map_err(|_| ProviderError::Keyring("the token kept is not text".into()))?;
+        Ok(Some(Token::new(token)))
+    }
+
+    fn delete(&self, account: &str) -> Result<(), ProviderError> {
+        self.0.forget(account.to_owned()).map_err(keyring)
+    }
+}
+
+/// A server, as it names itself before anyone signs in.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Server {
+    pub name: String,
+    pub version: String,
+}
+
+/// Who is signed in, and where. Nothing secret: the token stays in the vault.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Account {
+    pub server_name: String,
+    pub user_name: String,
+}
+
+fn account(session: &dyn MediaServer) -> Account {
+    Account {
+        server_name: session.server().name.clone(),
+        user_name: session.user_name().to_owned(),
+    }
+}
+
+/// The phone's core: one per app, over the app's private folder and its vault. Every call blocks
+/// until the server answers: the app makes them off its main thread.
+#[derive(uniffi::Object)]
+pub struct Core {
+    connector: JellyfinConnector,
+    session: Mutex<Option<Arc<dyn MediaServer>>>,
+}
+
+impl Core {
+    fn session(&self) -> Option<Arc<dyn MediaServer>> {
+        self.session
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    fn set_session(&self, session: Option<Arc<dyn MediaServer>>) {
+        *self.session.lock().unwrap_or_else(|e| e.into_inner()) = session;
+    }
+}
+
+#[uniffi::export]
+impl Core {
+    /// The core over `folder` (the app's private files: the account file, nothing secret) and the
+    /// app's vault; `device_name` is what the server shows for the phone.
+    #[uniffi::constructor]
+    pub fn new(
+        folder: String,
+        device_name: String,
+        vault: Arc<dyn TokenVault>,
+    ) -> Result<Arc<Core>, MobileError> {
+        let connector = JellyfinConnector::open_on_device(
+            PathBuf::from(folder).join("jellyfin.toml"),
+            Arc::new(Vault(vault)),
+            device_name,
+        )?;
+        Ok(Arc::new(Core {
+            connector,
+            session: Mutex::new(None),
+        }))
+    }
+
+    /// Whether a Jellyfin server answers at `address`, and its name.
+    pub fn probe(&self, address: String) -> Result<Server, MobileError> {
+        let info = self.connector.probe(&address)?;
+        Ok(Server {
+            name: info.name,
+            version: info.version,
+        })
+    }
+
+    /// Signs in: the token the server gives goes to the vault, the password nowhere.
+    pub fn sign_in(
+        &self,
+        address: String,
+        user: String,
+        password: String,
+    ) -> Result<Account, MobileError> {
+        let session = self.connector.login(&address, &user, &password)?;
+        let signed_in = account(session.as_ref());
+        self.set_session(Some(session));
+        Ok(signed_in)
+    }
+
+    /// The account of the last start, when the vault still holds its token: no request.
+    pub fn restore(&self) -> Result<Option<Account>, MobileError> {
+        let session = self.connector.restore()?;
+        let restored = session.as_deref().map(account);
+        self.set_session(session);
+        Ok(restored)
+    }
+
+    /// Asks the server for the user's libraries, which it gives only to a token it accepts: who
+    /// is signed in, proved. `SignedOut` when it no longer accepts it.
+    pub fn who_am_i(&self) -> Result<Account, MobileError> {
+        let Some(session) = self.session() else {
+            return Err(MobileError::SignedOut {
+                why: "no one is signed in".into(),
+            });
+        };
+        session.libraries()?;
+        Ok(account(session.as_ref()))
+    }
+
+    /// Ends the session: the server is told when it can be reached, the token is forgotten.
+    pub fn sign_out(&self) -> Result<(), MobileError> {
+        let Some(session) = self.session() else {
+            return Ok(());
+        };
+        self.set_session(None);
+        session.logout()?;
+        Ok(())
+    }
+
+    /// The address of the server signed in, or of the last one: what the sign-in starts from.
+    pub fn last_address(&self) -> Option<String> {
+        self.connector.last_address()
+    }
+}

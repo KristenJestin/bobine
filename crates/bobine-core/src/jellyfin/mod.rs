@@ -4,8 +4,9 @@ mod account;
 mod dto;
 pub(crate) mod http;
 
-#[cfg(test)]
-mod fake;
+// The fake server on a local port: this crate's tests, and the mobile core's (`bobine-mobile`).
+#[cfg(any(test, feature = "test-support"))]
+pub mod fake;
 #[cfg(test)]
 mod tests;
 
@@ -66,10 +67,20 @@ fn device_name() -> String {
 impl JellyfinConnector {
     /// The connector of the account file at `path` (made, with a new device id, when missing).
     pub fn open(path: PathBuf, store: Arc<dyn TokenStore>) -> Result<Self, ProviderError> {
+        Self::open_on_device(path, store, device_name())
+    }
+
+    /// The same, for a device that names itself: a phone has no host name worth showing, the
+    /// server shows its model instead.
+    pub fn open_on_device(
+        path: PathBuf,
+        store: Arc<dyn TokenStore>,
+        name: String,
+    ) -> Result<Self, ProviderError> {
         let account = AccountFile::open(&path)?;
         let device = Device {
             id: account.device_id,
-            name: device_name(),
+            name,
         };
         Ok(Self {
             path,
