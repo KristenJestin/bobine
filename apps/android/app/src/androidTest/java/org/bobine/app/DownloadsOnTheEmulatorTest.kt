@@ -41,17 +41,14 @@ class DownloadsOnTheEmulatorTest : EmulatorTest() {
     }
 
     /**
-     * The next test starts signed out, with no download left and no download worker or notification
-     * running: as a phone just installed.
+     * The next test starts with no download left and no download worker or notification running:
+     * as a phone just installed.
      */
     @After
-    fun signOut() {
-        val core = rule.activity.core
+    fun removeTheDownload() {
         WorkManager.getInstance(context).cancelUniqueWork(Downloading.WORK).result.get()
-        thread {
-            runCatching { Phone.downloads(context).remove(FILM) }
-            runCatching { core.signOut() }
-        }.join()
+        // Then [EmulatorTest] signs out.
+        thread { runCatching { Phone.downloads(context).remove(FILM) } }.join()
     }
 
     @Test

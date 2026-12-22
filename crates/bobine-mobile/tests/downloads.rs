@@ -462,6 +462,7 @@ fn one_engine_serves_the_app_however_often_it_restores() {
     assert_eq!(std::fs::read(film.join("media.mkv")).unwrap(), MEDIA);
     // What the next start reads from the disk agrees.
     let again = core(phone.files.path(), &phone.vault);
+    again.restore().unwrap().expect("signed in");
     let next = Downloader::on_disk(
         again,
         phone.downloads.path().to_path_buf(),
