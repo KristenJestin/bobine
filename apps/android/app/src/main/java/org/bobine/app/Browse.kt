@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -180,7 +181,7 @@ fun Browser(core: BobineCore, account: Account, onOpenFile: () -> Unit, onSignOu
                 is Page.All -> CardsScreen(entry.model as RowModel, entry.grid, open, back)
                 is Page.Film -> FilmScreen(entry.model as FilmModel, entry.scroll, back)
                 is Page.Series -> SeriesScreen(entry.model as SeriesModel, entry.list, back)
-                Page.Search -> SearchScreen(entry.model as SearchModel, entry.grid, open, back)
+                Page.Search -> (entry.model as SearchModel).let { SearchScreen(it, it.grid, open, back) }
             }
         }
     }
@@ -495,8 +496,14 @@ private fun CardsScreen(model: RowModel, grid: LazyGridState, open: (Page) -> Un
 @Composable
 private fun SearchScreen(model: SearchModel, grid: LazyGridState, open: (Page) -> Unit, back: () -> Unit) {
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
-    Column(Modifier.fillMaxSize().background(Ink)) {
+    LaunchedEffect(Unit) {
+        if (!model.keyboardAsked) {
+            model.keyboardAsked = true
+            focus.requestFocus()
+        }
+    }
+    // The results end above the keyboard.
+    Column(Modifier.fillMaxSize().background(Ink).imePadding()) {
         Row(
             Modifier.fillMaxWidth().statusBarsPadding().padding(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,

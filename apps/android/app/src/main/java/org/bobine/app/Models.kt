@@ -234,6 +234,9 @@ class SearchModel(
     /** Where the results are scrolled: kept while a title opened from them is on top. */
     val grid = LazyGridState()
 
+    /** The keyboard opens with the search, once: not again on the way back from a title. */
+    var keyboardAsked = false
+
     fun type(text: String) {
         query = text
         asking?.cancel()
@@ -246,7 +249,11 @@ class SearchModel(
             delay(pause)
             results = Load.Loading
             val found = loaded(io) { core.search(typed) }
-            if (query.trim() == typed) results = found
+            if (query.trim() == typed) {
+                results = found
+                // New results start at the top, not where the last ones were left.
+                grid.requestScrollToItem(0)
+            }
         }
     }
 }
