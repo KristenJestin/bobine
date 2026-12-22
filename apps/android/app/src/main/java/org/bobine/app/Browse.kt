@@ -221,8 +221,9 @@ private fun HomeScreen(
                     verticalArrangement = Arrangement.spacedBy(24.dp),
                 ) {
                     item(key = "libraries") { Libraries(state.value.libraries) { open(Page.Shelf(it)) } }
-                    itemsIndexed(rows, key = { _, row -> row.heading }) { at, row ->
-                        Appearing(row.heading, at, seen, Modifier.animateItem()) {
+                    // A library's row by its id: two libraries may share a name.
+                    itemsIndexed(rows, key = { _, row -> row.library?.id ?: row.heading }) { at, row ->
+                        Appearing(row.library?.id ?: row.heading, at, seen, Modifier.animateItem()) {
                             ShelfRow(row, open) {
                                 open(row.library?.let { Page.Shelf(it) } ?: Page.All(row.heading, row.cards))
                             }
