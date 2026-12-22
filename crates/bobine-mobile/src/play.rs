@@ -260,8 +260,29 @@ impl Core {
             why: "the server has no such version to play".into(),
         })?;
         let (heading, line) = heading(&title, year, episode.as_ref(), &source);
-        let playback = server.play(&id, &source.id).map_err(opening)?;
+        let opened = server.play(&id, &source.id).map_err(opening)?;
         let shown = (source.default_audio, source.default_subtitle.flatten());
+        // A body another host gives may be a playlist naming further hosts, which mpv would ask
+        // with the token's header: the server's own conversion plays instead.
+        let (playback, method) = if opened.remote {
+            let request = TranscodeRequest {
+                film: id.clone(),
+                source: source.id.clone(),
+                start: Duration::ZERO,
+                audio_track: shown.0,
+                subtitle_track: shown.1.filter(|index| {
+                    source
+                        .subtitles
+                        .iter()
+                        .any(|t| t.index == *index && !t.external)
+                }),
+                max_bitrate: None,
+            };
+            let converted = server.transcode(&request).map_err(opening)?;
+            (converted, PlayMethod::Transcode)
+        } else {
+            (opened, PlayMethod::DirectPlay)
+        };
         let landed = Landed::of(&*server, &playback);
         Ok(Arc::new(Playing {
             server,
@@ -275,7 +296,7 @@ impl Core {
             state: Mutex::new(State {
                 playback,
                 landed,
-                method: PlayMethod::DirectPlay,
+                method,
                 start: Duration::ZERO,
                 reporting: None,
                 opened_at: Instant::now(),
