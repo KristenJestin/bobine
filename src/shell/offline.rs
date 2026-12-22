@@ -966,6 +966,34 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn pages_built_from_downloads_are_read_again_once_online(cx: &mut TestAppContext) {
+        let (server, window, _dir) = offline_start(cx);
+        window
+            .update(cx, |shell, _, cx| {
+                shell.open_film(item(FILM), cx);
+                shell.open_series(item(SERIES), cx);
+            })
+            .unwrap();
+        drawn(&window, cx);
+        server.state.lock().unwrap().down = false;
+        cx.executor().advance_clock(RETRY);
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, _, _| {
+                assert!(!shell.is_offline());
+                let Loadable::Ready(film) = &shell.details[0].detail else {
+                    panic!("the film page");
+                };
+                assert!(!film.cast.is_empty(), "the server's page, with its cast");
+                let Loadable::Ready(series) = &shell.series_pages[0].detail else {
+                    panic!("the series page");
+                };
+                assert!(!series.cast.is_empty(), "the server's page, with its cast");
+            })
+            .unwrap();
+    }
+
+    #[gpui_kit::test]
     fn play_still_works_after_pressing_watched_offline(cx: &mut TestAppContext) {
         let (server, window, dir) = offline_start(cx);
         let calls = player_in(&window, vec![PlayerEvent::Loaded], cx);
