@@ -152,6 +152,18 @@ pub fn text_levels(level: f32) -> (f32, f32) {
     ((1. - 2. * level).max(0.), (2. * level - 1.).max(0.))
 }
 
+/// The foot of the floating pill bar, from the window's top: 16 px down, 48 px high.
+pub const BAR_FOOT: f32 = 64.;
+/// How far above the bar's foot the header's text fades out.
+pub const UNDER_BAR_FADE: f32 = 48.;
+
+/// How much of the header's text shows while the Home is `scrolled` down, the text's top `rest`
+/// px from the window's top before any scroll: whole at rest, gone by the time it reaches the
+/// floating bar, so that it is never read through it.
+pub fn text_under_bar(_rest: f32, _scrolled: f32) -> f32 {
+    1.
+}
+
 /// The marks under the header, one for each title: a dot, and for the title shown a pill whose
 /// fill is the time it has left. Both are `DOT` high.
 pub const DOT: f32 = 8.;
@@ -746,5 +758,25 @@ mod tests {
         shown.resume = Some(secs(72 * 60));
         assert_eq!(play_label(&shown), "Resume from 1h 12m");
         assert_eq!(play_label(&feature(FeatureKind::Series)), "Play");
+    }
+
+    #[test]
+    fn the_headers_text_shows_whole_at_rest_even_in_a_short_window() {
+        assert_eq!(text_under_bar(240., 0.), 1.);
+        // A short window: the text starts near the bar, and still shows until scrolled.
+        assert_eq!(text_under_bar(80., 0.), 1.);
+    }
+
+    #[test]
+    fn the_headers_text_fades_as_it_reaches_the_bar() {
+        let rest = 240.;
+        // Far from the bar it is whole.
+        assert_eq!(text_under_bar(rest, 40.), 1.);
+        // Halfway through the fade above the bar's foot.
+        let half = text_under_bar(rest, rest - BAR_FOOT - UNDER_BAR_FADE / 2.);
+        assert!((half - 0.5).abs() < 1e-3, "{half}");
+        // At the bar's foot, and past it, nothing is left to read through the bar.
+        assert_eq!(text_under_bar(rest, rest - BAR_FOOT), 0.);
+        assert_eq!(text_under_bar(rest, rest), 0.);
     }
 }
