@@ -11,16 +11,17 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::{Duration, SystemTime};
 
 use bobine_core::downloads::{
-    Disk, Download, DownloadError, Downloads, Halt, OfflinePlay, Ran, Snapshot, State, Statvfs,
-    image_name,
+    Disk, Download, DownloadError, Downloads, Halt, Local, OfflinePlay, Ran, Snapshot, State,
+    Statvfs, image_name,
 };
 use bobine_core::images;
 use bobine_core::provider::{ImageRef, ItemId, MediaServer, MediaSourceId, ProviderError, Title};
 
+use crate::play::Opened;
 use crate::{Core, MobileError, Playing};
 
 /// Where a download is, as its row says it.
@@ -65,6 +66,9 @@ pub struct DownloadRow {
     pub update: bool,
     /// The version downloaded.
     pub version: String,
+    /// Its file is whole on the phone, and plays: also when what comes after it (subtitles,
+    /// thumbnails, images) failed, or was cut, and while an update comes.
+    pub playable: bool,
 }
 
 /// The Downloads page: every download in the order of the queue, what they weigh and what is
@@ -166,7 +170,7 @@ fn state(state: &State) -> DownloadState {
 }
 
 /// A download as its row shows it, its poster looked for in `folder`.
-fn row(download: &Download, folder: &Path) -> DownloadRow {
+fn row(download: &Download, folder: &Path, playable: bool) -> DownloadRow {
     let manifest = &download.manifest;
     let (film, poster) = match &manifest.title {
         Snapshot::Film(film) => (&film.film, film.film.poster.clone()),
@@ -192,6 +196,7 @@ fn row(download: &Download, folder: &Path) -> DownloadRow {
         gone: manifest.gone,
         update: manifest.update,
         version: manifest.source.0.clone(),
+        playable: std::hint::black_box(false) && playable,
     };
     if let Snapshot::Episode(episode, _) = &manifest.title {
         row.caption = match (episode.season_number, episode.number) {
@@ -305,7 +310,10 @@ impl Downloader {
         engine
             .list()
             .iter()
-            .map(|download| row(download, &engine.folder(&download.item)))
+            .map(|download| {
+                let playable = engine.local(&download.item).is_some();
+                row(download, &engine.folder(&download.item), playable)
+            })
             .collect()
     }
 }
@@ -448,7 +456,21 @@ impl Downloader {
             .ok_or_else(|| MobileError::Refused {
                 why: "This title is not downloaded.".into(),
             })?;
-        let playing = Playing::download(self.session()?, local, engine.journal(), !offline)?;
+        let server = self.session()?;
+        let opened = match offline {
+            true => None,
+            // Asked off this thread, and waited for a moment only: away from home, a server that
+            // only the home network reaches would keep the viewer from the file on the phone.
+            false => {
+                let (said, answer) = mpsc::channel();
+                let (engine, server, local) = (engine.clone(), server.clone(), local.clone());
+                std::thread::spawn(move || {
+                    let _ = said.send(open(&engine, &*server, &local));
+                });
+                answer.recv_timeout(SERVER_WAIT).ok().flatten()
+            }
+        };
+        let playing = Playing::download(server, local, engine.journal(), opened)?;
         Ok(Arc::new(playing))
     }
 
@@ -483,6 +505,53 @@ impl Downloader {
             Ok(session) => !unreachable(session.libraries().err()),
             Err(_) => false,
         }
+    }
+}
+
+/// How long a download's play waits for the server in all, its offline plays told first: past
+/// it, the file plays as an offline play.
+const SERVER_WAIT: Duration = Duration::from_secs(3);
+
+/// The server's session for a download about to play, and where the viewer stopped. An offline
+/// play of it the server was not told yet is told first: the server would date this play's start
+/// after it, and the sync would take that for progress made elsewhere and drop it. While the
+/// journal still holds it (no server, or it refused), none: the play is an offline one, which
+/// resumes from the journal and goes on in it.
+fn open(engine: &Downloads, server: &dyn MediaServer, local: &Local) -> Option<Opened> {
+    let item = local.manifest.item();
+    let waiting = false;
+    let fresh = match &local.manifest.title {
+        Snapshot::Film(_) => server
+            .film(item)
+            .map(|detail| (detail.film.resume, detail.versions)),
+        Snapshot::Episode(..) => server.title(item).and_then(|title| match title {
+            Title::Episode(episode) => Ok((episode.item.resume, episode.versions)),
+            _ => Err(ProviderError::NotFound),
+        }),
+    };
+    let (mut resume, versions) = match fresh {
+        Ok(fresh) => fresh,
+        Err(ProviderError::Unreachable(_)) => return None,
+        Err(_) => (resume_of(&local.manifest.title), Vec::new()),
+    };
+    // Told just now, the download follows what the server holds: the play's position, or a
+    // later one made elsewhere, which the server's page may not show yet.
+    if waiting && let Some(now) = engine.local(item) {
+        resume = resume_of(&now.manifest.title);
+    }
+    let session = server.play(item, &local.manifest.source).ok()?.session;
+    Some(Opened {
+        session,
+        resume,
+        versions,
+    })
+}
+
+/// Where the viewer stopped, as a download's snapshot holds it.
+fn resume_of(title: &Snapshot) -> Option<Duration> {
+    match title {
+        Snapshot::Film(detail) => detail.film.resume,
+        Snapshot::Episode(episode, _) => episode.item.resume,
     }
 }
 

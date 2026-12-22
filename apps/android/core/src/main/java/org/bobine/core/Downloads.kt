@@ -113,6 +113,11 @@ data class DownloadRow(
     val update: Boolean,
     /** The version downloaded. */
     val version: String? = null,
+    /**
+     * Its file is whole on the phone and plays: also when what comes after it (subtitles, thumbnails,
+     * images) failed or was cut, and while an update comes.
+     */
+    val playable: Boolean = false,
 ) {
     /** How much of the file is on the phone, from 0 to 1; 0 while its size is unknown. */
     val progress: Float

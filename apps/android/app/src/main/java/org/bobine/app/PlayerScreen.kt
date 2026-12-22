@@ -212,7 +212,12 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
         if (server != null && !left) {
             left = true
             val last = playback.tick()
-            leaving.launch { server.server.finish(last) }
+            val app = context.applicationContext
+            leaving.launch {
+                server.server.finish(last)
+                // A download's play may be in the journal now: the sync tells it once a network is there.
+                if (server.server.downloaded) Syncing.start(app)
+            }
         }
     }
     val close = {

@@ -66,8 +66,10 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
-        // The plays made offline reach the server as soon as a network is there.
+        // The plays made offline reach the server as soon as a network is there, also when the app
+        // is left, and killed, in the middle of one.
         Syncing.start(this)
+        lifecycle.addObserver(SyncOnLeaving(applicationContext))
         setContent { BobineTheme { App(core, Phone.downloads(this)) } }
     }
 
@@ -153,8 +155,6 @@ fun App(core: BobineCore, downloads: Downloads? = null, start: Uri? = null, play
                     onClose = {
                         fromServer = null
                         played++
-                        // A play made offline reaches the server once a network is there.
-                        if (downloads != null) Syncing.start(context)
                     },
                     onRemove = downloads?.let { kept ->
                         { id: String ->

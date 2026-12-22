@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use bobine_core::downloads::{Journal, Local, Snapshot};
 use bobine_core::provider::{
     Episode, ItemId, MediaServer, MediaSource, PlayMethod, PlaySessionId, Playback, PlaybackReport,
-    ProviderError, SegmentKind, StreamUrl, Title, TranscodeRequest, Trickplay,
+    SegmentKind, StreamUrl, Title, TranscodeRequest, Trickplay,
 };
 use bobine_core::reports::{Playhead, Reporting, To, reached_the_end, wait};
 
@@ -152,6 +152,14 @@ pub struct Thumbnails {
     pub rows: u32,
     pub count: u32,
     pub interval: f64,
+}
+
+/// What the server said of a download about to play: the session it opened for it, where the
+/// viewer stopped as it holds it now, and its versions with the viewer's last tracks.
+pub(crate) struct Opened {
+    pub session: PlaySessionId,
+    pub resume: Option<Duration>,
+    pub versions: Vec<MediaSource>,
 }
 
 /// What a download's playback is called while no server session holds it.
@@ -605,16 +613,17 @@ impl Playing {
 
 impl Playing {
     /// The playback of the download `local`: its file, its subtitles and its segments, from its
-    /// folder. Online, the server opens a session for it, which a server that does not answer
-    /// turns into an offline play; offline, nothing is asked of it. Where the viewer resumes: as
-    /// the server holds it online, else as the last offline play left it, else as downloaded.
+    /// folder. `opened`: the server opened a session for it and said where the viewer stopped,
+    /// and it is told of the play; none, the play is an offline one, which asks nothing of it.
+    /// Offline, the viewer resumes where the last offline play left them, else as downloaded.
     pub(crate) fn download(
         server: Arc<dyn MediaServer>,
         local: Local,
         journal: Journal,
-        online: bool,
+        opened: Option<Opened>,
     ) -> Result<Playing, MobileError> {
         let item = local.manifest.item().clone();
+        let _ = (&item, &journal);
         let (title, mut resume, versions, episode, year) = match &local.manifest.title {
             Snapshot::Film(detail) => (
                 detail.film.title.clone(),
@@ -637,44 +646,15 @@ impl Playing {
             .ok_or_else(|| MobileError::Refused {
                 why: "the download does not say which version it holds".into(),
             })?;
-        // A journal that cannot be read gives no position: the file plays all the same.
-        let journaled = journal
-            .plays()
-            .ok()
-            .and_then(|plays| plays.into_iter().find(|play| play.item == item))
-            .map(|play| play.position);
-        if let Some(position) = journaled {
-            resume = Some(position).filter(|position| !position.is_zero());
-        }
-        let mut session = None;
-        if online {
-            // The server's position and tracks are the viewer's last ones, from any device.
-            let fresh = match &episode {
-                None => server
-                    .film(&item)
-                    .map(|detail| (detail.film.resume, detail.versions)),
-                Some(_) => server.title(&item).and_then(|title| match title {
-                    Title::Episode(fresh) => Ok((fresh.item.resume, fresh.versions)),
-                    _ => Err(ProviderError::NotFound),
-                }),
-            };
-            if let Ok((now, versions)) = fresh {
-                resume = now;
-                if let Some(now) = versions.iter().find(|version| version.id == source.id) {
-                    source.default_audio = now.default_audio;
-                    source.default_subtitle = now.default_subtitle;
-                }
+        let session = opened.map(|opened| {
+            resume = opened.resume;
+            // The server's tracks are the viewer's last ones, from any device.
+            if let Some(now) = opened.versions.iter().find(|v| v.id == source.id) {
+                source.default_audio = now.default_audio;
+                source.default_subtitle = now.default_subtitle;
             }
-            match server.play(&item, &source.id) {
-                Ok(opened) => session = Some(opened.session),
-                // The file is on the phone: the viewer is not kept from it, and the server is
-                // told once it answers again. The later of the two positions is where they stop.
-                Err(error) => {
-                    eprintln!("bobine: the server does not open the download's playback: {error}");
-                    resume = resume.max(journaled.filter(|position| !position.is_zero()));
-                }
-            }
-        }
+            opened.session
+        });
         let online = session.is_some();
         let (heading, line) = heading(&title, year, episode.as_ref(), &source);
         let playback =

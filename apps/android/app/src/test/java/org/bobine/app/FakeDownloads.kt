@@ -23,6 +23,7 @@ fun row(
     episode: Int? = null,
     received: Long = 1_000_000_000,
     size: Long? = 1_000_000_000,
+    playable: Boolean = state == DownloadState.Done,
 ) = DownloadRow(
     id = id,
     title = title,
@@ -39,6 +40,7 @@ fun row(
     gone = false,
     update = false,
     version = "s1",
+    playable = playable,
 )
 
 /**

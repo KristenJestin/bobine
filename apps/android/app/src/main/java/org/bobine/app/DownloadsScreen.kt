@@ -290,9 +290,8 @@ fun DownloadsScreen(
 @Composable
 private fun DownloadLine(row: DownloadRow, model: DownloadsModel, onPlay: (String) -> Unit, modifier: Modifier) {
     val progress by animateFloatAsState(row.progress, label = "progress")
-    val done = row.state == DownloadState.Done
     Row(
-        modifier.fillMaxWidth().clickable(enabled = done) { model.open(row.id) }.padding(vertical = 8.dp).testTag("download:${row.id}"),
+        modifier.fillMaxWidth().clickable(enabled = row.playable) { model.open(row.id) }.padding(vertical = 8.dp).testTag("download:${row.id}"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Poster(row.poster, Modifier.size(width = 48.dp, height = 72.dp))
@@ -317,8 +316,11 @@ private fun DownloadLine(row: DownloadRow, model: DownloadsModel, onPlay: (Strin
                 TextButton(onClick = { model.pause(row.id) }, modifier = Modifier.testTag("pause:${row.id}")) { Text("Pause", color = Cream) }
             is DownloadState.Paused, is DownloadState.Failed ->
                 TextButton(onClick = { model.resume(row.id) }, modifier = Modifier.testTag("resume:${row.id}")) { Text("Resume", color = Cream) }
-            DownloadState.Done ->
-                TextButton(onClick = { onPlay(row.id) }, modifier = Modifier.testTag("play:${row.id}")) { Text("Play", color = Cream) }
+            DownloadState.Done -> Unit
+        }
+        // A whole file plays, also when an extra failed after it.
+        if (row.playable) {
+            TextButton(onClick = { onPlay(row.id) }, modifier = Modifier.testTag("play:${row.id}")) { Text("Play", color = Cream) }
         }
         TextButton(onClick = { model.askRemove(row) }, modifier = Modifier.testTag("remove:${row.id}")) { Text("Remove", color = Muted) }
     }

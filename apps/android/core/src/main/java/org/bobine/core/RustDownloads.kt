@@ -97,6 +97,7 @@ class RustDownloads(private val coreOf: () -> RustCore?, private val folder: Fil
         gone = gone,
         update = update,
         version = version,
+        playable = playable,
     )
 
     private fun <T> refused(call: () -> T): T = try {

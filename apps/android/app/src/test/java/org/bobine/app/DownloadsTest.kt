@@ -3,6 +3,9 @@ package org.bobine.app
 import android.content.Context
 import android.os.Looper
 import java.util.UUID
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
 import androidx.work.Configuration
 import androidx.work.NetworkType
 import androidx.work.WorkInfo
@@ -361,5 +364,30 @@ class DownloadsTest {
         page.confirmRemove()
         assertNull(page.opened)
         assertTrue(downloads.rows.isEmpty())
+    }
+
+    @Test
+    fun a_whole_file_plays_even_when_an_extra_failed() {
+        // Its last thumbnail failed: the download says so, and its file is whole.
+        downloads.rows += row("f1", "The Quiet Harbour", DownloadState.Failed("the server answered with HTTP status 500"), playable = true)
+        val server = Server()
+        LocalFirst(server, downloads) { true }.play("f1", null)
+        assertEquals(listOf("play f1 offline"), downloads.calls.filter { it.startsWith("play") })
+        assertTrue(server.played.isEmpty())
+    }
+
+    @Test
+    fun leaving_the_app_mid_film_leaves_a_sync_waiting() {
+        val app = object : LifecycleOwner {
+            val registry = LifecycleRegistry.createUnsafe(this)
+            override val lifecycle: Lifecycle get() = registry
+        }
+        app.registry.addObserver(SyncOnLeaving(context))
+        app.registry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+        assertTrue("a sync before leaving", work.getWorkInfosForUniqueWork(Syncing.WORK).get().isEmpty())
+        // The app goes to the background, a film playing: it may be killed there.
+        app.registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+        val waiting = enqueued(Syncing.WORK)
+        assertEquals(NetworkType.CONNECTED, waiting.constraints.requiredNetworkType)
     }
 }
