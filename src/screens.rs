@@ -353,10 +353,21 @@ fn series_offer(
     }
 }
 
+/// The id of the card `id` in the tree of assistive technology. It holds the title the card
+/// stands for, not only its place: another title in the same place is another node, not the
+/// same one renamed.
+fn card_node(id: &ElementId, open: &Open) -> ElementId {
+    match open.media() {
+        Some(media) => ElementId::from((id.clone(), media)),
+        None => id.clone(),
+    }
+}
+
 /// The card `id`, a view of its own, in its place on the page.
 fn card(shell: &mut Shell, id: ElementId, offer: Offer, cx: &mut Context<Shell>) -> Stateful<Div> {
+    let node = card_node(&id, &offer.open);
     let view = shell.card(&id, offer, cx);
-    div().id(id).flex_none().child(view)
+    div().id(node).flex_none().child(view)
 }
 
 /// A film poster; `outlined`: the film of the page, in its collection, which opens nothing.
@@ -547,7 +558,23 @@ fn bar_fill(fraction: f32, width: f32) -> Div {
 
 #[cfg(test)]
 mod tests {
+    use bobine::provider::ItemId;
+
     use super::*;
+
+    #[test]
+    fn a_title_replacing_another_in_the_same_place_is_another_node() {
+        let place = ElementId::from(("home-list-card", 3usize));
+        let node = |title: &str| card_node(&place, &Open::Film(ItemId(title.into())));
+        assert_ne!(node("film-a"), node("film-b"));
+        assert_eq!(node("film-a"), node("film-a"));
+        // The same title in two places is two nodes: ids stay unique on a page.
+        let other = ElementId::from(("home-list-card", 4usize));
+        assert_ne!(
+            node("film-a"),
+            card_node(&other, &Open::Film(ItemId("film-a".into())))
+        );
+    }
 
     #[test]
     fn every_progress_bar_is_filled_with_the_brand_coral() {

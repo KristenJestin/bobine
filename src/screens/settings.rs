@@ -6,8 +6,8 @@ use std::time::Instant;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     Animation, AnimationExt, Bounds, Context, Div, FontWeight, IntoElement, KeyDownEvent,
-    MouseButton, MouseDownEvent, Pixels, Stateful, Window, anchored, canvas, deferred, div, point,
-    px,
+    MouseButton, MouseDownEvent, Pixels, Role, Stateful, Toggled, Window, anchored, canvas,
+    deferred, div, point, px,
 };
 
 use super::library::GRID_TOP;
@@ -54,6 +54,10 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     let about = shell.about();
     let unavailable = shell.blackout_unavailable();
     let quality = shell.settings.default_quality;
+    let (blacked_out, told) = (
+        shell.settings.black_out_other_monitors,
+        shell.settings.notify_new_episodes,
+    );
 
     let playback = section("settings-playback", IconName::Play, "Playback").child(row(
         "Default quality",
@@ -65,6 +69,9 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .child(
             theme::eased("settings-blackout", theme::Shades::line(), window, cx)
                 .debug_selector(|| "settings-blackout".into())
+                .role(Role::Switch)
+                .aria_label("Black out other screens")
+                .aria_toggled(Toggled::from(blacked_out))
                 .cursor_pointer()
                 .on_click(cx.listener(|shell, _, window, cx| shell.toggle_blackout(window, cx)))
                 .child(row(
@@ -85,6 +92,9 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     let notifications = section("settings-notifications", IconName::Bell, "Notifications").child(
         theme::eased("settings-new-episodes", theme::Shades::line(), window, cx)
             .debug_selector(|| "settings-new-episodes".into())
+            .role(Role::Switch)
+            .aria_label("New episodes")
+            .aria_toggled(Toggled::from(told))
             .cursor_pointer()
             .on_click(cx.listener(|shell, _, _, cx| shell.toggle_new_episodes(cx)))
             .child(row(
@@ -373,6 +383,12 @@ fn quality_choice(
     let drawn = shell.settings_page.quality_button.clone();
     let button = theme::eased("settings-quality", theme::Shades::line(), window, cx)
         .debug_selector(|| "settings-quality".into())
+        .role(Role::ComboBox)
+        .aria_label("Default quality")
+        .aria_expanded(open)
+        .when(window.is_a11y_active(), |button| {
+            button.aria_value(quality.label())
+        })
         .flex()
         .items_center()
         .gap(px(10.))
@@ -426,8 +442,11 @@ fn quality_menu(
         .into_iter()
         .map(|choice| {
             let kept = String::from(choice);
+            let label = choice.label();
             theme::eased(format!("quality-{kept}"), theme::Shades::line(), window, cx)
                 .debug_selector(move || format!("quality-{kept}"))
+                .role(Role::MenuItem)
+                .aria_label(label.clone())
                 .flex()
                 .items_center()
                 .justify_between()
@@ -440,7 +459,7 @@ fn quality_menu(
                 .when(open, |line| {
                     line.on_click(cx.listener(move |shell, _, _, cx| shell.set_quality(choice, cx)))
                 })
-                .child(choice.label())
+                .child(label)
                 .children((choice == current).then(|| icon(IconName::Check, 14.)))
         })
         .collect();
