@@ -58,6 +58,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.DropdownMenuItem
@@ -141,6 +143,9 @@ private class Entry(val page: Page, val model: Any?) {
 /** Says the session ended: the server no longer accepts the token. */
 private val LocalSignedOut = compositionLocalOf<(String) -> Unit> { {} }
 
+/** Plays a film or an episode of the server: the player opens over the page, which stays as it was. */
+private val LocalPlay = compositionLocalOf<(PlayRequest) -> Unit> { {} }
+
 private fun model(page: Page, core: BobineCore, scope: CoroutineScope): Any? = when (page) {
     Page.Home -> HomeModel(core, scope).apply { load() }
     is Page.Shelf -> LibraryModel(core, page.library, scope, newest = page.newest).apply { more() }
@@ -155,7 +160,16 @@ private fun model(page: Page, core: BobineCore, scope: CoroutineScope): Any? = w
  * The phone's back gesture goes back a page.
  */
 @Composable
-fun Browser(core: BobineCore, account: Account, onOpenFile: () -> Unit, onSignOut: () -> Unit, onSignedOut: (String) -> Unit) {
+fun Browser(
+    core: BobineCore,
+    account: Account,
+    onOpenFile: () -> Unit,
+    onSignOut: () -> Unit,
+    onSignedOut: (String) -> Unit,
+    onPlay: (PlayRequest) -> Unit = {},
+    /** How many times the player closed: the page shown is asked again after each. */
+    played: Int = 0,
+) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val images = remember(core) { Images(core, context.cacheDir) }
@@ -178,7 +192,16 @@ fun Browser(core: BobineCore, account: Account, onOpenFile: () -> Unit, onSignOu
         if (pages.entries.last().page != page) pages.push(Entry(page, model(page, core, scope)))
     }
     BackHandler(enabled = pages.entries.size > 1) { pages.back() }
-    CompositionLocalProvider(LocalImages provides images, LocalSignedOut provides onSignedOut) {
+    // Back from the player: the progress and the watched mark are the server's again.
+    LaunchedEffect(played) {
+        if (played > 0) {
+            when (val model = pages.entries.last().model) {
+                is FilmModel -> model.refresh()
+                is SeriesModel -> model.refresh()
+            }
+        }
+    }
+    CompositionLocalProvider(LocalImages provides images, LocalSignedOut provides onSignedOut, LocalPlay provides onPlay) {
         AnimatedContent(
             targetState = pages.entries,
             transitionSpec = {
@@ -711,6 +734,16 @@ private fun FilmBody(film: FilmPage, model: FilmModel, scroll: ScrollState, back
                 }
             }
             if (film.watched) Watched(Modifier.padding(horizontal = 16.dp))
+            if (film.versions.isNotEmpty()) {
+                val play = LocalPlay.current
+                val version = film.versions[model.version.coerceIn(film.versions.indices)]
+                // Resume or From the start is asked once the server said where the viewer stopped.
+                Button(
+                    onClick = { play(PlayRequest(film.id, version.id)) },
+                    modifier = Modifier.padding(horizontal = 16.dp).testTag("play"),
+                    colors = ButtonDefaults.buttonColors(containerColor = Cream, contentColor = Ink),
+                ) { Text(if (film.progress != null) "Resume" else "Play", fontWeight = FontWeight.SemiBold) }
+            }
             film.overview?.let { Paragraph(it) }
             if (film.directors.isNotEmpty()) {
                 Text("Directed by ${film.directors.joinToString(", ")}", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
@@ -812,7 +845,11 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
         }
         series.next?.let { next ->
             item(key = "next") {
-                Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val play = LocalPlay.current
+                Column(
+                    Modifier.fillMaxWidth().clickable { play(PlayRequest(next.id)) }.padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Text(if (next.progress != null) "Continue" else "Up next", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     Text("${next.place()} · ${next.title}", color = Cream, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.testTag("next"))
                 }
@@ -831,7 +868,10 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
             is Load.Ready -> {
                 if (episodes.value.isEmpty()) item(key = "none") { Quiet("No episode in this season.") }
                 itemsIndexed(episodes.value, key = { _, row -> row.id }) { at, episode ->
-                    Appearing(episode.id, at, seen, Modifier.animateItem()) { Episode(episode, next = episode.id == series.next?.id) }
+                    val play = LocalPlay.current
+                    Appearing(episode.id, at, seen, Modifier.animateItem()) {
+                        Episode(episode, next = episode.id == series.next?.id) { play(PlayRequest(episode.id)) }
+                    }
                 }
             }
         }
@@ -839,8 +879,8 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
 }
 
 @Composable
-private fun Episode(episode: EpisodeRow, next: Boolean) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+private fun Episode(episode: EpisodeRow, next: Boolean, onPlay: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onPlay).padding(horizontal = 16.dp).testTag("episode"), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.width(STILL_WIDTH).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).border(1.dp, if (next) Cream else Line, RoundedCornerShape(8.dp))) {
             ServerImage(episode.still, Images.STILL, Modifier.fillMaxSize())
             episode.progress?.let { Progress(it, Modifier.align(Alignment.BottomCenter).padding(6.dp)) }

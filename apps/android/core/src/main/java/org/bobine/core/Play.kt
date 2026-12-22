@@ -1,0 +1,110 @@
+package org.bobine.core
+
+/**
+ * Plays the server's films and episodes (`crates/bobine-mobile/src/play.rs`). [RustPlayer] is the
+ * real one; the screens' tests use a fake. [play] blocks until the server answers: the screens call
+ * it off the main thread.
+ */
+interface ServerPlayer {
+    /** A playback of the film or the episode [item], of its [version] (its first when null). */
+    fun play(item: String, version: String? = null): ServerPlayback
+}
+
+/**
+ * One playback of the server. The player hands [update] what it sees, every second; the core decides
+ * what the server is told (started once loaded, progress, stopped, watched at the end), and when
+ * the file does not play, converts it once.
+ */
+interface ServerPlayback {
+    /** What the player's title says: the film's, or `Series · S2 · E1 · Episode`. */
+    val title: String
+
+    /** Where the viewer stopped last time, on any device, in seconds: what Resume offers. */
+    val resumeAt: Double?
+
+    /** What mpv opens now. */
+    fun stream(): Stream
+
+    /** The tracks to start with: the server's choice for the viewer. */
+    fun firstTracks(): FirstTracks
+
+    /** The subtitle files the server holds beside the film. */
+    fun subtitles(): List<ServerSubtitle>
+
+    /** The address of the subtitle file [index], without the token: mpv sends [Stream.header]. */
+    fun subtitleUrl(index: Int): String?
+
+    /** The stretches the server marked (intro, credits…), by start. Asks the server. */
+    fun marked(): List<Marked>
+
+    /** The player starts at [at] seconds: the server is told of the playback once it is loaded. */
+    fun begin(at: Double)
+
+    /** What the player sees: blocks while the server is asked for a conversion. */
+    fun update(tick: Tick): PlayStep
+
+    /** The viewer leaves: the last report, waited for a few seconds. Whether it went. */
+    fun finish(tick: Tick): Boolean
+
+    /**
+     * The episode after this one, the player having stopped at [position] of [duration] seconds;
+     * none for a film, the last episode, or a stream cut short before the end. Asks the server.
+     */
+    fun nextEpisode(position: Double, duration: Double): NextEpisode?
+}
+
+/**
+ * Where mpv reads the film, and the header it sends with every request (`http-header-fields`):
+ * the token rides in the header, never in the address. Neither is ever shown or logged: its
+ * `toString` says nothing of them.
+ */
+class Stream(val url: String, val header: String) {
+    override fun toString() = "Stream(<redacted>)"
+}
+
+/** What the player sees, for the core's reports. */
+data class Tick(
+    val loaded: Boolean,
+    val position: Double?,
+    val paused: Boolean,
+    val seeks: Long,
+    val duration: Double,
+    val ended: Boolean,
+    val failed: Boolean,
+    val picture: Boolean,
+    /** mpv listed the file's tracks: the three below say what it shows. */
+    val tracksKnown: Boolean = false,
+    /** The audio shown: its place among the file's own audio tracks, from 0. */
+    val audio: Int? = null,
+    /** The subtitle shown, when it is one of the file's: its place among them, from 0. */
+    val subtitle: Int? = null,
+    /** The subtitle shown, when it is a file of the server: its index ([ServerSubtitle.index]). */
+    val externalSubtitle: Int? = null,
+)
+
+/**
+ * The tracks a film starts with: mpv's `aid` and `sid` ([audio], [subtitle], from 1; null: mpv's
+ * own choice), or the server's subtitle file [external], selected once added, or [none].
+ */
+data class FirstTracks(val audio: Long? = null, val subtitle: Long? = null, val external: Int? = null, val none: Boolean = false)
+
+/** What the player does after an update. */
+sealed interface PlayStep {
+    data object Plays : PlayStep
+
+    /** The server converts the film: the player opens [ServerPlayback.stream] again, from [from]. */
+    data class Reload(val from: Double) : PlayStep
+
+    data object CannotPlay : PlayStep
+}
+
+enum class StretchKind { Intro, Credits, Recap, Preview }
+
+/** A stretch the server marked, in seconds. */
+data class Marked(val kind: StretchKind, val start: Double, val end: Double)
+
+/** A subtitle file of the server: [index] is the server's. */
+data class ServerSubtitle(val index: Int, val title: String, val language: String?)
+
+/** The episode that follows: [label] is `S2 · E2 · Bell Tower`. */
+data class NextEpisode(val id: String, val label: String)

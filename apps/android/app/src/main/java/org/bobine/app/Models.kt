@@ -195,6 +195,11 @@ class FilmModel(
         state = Load.Loading
         scope.launch { state = loaded(io) { core.film(id) } }
     }
+
+    /** Asked again, back from the player: the page stays as it is until the server answers. */
+    fun refresh() {
+        scope.launch { (loaded(io) { core.film(id) } as? Load.Ready)?.let { state = it } }
+    }
 }
 
 /**
@@ -223,6 +228,16 @@ class SeriesModel(
                 val first = page.value.next?.season ?: page.value.seasons.firstOrNull()?.id
                 if (first != null) choose(first) else episodes = Load.Ready(emptyList())
             }
+        }
+    }
+
+    /** Asked again, back from the player: the page stays as it is until the server answers. */
+    fun refresh() {
+        scope.launch {
+            (loaded(io) { core.series(id) } as? Load.Ready)?.let { state = it }
+            val shown = season ?: return@launch
+            val found = loaded(io) { core.episodes(id, shown) }
+            if (found is Load.Ready && season == shown) episodes = found
         }
     }
 

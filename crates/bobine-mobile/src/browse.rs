@@ -174,7 +174,7 @@ pub struct SeriesPage {
 }
 
 impl Core {
-    fn signed_in(&self) -> Result<Arc<dyn MediaServer>, MobileError> {
+    pub(crate) fn signed_in(&self) -> Result<Arc<dyn MediaServer>, MobileError> {
         self.session().ok_or_else(|| MobileError::SignedOut {
             why: "no one is signed in".into(),
         })

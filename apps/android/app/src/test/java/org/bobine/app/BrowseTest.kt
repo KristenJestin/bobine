@@ -88,6 +88,20 @@ class BrowseTest {
     }
 
     @Test
+    fun the_film_page_shows_what_the_player_left() {
+        val model = FilmModel(core, "f1", scope, io)
+        model.load()
+        assertEquals(0.18f, ready(model.state).progress)
+        // Watched to its end in the player.
+        core.filmProgress = null
+        core.filmWatched = true
+        model.refresh()
+        val film = ready(model.state)
+        assertTrue("the page still says it is not watched", film.watched)
+        assertNull("the page still shows the old progress", film.progress)
+    }
+
+    @Test
     fun a_series_page_lists_its_seasons_and_episodes() {
         val model = SeriesModel(core, "s1", scope, io)
         model.load()

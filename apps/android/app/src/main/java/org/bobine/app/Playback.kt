@@ -5,6 +5,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlin.math.roundToInt
+import org.bobine.core.FirstTracks
+import org.bobine.core.Stream
+import org.bobine.core.ServerSubtitle
+import org.bobine.core.Tick
 
 /** What the screen shows of the player. */
 data class PlayerState(
@@ -23,23 +27,137 @@ data class PlayerState(
     val height: Long = 0,
     val droppedFrames: Long = 0,
     val decoderDroppedFrames: Long = 0,
+    /** The file is loaded (mpv's `file-loaded`). */
+    val loaded: Boolean = false,
+    /** mpv said where the film is. */
+    val positionKnown: Boolean = false,
+    /** The film reached its end (`eof-reached`). */
+    val ended: Boolean = false,
+    /** The file ended before it loaded: it does not play. */
+    val failed: Boolean = false,
+    /** A picture showed. */
+    val picture: Boolean = false,
+    /** How many seeks the viewer asked for. */
+    val seeks: Long = 0,
 )
+
+/** mpv's events, as `mpv_event_id` numbers them (client.h). */
+object MpvEvent {
+    const val START_FILE = 6
+    const val END_FILE = 7
+    const val FILE_LOADED = 8
+}
 
 /** The properties [Playback.onProperty] follows. */
 val observedProperties = listOf(
     "pause", "time-pos", "duration", "track-list", "hwdec-current", "video-format",
-    "video-params/w", "video-params/h", "frame-drop-count", "decoder-frame-drop-count",
+    "video-params/w", "video-params/h", "frame-drop-count", "decoder-frame-drop-count", "eof-reached",
 )
 
-/** The player's logic, over [Mpv]: what the controls do, and the state they show. */
-class Playback(private val mpv: Mpv, private val documents: Documents) {
+/**
+ * The player's logic, over [Mpv]: what the controls do, and the state they show. The fit mode and
+ * the subtitles' size are kept in [prefs] from one film to the next.
+ */
+class Playback(private val mpv: Mpv, private val documents: Documents, private val prefs: PlayerPrefs = MemoryPlayerPrefs()) {
     private val current = MutableStateFlow(PlayerState())
     val state: StateFlow<PlayerState> = current
     private var subtitlePosition = "100"
 
+    /** The server's subtitle files, added once the file is loaded: (address, what it is). */
+    @Volatile private var serverSubtitles: List<Pair<String, ServerSubtitle>> = emptyList()
+
+    /** The server's subtitle file to select once added, by its index. */
+    @Volatile private var firstExternal: Int? = null
+
+    /** The server's index of each of its subtitle files, by the address mpv was given. */
+    @Volatile private var serverIndexes: Map<String, Int> = emptyMap()
+
+    /** The file asked for has started: an end before it loads is a failure. */
+    private var starting = false
+
     /** The film plays from its descriptor, which mpv closes when it is done with it. */
     fun open(uri: Uri) {
+        applyKept()
         mpv.command("loadfile", descriptorUrl(documents.open(uri)))
+    }
+
+    /**
+     * A film of the server, from [start] seconds, with its [subtitles] files. The address carries no
+     * token, since mpv logs it: the token went to mpv as a header field before it started
+     * ([MpvOptions.initial]), never as a property, whose value mpv logs too.
+     */
+    fun openStream(stream: Stream, start: Double, subtitles: List<Pair<String, ServerSubtitle>>, first: FirstTracks = FirstTracks()) {
+        applyKept()
+        serverSubtitles = subtitles
+        serverIndexes = subtitles.associate { (url, subtitle) -> url to subtitle.index }
+        firstExternal = first.external
+        // The server's choice of tracks, as the desktop starts with it; a file of the server is
+        // selected once added.
+        mpv.setProperty("aid", first.audio?.toString() ?: "auto")
+        mpv.setProperty(
+            "sid",
+            when {
+                first.subtitle != null -> first.subtitle.toString()
+                first.none || first.external != null -> "no"
+                else -> "auto"
+            },
+        )
+        starting = false
+        current.update {
+            it.copy(loaded = false, positionKnown = false, ended = false, failed = false, picture = false, position = start)
+        }
+        mpv.setProperty("start", MpvOptions.number(start))
+        mpv.command("loadfile", stream.url)
+    }
+
+    /** What the core's reports read of the player now. */
+    fun tick(): Tick = current.value.let {
+        val audio = selectedPlace(it.audioTracks)
+        val subtitle = selectedPlace(it.subtitleTracks)
+        val external = it.subtitleTracks.firstOrNull { t -> t.selected && t.external }?.externalFilename?.let { name -> serverIndexes[name] }
+        Tick(
+            loaded = it.loaded,
+            position = if (it.positionKnown) it.position else null,
+            paused = it.paused,
+            seeks = it.seeks,
+            duration = it.duration,
+            ended = it.ended,
+            failed = it.failed,
+            picture = it.picture,
+            tracksKnown = it.audioTracks.isNotEmpty() || it.subtitleTracks.isNotEmpty(),
+            audio = audio,
+            subtitle = subtitle,
+            externalSubtitle = external,
+        )
+    }
+
+    /** One of mpv's events ([MpvEvent]), on the main thread. */
+    fun onEvent(id: Int) {
+        when (id) {
+            MpvEvent.START_FILE -> starting = true
+            MpvEvent.FILE_LOADED -> current.update { it.copy(loaded = true) }
+            MpvEvent.END_FILE -> if (starting && !current.value.loaded) current.update { it.copy(failed = true) }
+        }
+    }
+
+    /**
+     * The server's subtitle files, once the file is loaded: mpv's `sub-add` downloads each before it
+     * answers, so the screen calls this off the main thread.
+     */
+    fun addServerSubtitles() {
+        val adding = serverSubtitles
+        serverSubtitles = emptyList()
+        adding.forEach { (url, subtitle) ->
+            val flag = if (subtitle.index == firstExternal) "select" else "auto"
+            mpv.command("sub-add", url, flag, subtitle.title, subtitle.language ?: "")
+        }
+        if (adding.isNotEmpty()) refreshTracks()
+    }
+
+    /** The fit mode and the subtitles' size of the last film. */
+    private fun applyKept() {
+        applyView(prefs.fitMode, 1f)
+        setSubtitleScale(prefs.subtitleScale)
     }
 
     /** An `.srt` or `.ass` beside the film, shown at once. */
@@ -51,7 +169,10 @@ class Playback(private val mpv: Mpv, private val documents: Documents) {
 
     fun togglePause() = mpv.setProperty("pause", if (current.value.paused) "no" else "yes")
 
-    fun seek(seconds: Double) = mpv.command("seek", MpvOptions.number(seconds), "absolute")
+    fun seek(seconds: Double) {
+        current.update { it.copy(seeks = it.seeks + 1) }
+        mpv.command("seek", MpvOptions.number(seconds), "absolute")
+    }
 
     fun selectAudio(id: Int) = mpv.setProperty("aid", id.toString())
 
@@ -59,13 +180,22 @@ class Playback(private val mpv: Mpv, private val documents: Documents) {
     fun selectSubtitle(id: Int?) = mpv.setProperty("sid", id?.toString() ?: "no")
 
     /** The next fit mode, from an unzoomed picture. */
-    fun cycleFitMode() = applyView(current.value.fitMode.next(), 1f)
+    fun cycleFitMode() {
+        val mode = current.value.fitMode.next()
+        applyView(mode, 1f)
+        prefs.fitMode = mode
+    }
 
     fun zoomBy(factor: Float) = applyView(current.value.fitMode, (current.value.zoom * factor).coerceIn(1f, MAX_ZOOM))
 
     /** The subtitles' size, in tenths, from half to two and a half times mpv's. */
     fun changeSubtitleSize(steps: Int) {
         val scale = ((current.value.subtitleScale * 10).roundToInt() + steps).coerceIn(5, 25) / 10.0
+        setSubtitleScale(scale)
+        prefs.subtitleScale = scale
+    }
+
+    private fun setSubtitleScale(scale: Double) {
         mpv.setProperty("sub-scale", MpvOptions.number(scale))
         current.update { it.copy(subtitleScale = scale) }
     }
@@ -91,11 +221,15 @@ class Playback(private val mpv: Mpv, private val documents: Documents) {
         when (name) {
             "track-list" -> refreshTracks()
             "pause" -> current.update { it.copy(paused = value as? Boolean ?: it.paused) }
-            "time-pos" -> current.update { it.copy(position = (value as? Double) ?: it.position) }
+            "time-pos" -> (value as? Double)?.let { at -> current.update { it.copy(position = at, positionKnown = true) } }
+            "eof-reached" -> current.update { it.copy(ended = value as? Boolean ?: it.ended) }
             "duration" -> current.update { it.copy(duration = (value as? Double) ?: it.duration) }
             "hwdec-current" -> current.update { it.copy(decoder = value as? String ?: "") }
             "video-format" -> current.update { it.copy(videoFormat = value as? String ?: "") }
-            "video-params/w" -> current.update { it.copy(width = value as? Long ?: 0) }
+            "video-params/w" -> current.update {
+                val width = value as? Long ?: 0
+                it.copy(width = width, picture = it.picture || width > 0)
+            }
             "video-params/h" -> current.update { it.copy(height = value as? Long ?: 0) }
             "frame-drop-count" -> current.update { it.copy(droppedFrames = value as? Long ?: 0) }
             "decoder-frame-drop-count" -> current.update { it.copy(decoderDroppedFrames = value as? Long ?: 0) }
@@ -107,6 +241,13 @@ class Playback(private val mpv: Mpv, private val documents: Documents) {
         current.update { it.copy(fitMode = mode, zoom = zoom) }
     }
 }
+
+/**
+ * The place of the selected one among the file's own [tracks] of a kind, from 0: mpv numbers them
+ * in the file's order, after which come the files added.
+ */
+private fun selectedPlace(tracks: List<Track>): Int? =
+    tracks.filter { !it.external }.sortedBy { it.id }.indexOfFirst { it.selected }.takeIf { it >= 0 }
 
 /** `fdclose://`: mpv's `fd://`, which also closes the descriptor once the file is done. */
 fun descriptorUrl(fd: Int) = "fdclose://$fd"

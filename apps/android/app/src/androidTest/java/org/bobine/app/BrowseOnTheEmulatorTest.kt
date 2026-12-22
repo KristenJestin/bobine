@@ -7,17 +7,19 @@ import android.graphics.Paint
 import android.graphics.Shader
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayOutputStream
-import kotlin.concurrent.thread
-import org.junit.After
+import java.io.File
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -51,16 +53,13 @@ class BrowseOnTheEmulatorTest : EmulatorTest() {
         rule.waitForIdle()
     }
 
-    /** The next test starts signed out, as a phone just installed: the token is forgotten. */
-    @After
-    fun signOut() {
-        val core = rule.activity.core
-        thread { runCatching { core.signOut() } }.join()
-    }
-
     @Test
     fun browsing_walks_from_the_home_to_a_library_a_film_a_series_and_the_search() {
-        FakeServer(ROUTES).use { server ->
+        // The film the server streams: the test APK's, as the player's tests play it.
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val served = File(instrumentation.targetContext.cacheDir, "harbour.mkv")
+        instrumentation.context.assets.open("film-4x3-h264.mkv").use { from -> served.outputStream().use { from.copyTo(it) } }
+        FakeServer(ROUTES, files = mapOf("/Videos/$HARBOUR/stream" to served), token = TOKEN).use { server ->
             rule.waitUntil(20_000) { rule.onAllNodes(hasTestTag("address")).fetchSemanticsNodes().isNotEmpty() }
             rule.onNodeWithTag("address").performTextClearance()
             rule.onNodeWithTag("address").performTextInput(server.address)
@@ -89,6 +88,35 @@ class BrowseOnTheEmulatorTest : EmulatorTest() {
             assertTrue("the film's page shows no version", film)
             assertTrue("the film's page shows no audio track", shown("English · TrueHD 7.1"))
             assertTrue("the film's page shows no cast", shown("Tomas Brell"))
+
+            // Resume: started elsewhere at 0:20:00, the player asks where to start, then plays over
+            // the page, which is still there, as it was, once the player is closed.
+            runCatching { rule.onNodeWithTag("play").performScrollTo().performClick() }
+            val asks = waitFor("Resume at 0:20:00")
+            screenshot("film-resume")
+            // The film's page was asked once, and the player asked the film again to play it.
+            val asked = server.requests.count { it.startsWith("GET /Items/$HARBOUR?") }
+            assertTrue("Resume on the film's page asks nothing", asks && shown("From the start"))
+            // A tap beside the choice, on the page's Back under it, stays on the choice.
+            runCatching { rule.onAllNodesWithContentDescription("Back").onFirst().performClick() }
+            rule.waitForIdle()
+            assertTrue("a tap beside Resume went through to the film's page", shown("4K HDR10") && shown("From the start"))
+            if (asks) tap("From the start")
+            waitForSubtitle(SubtitleInk.Yellow, "film-playing")
+            runCatching { rule.waitUntil(20_000) { server.reports.any { it.first == "/Sessions/Playing" } } }
+            assertTrue("the server was not told the film plays", server.reports.any { it.first == "/Sessions/Playing" })
+            back()
+            val again = waitFor("4K HDR10")
+            screenshot("film-after-playing")
+            assertTrue("closing the player did not come back to the film's page", again)
+            runCatching { rule.waitUntil(10_000) { server.reports.any { it.first == "/Sessions/Playing/Stopped" } } }
+            assertTrue("the server was not told the film stopped", server.reports.any { it.first == "/Sessions/Playing/Stopped" })
+            // The page stayed, and is asked again for what the player changed (its progress).
+            runCatching { rule.waitUntil(10_000) { server.requests.count { it.startsWith("GET /Items/$HARBOUR?") } > asked } }
+            assertTrue(
+                "the film's page was not asked again after the player",
+                server.requests.count { it.startsWith("GET /Items/$HARBOUR?") } > asked,
+            )
 
             back()
             back()
@@ -201,6 +229,10 @@ class BrowseOnTheEmulatorTest : EmulatorTest() {
             "/Persons" to items(),
             "/Items/$HARBOUR" to HARBOUR_DETAIL,
             "/Items/$HARBOUR/Similar" to items(),
+            "/Items/$HARBOUR/PlaybackInfo" to """{"MediaSources":[{"Id":"5a000000000000000000000000000001","Name":"The Quiet Harbour - 2160p","Container":"mkv","MediaStreams":[]}],"PlaySessionId":"9c0ffee09c0ffee09c0ffee09c0ffee0"}""",
+            "/Sessions/Playing" to "",
+            "/Sessions/Playing/Progress" to "",
+            "/Sessions/Playing/Stopped" to "",
             "/Items/$TIDEWATER" to TIDEWATER_DETAIL,
             "/Items/$TIDEWATER/Similar" to items(),
             "/Shows/$TIDEWATER/Seasons" to items(
