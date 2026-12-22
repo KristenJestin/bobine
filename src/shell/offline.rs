@@ -994,6 +994,37 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn a_picture_read_offline_is_read_again_once_online(cx: &mut TestAppContext) {
+        let (server, window, _dir) = offline_start(cx);
+        let backdrop = (server.state.lock().unwrap().films.iter())
+            .find(|film| film.id.0 == FILM)
+            .and_then(|film| film.backdrop.clone())
+            .expect("a backdrop");
+        window
+            .update(cx, |shell, _, cx| shell.open_film(item(FILM), cx))
+            .unwrap();
+        drawn(&window, cx);
+        window
+            .update(cx, |shell, _, _| {
+                let key = crate::images::Key::new(&backdrop, crate::images::BACKDROP);
+                assert!(
+                    shell.images.cache.peek(&key).is_some(),
+                    "read from the download"
+                );
+            })
+            .unwrap();
+        server.state.lock().unwrap().down = false;
+        cx.executor().advance_clock(RETRY);
+        cx.run_until_parked();
+        drawn(&window, cx);
+        let asked = server.state.lock().unwrap().record.images.clone();
+        assert!(
+            asked.iter().any(|(image, _)| image == &backdrop),
+            "the server's picture takes its place: {asked:?}"
+        );
+    }
+
+    #[gpui_kit::test]
     fn play_still_works_after_pressing_watched_offline(cx: &mut TestAppContext) {
         let (server, window, dir) = offline_start(cx);
         let calls = player_in(&window, vec![PlayerEvent::Loaded], cx);
