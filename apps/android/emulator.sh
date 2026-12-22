@@ -86,6 +86,19 @@ film 960x400 -i "$log/plain.srt" \
   -map "[v]" -map 2:a -map 3 -c:v libx265 -preset ultrafast -x265-params log-level=error -pix_fmt yuv420p \
   -c:a aac -c:s copy -metadata:s:s:0 language=eng -metadata:s:s:0 title=Plain -disposition:s:0 default \
   "$media/film-cinema-hevc.mkv"
+# An authority made for this run, and the certificate it signs for `localhost`: the fake server's
+# https (TlsOnTheEmulatorTest). Its keys stay in this run's scratch folder and the test APK.
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=Bobine test authority" \
+  -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" \
+  -keyout "$log/authority.key" -out "$media/test-authority.pem" 2>/dev/null
+openssl req -newkey rsa:2048 -nodes -subj "/CN=localhost" -keyout "$log/localhost.key" -out "$log/localhost.csr" 2>/dev/null
+printf 'subjectAltName=DNS:localhost\nbasicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n' \
+  >"$log/localhost.ext"
+openssl x509 -req -in "$log/localhost.csr" -CA "$media/test-authority.pem" -CAkey "$log/authority.key" \
+  -CAserial "$log/authority.srl" -CAcreateserial -days 2 -extfile "$log/localhost.ext" -out "$log/localhost.pem" 2>/dev/null
+# The ciphers Android's PKCS12 reads.
+openssl pkcs12 -export -in "$log/localhost.pem" -inkey "$log/localhost.key" -passout pass:bobine \
+  -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1 -out "$media/localhost.p12"
 ls -l "$media"
 
 step "Rust's Android targets and cargo-ndk"

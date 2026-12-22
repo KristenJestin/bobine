@@ -1,5 +1,6 @@
 package org.bobine.app
 
+import java.io.File
 import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.log2
@@ -33,8 +34,19 @@ object MpvOptions {
         "blend-subtitles" to "no",
     )
 
-    /** Set once, before the player starts. */
-    fun initial(): List<Pair<String, String>> = listOf(
+    /**
+     * Set once, before the player starts. [header] is the server's `Authorization`, which mpv sends
+     * with every request of a film of the server: an option set before `init`, because mpv logs
+     * the value of a property set after it (`Set property: …`), and so would log the token.
+     *
+     * Over https, mpv checks the server's certificate against [authorities], the phone's own
+     * ([Authorities]): mpv checks none by default, and would send the token to whoever answers.
+     */
+    fun initial(header: String? = null, authorities: File? = null): List<Pair<String, String>> = listOfNotNull(
+        header?.let { "http-header-fields" to it },
+        "tls-verify" to "yes",
+        authorities?.let { "tls-ca-file" to it.path },
+    ) + listOf(
         // mpv's OpenGL renderer on the SurfaceView: it decodes, scales and draws the subtitles.
         "vo" to "gpu",
         "gpu-context" to "android",
