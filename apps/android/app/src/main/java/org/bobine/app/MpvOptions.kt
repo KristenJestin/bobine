@@ -33,8 +33,14 @@ object MpvOptions {
         "blend-subtitles" to "no",
     )
 
-    /** Set once, before the player starts. */
-    fun initial(): List<Pair<String, String>> = listOf(
+    /**
+     * Set once, before the player starts. [header] is the server's `Authorization`, which mpv sends
+     * with every request of a film of the server: an option set before `init`, because mpv logs
+     * the value of a property set after it (`Set property: …`), and so would log the token.
+     */
+    fun initial(header: String? = null): List<Pair<String, String>> = listOfNotNull(
+        header?.let { "http-header-fields" to it },
+    ) + listOf(
         // mpv's OpenGL renderer on the SurfaceView: it decodes, scales and draws the subtitles.
         "vo" to "gpu",
         "gpu-context" to "android",

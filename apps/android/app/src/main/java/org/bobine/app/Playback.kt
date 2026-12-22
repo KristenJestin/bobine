@@ -75,8 +75,9 @@ class Playback(private val mpv: Mpv, private val documents: Documents, private v
     }
 
     /**
-     * A film of the server, from [start] seconds, with its [subtitles] files. The token goes to mpv
-     * as a header field, the address carries none: mpv logs the address it opens.
+     * A film of the server, from [start] seconds, with its [subtitles] files. The address carries no
+     * token, since mpv logs it: the token went to mpv as a header field before it started
+     * ([MpvOptions.initial]), never as a property, whose value mpv logs too.
      */
     fun openStream(stream: Stream, start: Double, subtitles: List<Pair<String, ServerSubtitle>>) {
         applyKept()
@@ -85,7 +86,6 @@ class Playback(private val mpv: Mpv, private val documents: Documents, private v
         current.update {
             it.copy(loaded = false, positionKnown = false, ended = false, failed = false, picture = false, position = start)
         }
-        mpv.setProperty("http-header-fields", stream.header)
         mpv.setProperty("start", MpvOptions.number(start))
         mpv.command("loadfile", stream.url)
     }

@@ -14,7 +14,7 @@ import java.io.File
  * the player opens, [destroy]ed when it closes. Called from the main thread, and its observer is
  * called there too: see [observe].
  */
-class LibMpv(context: Context, fontsConf: File) : Mpv {
+class LibMpv(context: Context, fontsConf: File, header: String? = null) : Mpv {
     private val lib: MPVLib
     private var attached = false
     @Volatile private var destroyed = false
@@ -24,7 +24,7 @@ class LibMpv(context: Context, fontsConf: File) : Mpv {
         // fontconfig reads its file when libass first starts it: set before mpv exists.
         Os.setenv("FONTCONFIG_FILE", fontsConf.absolutePath, true)
         lib = MPVLib.create(context) ?: error("libmpv did not start")
-        MpvOptions.initial().forEach { (name, value) -> lib.setOptionString(name, value) }
+        MpvOptions.initial(header).forEach { (name, value) -> lib.setOptionString(name, value) }
         lib.init()
     }
 

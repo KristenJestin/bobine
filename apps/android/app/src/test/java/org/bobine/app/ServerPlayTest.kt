@@ -110,7 +110,9 @@ class ServerPlayTest {
         shows(12.0)
         play.update(playback.tick())
 
-        assertEquals(HEADER, mpv.properties["http-header-fields"])
+        // An option before mpv starts: a property's value is logged by mpv.
+        assertNull("the header was set as a property", mpv.properties["http-header-fields"])
+        assertTrue(MpvOptions.initial(server.stream().header).contains("http-header-fields" to HEADER))
         val everyCommand = mpv.commands.flatten().joinToString(" ")
         assertFalse("the token is in what mpv opens", everyCommand.contains(TOKEN))
         val shown = "${server.stream()} ${playback.state.value} ${playback.tick()}"
