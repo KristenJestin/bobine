@@ -112,6 +112,29 @@ pub struct Session {
     skipped_to_end: bool,
 }
 
+/// What the reports tell the server of the playback (`bobine_core::reports`).
+impl bobine_core::reports::Playhead for Session {
+    fn loaded(&self) -> bool {
+        self.loaded
+    }
+
+    fn position(&self) -> Option<f64> {
+        self.position_known.then_some(self.position)
+    }
+
+    fn paused(&self) -> bool {
+        self.paused
+    }
+
+    fn seeks(&self) -> u64 {
+        self.seeks
+    }
+
+    fn duration(&self) -> f64 {
+        self.duration
+    }
+}
+
 impl Session {
     pub fn new(
         player: Box<dyn Player>,
