@@ -1,0 +1,69 @@
+# The corresponding source of the libmpv the Android app carries (THIRD-PARTY-NOTICES.md,
+# docs/releases.md): `apps/android/libmpv-sources.sh` packs the exact sources of the AAR's version,
+# and a run started by hand on dev publishes them as the release `sources-libmpv-<version>`, never
+# marked latest. A pull request that changes them only packs them, to prove they still can be.
+#   gh workflow run libmpv-sources.yml --ref dev
+name: libmpv-sources
+
+on:
+  pull_request:
+    paths:
+      - apps/android/libmpv-sources.sh
+      - .github/workflows/libmpv-sources.yml
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: libmpv-sources-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  archive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.archive.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: archive
+        run: apps/android/libmpv-sources.sh "$RUNNER_TEMP/sources"
+      - run: cat "$RUNNER_TEMP/sources/SOURCES.md" >> "$GITHUB_STEP_SUMMARY"
+      - if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: libmpv-sources
+          path: ${{ runner.temp }}/sources
+          retention-days: 3
+
+  # Holds the token that writes releases: no checkout, no code of any branch, only `gh`.
+  publish:
+    needs: [archive]
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: libmpv-sources
+          path: sources
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.archive.outputs.version }}
+        run: |
+          tag=sources-libmpv-$VERSION
+          # Releases are immutable: a version's sources, once published, stay as they are.
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "::notice::$tag is already published: nothing to do."
+            exit 0
+          fi
+          cd sources
+          gh release create "$tag" --target "$GITHUB_SHA" --latest=false \
+            --title "Sources of libmpv $VERSION (Android app)" --notes-file SOURCES.md \
+            SOURCES.md SHA256SUMS ./*.tar.gz
