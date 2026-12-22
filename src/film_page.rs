@@ -517,7 +517,8 @@ pub fn initials(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fake::{FILM, FakeServer, PLAY_SESSION};
+    use crate::fake::{self, FILM, FakeServer, PLAY_SESSION};
+    use crate::fallback::played::{panel, played};
     use crate::player::Player;
     use crate::player::fake::{Call, FakePlayer};
 
@@ -628,6 +629,66 @@ mod tests {
         let mut detail = detail();
         detail.versions[0].default_subtitle = Some(None);
         assert_eq!(shown(&Choices::new(&detail.versions)), (0, Some(2), None));
+    }
+
+    #[test]
+    fn resuming_from_the_film_page_keeps_the_last_subtitle() {
+        let server = std::sync::Arc::new(FakeServer::new(3, false));
+        let film = ItemId(FILM.into());
+        let detail = server.film(&film).unwrap();
+        let first = plan(
+            &detail.film,
+            &detail.versions,
+            &Choices::new(&detail.versions),
+            From::Resume,
+        )
+        .unwrap();
+        assert_eq!(first.subtitle_index, Some(4), "the server's choice");
+        // The forced French subtitles, mpv's first embedded one, picked in the panel.
+        played(&server, &first, 600., panel(Some(1)));
+
+        let detail = server.film(&film).unwrap();
+        let again = plan(
+            &detail.film,
+            &detail.versions,
+            &Choices::new(&detail.versions),
+            From::Resume,
+        )
+        .unwrap();
+        assert_eq!(again.start, Duration::from_secs(600));
+        assert_eq!(
+            (again.audio_index, again.subtitle_index),
+            (Some(2), Some(3))
+        );
+    }
+
+    #[test]
+    fn a_missing_last_track_falls_back_to_its_language() {
+        let mut detail = detail();
+        // Last played with English audio and the forced French subtitles, which the 1080p
+        // version does not have under the same indexes: there the server falls back to its own
+        // choice, French audio and English subtitles.
+        detail.versions[0].default_subtitle = Some(Some(3));
+        let other = &mut detail.versions[1];
+        other.audio = vec![
+            fake::audio(1, "fre", "aac", 2, true),
+            fake::audio(6, "eng", "aac", 2, false),
+        ];
+        other.subtitles = vec![
+            fake::subtitle(2, "eng", "subrip", false, false),
+            fake::subtitle(7, "fre", "subrip", false, false),
+            fake::subtitle(8, "fre", "subrip", true, false),
+        ];
+        other.default_audio = Some(1);
+        other.default_subtitle = Some(Some(2));
+        let mut choices = Choices::new(&detail.versions);
+        assert_eq!(shown(&choices), (0, Some(2), Some(3)));
+        choices.set_version(&detail.versions, 1);
+        assert_eq!(
+            shown(&choices),
+            (1, Some(6), Some(8)),
+            "the same languages, forced"
+        );
     }
 
     #[test]

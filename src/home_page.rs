@@ -559,6 +559,7 @@ pub fn row_in_view(top: f32, height: f32, scrolled: f32, viewport: f32) -> bool 
 mod tests {
     use super::*;
     use crate::fake::{FILM, FILMS_LIBRARY, FakeServer, SERIES};
+    use crate::fallback::played::{panel, played};
     use std::time::Duration;
 
     /// The file as it is: the cap is the pages' business.
@@ -582,6 +583,49 @@ mod tests {
 
     fn started(server: &FakeServer) -> Vec<Title> {
         server.continue_watching().unwrap()
+    }
+
+    // The tracks the viewer had.
+
+    /// What the Home's Continue watching card of the film of the tests starts.
+    fn resumed(server: &FakeServer) -> Started {
+        let card = started(server)
+            .into_iter()
+            .find(|title| title.id().0 == FILM)
+            .expect("still started");
+        start(server, &PlayTarget::Film(card.id().clone())).unwrap()
+    }
+
+    #[test]
+    fn resuming_from_continue_watching_keeps_the_last_subtitle() {
+        let server = Arc::new(FakeServer::new(3, false));
+        let first = resumed(&server);
+        assert_eq!(first.plan.subtitle_index, Some(4), "the server's choice");
+        // The forced French subtitles, mpv's first embedded one, picked in the panel.
+        played(&server, &first.plan, 600., panel(Some(1)));
+
+        let again = resumed(&server);
+        assert_eq!(again.plan.start, Duration::from_secs(600));
+        assert_eq!(
+            (again.plan.audio_index, again.plan.subtitle_index),
+            (Some(2), Some(3))
+        );
+    }
+
+    #[test]
+    fn subtitles_turned_off_stay_off_on_resume() {
+        let server = Arc::new(FakeServer::new(3, false));
+        let first = resumed(&server);
+        played(&server, &first.plan, 600., panel(None));
+
+        let again = resumed(&server);
+        assert_eq!(again.plan.subtitle_index, None);
+        let opened = again.opened.as_ref().unwrap();
+        let externals = again.plan.externals(opened);
+        assert_eq!(
+            again.plan.media(opened, &externals).subtitle,
+            crate::player::FirstSubtitle::Off
+        );
     }
 
     // An empty list.

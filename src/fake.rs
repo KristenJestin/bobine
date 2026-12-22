@@ -353,6 +353,9 @@ pub struct State {
     /// Runs as each item's media segments are asked, the server not held: a test sees what
     /// happens meanwhile.
     pub asking_segments: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// The audio and subtitle tracks each item last played with (no subtitle: turned off), as
+    /// Jellyfin keeps them in the user's data from the progress reports.
+    pub last_tracks: Vec<(ItemId, Option<i32>, Option<i32>)>,
 }
 
 impl State {
@@ -512,7 +515,7 @@ pub fn films(count: usize) -> Vec<Film> {
         .collect()
 }
 
-fn audio(index: i32, language: &str, codec: &str, channels: u32, default: bool) -> AudioTrack {
+pub fn audio(index: i32, language: &str, codec: &str, channels: u32, default: bool) -> AudioTrack {
     AudioTrack {
         index,
         language: Some(language.into()),
@@ -523,7 +526,7 @@ fn audio(index: i32, language: &str, codec: &str, channels: u32, default: bool) 
     }
 }
 
-fn subtitle(
+pub fn subtitle(
     index: i32,
     language: &str,
     codec: &str,
@@ -538,6 +541,26 @@ fn subtitle(
         forced,
         default: false,
         external,
+    }
+}
+
+/// Like Jellyfin: each version starts with the tracks `item` last played with where it still has
+/// them; else with the server's own choice.
+fn remembered(state: &State, item: &ItemId, versions: &mut [MediaSource]) {
+    let Some((_, audio, subtitle)) = state.last_tracks.iter().find(|(id, _, _)| id == item) else {
+        return;
+    };
+    for version in versions {
+        if let Some(audio) = audio.filter(|a| version.audio.iter().any(|t| t.index == *a)) {
+            version.default_audio = Some(audio);
+        }
+        match subtitle {
+            None => version.default_subtitle = Some(None),
+            Some(index) if version.subtitles.iter().any(|t| t.index == *index) => {
+                version.default_subtitle = Some(Some(*index));
+            }
+            Some(_) => {}
+        }
     }
 }
 
@@ -898,6 +921,7 @@ impl FakeServer {
                 down: false,
                 clock_offset: None,
                 asking_segments: None,
+                last_tracks: Vec::new(),
             })),
             info: ServerInfo {
                 id: "server-1".into(),
@@ -953,11 +977,10 @@ impl FakeServer {
     }
 
     fn episode(&self, id: &ItemId) -> Option<Episode> {
-        self.state()
-            .episodes
-            .iter()
-            .find(|e| &e.item.id == id)
-            .cloned()
+        let state = self.state();
+        let mut episode = state.episodes.iter().find(|e| &e.item.id == id).cloned()?;
+        remembered(&state, id, &mut episode.versions);
+        Some(episode)
     }
 
     /// The subtitle files beside a version of a film or an episode.
@@ -1148,11 +1171,11 @@ impl MediaServer for FakeServer {
         state.reachable()?;
         let films = state.films.iter().filter(|f| f.resume.is_some());
         let episodes = state.episodes.iter().filter(|e| e.item.resume.is_some());
-        Ok(films
-            .cloned()
-            .map(Title::Film)
-            .chain(episodes.cloned().map(Title::Episode))
-            .collect())
+        let episodes = episodes.cloned().map(|mut episode| {
+            remembered(&state, &episode.item.id, &mut episode.versions);
+            Title::Episode(episode)
+        });
+        Ok(films.cloned().map(Title::Film).chain(episodes).collect())
     }
 
     fn film(&self, film: &ItemId) -> Result<FilmDetail, ProviderError> {
@@ -1163,6 +1186,12 @@ impl MediaServer for FakeServer {
         let tmdb = state_tmdb(&self.state().tmdb, &found.id);
         let trailers = self.state().trailers.clone();
         let downloadable = !self.state().not_downloadable.contains(&found.id);
+        let mut versions = if found.id.0 == FILM {
+            versions()
+        } else {
+            versions().split_off(1)
+        };
+        remembered(&self.state(), &found.id, &mut versions);
         Ok(FilmDetail {
             tmdb,
             tmdb_collection: tmdb.and_then(|_| self.state().tmdb_collection),
@@ -1189,11 +1218,7 @@ impl MediaServer for FakeServer {
                 .skip(4)
                 .take(8)
                 .collect(),
-            versions: if found.id.0 == FILM {
-                versions()
-            } else {
-                versions().split_off(1)
-            },
+            versions,
             downloadable,
             favourite: self.state().favourites.contains(&found.id),
             trailers,
@@ -1255,10 +1280,15 @@ impl MediaServer for FakeServer {
         let delay = self.state().progress_delay;
         std::thread::sleep(delay);
         self.knock("report_progress")?;
-        self.state()
-            .record
-            .reports
-            .push(Report::Progress(report.clone()));
+        let mut state = self.state();
+        state.record.reports.push(Report::Progress(report.clone()));
+        // Like Jellyfin, which keeps them from the progress reports alone.
+        state.last_tracks.retain(|(id, _, _)| id != &report.film);
+        state.last_tracks.push((
+            report.film.clone(),
+            report.audio_track,
+            report.subtitle_track,
+        ));
         Ok(())
     }
 

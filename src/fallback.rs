@@ -307,6 +307,14 @@ impl Fallback {
         })
     }
 
+    /// The server's indexes of the audio and the subtitle the player shows now: those the
+    /// viewer picked in the panel, which the reports tell the server.
+    pub fn shown(&self, session: &Session) -> (Option<i32>, Option<i32>) {
+        let converted = self.method == PlayMethod::Transcode;
+        self.plan
+            .shown(session.tracks(), &self.externals, converted)
+    }
+
     /// The viewer chose `quality` in the settings: what to ask the server, from where the film
     /// is. Nothing while the server is already asked.
     pub fn choose(&mut self, quality: Quality, session: &mut Session) -> Option<Reopen> {
@@ -319,10 +327,7 @@ impl Fallback {
             self.plan.start
         };
         // The tracks the viewer picked in the panel go with them.
-        let converted = self.method == PlayMethod::Transcode;
-        let (audio, subtitle) = self
-            .plan
-            .shown(session.tracks(), &self.externals, converted);
+        let (audio, subtitle) = self.shown(session);
         self.original = self.original.with_tracks(audio, subtitle);
         self.refused_at = None;
         let reopen = match quality {
@@ -367,6 +372,104 @@ fn notice_shown(method: PlayMethod, asking: bool, session: &Session, now: Instan
         && session
             .first_frame_at()
             .is_none_or(|shown| now.duration_since(shown) < NOTICE_FOR)
+}
+
+/// A playback as the window runs it, for the tests of what a resume starts with.
+#[cfg(test)]
+pub mod played {
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    use bobine::provider::{MediaServer, PROGRESS_EVERY, PlaybackReport};
+
+    use super::Fallback;
+    use crate::fake::FakeServer;
+    use crate::film_page::Plan;
+    use crate::player::fake::FakePlayer;
+    use crate::player::session::Session;
+    use crate::player::{PlayerEvent, Track, TrackKind};
+    use crate::reports::{self, Reporting};
+    use crate::video::fake::FakeDisplay;
+
+    /// What mpv lists of the 4K version of the film of the tests: English audio, and the
+    /// subtitle `subtitle` shown, by mpv's id (1 and 2 embedded, 3 the external file), or none.
+    pub fn panel(subtitle: Option<i64>) -> Vec<Track> {
+        let track = |kind, id, external, selected| Track {
+            id,
+            kind,
+            title: None,
+            language: None,
+            codec: None,
+            channels: None,
+            forced: false,
+            external,
+            selected,
+        };
+        vec![
+            track(TrackKind::Video, 1, false, true),
+            track(TrackKind::Audio, 1, false, false),
+            track(TrackKind::Audio, 2, false, true),
+            track(TrackKind::Subtitle, 1, false, subtitle == Some(1)),
+            track(TrackKind::Subtitle, 2, false, subtitle == Some(2)),
+            track(TrackKind::Subtitle, 3, true, subtitle == Some(3)),
+        ]
+    }
+
+    /// `plan` plays on `server` from its start, the viewer picks the tracks of `shown` in the
+    /// panel, watches on, and leaves `at` seconds in: every report has reached the server.
+    pub fn played(server: &Arc<FakeServer>, plan: &Plan, at: f64, shown: Vec<Track>) {
+        let opened = server.play(&plan.film, &plan.source).unwrap();
+        let player = FakePlayer::default();
+        let mut session = Session::new(
+            Box::new(FakePlayer {
+                calls: player.calls.clone(),
+                queued: player.queued.clone(),
+                info: player.info.clone(),
+                ..Default::default()
+            }),
+            Box::new(FakeDisplay::default()),
+            plan.title.clone(),
+            None,
+        );
+        let fallback = Fallback::new(server.clone(), plan.clone(), &opened);
+        let to: Arc<dyn MediaServer> = server.clone();
+        let mut reporting = Reporting::start(
+            to,
+            PlaybackReport {
+                session: opened.session.clone(),
+                film: opened.film.clone(),
+                source: opened.source.clone(),
+                position: plan.start,
+                paused: false,
+                audio_track: plan.audio_index,
+                subtitle_track: plan.subtitle_index,
+                method: fallback.method(),
+            },
+        );
+        let steps = [
+            vec![
+                PlayerEvent::Loaded,
+                PlayerEvent::FirstFrame,
+                PlayerEvent::Position(at),
+            ],
+            vec![PlayerEvent::Tracks(shown)],
+            vec![],
+        ];
+        let mut now = Instant::now();
+        for events in steps {
+            now += PROGRESS_EVERY + Duration::from_secs(1);
+            player.queued.borrow_mut().extend(events);
+            let ended = session.update(now);
+            // As the window's tick does.
+            let (audio, subtitle) = fallback.shown(&session);
+            reporting.shows(audio, subtitle);
+            reporting.tick(now, &session, ended);
+        }
+        assert!(reports::wait(
+            reporting.finish(&session),
+            Duration::from_secs(5)
+        ));
+    }
 }
 
 #[cfg(test)]

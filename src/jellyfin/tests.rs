@@ -1673,6 +1673,20 @@ fn report(position: Duration, paused: bool) -> PlaybackReport {
 }
 
 #[test]
+fn subtitles_turned_off_are_reported_so_that_the_server_keeps_them_off() {
+    let s = Setup::new();
+    let server = s.signed_in();
+    server
+        .report_progress(&report(Duration::from_secs(1200), false))
+        .unwrap();
+    // Jellyfin keeps the tracks of the progress reports for the next play of the item: -1 is
+    // "none", while no index at all makes it forget the choice.
+    let progress = s.fake.last("POST", "/Sessions/Playing/Progress").json();
+    assert_eq!(progress["SubtitleStreamIndex"], -1);
+    assert_eq!(progress["AudioStreamIndex"], 2);
+}
+
+#[test]
 fn start_progress_and_stopped_reports_with_the_right_body() {
     let s = Setup::new();
     let server = s.signed_in();

@@ -179,6 +179,11 @@ impl Reporting {
         }
     }
 
+    /// The server's indexes of the tracks the player shows now: the next reports say them.
+    pub fn shows(&mut self, audio: Option<i32>, subtitle: Option<i32>) {
+        let _ = (audio, subtitle);
+    }
+
     /// Called after each update of the session; `ended` when the film reached its end.
     pub fn tick(&mut self, now: Instant, session: &Session, ended: bool) {
         if self.stopped || !session.loaded() {
