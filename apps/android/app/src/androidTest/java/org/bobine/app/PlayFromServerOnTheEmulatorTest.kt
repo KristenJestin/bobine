@@ -58,6 +58,8 @@ class PlayFromServerOnTheEmulatorTest : EmulatorTest() {
             screenshot("loading")
 
             waitForSubtitle(SubtitleInk.Yellow, "playing")
+            // Paused at once: what follows takes as long as the emulator needs, the film waits.
+            pause()
             showControls()
             assertTrue("the title is not over the player", shown("The Invented Harbour"))
             assertTrue("the line under the title is not there", shown("2024 · SD · direct play"))
@@ -73,10 +75,14 @@ class PlayFromServerOnTheEmulatorTest : EmulatorTest() {
                 server.requests.any { it.contains(TOKEN) || it.contains("ApiKey", ignoreCase = true) },
             )
 
-            // The intro is from 0:06 to 0:17. Paused 10 seconds into it, its offer stays however
-            // slow the emulator: the checks, the screenshot and the tap find it there.
-            pause()
-            rule.onNode(hasContentDescription("Forward 10 seconds")).performClick()
+            // The intro is from 0:06 to 0:17. Paused inside it, its offer stays however slow the
+            // emulator: the checks, the screenshot and the tap find it there.
+            showControls()
+            val at = elapsed()
+            when {
+                at < 6 -> rule.onNode(hasContentDescription("Forward 10 seconds")).performClick()
+                at >= 17 -> rule.onNode(hasContentDescription("Back 10 seconds")).performClick()
+            }
             waitFor("no Skip intro", 20_000) { shown("Skip intro") }
             screenshot("skip-intro")
             val progress = { synchronized(server.reports) { server.reports.filter { it.first == "/Sessions/Playing/Progress" } } }
