@@ -5,9 +5,6 @@ mod chrome;
 mod config;
 mod curtain;
 mod discover;
-mod downloads;
-#[cfg(any(test, feature = "harness"))]
-mod fake;
 #[cfg(any(test, feature = "harness"))]
 mod fake_seerr;
 mod fallback;
@@ -34,7 +31,6 @@ mod notify;
 mod player;
 mod playlists;
 mod poster_actions;
-mod reports;
 mod ring;
 mod screens;
 mod scroll;
@@ -51,7 +47,11 @@ mod video;
 use std::sync::Arc;
 
 use bobine::jellyfin::JellyfinConnector;
+// The core's, under the names the modules here have always used (`crate::downloads`, …).
 use bobine::provider::{Connector, ProviderError, SecretServiceStore, TokenStore};
+#[cfg(any(test, feature = "harness"))]
+use bobine_core::fake;
+use bobine_core::{downloads, reports};
 use gpui_kit::prelude::*;
 use gpui_kit::{App, Bounds, WindowBackgroundAppearance, WindowBounds, WindowOptions, px, size};
 

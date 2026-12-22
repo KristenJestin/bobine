@@ -24,13 +24,8 @@ const LONGEST_WAIT: Duration = Duration::from_secs(60);
 /// everything ever browsed.
 const FORGET_AFTER: Duration = Duration::from_secs(300);
 
-/// The widths images are asked at, whatever the window's size, so one image serves every size.
-pub const POSTER: u32 = 300;
-pub const PHOTO: u32 = 200;
-pub const CARD: u32 = 720;
-pub const BACKDROP: u32 = 1920;
-/// A title drawn as an image, in the header of the Home.
-pub const LOGO: u32 = 600;
+/// The widths images are asked at: the core's, which the downloads keep their images at.
+pub use bobine_core::images::{BACKDROP, CARD, LOGO, PHOTO, POSTER};
 
 /// The least recently used values go first once their sizes add up beyond the budget.
 pub struct Lru<K, V> {

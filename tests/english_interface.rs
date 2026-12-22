@@ -70,9 +70,9 @@ const FRENCH_PHRASES: &[&[&str]] = &[
 
 /// The files that stand for the server's data, not for the program's words.
 const SERVER_DATA: &[&str] = &[
-    "src/fake.rs",
-    "src/jellyfin/fake.rs",
-    "src/jellyfin/tests.rs",
+    "crates/bobine-core/src/fake.rs",
+    "crates/bobine-core/src/jellyfin/fake.rs",
+    "crates/bobine-core/src/jellyfin/tests.rs",
 ];
 
 fn sources(dir: &Path, found: &mut Vec<PathBuf>) {
@@ -418,6 +418,7 @@ fn no_string_of_the_program_is_in_french() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
     sources(&root.join("src"), &mut files);
+    sources(&root.join("crates/bobine-core/src"), &mut files);
     let mut french = Vec::new();
     for file in files {
         let name = file
@@ -457,6 +458,7 @@ fn no_text_of_the_interface_says_film_where_it_means_movie() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
     sources(&root.join("src"), &mut files);
+    sources(&root.join("crates/bobine-core/src"), &mut files);
     let mut found = Vec::new();
     for file in files {
         let name = file
@@ -544,6 +546,7 @@ fn no_string_of_the_program_says_my_list_or_the_uk_favourite() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
     sources(&root.join("src"), &mut files);
+    sources(&root.join("crates/bobine-core/src"), &mut files);
     let mut old = Vec::new();
     for file in files {
         let name = file

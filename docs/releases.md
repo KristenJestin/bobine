@@ -61,7 +61,7 @@ for HEAD and its branch by default):
   so).
 
 `Cargo.toml` stays at 0.0.0; CI gives the computed version and its channel to the build
-(`BOBINE_BUILD_VERSION`, `BOBINE_BUILD_CHANNEL`, read by `build.rs`).
+(`BOBINE_BUILD_VERSION`, `BOBINE_BUILD_CHANNEL`, read by `crates/bobine-core/build.rs`).
 
 **From the former numbering.** Until this pipeline a beta was numbered by the run of its workflow
 (`0.2.1-beta.25`, then `.27` and `.28`, published by the former workflow while this one was

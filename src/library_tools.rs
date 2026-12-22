@@ -142,6 +142,12 @@ fn plain(letter: char) -> Option<char> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fake::{FILMS_LIBRARY, FakeServer};
+    use bobine::provider::{ItemId, MediaServer, Page, Series};
+
+    fn titles(page: &Page<Series>) -> Vec<&str> {
+        page.items.iter().map(|s| s.title.as_str()).collect()
+    }
 
     #[test]
     fn a_letter_stands_where_the_bar_draws_it() {
@@ -316,5 +322,53 @@ mod tests {
         assert_eq!(letter_of("¿Quién?"), '#');
         assert_eq!(letter_of(""), '#');
         assert_eq!(letter_of("  "), '#');
+    }
+
+    #[test]
+    fn the_fake_filters_and_sorts_like_the_server() {
+        let server = FakeServer::new(40, true);
+        let library = ItemId(FILMS_LIBRARY.into());
+        let drama = Tools {
+            filters: Filters {
+                genre: Some("Drame".into()),
+                decade: Some(2020),
+                unwatched: true,
+            },
+            sort: Sort::Rating,
+        };
+        let page = server.films(&library, &drama.query(0)).unwrap();
+        assert!(page.total > 0 && page.total < 40);
+        assert!(
+            page.items
+                .iter()
+                .all(|f| !f.watched && f.year >= Some(2020))
+        );
+        assert!(
+            page.items
+                .windows(2)
+                .all(|w| w[0].community_rating >= w[1].community_rating)
+        );
+    }
+
+    #[test]
+    fn the_fake_counts_the_titles_before_a_letter_in_its_own_order() {
+        let server = FakeServer::new(1, true);
+        let tools = Tools {
+            sort: Sort::Title,
+            ..Tools::default()
+        };
+        let id = ItemId("series".into());
+        let all = server.series(&id, &tools.query(0)).unwrap();
+        let all = titles(&all);
+        for letter in 'A'..='Z' {
+            let before = server
+                .series(&id, &tools.letter_query(letter).unwrap())
+                .unwrap()
+                .total as usize;
+            let sorts_before =
+                |title: &&str| title.to_lowercase() < letter.to_lowercase().to_string();
+            assert!(all[..before].iter().all(sorts_before), "{letter}");
+            assert!(!all[before..].iter().any(sorts_before), "{letter}");
+        }
     }
 }
