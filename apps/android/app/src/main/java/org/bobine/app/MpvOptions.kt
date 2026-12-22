@@ -1,6 +1,7 @@
 package org.bobine.app
 
 import java.util.Locale
+import kotlin.math.ceil
 import kotlin.math.log2
 
 /** The largest pinch zoom, four times the picture. */
@@ -56,6 +57,14 @@ object MpvOptions {
             FitMode.Stretch -> listOf("keepaspect" to "no", "panscan" to "0.0", "video-zoom" to "0.0")
         } + subtitlesOnScreen
     }
+
+    /**
+     * `sub-pos` for subtitles raised by [raised] of the screen's height: a whole percent (mpv takes
+     * no fraction), 100 at the bottom, rounded up so a subtitle never ends under the edge it must
+     * clear. Unlike `sub-margin-y`, it is a share of the screen, so no unit to convert, and it moves
+     * ASS dialogue too while signs placed by `\pos` stay where the file puts them.
+     */
+    fun subtitlePosition(raised: Float): String = (100 - ceil(raised.coerceIn(0f, 1f) * 100).toInt()).toString()
 
     /**
      * The fontconfig file libass reads: the phone's own fonts (Roboto for plain subtitles, Noto

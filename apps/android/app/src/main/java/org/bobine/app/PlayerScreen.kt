@@ -12,6 +12,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -58,6 +59,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
@@ -74,6 +76,9 @@ private enum class Menu { None, Audio, Subtitles }
 
 /** Controls hide this long after the last touch, while the film plays. */
 private const val CONTROLS_SHOWN_MS = 4000L
+
+private val CONTROLS_IN = tween<Float>(200)
+private val CONTROLS_OUT = tween<Float>(400)
 
 /** A picked film, full screen, immersive, the screen kept on. Back closes it. */
 @Composable
@@ -149,9 +154,20 @@ fun PlayerScreen(film: Uri, onClose: () -> Unit) {
         }
     }
 
+    // The subtitles rise by what the controls cover, in step with their fade in and out.
+    var controlsHeight by remember { mutableIntStateOf(0) }
+    var pictureHeight by remember { mutableIntStateOf(0) }
+    val covered = if (pictureHeight > 0) controlsHeight.toFloat() / pictureHeight else 0f
+    val raised by animateFloatAsState(
+        targetValue = if (controls) covered else 0f,
+        animationSpec = if (controls) CONTROLS_IN else CONTROLS_OUT,
+        label = "subtitles above the controls",
+    )
+    LaunchedEffect(raised) { playback.raiseSubtitles(raised) }
+
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         // The picture keeps clear of a camera cutout, so no subtitle ever sits under it.
-        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout)) {
+        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout).onSizeChanged { pictureHeight = it.height }) {
             AndroidView(
                 factory = { SurfaceView(it).apply { holder.addCallback(surface) } },
                 modifier = Modifier.fillMaxSize(),
@@ -170,7 +186,7 @@ fun PlayerScreen(film: Uri, onClose: () -> Unit) {
                     detectTransformGestures { _, _, zoom, _ -> if (zoom != 1f) playback.zoomBy(zoom) }
                 },
         )
-        AnimatedVisibility(controls, enter = fadeIn(tween(200)), exit = fadeOut(tween(400))) {
+        AnimatedVisibility(controls, enter = fadeIn(CONTROLS_IN), exit = fadeOut(CONTROLS_OUT)) {
             Controls(
                 state = state,
                 playback = playback,
@@ -181,6 +197,7 @@ fun PlayerScreen(film: Uri, onClose: () -> Unit) {
                 onAddSubtitle = { subtitlePicker.launch(arrayOf("*/*")) },
                 onClose = onClose,
                 onTouch = { touches++ },
+                onHeight = { controlsHeight = it },
             )
         }
         if (stats) {
@@ -200,6 +217,7 @@ private fun Controls(
     onAddSubtitle: () -> Unit,
     onClose: () -> Unit,
     onTouch: () -> Unit,
+    onHeight: (Int) -> Unit,
 ) {
     val scrim = Color.Black.copy(alpha = 0.65f)
     Box(Modifier.fillMaxSize()) {
@@ -288,6 +306,8 @@ private fun Controls(
                 .align(Alignment.BottomCenter)
                 .testTag("bottom-controls")
                 .fillMaxWidth()
+                // Before the padding below: the whole bar, insets included.
+                .onSizeChanged { onHeight(it.height) }
                 .background(Brush.verticalGradient(listOf(Color.Transparent, scrim)))
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(horizontal = 16.dp, vertical = 8.dp),
