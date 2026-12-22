@@ -1,10 +1,16 @@
 // The app: Kotlin and Jetpack Compose over libmpv (a pinned prebuilt AAR, see
-// THIRD-PARTY-NOTICES.md). The player is reached through `Mpv`, so its logic is tested with a fake.
+// THIRD-PARTY-NOTICES.md) and the `core` module's `BobineCore`, never the generated bindings. The
+// player and the core are reached through `Mpv` and `BobineCore`, so the logic is tested with fakes.
+// Its version is the repository's (`tools/version.sh`, docs/releases.md, "The Android app"), given
+// by CI as -Pbobine.version and -Pbobine.versionCode (`version-code.sh`); a build by hand says none.
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+val appVersion: String = providers.gradleProperty("bobine.version").getOrElse("0.0.0-local")
+val appVersionCode: Int = providers.gradleProperty("bobine.versionCode").map(String::toInt).getOrElse(1)
 
 android {
     namespace = "org.bobine.app"
@@ -15,8 +21,8 @@ android {
         applicationId = "org.bobine.app"
         minSdk = 29
         targetSdk = 35
-        versionName = "0.0.0-proto"
-        versionCode = 1
+        versionName = appVersion
+        versionCode = appVersionCode
         // Phones are arm64; x86_64 keeps an emulator possible. The AAR's 32-bit libraries would
         // only weigh on the APK.
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
@@ -25,6 +31,13 @@ android {
     // The emulator's tests (`app/src/androidTest`) play films `emulator.sh` generates with ffmpeg
     // into this folder; they reach the test APK as its assets, so no picker is needed.
     sourceSets.getByName("androidTest").assets.srcDir(layout.buildDirectory.dir("emulator-media"))
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            // Unsigned: the build holds no key. CI's `android-sign` job, in its own environment,
+            // signs the APK a beta or a release carries (docs/releases.md).
+        }
+    }
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -97,6 +110,7 @@ tasks.register("every_bundled_library_is_in_the_notices") {
 }
 
 dependencies {
+    implementation(project(":core"))
     // libmpv 0.41.0 with ffmpeg 8.1, libass and libplacebo, for Android (THIRD-PARTY-NOTICES.md).
     implementation("dev.jdtech.mpv:libmpv:1.0.0")
     val compose = platform("androidx.compose:compose-bom:2025.08.00")

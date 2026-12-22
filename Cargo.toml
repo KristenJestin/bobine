@@ -6,9 +6,9 @@ license = "AGPL-3.0-only"
 publish = false
 
 [workspace]
-members = [".", "crates/bobine-core"]
-# `cargo build`, `test` and `clippy` from the root cover the core too.
-default-members = [".", "crates/bobine-core"]
+members = [".", "crates/bobine-core", "crates/bobine-mobile"]
+# `cargo build`, `test` and `clippy` from the root cover the core and the mobile core too.
+default-members = [".", "crates/bobine-core", "crates/bobine-mobile"]
 
 [dependencies]
 # What the desktop and the Android app share (#146): the server, the downloads, the reports.

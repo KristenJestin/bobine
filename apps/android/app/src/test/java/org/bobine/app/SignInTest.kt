@@ -1,0 +1,106 @@
+package org.bobine.app
+
+import android.content.Context
+import android.util.Base64
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import org.bobine.core.Account
+import org.bobine.core.SealedTokens
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
+
+/** The sign-in against a fake core, over the real sealed tokens and a stand-in for the Keystore. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class SignInTest {
+    private val context: Context = RuntimeEnvironment.getApplication()
+    private val preferences = context.getSharedPreferences(MainActivity.TOKENS, Context.MODE_PRIVATE)
+    private val sealer = FakeSealer()
+    private val tokens = SealedTokens(preferences, sealer)
+    private val core = FakeCore(tokens)
+
+    /** Inline: each call finishes before the next line of the test. */
+    private val model = SignInModel(core, CoroutineScope(Dispatchers.Unconfined), Dispatchers.Unconfined)
+
+    @Before
+    fun clean() {
+        ShadowLog.clear()
+        preferences.edit().clear().commit()
+    }
+
+    private fun signIn(password: String = PASSWORD): Account? {
+        model.address = ADDRESS
+        model.user = USER
+        model.password = password
+        var signedIn: Account? = null
+        model.submit { signedIn = it }
+        return signedIn
+    }
+
+    /** Every file the app wrote in its data folder (its preferences among them), as text. */
+    private fun written(): String =
+        File(context.applicationInfo.dataDir).walkTopDown().filter { it.isFile }.joinToString("\n") { it.readText(Charsets.ISO_8859_1) }
+
+    @Test
+    fun signing_in_keeps_the_token_sealed_by_the_keystore() {
+        assertEquals(Account("Lighthouse", USER), signIn())
+        val kept = preferences.all.values.map { it.toString() }
+        assertEquals("one sealed token is kept", 1, kept.size)
+        val sealed = Base64.decode(kept.single(), Base64.NO_WRAP)
+        assertArrayEquals("what is kept is what the sealer gave", sealer.seal(TOKEN.toByteArray()), sealed)
+        assertFalse("the token is kept in clear", kept.single().contains(TOKEN))
+        assertFalse("the token is in a file of the app", written().contains(TOKEN))
+        assertEquals("the sealed token opens again", Account("Lighthouse", USER), core.whoAmI())
+        assertEquals("the next start goes past the sign-in", Account("Lighthouse", USER), core.restore())
+    }
+
+    @Test
+    fun the_password_is_not_kept_after_signing_in() {
+        assertNotNull(signIn())
+        assertEquals("the field still holds the password", "", model.password)
+        assertFalse("the password is in a file of the app", written().contains(PASSWORD))
+        assertFalse("the model shows the password", model.toString().contains(PASSWORD))
+    }
+
+    @Test
+    fun the_token_never_appears_in_a_log() {
+        signIn(password = "not it")
+        signIn()
+        core.restore()
+        core.whoAmI()
+        core.signOut()
+        val refused = runCatching { core.signIn(ADDRESS, USER, "not it") }.exceptionOrNull()
+        val logged = ShadowLog.getLogs().joinToString("\n") { "${it.tag} ${it.msg} ${it.throwable}" }
+        assertTrue("nothing was logged", logged.isNotEmpty())
+        assertFalse("the token is in the log: $logged", logged.contains(TOKEN))
+        assertFalse("the password is in the log", logged.contains(PASSWORD))
+        assertFalse("the token is in an error", "${refused?.message} $refused".contains(TOKEN))
+        assertFalse("the tokens show what they hold", tokens.toString().contains(TOKEN))
+    }
+
+    @Test
+    fun signing_out_forgets_the_sealed_token() {
+        signIn()
+        core.signOut()
+        assertTrue(preferences.all.isEmpty())
+        assertEquals(null, core.restore())
+    }
+
+    @Test
+    fun a_wrong_password_says_why_and_keeps_nothing() {
+        assertEquals(null, signIn(password = "not it"))
+        assertEquals("wrong user name or password", model.error)
+        assertTrue(preferences.all.isEmpty())
+    }
+}
