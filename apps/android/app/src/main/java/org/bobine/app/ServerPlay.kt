@@ -11,7 +11,10 @@ import org.bobine.core.Tick
 data class StartChoice(val label: String, val at: Double)
 
 /** The choice a film started elsewhere offers; none for a film never started. */
-fun startChoices(resumeAt: Double?): List<StartChoice> = emptyList()
+fun startChoices(resumeAt: Double?): List<StartChoice> = when {
+    resumeAt == null || resumeAt < 1 -> emptyList()
+    else -> listOf(StartChoice("Resume at ${clock(resumeAt)}", resumeAt), StartChoice("From the start", 0.0))
+}
 
 /** A stretch the player offers to skip, and what its button says. */
 data class Skip(val label: String, val to: Double)
@@ -27,6 +30,7 @@ class ServerPlay(private val playback: Playback, val server: ServerPlayback) {
     /** The film opens at [at] seconds, and the server will be told once it is loaded. */
     fun start(at: Double) {
         open(at)
+        server.begin(at)
     }
 
     /** Blocks: the stretches the server marked, for [skip]. */
@@ -39,11 +43,17 @@ class ServerPlay(private val playback: Playback, val server: ServerPlayback) {
 
     /** What the player does once the core answered [update]. */
     fun apply(step: PlayStep) {
-        if (step is PlayStep.Reload) Unit
+        if (step is PlayStep.Reload) open(step.from)
     }
 
     /** The intro or the credits the viewer is in, to skip. */
-    fun skip(position: Double): Skip? = null
+    fun skip(position: Double): Skip? = marked.firstOrNull { position >= it.start && position < it.end - 1 }?.let {
+        when (it.kind) {
+            StretchKind.Intro -> Skip("Skip intro", it.end)
+            StretchKind.Credits -> Skip("Skip credits", it.end)
+            else -> null
+        }
+    }
 
     /** Skips the stretch the viewer is in. */
     fun skipNow() {
@@ -51,7 +61,7 @@ class ServerPlay(private val playback: Playback, val server: ServerPlayback) {
     }
 
     /** Blocks: the next episode, once the film reached its end. */
-    fun nextAtTheEnd(): NextEpisode? = null
+    fun nextAtTheEnd(): NextEpisode? = if (playback.state.value.ended) server.nextEpisode() else null
 
     private fun open(at: Double) {
         val subtitles = server.subtitles().mapNotNull { subtitle -> server.subtitleUrl(subtitle.index)?.let { it to subtitle } }

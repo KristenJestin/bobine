@@ -85,11 +85,24 @@ class Playback(private val mpv: Mpv, private val documents: Documents, private v
         current.update {
             it.copy(loaded = false, positionKnown = false, ended = false, failed = false, picture = false, position = start)
         }
+        mpv.setProperty("http-header-fields", stream.header)
+        mpv.setProperty("start", MpvOptions.number(start))
         mpv.command("loadfile", stream.url)
     }
 
     /** What the core's reports read of the player now. */
-    fun tick(): Tick = Tick(false, null, false, 0, 0.0, false, false, false)
+    fun tick(): Tick = current.value.let {
+        Tick(
+            loaded = it.loaded,
+            position = if (it.positionKnown) it.position else null,
+            paused = it.paused,
+            seeks = it.seeks,
+            duration = it.duration,
+            ended = it.ended,
+            failed = it.failed,
+            picture = it.picture,
+        )
+    }
 
     /** One of mpv's events ([MpvEvent]), on the main thread. */
     fun onEvent(id: Int) {
@@ -107,12 +120,14 @@ class Playback(private val mpv: Mpv, private val documents: Documents, private v
     fun addServerSubtitles() {
         val adding = serverSubtitles
         serverSubtitles = emptyList()
+        adding.forEach { (url, subtitle) -> mpv.command("sub-add", url, "auto", subtitle.title, subtitle.language ?: "") }
         if (adding.isNotEmpty()) refreshTracks()
     }
 
     /** The fit mode and the subtitles' size of the last film. */
     private fun applyKept() {
-        applyView(FitMode.Fit, 1f)
+        applyView(prefs.fitMode, 1f)
+        setSubtitleScale(prefs.subtitleScale)
     }
 
     /** An `.srt` or `.ass` beside the film, shown at once. */
@@ -138,6 +153,7 @@ class Playback(private val mpv: Mpv, private val documents: Documents, private v
     fun cycleFitMode() {
         val mode = current.value.fitMode.next()
         applyView(mode, 1f)
+        prefs.fitMode = mode
     }
 
     fun zoomBy(factor: Float) = applyView(current.value.fitMode, (current.value.zoom * factor).coerceIn(1f, MAX_ZOOM))
@@ -146,6 +162,7 @@ class Playback(private val mpv: Mpv, private val documents: Documents, private v
     fun changeSubtitleSize(steps: Int) {
         val scale = ((current.value.subtitleScale * 10).roundToInt() + steps).coerceIn(5, 25) / 10.0
         setSubtitleScale(scale)
+        prefs.subtitleScale = scale
     }
 
     private fun setSubtitleScale(scale: Double) {

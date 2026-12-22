@@ -10,8 +10,6 @@
 //! and gives it apart, as the `Authorization` header mpv sends ([`Playing::header`]). mpv logs the
 //! address it opens; it does not log its header fields.
 
-#![allow(dead_code, unused_imports)]
-
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -213,61 +211,197 @@ impl Playing {
 
     /// Where the viewer stopped last time, on any device, in seconds: what Resume offers.
     pub fn resume_at(&self) -> Option<f64> {
-        None
+        self.resume
     }
 
     /// The address mpv opens: the server's, without the token.
     pub fn url(&self) -> String {
-        self.state().playback.stream.expose_for_player().to_owned()
+        without_token(self.state().playback.stream.expose_for_player()).0
     }
 
     /// The header mpv sends with every request to the server (`http-header-fields`): the token
     /// rides there, never in an address.
     pub fn header(&self) -> String {
-        String::new()
+        let state = self.state();
+        let token = without_token(state.playback.stream.expose_for_player()).1;
+        format!(
+            "Authorization: MediaBrowser Token=\"{}\"",
+            token.unwrap_or_default()
+        )
     }
 
     /// The subtitle files the server holds beside the film. One on another host is left out:
     /// mpv would send it the header.
     pub fn subtitles(&self) -> Vec<ServerSubtitle> {
-        Vec::new()
+        let state = self.state();
+        state
+            .playback
+            .external_subtitles
+            .iter()
+            .filter(|external| has_token(&external.url))
+            .map(|external| {
+                let track = self
+                    .source
+                    .subtitles
+                    .iter()
+                    .find(|t| t.index == external.index);
+                ServerSubtitle {
+                    index: external.index,
+                    title: track
+                        .and_then(|t| t.title.clone().or(t.codec.clone()))
+                        .unwrap_or_else(|| format!("Subtitle {}", external.index)),
+                    language: track.and_then(|t| t.language.clone()),
+                }
+            })
+            .collect()
     }
 
     /// The address of the subtitle file `index`, without the token.
     pub fn subtitle_url(&self, index: i32) -> Option<String> {
-        let _ = index;
-        None
+        let state = self.state();
+        state
+            .playback
+            .external_subtitles
+            .iter()
+            .find(|external| external.index == index && has_token(&external.url))
+            .map(|external| without_token(external.url.expose_for_player()).0)
     }
 
     /// The stretches the server marked (intro, credits…), by start. None when it knows none.
     pub fn marked(&self) -> Vec<Marked> {
-        Vec::new()
+        let item = self.state().playback.film.clone();
+        let mut marked: Vec<Marked> = self
+            .server
+            .media_segments(&item)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|segment| segment.end > segment.start)
+            .map(|segment| Marked {
+                kind: match segment.kind {
+                    SegmentKind::Intro => Stretch::Intro,
+                    SegmentKind::Outro => Stretch::Credits,
+                    SegmentKind::Recap => Stretch::Recap,
+                    SegmentKind::Preview => Stretch::Preview,
+                },
+                start: segment.start.as_secs_f64(),
+                end: segment.end.as_secs_f64(),
+            })
+            .collect();
+        marked.sort_by(|a, b| a.start.total_cmp(&b.start));
+        marked
     }
 
     /// The player starts at `at` seconds: from now on the server is told of the playback, once
     /// the film is loaded.
     pub fn begin(&self, at: f64) {
-        self.state().start = Duration::from_secs_f64(at.max(0.));
+        let mut state = self.state();
+        state.start = Duration::from_secs_f64(at.max(0.));
+        state.opened_at = Instant::now();
+        let base = self.base(&state);
+        state.reporting = Some(Reporting::to(To::Server(self.server.clone()), base));
     }
 
     /// What the player sees now: the reports it calls for go to the server, and a file that
     /// does not play is converted, once. Blocks while the server is asked for the conversion.
     pub fn update(&self, tick: PlayerTick) -> Step {
-        let _ = tick;
-        Step::Plays
+        let now = Instant::now();
+        let mut state = self.state();
+        if tick.loaded && state.loaded_at.is_none() {
+            state.loaded_at = Some(now);
+        }
+        if let Some(reporting) = state.reporting.as_mut() {
+            reporting.tick(now, &tick, tick.ended);
+        }
+        if state.cannot {
+            return Step::CannotPlay;
+        }
+        // A file that showed a picture plays: an error later is not one a conversion mends.
+        if tick.picture {
+            return Step::Plays;
+        }
+        let (picture_wait, open_wait) = match state.method {
+            PlayMethod::DirectPlay => (FIRST_PICTURE_WAIT, OPEN_WAIT),
+            PlayMethod::Transcode => (FIRST_CONVERTED_PICTURE_WAIT, OPEN_CONVERTED_WAIT),
+        };
+        let late = match state.loaded_at {
+            Some(loaded) => now.duration_since(loaded) >= picture_wait,
+            None => now.duration_since(state.opened_at) >= open_wait,
+        };
+        if !(tick.failed || late) {
+            return Step::Plays;
+        }
+        if state.method == PlayMethod::Transcode {
+            state.cannot = true;
+            return Step::CannotPlay;
+        }
+        let from = tick
+            .position
+            .map(|p| Duration::from_secs_f64(p.max(0.)))
+            .unwrap_or(state.start);
+        let request = TranscodeRequest {
+            film: state.playback.film.clone(),
+            source: state.playback.source.clone(),
+            start: from,
+            audio_track: self.source.default_audio,
+            subtitle_track: None,
+            max_bitrate: None,
+        };
+        match self.server.transcode(&request) {
+            Ok(converted) => {
+                let previous = state.reporting.take().map(|r| r.finish(&tick));
+                state.playback = converted;
+                state.method = PlayMethod::Transcode;
+                state.start = from;
+                state.opened_at = now;
+                state.loaded_at = None;
+                let base = self.base(&state);
+                state.reporting = Some(Reporting::to_after(
+                    To::Server(self.server.clone()),
+                    base,
+                    previous,
+                ));
+                Step::Reload {
+                    from: from.as_secs_f64(),
+                }
+            }
+            Err(error) => {
+                eprintln!("bobine: the server does not convert the film: {error}");
+                state.cannot = true;
+                Step::CannotPlay
+            }
+        }
     }
 
     /// The viewer leaves: the server is told where they stopped, watched when it was the end.
     /// Waits for the last reports a few seconds at most. Whether they all went.
     pub fn finish(&self, tick: PlayerTick) -> bool {
-        let _ = tick;
-        true
+        let reporting = self.state().reporting.take();
+        match reporting {
+            Some(reporting) => wait(reporting.finish(&tick), LAST_REPORTS_WAIT),
+            None => true,
+        }
     }
 
     /// The episode after this one, in its season, else the series' next up: what the end of an
     /// episode offers. None for a film, or the last episode.
     pub fn next_episode(&self) -> Option<NextEpisode> {
-        None
+        let episode = self.episode.as_ref()?;
+        let next = match self.server.episodes(&episode.series, &episode.season) {
+            Ok(episodes) => episodes
+                .iter()
+                .position(|e| e.item.id == episode.item.id)
+                .and_then(|at| episodes.get(at + 1).cloned()),
+            Err(_) => None,
+        };
+        let next = match next {
+            Some(next) => Some(next),
+            None => self.server.next_up(&episode.series).ok().flatten(),
+        }
+        .filter(|next| next.item.id != episode.item.id)?;
+        Some(NextEpisode {
+            id: next.item.id.0.clone(),
+            label: episode_label(&next),
+        })
     }
 }
 
