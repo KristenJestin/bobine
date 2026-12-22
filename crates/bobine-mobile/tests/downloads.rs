@@ -586,7 +586,7 @@ fn a_downloaded_film_plays_from_its_file_when_online() {
     let paths: Vec<&str> = reports.iter().map(|seen| seen.path.as_str()).collect();
     assert_eq!(paths, ["/Sessions/Playing", "/Sessions/Playing/Stopped"]);
     assert_eq!(reports[1].json()["PositionTicks"], ticks(30.));
-    assert_eq!(reports[1].json()["PlayMethod"], "DirectPlay");
+    assert_eq!(reports[0].json()["PlayMethod"], "DirectPlay");
     let streamed = asked_since(&phone, before)
         .into_iter()
         .filter(|path| path.starts_with("/Videos/") || path.ends_with("/Download"))

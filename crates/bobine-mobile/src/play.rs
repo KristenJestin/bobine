@@ -469,13 +469,19 @@ impl Playing {
     }
 
     /// The viewer leaves: the server is told where they stopped, watched when it was the end.
-    /// Waits for the last reports a few seconds at most. Whether they all went.
+    /// Waits for the last reports a few seconds at most. Whether they all went. A download's play
+    /// whose server did not take its end in time leaves it to the journal, as the desktop does on
+    /// quitting: the app may be gone before the server answers.
     pub fn finish(&self, tick: PlayerTick) -> bool {
-        let reporting = self.state().reporting.take();
-        match reporting {
-            Some(reporting) => wait(reporting.finish(&tick), LAST_REPORTS_WAIT),
-            None => true,
+        let Some(reporting) = self.state().reporting.take() else {
+            return true;
+        };
+        let unsent = reporting.unsent();
+        let sent = wait(reporting.finish(&tick), LAST_REPORTS_WAIT);
+        if !sent {
+            unsent.keep();
         }
+        sent
     }
 
     /// The episode after this one, in its season, else the series' next up: what the end of an
