@@ -45,8 +45,9 @@ object Authorities {
      * server cannot be reached, or [trust] refuses its certificate ([javax.net.ssl.SSLException]).
      */
     fun forStream(url: String, trust: X509TrustManager = phone()): String? {
+        // A download's file, a path on the phone, is never parsed as an address nor asked for.
+        if (!url.startsWith("https://", ignoreCase = true)) return null
         val address = URI(url)
-        if (!address.scheme.equals("https", ignoreCase = true)) return null
         val host = address.host
         val verified = AtomicReference<List<X509Certificate>>()
         val checker = X509TrustManagerExtensions(trust)
