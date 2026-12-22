@@ -4,12 +4,14 @@ import android.Manifest
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.os.SystemClock
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -77,7 +79,9 @@ class DownloadsLookOnTheEmulatorTest : EmulatorTest() {
 
     /** The app again, its downloads [shown]'s: it lands on the Home, or the downloads when offline. */
     private fun appWith(shown: Downloads) {
-        rule.runOnUiThread { rule.activity.setContent { BobineTheme { App(rule.activity.core, shown) } } }
+        // A start afresh: the same content again would keep the last one's state (its page, its gate).
+        val start = Any()
+        rule.runOnUiThread { rule.activity.setContent { key(start) { BobineTheme { App(rule.activity.core, shown) } } } }
     }
 
     @Test
@@ -155,6 +159,8 @@ class DownloadsLookOnTheEmulatorTest : EmulatorTest() {
         }
         waitFor("space", "used")
         waitFor("offline")
+        // Found in the semantics tree, the page may not be drawn yet.
+        SystemClock.sleep(1_000)
         screenshot("narrow")
         val width = with(rule.density) { NARROW.dp.toPx() }
         listOf("downloads-title", "offline", "space", "retry").forEach { whole(it, width) }
@@ -169,7 +175,7 @@ class DownloadsLookOnTheEmulatorTest : EmulatorTest() {
         node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(layouts)
         layouts.forEach {
             assertEquals("$tag wraps", 1, it.lineCount)
-            assertFalse("$tag overflows", it.hasVisualOverflow)
+            assertFalse("$tag overflows: ${it.size} for ${it.multiParagraph.width}×${it.multiParagraph.height}", it.hasVisualOverflow)
         }
     }
 
