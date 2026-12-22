@@ -357,6 +357,16 @@ mod tests {
     }
 
     #[test]
+    fn the_settings_page_lights_no_other_page_in_the_bar() {
+        let mut nav = Navigator::new();
+        nav.switch_root(Screen::Home);
+        nav.open(Screen::Settings);
+        assert!(NavEntry::ALL.into_iter().all(|entry| !nav.lights(entry)));
+        assert!(nav.back());
+        assert!(nav.lights(NavEntry::Home));
+    }
+
+    #[test]
     fn a_library_pushed_over_a_page_lights_its_own_pill_and_back_returns_to_the_page() {
         let mut nav = Navigator::new();
         nav.switch_root(Screen::Home);
