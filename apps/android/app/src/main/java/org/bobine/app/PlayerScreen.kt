@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -285,6 +286,7 @@ private fun Controls(
         Row(
             Modifier
                 .align(Alignment.BottomCenter)
+                .testTag("bottom-controls")
                 .fillMaxWidth()
                 .background(Brush.verticalGradient(listOf(Color.Transparent, scrim)))
                 .windowInsetsPadding(WindowInsets.safeDrawing)

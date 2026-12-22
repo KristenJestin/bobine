@@ -69,6 +69,9 @@ class Playback(private val mpv: Mpv, private val documents: Documents) {
         current.update { it.copy(subtitleScale = scale) }
     }
 
+    /** The subtitles, moved up by [raised] of the screen's height (0 is their place, at the bottom). */
+    fun raiseSubtitles(raised: Float) {}
+
     fun refreshTracks() {
         val tracks = readTracks(mpv)
         current.update { state ->

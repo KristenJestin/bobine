@@ -38,4 +38,16 @@ class PlaybackTest {
         assertEquals("A Film.fr.srt", selected.title)
         assertEquals(2, playback.state.value.subtitleTracks.size)
     }
+
+    @Test
+    fun subtitles_rise_above_the_controls_while_they_show() {
+        // mpv's `sub-pos` is a whole percent of the screen's height, 100 at the bottom.
+        playback.raiseSubtitles(0.25f)
+        assertEquals("75", mpv.properties["sub-pos"])
+        // Rounded up, so the subtitle never ends up under the controls' edge.
+        playback.raiseSubtitles(0.125f)
+        assertEquals("87", mpv.properties["sub-pos"])
+        playback.raiseSubtitles(0f)
+        assertEquals("100", mpv.properties["sub-pos"])
+    }
 }
