@@ -17,6 +17,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -113,25 +114,30 @@ fun App(core: BobineCore, downloads: Downloads? = null, start: Uri? = null) {
                 val model = remember { SignInModel(core, scope).apply { error = now.notice; start() } }
                 SignInScreen(model, onSignedIn = { gate = Gate.SignedIn(it) })
             }
-            is Gate.SignedIn -> Browser(
-                core,
-                now.account,
-                onOpenFile = { picker.launch(arrayOf("video/*")) },
-                onSignOut = {
-                    scope.launch {
-                        val out = runCatching { withContext(Dispatchers.IO) { core.signOut() } }
-                        if (out.isFailure) Log.i("Bobine", "signing out failed")
-                        gate = Gate.SignIn()
-                    }
-                },
-                // The server no longer accepts the token: it is forgotten, and the sign-in says why.
-                onSignedOut = { why ->
-                    scope.launch {
-                        runCatching { withContext(Dispatchers.IO) { core.signOut() } }
-                        gate = Gate.SignIn(why)
-                    }
-                },
-            )
+            is Gate.SignedIn -> CompositionLocalProvider(
+                LocalDownloads provides downloads,
+                LocalOpenDownloads provides downloads?.let { { gate = Gate.OnDownloads(now.account, offline = false) } },
+            ) {
+                Browser(
+                    core,
+                    now.account,
+                    onOpenFile = { picker.launch(arrayOf("video/*")) },
+                    onSignOut = {
+                        scope.launch {
+                            val out = runCatching { withContext(Dispatchers.IO) { core.signOut() } }
+                            if (out.isFailure) Log.i("Bobine", "signing out failed")
+                            gate = Gate.SignIn()
+                        }
+                    },
+                    // The server no longer accepts the token: it is forgotten, and the sign-in says why.
+                    onSignedOut = { why ->
+                        scope.launch {
+                            runCatching { withContext(Dispatchers.IO) { core.signOut() } }
+                            gate = Gate.SignIn(why)
+                        }
+                    },
+                )
+            }
             is Gate.OnDownloads -> if (downloads != null) {
                 val context = LocalContext.current
                 val model = remember { DownloadsModel(downloads, scope) { Downloading.start(context) } }

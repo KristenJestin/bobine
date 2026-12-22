@@ -253,6 +253,9 @@ private fun Menu(account: Account, onOpenFile: () -> Unit, onSignOut: () -> Unit
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
             DropdownMenuItem(text = { Text("Open a file", color = Cream) }, onClick = { open = false; onOpenFile() })
+            LocalOpenDownloads.current?.let { go ->
+                DropdownMenuItem(text = { Text("Downloads", color = Cream) }, onClick = { open = false; go() }, modifier = Modifier.testTag("downloads-page"))
+            }
             DropdownMenuItem(
                 text = { Text("Sign out", color = Cream) },
                 onClick = { open = false; onSignOut() },
@@ -611,6 +614,7 @@ private fun FilmBody(film: FilmPage, model: FilmModel, scroll: ScrollState, back
                 }
             }
             if (film.watched) Watched(Modifier.padding(horizontal = 16.dp))
+            if (film.downloadable) DownloadButton(Downloadable(film.id, version = film.versions.getOrNull(model.version)?.id), Modifier.padding(horizontal = 16.dp))
             film.overview?.let { Paragraph(it) }
             if (film.directors.isNotEmpty()) {
                 Text("Directed by ${film.directors.joinToString(", ")}", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
@@ -725,6 +729,7 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
                 }
             }
         }
+        model.season?.let { season -> item(key = "download-season") { DownloadSeason(series.id, season, Modifier.padding(horizontal = 16.dp)) } }
         when (val episodes = model.episodes) {
             Load.Loading -> item(key = "loading") { LoadingGrid() }
             is Load.Failed -> item(key = "failed") { Failure(episodes) { model.season?.let { model.choose(it) } } }
@@ -760,6 +765,7 @@ private fun Episode(episode: EpisodeRow, next: Boolean) {
                 if (episode.watched) Icon(Icons.Check, contentDescription = "Watched", tint = Muted, modifier = Modifier.size(14.dp))
             }
             episode.overview?.let { Text(it, color = Muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            if (episode.downloadable) DownloadButton(Downloadable(episode.id, episode = true))
         }
     }
 }

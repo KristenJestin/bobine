@@ -13,6 +13,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +33,12 @@ import kotlinx.coroutines.withContext
 import org.bobine.core.DownloadRow
 import org.bobine.core.DownloadState
 import org.bobine.core.Downloads
+
+/** The downloads the pages' buttons queue into: none where the app has none (the tests' pages). */
+val LocalDownloads = compositionLocalOf<Downloads?> { null }
+
+/** Opens the Downloads page, from the Home's menu. */
+val LocalOpenDownloads = compositionLocalOf<(() -> Unit)?> { null }
 
 /** What a Download button queues: a film or an episode, [version] or its first one. */
 data class Downloadable(val id: String, val episode: Boolean = false, val version: String? = null)
@@ -92,7 +99,8 @@ class DownloadButtonModel(
  * downloads' notification; the downloads run whatever the answer.
  */
 @Composable
-fun DownloadButton(downloads: Downloads, title: Downloadable, modifier: Modifier = Modifier) {
+fun DownloadButton(title: Downloadable, modifier: Modifier = Modifier) {
+    val downloads = LocalDownloads.current ?: return
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val model = remember(title) { DownloadButtonModel(downloads, title, scope) { Downloading.start(context) } }
@@ -119,6 +127,38 @@ fun DownloadButton(downloads: Downloads, title: Downloadable, modifier: Modifier
         }
         AnimatedVisibility(model.refusal != null, enter = fadeIn(), exit = fadeOut()) {
             Text(model.refusal.orEmpty(), color = Danger, fontSize = 12.sp, modifier = Modifier.testTag("download-refused"))
+        }
+    }
+}
+
+/**
+ * Download season, beside a series' seasons: queues each of its episodes that can be downloaded,
+ * when the phone has room for them all, and says how many, or why not.
+ */
+@Composable
+fun DownloadSeason(series: String, season: String, modifier: Modifier = Modifier) {
+    val downloads = LocalDownloads.current ?: return
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var said by remember(season) { mutableStateOf<String?>(null) }
+    Column(modifier) {
+        OutlinedButton(
+            onClick = {
+                scope.launch {
+                    said = runCatching { withContext(Dispatchers.IO) { downloads.downloadSeason(series, season) } }.fold(
+                        { queued ->
+                            if (queued > 0) Downloading.start(context)
+                            if (queued == 1) "1 episode queued." else "$queued episodes queued."
+                        },
+                        { it.message ?: "The download was refused." },
+                    )
+                }
+            },
+            modifier = Modifier.testTag("download-season"),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = Cream),
+        ) { Text("Download season") }
+        AnimatedVisibility(said != null, enter = fadeIn(), exit = fadeOut()) {
+            Text(said.orEmpty(), color = Muted, fontSize = 12.sp)
         }
     }
 }

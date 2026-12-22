@@ -75,6 +75,7 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore {
                 watched = watched,
                 versions = versions.map { Version(it.id, it.name, it.audio, it.subtitles) },
                 cast = cast.map { it.person() },
+                downloadable = downloadable,
             )
         }
     }
@@ -164,6 +165,7 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore {
         minutes = minutes?.toInt(),
         progress = progress,
         watched = watched,
+        downloadable = downloadable,
     )
 
     private fun <T> refused(call: () -> T): T = try {
