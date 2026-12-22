@@ -1,0 +1,152 @@
+package org.bobine.app
+
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.bobine.core.BobineCore
+import org.bobine.core.Card
+import org.bobine.core.EpisodeRow
+
+/** What a title can be marked: in My list (the server's favourites), or watched. */
+enum class Mark { MyList, Watched }
+
+/** The line said at the bottom when the server did not take a change; [count] tells two apart. */
+data class Said(val line: String, val count: Int)
+
+/** The marks the browser's pages and posters show and change: none where there is no server. */
+internal val LocalMarks = compositionLocalOf<Marks?> { null }
+
+/**
+ * The marks a press changed, shown over what the pages and posters were given until a list asked
+ * after the change says it itself, as the desktop's posters do (`src/poster_actions.rs`): a press
+ * shows at once and asks the server; a refusal puts it back and says so in one line; a second
+ * press while the first is on its way asks nothing. One for the browser, so that a page and the
+ * Home under it agree.
+ */
+class Marks(
+    private val core: BobineCore,
+    private val scope: CoroutineScope,
+    private val io: CoroutineContext = Dispatchers.IO,
+) {
+    private data class Key(val id: String, val mark: Mark)
+
+    /** A change: what it shows, what was shown before it, whether the server is being asked, and when. */
+    private data class Change(val on: Boolean, val before: Boolean, val pending: Boolean, val at: Long)
+
+    private val changed = mutableStateMapOf<Key, Change>()
+
+    /** Goes up at each change: a list asked later is newer than the change. */
+    @Volatile
+    private var clock = 0L
+
+    var said by mutableStateOf<Said?>(null)
+        private set
+
+    /** Whether [id] shows [mark], [listed] being what its list or page says. */
+    fun shown(id: String, mark: Mark, listed: Boolean): Boolean = changed[Key(id, mark)]?.on ?: listed
+
+    /** Whether [card] shows watched; false when its list does not say. */
+    fun watched(card: Card): Boolean = card.watched?.let { shown(card.key, Mark.Watched, it) } == true
+
+    /** Whether the server is being asked to change [mark] of [id]. */
+    fun pending(id: String, mark: Mark): Boolean = changed[Key(id, mark)]?.pending == true
+
+    /** A press on Watched of [id], whose list says [listed]. False when one is on its way. */
+    fun toggleWatched(id: String, listed: Boolean): Boolean =
+        toggle(Mark.Watched, listOf(id to shown(id, Mark.Watched, listed)), !shown(id, Mark.Watched, listed)) {
+            core.setWatched(id, it)
+        }
+
+    /** A press on My list of [id], whose list says [listed]. False when one is on its way. */
+    fun toggleListed(id: String, listed: Boolean): Boolean =
+        toggle(Mark.MyList, listOf(id to shown(id, Mark.MyList, listed)), !shown(id, Mark.MyList, listed)) {
+            core.setFavourite(id, it)
+        }
+
+    /** Whether every one of [episodes] shows watched: Mark season as unwatched, then. */
+    fun allWatched(episodes: List<EpisodeRow>): Boolean =
+        episodes.isNotEmpty() && episodes.all { shown(it.id, Mark.Watched, it.watched) }
+
+    /**
+     * Mark season as watched, or unwatched when each of its [episodes] is: they all show it at
+     * once, and the server is asked once, for the [season] (it marks each episode with it).
+     */
+    fun toggleSeason(season: String, episodes: List<EpisodeRow>): Boolean {
+        val wanted = !allWatched(episodes)
+        return toggle(Mark.Watched, episodes.map { it.id to shown(it.id, Mark.Watched, it.watched) }, wanted) {
+            core.setWatched(season, it)
+        }
+    }
+
+    /**
+     * Shows [wanted] at once on [titles] (each with what it shows now), then [ask]s the server off
+     * the main thread. Nothing, and false, when one of them is already on its way.
+     */
+    private fun toggle(mark: Mark, titles: List<Pair<String, Boolean>>, wanted: Boolean, ask: (Boolean) -> Unit): Boolean {
+        if (titles.size >= 0) return true
+        val keys = titles.map { (id, _) -> Key(id, mark) }
+        if (keys.isEmpty() || keys.any { changed[it]?.pending == true }) return false
+        val at = ++clock
+        titles.forEach { (id, now) -> changed[Key(id, mark)] = Change(on = wanted, before = now, pending = true, at = at) }
+        scope.launch {
+            val taken = try {
+                withContext(io) { ask(wanted) }
+                true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (refused: Exception) {
+                false
+            }
+            answered(keys, taken)
+        }
+        return true
+    }
+
+    /** The server answered: a refusal puts each title back and says so. */
+    private fun answered(keys: List<Key>, taken: Boolean) {
+        // A list asked while the server was changing it may not say the change yet.
+        val at = ++clock
+        keys.forEach { key ->
+            val change = changed[key] ?: return@forEach
+            changed[key] = change.copy(on = if (taken) change.on else change.before, pending = false, at = at)
+        }
+        if (!taken) said = Said(FAILED, (said?.count ?: 0) + 1)
+    }
+
+    /** The line was shown long enough. */
+    fun dismiss(shown: Said) {
+        if (said == shown) said = null
+    }
+
+    /** The time a list is asked at: what it says, once it comes, is newer than the changes made before. */
+    fun stamp(): Long = clock
+
+    /**
+     * A list or a page asked at [asked] holds [ids]: what it says of them takes over the changes
+     * made before it was asked; one made since, or still on its way, is kept.
+     */
+    fun heard(asked: Long, ids: Collection<String>) {
+        for (id in ids) {
+            for (mark in Mark.entries) {
+                val key = Key(id, mark)
+                val change = changed[key] ?: continue
+                if (!change.pending && change.at <= asked) changed.remove(key)
+            }
+        }
+    }
+
+    /** The cards a list asked at [asked] gave. */
+    fun heardCards(asked: Long, cards: List<Card>) = heard(asked, cards.map { it.key })
+
+    companion object {
+        const val FAILED = "The server did not answer: not saved."
+    }
+}

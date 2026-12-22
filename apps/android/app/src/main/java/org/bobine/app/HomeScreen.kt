@@ -98,7 +98,9 @@ internal fun HomeScreen(
                 onRefresh = { model.refresh(pull = true) },
                 modifier = Modifier.fillMaxSize(),
             ) {
-                val rows = homeRows(state.value)
+                // A title marked watched since the Home was asked leaves Continue watching at once.
+                val marks = LocalMarks.current
+                val rows = homeRows(state.value) { card -> marks?.watched(card) == true }
                 // Kept across a refresh: rows already shown do not rise in again.
                 val seen = remember(model) { mutableSetOf<Any>() }
                 LazyColumn(
