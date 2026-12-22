@@ -4,7 +4,6 @@ import android.app.UiAutomation
 import android.graphics.Rect
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag

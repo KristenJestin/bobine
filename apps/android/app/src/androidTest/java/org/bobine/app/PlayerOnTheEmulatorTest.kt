@@ -1,7 +1,6 @@
 package org.bobine.app
 
 import android.graphics.Bitmap
-import android.os.SystemClock
 import android.util.Log
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.hasText
@@ -128,48 +127,6 @@ class PlayerOnTheEmulatorTest : EmulatorTest() {
         assertAboveControls(plain(screenshot("fill-zoomed-controls"), "Fill zoomed in, controls shown"), "Fill zoomed in", fit)
         // The picture's plain ground holds no line: whatever mpv draws, it draws whole.
         assertTrue("thin black lines over the picture: $grids", grids.isEmpty())
-    }
-
-    /**
-     * For the review of #205, removed once read: whether thin black lines come with the moment the
-     * film is paused at, the time it stays paused, or the fit mode. It says what it saw in the log
-     * (`grid`) and asserts nothing.
-     */
-    @Test
-    fun diagnostic_grid_against_the_moment_of_the_pause() {
-        openFilm(FILM_4X3)
-        waitForSubtitle(SubtitleInk.Yellow, "playing")
-        pause()
-        fun see(step: String) {
-            settle()
-            val shot = screenshot(step)
-            Log.i("grid", "diagnostic $step at ${if (controlsShown()) elapsed() else -1} s: ${gridLines(shot)}")
-        }
-        showControls()
-        see("early-fit")
-        SystemClock.sleep(14_000)
-        nextFitMode("Fit", "Fill")
-        showControls()
-        see("early-fill-after-a-long-pause")
-        val at = elapsed()
-        rule.onNodeWithTag("play-pause").performClick()
-        SystemClock.sleep((11 - at).coerceAtLeast(0) * 1_000L)
-        showControls()
-        rule.onNodeWithTag("play-pause").performClick()
-        see("late-fill-paused")
-        hideControls()
-        see("late-fill-paused-hidden")
-        openSettings()
-        rule.onNodeWithText("Fit").performClick()
-        closePanels()
-        see("late-fit-paused")
-        openSettings()
-        rule.onNodeWithText("Fill").performClick()
-        closePanels()
-        showControls()
-        rule.onNodeWithTag("play-pause").performClick()
-        hideControls()
-        see("late-fill-playing")
     }
 
     /** The subtitle is whole, inside the screen, and ends above the seek bar's area. */
