@@ -120,6 +120,7 @@ fun App(core: BobineCore, start: Uri? = null) {
                     scope.launch {
                         val failure = runCatching { withContext(Dispatchers.IO) { core.signOut() } }.exceptionOrNull()
                         if (failure == null) {
+                            withContext(Dispatchers.IO) { Images.forget(context.cacheDir) }
                             gate = Gate.SignIn()
                         } else {
                             // Not saved, the next start would sign back in: still signed in, and why.
@@ -133,6 +134,7 @@ fun App(core: BobineCore, start: Uri? = null) {
                 onSignedOut = { why ->
                     scope.launch {
                         runCatching { withContext(Dispatchers.IO) { core.signOut() } }
+                        withContext(Dispatchers.IO) { Images.forget(context.cacheDir) }
                         gate = Gate.SignIn(why)
                     }
                 },

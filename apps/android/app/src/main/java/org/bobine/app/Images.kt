@@ -20,6 +20,7 @@ import androidx.compose.ui.layout.ContentScale
 import java.io.File
 import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -51,31 +52,58 @@ class Images(
     /** The image already decoded, without waiting: a row scrolled back shows it at once. */
     fun cached(picture: Picture, width: Int): ImageBitmap? = memory.get(key(picture, width))
 
-    /** The image, from memory, the disk or the server; null when it cannot be had. */
+    /**
+     * The image, from memory, the disk or the server; null when it cannot be had. Only what
+     * decodes is kept (a proxy's page answered in its place is not); a file kept that no longer
+     * decodes, or that went away while it was read, is asked of the server again.
+     */
     suspend fun load(picture: Picture, width: Int): ImageBitmap? = withContext(Dispatchers.IO) {
         val key = key(picture, width)
         memory.get(key)?.let { return@withContext it }
         val file = file(picture, width)
-        val bytes = if (file.exists()) {
-            file.readBytes()
-        } else {
-            fetching.withPermit { runCatching { core.image(picture, width) }.getOrNull() }
-                ?.takeIf { it.isNotEmpty() }
-                ?.also { keep(file, it) }
-        } ?: return@withContext null
-        decode(bytes)?.also { memory.put(key, it) }
+        val kept = if (file.isFile) runCatching { file.readBytes() }.getOrNull() else null
+        if (kept != null) {
+            decode(kept)?.let { bitmap ->
+                // Read last, removed last when the folder is too full.
+                file.setLastModified(System.currentTimeMillis())
+                return@withContext bitmap.also { memory.put(key, it) }
+            }
+            file.delete()
+        }
+        val bytes = fetching.withPermit { runCatching { core.image(picture, width) }.getOrNull() }
+            ?.takeIf { it.isNotEmpty() } ?: return@withContext null
+        val bitmap = decode(bytes) ?: return@withContext null
+        // Signed out meanwhile: the page that asked is gone, and nothing of the account is kept.
+        ensureActive()
+        keep(file, bytes)
+        bitmap.also { memory.put(key, it) }
     }
 
     /** Where [picture] at [width] is kept on the disk. */
     fun file(picture: Picture, width: Int) = File(folder, name(key(picture, width)))
 
-    /** Written beside, then moved: a file half written is never read as an image. */
+    /**
+     * Written beside, then moved: a file half written is never read as an image. Past [limit],
+     * the files read longest ago go first.
+     */
     private fun keep(file: File, bytes: ByteArray) {
         runCatching {
             folder.mkdirs()
             val part = File(folder, "${file.name}.part")
             part.writeBytes(bytes)
             part.renameTo(file)
+            trim(keeping = file)
+        }
+    }
+
+    @Synchronized
+    private fun trim(keeping: File) {
+        val files = folder.listFiles()?.filter { it.isFile && it != keeping }.orEmpty().sortedBy { it.lastModified() }
+        var size = files.sumOf { it.length() } + keeping.length()
+        for (old in files) {
+            if (size <= limit) break
+            val length = old.length()
+            if (old.delete()) size -= length
         }
     }
 
@@ -89,6 +117,11 @@ class Images(
     companion object {
         /** How much of the disk the images may take: a few thousand posters. */
         const val DISK_LIMIT = 100L * 1024 * 1024
+
+        /** Forgets every image kept on the disk: the account that saw them signed out. */
+        fun forget(cache: File) {
+            File(cache, "images").deleteRecursively()
+        }
 
         /** The widths images are asked at, as the desktop asks them (`bobine_core::images`). */
         const val POSTER = 300
