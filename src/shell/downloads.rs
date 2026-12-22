@@ -1473,6 +1473,56 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn a_blip_during_a_playback_is_told_once_the_playback_ends(cx: &mut TestAppContext) {
+        let (server, window, downloads, _dir) = downloaded_film(cx);
+        let player = FakePlayer::default();
+        let queued = player.queued.clone();
+        queued
+            .borrow_mut()
+            .extend([PlayerEvent::Loaded, PlayerEvent::Position(60.)]);
+        window
+            .update(cx, |shell, _, _| shell.fake_player = Some(player))
+            .unwrap();
+        press_play(&window, cx);
+        let tick = |cx: &mut TestAppContext| {
+            window
+                .update(cx, |shell, window, cx| shell.tick(window, cx))
+                .unwrap();
+        };
+        tick(cx);
+        eventually(|| !server.reports().is_empty());
+        // The server dated the play at its start, an hour ago.
+        {
+            let mut state = server.state.lock().unwrap();
+            let (_, data) = (state.user_data.iter_mut())
+                .find(|(id, _)| id.0 == FILM)
+                .expect("the start dated the play");
+            data.last_played = Some(std::time::SystemTime::now() - Duration::from_secs(3600));
+        }
+        // The network drops for one report: the rest of the playback goes to the journal.
+        server.state.lock().unwrap().down = true;
+        queued
+            .borrow_mut()
+            .extend([PlayerEvent::Position(600.), PlayerEvent::Paused(true)]);
+        tick(cx);
+        eventually(|| !downloads.journal().plays().unwrap().is_empty());
+        server.state.lock().unwrap().down = false;
+        window
+            .update(cx, |shell, window, cx| {
+                shell.leave_player(false, window, cx)
+            })
+            .unwrap();
+        cx.run_until_parked();
+        eventually(|| downloads.journal().plays().unwrap().is_empty());
+        assert_eq!(downloads.journal().plays().unwrap(), [], "told at its end");
+        let sets = server.state.lock().unwrap().record.user_data_sets.clone();
+        assert_eq!(
+            sets.last().map(|(id, data)| (id.clone(), data.position)),
+            Some((item(FILM), Duration::from_secs(600)))
+        );
+    }
+
+    #[gpui_kit::test]
     fn a_play_from_the_downloads_page_is_not_the_homes(cx: &mut TestAppContext) {
         let (_server, window, _downloads, _dir) = downloaded_film(cx);
         // A title that is not downloaded: nothing to play from the page.
