@@ -193,7 +193,7 @@ impl Reporting {
     fn position(&self, session: &dyn Playhead) -> f64 {
         session
             .position()
-            .unwrap_or_else(|| self.base.position.as_secs_f64())
+            .unwrap_or(self.base.position.as_secs_f64())
     }
 
     /// Called after each update of the session; `ended` when the film reached its end.
