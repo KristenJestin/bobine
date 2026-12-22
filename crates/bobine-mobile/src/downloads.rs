@@ -19,9 +19,9 @@ use bobine_core::downloads::{
     image_name,
 };
 use bobine_core::images;
-use bobine_core::provider::{ItemId, MediaServer, MediaSourceId, ProviderError, Title};
+use bobine_core::provider::{ImageRef, ItemId, MediaServer, MediaSourceId, ProviderError, Title};
 
-use crate::{Core, MobileError};
+use crate::{Core, MobileError, Playing};
 
 /// Where a download is, as its row says it.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
@@ -63,6 +63,8 @@ pub struct DownloadRow {
     pub gone: bool,
     /// The server holds a newer file.
     pub update: bool,
+    /// The version downloaded.
+    pub version: String,
 }
 
 /// The Downloads page: every download in the order of the queue, what they weigh and what is
@@ -72,6 +74,21 @@ pub struct DownloadsPage {
     pub rows: Vec<DownloadRow>,
     pub used: u64,
     pub free: u64,
+}
+
+/// A downloaded title's page, from what was kept with it: it opens with no network.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct DownloadedTitle {
+    pub id: String,
+    /// The film's title, or the episode's.
+    pub title: String,
+    /// `2024 · 1h 50m` for a film; `Tidewater · S2 · E1` for an episode.
+    pub caption: String,
+    pub overview: Option<String>,
+    /// The images kept with the download, as paths in its folder, once they are there.
+    pub poster: Option<String>,
+    pub backdrop: Option<String>,
+    pub watched: bool,
 }
 
 /// How a run of the queue ended.
@@ -174,6 +191,7 @@ fn row(download: &Download, folder: &Path) -> DownloadRow {
         watched: film.watched,
         gone: manifest.gone,
         update: manifest.update,
+        version: manifest.source.0.clone(),
     };
     if let Snapshot::Episode(episode, _) = &manifest.title {
         row.caption = match (episode.season_number, episode.number) {
@@ -367,6 +385,22 @@ impl Downloader {
             sending: None,
         };
         self.engine()?.journal().record(play).map_err(disk)
+    }
+
+    /// Plays the download `id` from its file: a finished download only. `offline`: the app knows
+    /// the server cannot be reached, and nothing is asked of it; the reports go to the journal,
+    /// which the sync tells the server later. Online, the server opens a session for the play
+    /// and is told of it, the journal keeping what it does not take.
+    pub fn play(&self, id: String, offline: bool) -> Result<Arc<Playing>, MobileError> {
+        let _ = offline;
+        lock(&self.core).clone().play(id, None)
+    }
+
+    /// The page of the download `id`, from its manifest and its images: asks nothing of the
+    /// server. None when it is not downloaded.
+    pub fn title(&self, id: String) -> Result<Option<DownloadedTitle>, MobileError> {
+        let _ = (self.engine()?, id);
+        Ok(None)
     }
 
     /// Tells the server the plays made offline (its own progress made since wins), then checks

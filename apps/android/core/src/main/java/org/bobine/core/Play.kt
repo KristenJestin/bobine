@@ -55,10 +55,10 @@ interface ServerPlayback {
 
 /**
  * Where mpv reads the film, and the header it sends with every request (`http-header-fields`):
- * the token rides in the header, never in the address. Neither is ever shown or logged: its
- * `toString` says nothing of them.
+ * the token rides in the header, never in the address; a download's file has none, asking no
+ * server. Neither is ever shown or logged: its `toString` says nothing of them.
  */
-class Stream(val url: String, val header: String) {
+class Stream(val url: String, val header: String?) {
     override fun toString() = "Stream(<redacted>)"
 }
 

@@ -217,7 +217,7 @@ fn the_stream_url_never_reaches_a_log() {
     assert!(!url.to_lowercase().contains("apikey"), "{url}");
     assert_eq!(
         playing.header(),
-        format!("Authorization: MediaBrowser Token=\"{TOKEN}\"")
+        Some(format!("Authorization: MediaBrowser Token=\"{TOKEN}\""))
     );
 }
 

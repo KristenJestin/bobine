@@ -17,6 +17,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.bobine.core.DownloadState
 import org.bobine.core.RunEnd
+import org.bobine.core.ServerPlayback
+import org.bobine.core.ServerPlayer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -289,6 +291,59 @@ class DownloadsTest {
 
         page.askRemove(downloads.rows[0])
         page.confirmRemove()
+        assertTrue(downloads.rows.isEmpty())
+    }
+
+    /** The server's player: what it was asked to play. */
+    private class Server : ServerPlayer {
+        val played = mutableListOf<String>()
+
+        override fun play(item: String, version: String?): ServerPlayback {
+            played += "$item ${version ?: "-"}"
+            return FakeServerPlayback()
+        }
+    }
+
+    @Test
+    fun a_downloaded_title_plays_from_its_file() {
+        downloads.rows += row("f1", "The Quiet Harbour")
+        downloads.rows += row("f2", "Lone Wolves", DownloadState.Downloading, received = 0)
+        val server = Server()
+        val player = LocalFirst(server, downloads) { false }
+        player.play("f1", null)
+        player.play("f1", "s1")
+        assertEquals(listOf("play f1 online", "play f1 online"), downloads.calls.filter { it.startsWith("play") })
+        // Not downloaded whole, or another version than the one kept: the server's stream.
+        player.play("f2", null)
+        player.play("f1", "s2")
+        player.play("f3", null)
+        assertEquals(listOf("f2 -", "f1 s2", "f3 -"), server.played)
+    }
+
+    @Test
+    fun an_offline_play_asks_nothing_of_the_server() {
+        downloads.rows += row("f1", "The Quiet Harbour")
+        val server = Server()
+        LocalFirst(server, downloads) { true }.play("f1", null)
+        assertEquals(listOf("play f1 offline"), downloads.calls.filter { it.startsWith("play") })
+        assertTrue(server.played.isEmpty())
+    }
+
+    @Test
+    fun a_download_opens_its_page_from_what_was_kept() {
+        downloads.rows += row("f1", "The Quiet Harbour")
+        val page = DownloadsModel(downloads, inline, Dispatchers.Unconfined) {}
+        runBlocking { page.refresh() }
+        page.open("f1")
+        assertEquals("The Quiet Harbour", page.opened?.title)
+        assertEquals("A lighthouse keeper finds a boat with no crew.", page.opened?.overview)
+        assertEquals(listOf("page", "title f1"), downloads.calls)
+
+        // Removed from its page, after a yes: the page closes.
+        page.askRemoveOpened()
+        assertEquals("f1", page.removing?.id)
+        page.confirmRemove()
+        assertNull(page.opened)
         assertTrue(downloads.rows.isEmpty())
     }
 }

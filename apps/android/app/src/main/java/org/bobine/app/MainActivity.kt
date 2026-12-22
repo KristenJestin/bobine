@@ -107,6 +107,10 @@ fun App(core: BobineCore, downloads: Downloads? = null, start: Uri? = null, play
     var fromServer by remember { mutableStateOf<PlayRequest?>(null) }
     var played by remember { mutableIntStateOf(0) }
     var gate by remember { mutableStateOf<Gate>(Gate.Starting) }
+    // A downloaded title plays from its file, online too; with no server, its play asks nothing of it.
+    val plays = remember(player, downloads) {
+        downloads?.let { LocalFirst(player, it) { (gate as? Gate.OnDownloads)?.offline == true } } ?: player
+    }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val signedIn = gate is Gate.SignedIn
@@ -141,14 +145,16 @@ fun App(core: BobineCore, downloads: Downloads? = null, start: Uri? = null, play
         val request = fromServer
         if (film != null) {
             key(film) { PlayerScreen(film, onClose = { playing = null }) }
-        } else if (request != null && player != null) {
+        } else if (request != null && plays != null) {
             key(request) {
                 PlayFromServer(
-                    player,
+                    plays,
                     request,
                     onClose = {
                         fromServer = null
                         played++
+                        // A play made offline reaches the server once a network is there.
+                        if (downloads != null) Syncing.start(context)
                     },
                 )
             }
@@ -247,7 +253,13 @@ private fun Gates(
                         }
                     }
                 }
-                DownloadsScreen(model, offline = now.offline, onBack = back.takeUnless { now.offline }, onRetry = retry)
+                DownloadsScreen(
+                    model,
+                    offline = now.offline,
+                    onBack = back.takeUnless { now.offline },
+                    onRetry = retry,
+                    onPlay = { onPlay(PlayRequest(it)) },
+                )
             }
         }
     }

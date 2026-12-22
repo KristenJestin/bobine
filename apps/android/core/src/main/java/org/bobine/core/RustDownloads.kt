@@ -67,6 +67,12 @@ class RustDownloads(private val coreOf: () -> RustCore?, private val folder: Fil
 
     override fun serverAnswers() = runCatching { downloader() }.getOrNull()?.serverAnswers() ?: false
 
+    override fun play(id: String, offline: Boolean): ServerPlayback = refused { RustPlayer.RustPlayback(downloader().play(id, offline)) }
+
+    override fun title(id: String) = refused {
+        downloader().title(id)?.let { DownloadedTitle(it.id, it.title, it.caption, it.overview, it.poster, it.backdrop, it.watched) }
+    }
+
     override fun toString() = "RustDownloads"
 
     private fun FfiRow.row() = DownloadRow(
@@ -90,6 +96,7 @@ class RustDownloads(private val coreOf: () -> RustCore?, private val folder: Fil
         watched = watched,
         gone = gone,
         update = update,
+        version = version,
     )
 
     private fun <T> refused(call: () -> T): T = try {

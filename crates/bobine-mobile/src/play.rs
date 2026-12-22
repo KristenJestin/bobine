@@ -244,14 +244,11 @@ impl Playing {
     }
 
     /// The header mpv sends with every request to the server (`http-header-fields`): the token
-    /// rides there, never in an address.
-    pub fn header(&self) -> String {
+    /// rides there, never in an address. None for a download's file, which asks no server.
+    pub fn header(&self) -> Option<String> {
         let state = self.state();
         let token = without_token(state.playback.stream.expose_for_player()).1;
-        format!(
-            "Authorization: MediaBrowser Token=\"{}\"",
-            token.unwrap_or_default()
-        )
+        token.map(|token| format!("Authorization: MediaBrowser Token=\"{token}\""))
     }
 
     /// The subtitle files the server holds beside the film. One on another host is left out:
