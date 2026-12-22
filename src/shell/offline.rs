@@ -241,6 +241,22 @@ pub fn offline_series(
     })
 }
 
+/// The downloaded episode after `episode` in its series, in the order of its seasons: what the
+/// card offers at the end of an episode offline, where the server cannot say what comes next.
+pub fn next_downloaded(listed: &[Download], episode: &Episode) -> Option<Episode> {
+    let order = |e: &Episode| (e.season_number, e.number);
+    finished(listed)
+        .filter_map(|download| match &download.manifest.title {
+            Snapshot::Episode(after, _)
+                if after.series == episode.series && order(&**after) > order(episode) =>
+            {
+                Some((**after).clone())
+            }
+            _ => None,
+        })
+        .min_by_key(order)
+}
+
 /// A downloaded image, at the width asked when it was kept at it, else at the width it was kept
 /// at: the pages draw some at another width than the download keeps.
 pub fn downloaded_image(
