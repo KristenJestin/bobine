@@ -11,7 +11,11 @@ class FakeMpv : Mpv {
         properties[name] = value
     }
 
+    /** A command mpv fails, as `sub-add` does for a file it cannot download. */
+    var refuses: String? = null
+
     override fun command(vararg args: String) {
+        if (args.first() == refuses) throw IllegalStateException("mpv failed ${args.first()}")
         commands += args.toList()
         // `sub-add <url> select <title>` adds a track and selects it, as mpv does; `auto` only adds it.
         if (args.first() == "sub-add") {

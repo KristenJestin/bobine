@@ -43,9 +43,14 @@ class FakeServer(
     /** The token a request for a file must carry in its header. */
     private val token: String? = null,
     private val tls: SSLContext? = null,
+    /** The port to answer on: any free one by default; a closed server's, to bring it back. */
+    port: Int = 0,
 ) : AutoCloseable {
     private val socket: ServerSocket = (tls?.serverSocketFactory ?: ServerSocketFactory.getDefault())
-        .createServerSocket(0, 50, InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)))
+        .createServerSocket(port, 50, InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)))
+
+    /** The port it answers on. */
+    val port: Int get() = socket.localPort
     val address: String get() = if (tls != null) "https://localhost:${socket.localPort}" else "http://127.0.0.1:${socket.localPort}"
 
     /** The connections whose client refused the server's certificate, or broke off before a request. */

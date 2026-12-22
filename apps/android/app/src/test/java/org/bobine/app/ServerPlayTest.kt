@@ -1,5 +1,6 @@
 package org.bobine.app
 
+import android.content.Context
 import org.bobine.core.FirstTracks
 import org.bobine.core.Marked
 import org.bobine.core.NextEpisode
@@ -13,6 +14,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLog
 
@@ -138,15 +140,21 @@ class ServerPlayTest {
         assertEquals(Skip("Skip credits", 6600.0), play.skip(6450.0))
     }
 
+    /** The preferences the app keeps the player's settings in, as the screen opens them for each film. */
+    private fun keptPrefs() = SharedPlayerPrefs(
+        RuntimeEnvironment.getApplication().getSharedPreferences(SharedPlayerPrefs.NAME, Context.MODE_PRIVATE),
+    )
+
     @Test
     fun the_fit_mode_is_kept_for_the_next_film() {
-        play(FakeServerPlayback())
-        playback.cycleFitMode()
-        playback.changeSubtitleSize(2)
-        assertEquals(FitMode.Fill, playback.state.value.fitMode)
+        val first = Playback(mpv, FakeDocuments(emptyMap()), keptPrefs())
+        ServerPlay(first, FakeServerPlayback()).start(0.0)
+        first.cycleFitMode()
+        first.changeSubtitleSize(2)
+        assertEquals(FitMode.Fill, first.state.value.fitMode)
 
         val nextMpv = FakeMpv()
-        val next = Playback(nextMpv, FakeDocuments(emptyMap()), prefs)
+        val next = Playback(nextMpv, FakeDocuments(emptyMap()), keptPrefs())
         ServerPlay(next, FakeServerPlayback()).start(0.0)
         assertEquals(FitMode.Fill, next.state.value.fitMode)
         assertEquals("1.0", nextMpv.properties["panscan"]?.take(3))
@@ -205,6 +213,36 @@ class ServerPlayTest {
         play.update(playback.tick())
         seen = server.ticks.last()
         assertEquals("the server's German file", 6, seen.externalSubtitle)
+    }
+
+    @Test
+    fun a_subtitle_still_being_fetched_is_not_reported_as_none() {
+        // The server's choice is its German file, which mpv is still downloading.
+        val server = FakeServerPlayback(first = FirstTracks(audio = 1, external = 6))
+        val play = play(server)
+        mpv.track(0, id = 1, type = "video")
+        mpv.track(1, id = 1, type = "audio", selected = true)
+        shows(2.0)
+        playback.refreshTracks()
+        play.update(playback.tick())
+        assertEquals("the German file, still being fetched, is reported as none", 6, server.ticks.last().externalSubtitle)
+
+        playback.addServerSubtitles()
+        play.update(playback.tick())
+        assertEquals("the German file, added and shown", 6, server.ticks.last().externalSubtitle)
+    }
+
+    @Test
+    fun a_subtitle_that_could_not_be_fetched_is_reported_as_none() {
+        val server = FakeServerPlayback(first = FirstTracks(audio = 1, external = 6))
+        val play = play(server)
+        mpv.track(0, id = 1, type = "video")
+        mpv.track(1, id = 1, type = "audio", selected = true)
+        shows(2.0)
+        mpv.refuses = "sub-add"
+        runCatching { playback.addServerSubtitles() }
+        play.update(playback.tick())
+        assertNull("a file mpv could not add is reported as shown", server.ticks.last().externalSubtitle)
     }
 
     @Test
