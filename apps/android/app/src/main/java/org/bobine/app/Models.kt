@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -30,12 +31,17 @@ sealed interface Load<out T> {
     data class Failed(val why: String, val signedOut: Boolean = false) : Load<Nothing>
 }
 
-/** Runs [call] off the main thread; what it threw becomes a [Load.Failed] said for the user. */
+/**
+ * Runs [call] off the main thread; what it threw becomes a [Load.Failed] said for the user. A
+ * cancelled call is not a failure: it goes on up, and nothing is shown for it.
+ */
 suspend fun <T> loaded(io: CoroutineContext, call: () -> T): Load<T> = try {
     Load.Ready(withContext(io) { call() })
+} catch (cancelled: CancellationException) {
+    throw cancelled
 } catch (failure: CoreException) {
     Load.Failed(failure.message ?: "The server could not be asked.", failure.signedOut)
-} catch (failure: RuntimeException) {
+} catch (failure: Exception) {
     Load.Failed("The server could not be asked.")
 }
 
