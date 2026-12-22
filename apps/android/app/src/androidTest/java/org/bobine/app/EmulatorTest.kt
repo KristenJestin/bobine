@@ -177,22 +177,45 @@ abstract class EmulatorTest {
     }
 
     /**
-     * Thin black lines across the picture's plain ground, between the top bar and the subtitles:
-     * pixels near black with lighter ground 3 px away on both sides. A clean picture has none.
+     * How many lines of a black grid the picture on [shot] is drawn under (#226): columns (rows) of
+     * the player's area where, in at least [GRID_SHARE] of its rows (columns), a pixel near black
+     * has lighter ground within [GRID_REACH] px on both sides, so lines 1 to 5 px thick. A clean
+     * picture, the subtitles, the controls and the panels give none; 0 without a player.
      */
     fun gridLines(shot: Bitmap): Int {
-        val area = pictureArea()
-        val picture = shot.copy(Bitmap.Config.ARGB_8888, false)
-        fun luma(x: Int, y: Int) = picture.getPixel(x, y).let { (Color.red(it) * 3 + Color.green(it) * 6 + Color.blue(it)) / 10 }
-        var lines = 0
-        for (y in 230 until 440 step 2) {
-            for (x in (area.left + 40) until (area.right - 40) step 2) {
-                val c = luma(x, y)
-                if (c > 20) continue
-                val across = luma(x - 3, y) - c > 25 && luma(x + 3, y) - c > 25
-                val down = luma(x, y - 3) - c > 25 && luma(x, y + 3) - c > 25
-                if (across || down) lines++
+        val area = findPictureArea() ?: return 0
+        val w = shot.width
+        val pixels = IntArray(w * shot.height)
+        shot.copy(Bitmap.Config.ARGB_8888, false).getPixels(pixels, 0, w, 0, 0, w, shot.height)
+        val luma = IntArray(pixels.size)
+        for (i in pixels.indices) luma[i] = (Color.red(pixels[i]) * 3 + Color.green(pixels[i]) * 6 + Color.blue(pixels[i])) / 10
+        // Near black, and lighter ground within reach on both sides, [stride] apart (1 across, w down).
+        fun onLine(i: Int, stride: Int): Boolean {
+            val c = luma[i]
+            if (c > 20) return false
+            var before = false
+            var after = false
+            for (d in 1..GRID_REACH) {
+                if (luma[i - d * stride] - c > 25) before = true
+                if (luma[i + d * stride] - c > 25) after = true
             }
+            return before && after
+        }
+        val left = maxOf(area.left, 0) + GRID_INSET
+        val top = maxOf(area.top, 0) + GRID_INSET
+        val right = minOf(area.right, w) - GRID_INSET
+        val bottom = minOf(area.bottom, shot.height) - GRID_INSET
+        if (right <= left || bottom <= top) return 0
+        var lines = 0
+        for (x in left until right) {
+            var hits = 0
+            for (y in top until bottom step 2) if (onLine(y * w + x, 1)) hits++
+            if (hits >= (bottom - top) / 2 * GRID_SHARE) lines++
+        }
+        for (y in top until bottom) {
+            var hits = 0
+            for (x in left until right step 2) if (onLine(y * w + x, w)) hits++
+            if (hits >= (right - left) / 2 * GRID_SHARE) lines++
         }
         return lines
     }
@@ -269,14 +292,20 @@ abstract class EmulatorTest {
         rule.waitForIdle()
     }
 
+    /** Kept, and when the player is on the screen, its picture is not drawn under a grid (#226). */
     private fun keep(shot: Bitmap, step: String) {
         val dir = File(instrumentation.targetContext.getExternalFilesDir(null), "screens")
         dir.mkdirs()
         File(dir, "${test.methodName}-$step.png").outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val lines = gridLines(shot)
+        assertTrue("$step: the picture is drawn under a black grid ($lines lines)", lines < GRID)
     }
 
     /** Where the `SurfaceView` mpv draws into is on the screen. */
-    private fun pictureArea(): Rect {
+    private fun pictureArea(): Rect = findPictureArea() ?: error("no SurfaceView on the screen: is the player open?")
+
+    /** Where the `SurfaceView` mpv draws into is on the screen, if the player is open. */
+    private fun findPictureArea(): Rect? {
         var area: Rect? = null
         rule.runOnUiThread {
             val surface = findSurface(rule.activity.window.decorView) ?: return@runOnUiThread
@@ -284,7 +313,7 @@ abstract class EmulatorTest {
             surface.getLocationOnScreen(at)
             area = Rect(at[0], at[1], at[0] + surface.width, at[1] + surface.height)
         }
-        return area ?: error("no SurfaceView on the screen: is the player open?")
+        return area
     }
 
     private fun findSurface(view: View): SurfaceView? = when (view) {
@@ -299,6 +328,18 @@ abstract class EmulatorTest {
 
         /** How close to an edge a subtitle's ink may come before it counts as cut. */
         const val EDGE = 1
+
+        /** As many lines as this are a grid: the captures of #226 had 32 and more, clean ones none. */
+        const val GRID = 2
+
+        /** The share of a column's (row's) length a grid's line darkens, at the least. */
+        const val GRID_SHARE = 0.3
+
+        /** How far from a dark pixel the lighter ground may be: a line up to 5 px thick. */
+        const val GRID_REACH = 6
+
+        /** The margin kept off the player's edges, where the film's own frame is. */
+        const val GRID_INSET = 40
     }
 }
 

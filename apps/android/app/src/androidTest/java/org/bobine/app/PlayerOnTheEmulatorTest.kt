@@ -1,7 +1,6 @@
 package org.bobine.app
 
 import android.graphics.Bitmap
-import android.util.Log
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
@@ -11,7 +10,10 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
 import kotlin.math.abs
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -100,33 +102,56 @@ class PlayerOnTheEmulatorTest : EmulatorTest() {
         val hidden = screenshot("hidden")
         val fit = assertSubtitleInside(hidden, SubtitleInk.Yellow, "Fit, controls hidden")
         val place = inked(hidden, SubtitleInk.Yellow).box!!
-        val grids = mutableListOf<String>()
-        fun plain(shot: Bitmap, step: String) = shot.also {
-            val lines = gridLines(it)
-            Log.i("grid", "$step: $lines")
-            if (lines > 3) grids += "$step ($lines)"
-        }
-        plain(hidden, "Fit")
 
         showControls()
         settle()
-        assertAboveControls(plain(screenshot("fit-controls"), "Fit, controls shown"), "Fit", fit)
+        assertAboveControls(screenshot("fit-controls"), "Fit", fit)
 
         hideControls()
         settle()
-        val back = inked(plain(screenshot("hidden-again"), "Fit, controls hidden again"), SubtitleInk.Yellow).box!!
+        val back = inked(screenshot("hidden-again"), SubtitleInk.Yellow).box!!
         assertTrue("the subtitle $back did not go back to its place $place when the controls hid", abs(back.bottom - place.bottom) <= 6)
 
         nextFitMode("Fit", "Fill")
         showControls()
         settle()
-        assertAboveControls(plain(screenshot("fill-controls"), "Fill, controls shown"), "Fill", fit)
+        assertAboveControls(screenshot("fill-controls"), "Fill", fit)
         zoomIn()
         showControls()
         settle()
-        assertAboveControls(plain(screenshot("fill-zoomed-controls"), "Fill zoomed in, controls shown"), "Fill zoomed in", fit)
-        // The picture's plain ground holds no line: whatever mpv draws, it draws whole.
-        assertTrue("thin black lines over the picture: $grids", grids.isEmpty())
+        assertAboveControls(screenshot("fill-zoomed-controls"), "Fill zoomed in", fit)
+    }
+
+    /**
+     * #226: the picture was sometimes drawn under a black grid, for as long as the player lasted,
+     * the weights of mpv's default scaler read from a table it uploads once. Every capture of a
+     * playing film is checked for it ([gridLines]); here in Fit, Fill and zoomed in, then mpv, made
+     * as the player makes it, scales with no such table.
+     */
+    @Test
+    fun no_playback_is_drawn_under_a_grid() {
+        openFilm(FILM_4X3)
+        waitForSubtitle(SubtitleInk.Yellow, "playing")
+        pause()
+        hideControls()
+        settle()
+        screenshot("fit")
+        nextFitMode("Fit", "Fill")
+        screenshot("fill")
+        zoomIn()
+        hideControls()
+        settle()
+        screenshot("fill-zoomed")
+
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val fonts = File(context.filesDir, "fonts.conf")
+        val mpv = LibMpv(context, fonts)
+        val scalers = try {
+            listOf("scale", "cscale", "dscale").associateWith { mpv.getString(it) }
+        } finally {
+            mpv.destroy()
+        }
+        assertEquals(mapOf("scale" to "bilinear", "cscale" to "bilinear", "dscale" to "bilinear"), scalers)
     }
 
     /** The subtitle is whole, inside the screen, and ends above the seek bar's area. */
