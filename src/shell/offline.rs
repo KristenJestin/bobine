@@ -39,14 +39,19 @@ pub struct Offline {
 
 /// A handle that ends once `reports` has and the journal was told to the server: a play begun
 /// offline that ends once the server is back is told now, not at the next sync hours later, and
-/// before the pages read the server again. The downloads are not checked: that waits for the
-/// next sync.
+/// before the pages read the server again; so is one whose reports went to the journal after a
+/// blip. `journaled`, asked once the reports are in, says whether the journal holds the play. The
+/// downloads are not checked: that waits for the next sync.
 pub(super) fn told_after(
     reports: std::thread::JoinHandle<()>,
     store: Arc<Downloads>,
+    journaled: impl FnOnce() -> bool + Send + 'static,
 ) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
         let _ = reports.join();
+        if !journaled() {
+            return;
+        }
         if let Err(error) = store.tell_plays() {
             eprintln!("bobine: the offline plays could not be told: {error}");
         }
@@ -845,7 +850,9 @@ mod tests {
         played_ten_minutes(&server, dir.path());
         let before = server.asked().len();
         let store = Arc::new(downloads_in(&server, dir.path()));
-        told_after(std::thread::spawn(|| {}), store).join().unwrap();
+        told_after(std::thread::spawn(|| {}), store, || true)
+            .join()
+            .unwrap();
         assert_eq!(journal(&server, dir.path()).plays().unwrap(), [], "told");
         let asked = asked_since(&server, before);
         assert!(

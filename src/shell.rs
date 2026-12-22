@@ -816,15 +816,20 @@ impl Shell {
         self.release_tiles(window, cx);
         self.close_curtain(next.is_some());
         let begun_offline = (self.playback.as_ref()).is_some_and(|playback| playback.begun_offline);
+        let blip = (self.playback.as_ref())
+            .and_then(|playback| playback.reporting.as_ref())
+            .map(Reporting::unsent);
         let reports = self.stop_playback();
         self.follow_blackout(window, cx);
         self.navigator.back();
         if let Some(reports) = reports {
-            // Begun offline and ended online: the journal is told before the pages read the
-            // server.
+            // Begun offline, or cut by a blip, and ended online: the journal is told before the
+            // pages read the server.
             let reports = match self.downloads.store.clone() {
-                Some(store) if begun_offline && !self.is_offline() => {
-                    offline::told_after(reports, store)
+                Some(store) if !self.is_offline() => {
+                    offline::told_after(reports, store, move || {
+                        begun_offline || blip.is_some_and(|blip| blip.switched())
+                    })
                 }
                 _ => reports,
             };
