@@ -13,9 +13,10 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use bobine_core::downloads::{Journal, Local, Snapshot};
 use bobine_core::provider::{
-    Episode, ItemId, MediaServer, MediaSource, PlayMethod, Playback, PlaybackReport, SegmentKind,
-    StreamUrl, Title, TranscodeRequest,
+    Episode, ItemId, MediaServer, MediaSource, PlayMethod, PlaySessionId, Playback, PlaybackReport,
+    ProviderError, SegmentKind, StreamUrl, Title, TranscodeRequest,
 };
 use bobine_core::reports::{Playhead, Reporting, To, reached_the_end, wait};
 
@@ -141,10 +142,28 @@ pub struct NextEpisode {
     pub label: String,
 }
 
-/// One playback of a film or an episode of the server.
+/// What a download's playback is called while no server session holds it.
+const OFFLINE_SESSION: &str = "offline";
+
+/// Where the film is read, and where what is told of it goes.
+enum Reach {
+    /// The server's stream; the reports go to the server.
+    Server,
+    /// A download's file, which no conversion replaces. Online, the server opened a session for
+    /// it and is told of the play, the journal keeping what it does not take; offline, the
+    /// journal alone, and nothing is asked of the server.
+    Download {
+        local: Local,
+        journal: Journal,
+        online: bool,
+    },
+}
+
+/// One playback of a film or an episode of the server, or of its download.
 #[derive(uniffi::Object)]
 pub struct Playing {
     server: Arc<dyn MediaServer>,
+    reach: Reach,
     title: String,
     resume: Option<f64>,
     episode: Option<Episode>,
@@ -206,6 +225,7 @@ impl Core {
         let shown = (source.default_audio, source.default_subtitle.flatten());
         Ok(Arc::new(Playing {
             server,
+            reach: Reach::Server,
             title,
             resume: resume.map(|r| r.as_secs_f64()).filter(|r| *r > 0.),
             episode,
@@ -251,15 +271,15 @@ impl Playing {
         token.map(|token| format!("Authorization: MediaBrowser Token=\"{token}\""))
     }
 
-    /// The subtitle files the server holds beside the film. One on another host is left out:
-    /// mpv would send it the header.
+    /// The subtitle files the server holds beside the film, or the download's. One on another
+    /// host is left out: mpv would send it the header.
     pub fn subtitles(&self) -> Vec<ServerSubtitle> {
         let state = self.state();
         state
             .playback
             .external_subtitles
             .iter()
-            .filter(|external| has_token(&external.url))
+            .filter(|external| self.downloaded() || has_token(&external.url))
             .map(|external| {
                 let track = self
                     .source
@@ -277,14 +297,16 @@ impl Playing {
             .collect()
     }
 
-    /// The address of the subtitle file `index`, without the token.
+    /// The address of the subtitle file `index`, without the token; a download's, its path.
     pub fn subtitle_url(&self, index: i32) -> Option<String> {
         let state = self.state();
         state
             .playback
             .external_subtitles
             .iter()
-            .find(|external| external.index == index && has_token(&external.url))
+            .find(|external| {
+                external.index == index && (self.downloaded() || has_token(&external.url))
+            })
             .map(|external| without_token(external.url.expose_for_player()).0)
     }
 
@@ -321,13 +343,15 @@ impl Playing {
         }
     }
 
-    /// The stretches the server marked (intro, credits…), by start. None when it knows none.
+    /// The stretches the server marked (intro, credits…), by start. None when it knows none. A
+    /// download's are the ones kept with it.
     pub fn marked(&self) -> Vec<Marked> {
         let item = self.state().playback.film.clone();
-        let mut marked: Vec<Marked> = self
-            .server
-            .media_segments(&item)
-            .unwrap_or_default()
+        let segments = match &self.reach {
+            Reach::Download { local, .. } => local.segments().to_vec(),
+            Reach::Server => self.server.media_segments(&item).unwrap_or_default(),
+        };
+        let mut marked: Vec<Marked> = segments
             .into_iter()
             .filter(|segment| segment.end > segment.start)
             .map(|segment| Marked {
@@ -353,7 +377,7 @@ impl Playing {
         state.opened_at = Instant::now();
         state.begun = true;
         let base = self.base(&state);
-        state.reporting = Some(Reporting::to(To::Server(self.server.clone()), base));
+        state.reporting = Some(Reporting::to(self.to(), base));
     }
 
     /// What the player sees now: the reports it calls for go to the server, and a file that
@@ -379,11 +403,7 @@ impl Playing {
                 state.start = Duration::from_secs_f64(position.max(0.));
             }
             let base = self.base(&state);
-            state.reporting = Some(Reporting::to_after(
-                To::Server(self.server.clone()),
-                base,
-                previous,
-            ));
+            state.reporting = Some(Reporting::to_after(self.to(), base, previous));
         }
         state.ended = tick.ended;
         let shown = state.shown;
@@ -409,7 +429,8 @@ impl Playing {
         if !(tick.failed || late) {
             return Step::Plays;
         }
-        if state.method == PlayMethod::Transcode {
+        // No conversion is asked for a download: its file is the one the viewer kept.
+        if state.method == PlayMethod::Transcode || self.downloaded() {
             state.cannot = true;
             return Step::CannotPlay;
         }
@@ -434,11 +455,7 @@ impl Playing {
                 state.opened_at = now;
                 state.loaded_at = None;
                 let base = self.base(&state);
-                state.reporting = Some(Reporting::to_after(
-                    To::Server(self.server.clone()),
-                    base,
-                    previous,
-                ));
+                state.reporting = Some(Reporting::to_after(self.to(), base, previous));
                 Step::Reload {
                     from: from.as_secs_f64(),
                 }
@@ -468,6 +485,10 @@ impl Playing {
         if !reached_the_end(position, duration) {
             return None;
         }
+        // Offline, nothing is asked of the server.
+        if let Reach::Download { online: false, .. } = self.reach {
+            return None;
+        }
         let episode = self.episode.as_ref()?;
         let next = match self.server.episodes(&episode.series, &episode.season) {
             Ok(episodes) => episodes
@@ -489,8 +510,124 @@ impl Playing {
 }
 
 impl Playing {
+    /// The playback of the download `local`: its file, its subtitles and its segments, from its
+    /// folder. Online, the server opens a session for it, which a server that does not answer
+    /// turns into an offline play; offline, nothing is asked of it. Where the viewer resumes: as
+    /// the server holds it online, else as the last offline play left it, else as downloaded.
+    pub(crate) fn download(
+        server: Arc<dyn MediaServer>,
+        local: Local,
+        journal: Journal,
+        online: bool,
+    ) -> Result<Playing, MobileError> {
+        let item = local.manifest.item().clone();
+        let (title, mut resume, versions, episode) = match &local.manifest.title {
+            Snapshot::Film(detail) => (
+                detail.film.title.clone(),
+                detail.film.resume,
+                detail.versions.clone(),
+                None,
+            ),
+            Snapshot::Episode(episode, _) => (
+                episode_title(episode),
+                episode.item.resume,
+                episode.versions.clone(),
+                Some((**episode).clone()),
+            ),
+        };
+        let mut source = versions
+            .into_iter()
+            .find(|version| version.id == local.manifest.source)
+            .ok_or_else(|| MobileError::Refused {
+                why: "the download does not say which version it holds".into(),
+            })?;
+        // A journal that cannot be read gives no position: the file plays all the same.
+        let journaled = journal
+            .plays()
+            .ok()
+            .and_then(|plays| plays.into_iter().find(|play| play.item == item))
+            .map(|play| play.position);
+        if let Some(position) = journaled {
+            resume = Some(position).filter(|position| !position.is_zero());
+        }
+        let mut session = None;
+        if online {
+            // The server's position and tracks are the viewer's last ones, from any device.
+            let fresh = match &episode {
+                None => server
+                    .film(&item)
+                    .map(|detail| (detail.film.resume, detail.versions)),
+                Some(_) => server.title(&item).and_then(|title| match title {
+                    Title::Episode(fresh) => Ok((fresh.item.resume, fresh.versions)),
+                    _ => Err(ProviderError::NotFound),
+                }),
+            };
+            if let Ok((now, versions)) = fresh {
+                resume = now;
+                if let Some(now) = versions.iter().find(|version| version.id == source.id) {
+                    source.default_audio = now.default_audio;
+                    source.default_subtitle = now.default_subtitle;
+                }
+            }
+            match server.play(&item, &source.id) {
+                Ok(opened) => session = Some(opened.session),
+                // The file is on the phone: the viewer is not kept from it, and the server is
+                // told once it answers again. The later of the two positions is where they stop.
+                Err(error) => {
+                    eprintln!("bobine: the server does not open the download's playback: {error}");
+                    resume = resume.max(journaled.filter(|position| !position.is_zero()));
+                }
+            }
+        }
+        let online = session.is_some();
+        let playback =
+            local.playback(session.unwrap_or_else(|| PlaySessionId(OFFLINE_SESSION.into())));
+        let shown = (source.default_audio, source.default_subtitle.flatten());
+        Ok(Playing {
+            server,
+            reach: Reach::Download {
+                local,
+                journal,
+                online,
+            },
+            title,
+            resume: resume.map(|r| r.as_secs_f64()).filter(|r| *r > 0.),
+            episode,
+            source,
+            state: Mutex::new(State {
+                playback,
+                method: PlayMethod::DirectPlay,
+                start: Duration::ZERO,
+                reporting: None,
+                opened_at: Instant::now(),
+                loaded_at: None,
+                cannot: false,
+                begun: false,
+                ended: false,
+                shown,
+            }),
+        })
+    }
+
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn downloaded(&self) -> bool {
+        matches!(self.reach, Reach::Download { .. })
+    }
+
+    /// Where the reports go.
+    fn to(&self) -> To {
+        match &self.reach {
+            Reach::Server => To::Server(self.server.clone()),
+            Reach::Download {
+                journal,
+                online: true,
+                ..
+            } => To::ServerOrJournal(self.server.clone(), journal.clone()),
+            Reach::Download { journal, .. } => To::Journal(journal.clone()),
+        }
     }
 
     /// What every report of the playback says, from where it starts.

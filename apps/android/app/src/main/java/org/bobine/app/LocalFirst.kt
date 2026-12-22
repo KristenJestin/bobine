@@ -1,6 +1,7 @@
 package org.bobine.app
 
 import org.bobine.core.CoreException
+import org.bobine.core.DownloadState
 import org.bobine.core.Downloads
 import org.bobine.core.ServerPlayback
 import org.bobine.core.ServerPlayer
@@ -16,8 +17,10 @@ class LocalFirst(
     private val offline: () -> Boolean,
 ) : ServerPlayer {
     override fun play(item: String, version: String?): ServerPlayback {
-        downloads.toString()
-        offline.toString()
+        val kept = runCatching { downloads.status(item) }.getOrNull()
+        if (kept != null && kept.state == DownloadState.Done && (version == null || version == kept.version)) {
+            return downloads.play(item, offline())
+        }
         return server?.play(item, version) ?: throw CoreException("This title is not downloaded.")
     }
 

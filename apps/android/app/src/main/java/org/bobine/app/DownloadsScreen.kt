@@ -161,7 +161,12 @@ class DownloadsModel(
         private set
 
     fun open(id: String) {
-        id.length
+        scope.launch {
+            error = null
+            runCatching { withContext(io) { downloads.title(id) } }
+                .onSuccess { opened = it }
+                .onFailure { error = it.message }
+        }
     }
 
     fun closeTitle() {

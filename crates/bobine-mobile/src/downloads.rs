@@ -19,7 +19,7 @@ use bobine_core::downloads::{
     image_name,
 };
 use bobine_core::images;
-use bobine_core::provider::{ItemId, MediaServer, MediaSourceId, ProviderError, Title};
+use bobine_core::provider::{ImageRef, ItemId, MediaServer, MediaSourceId, ProviderError, Title};
 
 use crate::{Core, MobileError, Playing};
 
@@ -207,6 +207,56 @@ fn row(download: &Download, folder: &Path) -> DownloadRow {
     row
 }
 
+/// A download's page, its images looked for in `folder`.
+fn title(download: &Download, folder: &Path) -> DownloadedTitle {
+    let kept = |image: &Option<ImageRef>, width: u32| {
+        image
+            .as_ref()
+            .map(|image| folder.join(image_name(image, width)))
+            .filter(|path| path.is_file())
+            .map(|path| path.to_string_lossy().into_owned())
+    };
+    match &download.manifest.title {
+        Snapshot::Film(detail) => {
+            let film = &detail.film;
+            let mut caption: Vec<String> = film.year.iter().map(i32::to_string).collect();
+            caption.extend(film.runtime.map(length));
+            DownloadedTitle {
+                id: film.id.0.clone(),
+                title: film.title.clone(),
+                caption: caption.join(" · "),
+                overview: detail.overview.clone(),
+                poster: kept(&film.poster, images::POSTER),
+                backdrop: kept(&film.backdrop, images::BACKDROP),
+                watched: film.watched,
+            }
+        }
+        Snapshot::Episode(episode, series) => {
+            let mut caption = vec![episode.series_title.clone()];
+            caption.extend(episode.season_number.map(|season| format!("S{season}")));
+            caption.extend(episode.number.map(|number| format!("E{number}")));
+            DownloadedTitle {
+                id: episode.item.id.0.clone(),
+                title: episode.item.title.clone(),
+                caption: caption.join(" · "),
+                overview: episode.overview.clone(),
+                poster: kept(&series.series.poster, images::POSTER),
+                backdrop: kept(&series.series.backdrop, images::BACKDROP),
+                watched: episode.item.watched,
+            }
+        }
+    }
+}
+
+/// `1h 50m`, `45m`.
+fn length(runtime: Duration) -> String {
+    let minutes = runtime.as_secs() / 60;
+    match minutes / 60 {
+        0 => format!("{minutes}m"),
+        hours => format!("{hours}h {}m", minutes % 60),
+    }
+}
+
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -392,15 +442,25 @@ impl Downloader {
     /// which the sync tells the server later. Online, the server opens a session for the play
     /// and is told of it, the journal keeping what it does not take.
     pub fn play(&self, id: String, offline: bool) -> Result<Arc<Playing>, MobileError> {
-        let _ = offline;
-        lock(&self.core).clone().play(id, None)
+        let engine = self.engine()?;
+        let local = engine
+            .local(&ItemId(id))
+            .ok_or_else(|| MobileError::Refused {
+                why: "This title is not downloaded.".into(),
+            })?;
+        let playing = Playing::download(self.session()?, local, engine.journal(), !offline)?;
+        Ok(Arc::new(playing))
     }
 
     /// The page of the download `id`, from its manifest and its images: asks nothing of the
     /// server. None when it is not downloaded.
     pub fn title(&self, id: String) -> Result<Option<DownloadedTitle>, MobileError> {
-        let _ = (self.engine()?, id);
-        Ok(None)
+        let engine = self.engine()?;
+        let item = ItemId(id);
+        let Some(download) = engine.list().into_iter().find(|d| d.item == item) else {
+            return Ok(None);
+        };
+        Ok(Some(title(&download, &engine.folder(&item))))
     }
 
     /// Tells the server the plays made offline (its own progress made since wins), then checks
