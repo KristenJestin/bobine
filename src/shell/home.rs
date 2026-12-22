@@ -69,6 +69,8 @@ pub struct HomePage {
     asked: Asks,
     /// The rows from the downloads, while the server cannot be reached.
     pub offline: Option<super::offline::OfflineHome>,
+    /// The rows shown before the server went away or came back, fading out.
+    pub leaving: Option<crate::screens::Leaving>,
 }
 
 impl Default for HomePage {
@@ -87,6 +89,7 @@ impl Default for HomePage {
             busy: false,
             asked: Asks::default(),
             offline: None,
+            leaving: None,
         }
     }
 }
@@ -363,6 +366,15 @@ impl Shell {
                     }
                     Err(error) => {
                         shell.home_failed(&error, cx);
+                        // The server answered all the same: what a crash left in the queue goes
+                        // on. An expired session is signed in again first.
+                        let answered = !matches!(
+                            error,
+                            ProviderError::Unreachable(_) | ProviderError::SessionExpired
+                        );
+                        if answered && !shell.is_offline() {
+                            shell.sync_once(cx);
+                        }
                         let why = shell.failed(error, cx);
                         if !shell.is_offline() {
                             shell.home.libraries_failed(asked, why);

@@ -701,6 +701,7 @@ impl Shell {
             cx.drop_image(gone, None);
         }
         self.images = images::Images::default();
+        self.read_offline.clear();
     }
 
     pub fn toggle_account_menu(&mut self, cx: &mut Context<Self>) {
@@ -2152,6 +2153,12 @@ impl Shell {
                     shell
                         .images
                         .fetched(&key, decoded.is_some(), Instant::now());
+                    // Read from a download, it lands with the server back: the server's comes
+                    // at the next draw instead, and no list keeps it as read offline.
+                    let decoded = match decoded {
+                        Some(_) if offline && !shell.is_offline() => None,
+                        decoded => decoded,
+                    };
                     if let Some(decoded) = decoded {
                         if offline {
                             shell.read_offline.push(key.clone());
