@@ -166,6 +166,8 @@ sealed interface PlayerSource {
         val onNext: (String) -> Unit,
         /** Removes the download playing, for one that does not play. */
         val onRemove: (() -> Unit)? = null,
+        /** What mpv checks an https server's certificate against ([Authorities.forStream]). */
+        val authorities: java.io.File? = null,
     ) : PlayerSource
 }
 
@@ -184,9 +186,8 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
     val player = remember {
         val fonts = File(context.filesDir, "fonts.conf")
         fonts.writeText(MpvOptions.fontsConf(File(context.cacheDir, "fontconfig").path))
-        val authorities = File(context.filesDir, Authorities.FILE)
-        authorities.writeText(Authorities.pem())
-        LibMpv(context.applicationContext, fonts, (source as? PlayerSource.Server)?.playback?.stream()?.header, authorities)
+        val served = source as? PlayerSource.Server
+        LibMpv(context.applicationContext, fonts, served?.playback?.stream()?.header, served?.authorities)
     }
     val playback = remember {
         val prefs = SharedPlayerPrefs(context.getSharedPreferences(SharedPlayerPrefs.NAME, Context.MODE_PRIVATE))
