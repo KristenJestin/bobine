@@ -769,6 +769,47 @@ mod tests {
     }
 
     #[test]
+    fn a_title_gone_from_the_server_keeps_its_resume_point() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = fake();
+        let downloads = downloaded(dir.path(), &server);
+        downloads
+            .journal()
+            .record(play(1_200, false, at(NOON - 3_600)))
+            .unwrap();
+        server
+            .state
+            .lock()
+            .unwrap()
+            .films
+            .retain(|film| film.id.0 != FILM);
+
+        downloads.sync().unwrap();
+        assert!(downloads.journal().plays().unwrap().is_empty());
+        // The play left the journal for the download, where the next one resumes from.
+        let film = kept_film(&downloads);
+        assert_eq!(film.resume, Some(Duration::from_secs(1_200)));
+        assert!(!film.watched);
+        // A play to the end marks it watched, and a partial one after it does not unwatch it.
+        downloads
+            .journal()
+            .record(play(0, true, at(NOON - 1_800)))
+            .unwrap();
+        downloads.sync().unwrap();
+        let film = kept_film(&downloads);
+        assert!(film.watched);
+        assert_eq!(film.resume, None);
+        downloads
+            .journal()
+            .record(play(300, false, at(NOON - 600)))
+            .unwrap();
+        downloads.sync().unwrap();
+        let film = kept_film(&downloads);
+        assert!(film.watched, "a partial play unwatched it");
+        assert_eq!(film.resume, Some(Duration::from_secs(300)));
+    }
+
+    #[test]
     fn a_changed_file_is_marked_update_available() {
         let dir = tempfile::tempdir().unwrap();
         let server = fake();
