@@ -324,13 +324,15 @@ impl Render for Card {
             window.request_animation_frame();
         }
         // The buttons come with the pointer: unseen, they would take the clicks that open the
-        // page. Assistive technology has no pointer: they are there, unseen, while it listens.
-        let shown = self.fade.visible(now) || window.is_a11y_active();
+        // page. Assistive technology has no pointer: they are there, unseen, while it listens,
+        // and let the pointer through to the card.
+        let unseen = !self.fade.visible(now);
+        let shown = !unseen || window.is_a11y_active();
         let play = (shown && !matches!(offer.play, Play::Nothing))
-            .then(|| self.play_button(offer.play, window, cx));
+            .then(|| self.play_button(offer.play, unseen, window, cx));
         let quick = (offer.quick)
             .filter(|_| shown)
-            .map(|quick| self.corner(quick, window, cx));
+            .map(|quick| self.corner(quick, unseen, window, cx));
         let name = &self.name;
         let layer = div()
             .id("card-hover")
@@ -377,11 +379,12 @@ impl Card {
     fn play_button(
         &self,
         play: Play,
+        unseen: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let (shell, name) = (self.shell.clone(), self.name.clone());
-        theme::eased(
+        let button = theme::eased(
             "play",
             theme::Shades {
                 rest: rgb(0xffffff),
@@ -401,23 +404,30 @@ impl Card {
         .justify_center()
         .text_color(rgb(0x000000))
         .cursor_pointer()
+        .child(icon(IconName::Play, 22.));
         // A click on the button plays; it never opens the page behind it.
-        .on_click(move |_, window, cx| {
+        theme::on_press(button, unseen, move |_, window, cx| {
             cx.stop_propagation();
             let play = play.clone();
             shell
                 .update(cx, |shell, cx| play_card(shell, &name, play, window, cx))
                 .ok();
         })
-        .child(icon(IconName::Play, 22.))
     }
 
     /// "Favorite", "Watched" and "Add to playlist", side by side in the top right corner.
-    fn corner(&self, quick: Quick, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    fn corner(
+        &self,
+        quick: Quick,
+        unseen: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let my_list = self.quick_button(
             Action::MyList,
             &quick,
             (IconName::Plus, IconName::CheckCircle),
+            unseen,
             window,
             cx,
         );
@@ -425,10 +435,11 @@ impl Card {
             Action::Watched,
             &quick,
             (IconName::Check, IconName::Check),
+            unseen,
             window,
             cx,
         );
-        let add = self.playlist_button(quick.item.clone(), quick.series, window, cx);
+        let add = self.playlist_button(quick.item.clone(), quick.series, unseen, window, cx);
         div()
             .absolute()
             .top(px(8.))
@@ -445,6 +456,7 @@ impl Card {
         &self,
         item: ItemId,
         series: bool,
+        unseen: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -470,8 +482,9 @@ impl Card {
         .items_center()
         .justify_center()
         .cursor_pointer()
+        .child(icon(IconName::ListPlus, 14.));
         // Like the play button, it never opens the page behind it.
-        .on_click(move |_, _, cx: &mut App| {
+        let button = theme::on_press(button, unseen, move |_, _, cx| {
             cx.stop_propagation();
             let item = item.clone();
             let at = bounds.get();
@@ -480,8 +493,7 @@ impl Card {
                     shell.open_playlist_menu(item, series, at, cx)
                 })
                 .ok();
-        })
-        .child(icon(IconName::ListPlus, 14.));
+        });
         div()
             .relative()
             .child(button)
@@ -499,6 +511,7 @@ impl Card {
         action: Action,
         quick: &Quick,
         (off, on): (IconName, IconName),
+        unseen: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -521,7 +534,7 @@ impl Card {
         let shell = self.shell.clone();
         let item = quick.item.clone();
         let size = 14.;
-        theme::eased(
+        let button = theme::eased(
             label,
             theme::Shades {
                 rest: motion::mix(dark, theme::accent(), level),
@@ -542,8 +555,15 @@ impl Card {
         .justify_center()
         .text_color(motion::mix(theme::text(), theme::background(), level))
         .cursor_pointer()
+        .child(
+            div()
+                .relative()
+                .size(px(size))
+                .child(icon(off, size).absolute().inset_0().opacity(1. - level))
+                .child(icon(on, size).absolute().inset_0().opacity(level)),
+        );
         // Like the play button, it never opens the page behind it.
-        .on_click(move |_, _, cx: &mut App| {
+        theme::on_press(button, unseen, move |_, _, cx| {
             cx.stop_propagation();
             let item = item.clone();
             shell
@@ -552,13 +572,6 @@ impl Card {
                 })
                 .ok();
         })
-        .child(
-            div()
-                .relative()
-                .size(px(size))
-                .child(icon(off, size).absolute().inset_0().opacity(1. - level))
-                .child(icon(on, size).absolute().inset_0().opacity(level)),
-        )
         .into_any_element()
     }
 }

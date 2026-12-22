@@ -115,16 +115,19 @@ pub fn render(
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
     // Assistive technology has no pointer to bring them: they are there, unseen, while it
-    // listens.
-    let controls = (shown.controls > 0. || window.is_a11y_active()).then(|| {
+    // listens, and let the pointer through to the picture.
+    let unseen = shown.controls <= 0.;
+    let controls = (!unseen || window.is_a11y_active()).then(|| {
         div()
             .absolute()
             .inset_0()
             .opacity(shown.controls)
             .child(shade(true))
             .child(shade(false))
-            .child(title_bar(session, shown.list, shown.add, window, cx))
-            .child(bottom_bar(session, window, cx))
+            .child(title_bar(
+                session, unseen, shown.list, shown.add, window, cx,
+            ))
+            .child(bottom_bar(session, unseen, window, cx))
             .children(shown.preview.map(preview))
     });
     // Only an open panel or menu closes on a click outside; one fading out is just drawn.
@@ -284,6 +287,11 @@ pub fn keeps_clicks<E: InteractiveElement>(element: E) -> E {
     element.on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
 }
 
+/// A button over the picture keeps its clicks, unless it is `unseen`: then they are the picture's.
+fn when_seen(button: Stateful<Div>, unseen: bool) -> Stateful<Div> {
+    if unseen { button } else { keeps_clicks(button) }
+}
+
 /// One line at the top, over the picture whether the controls show or not: the server
 /// converts the film, which the viewer may notice in its picture or its start, or would not
 /// give the quality chosen.
@@ -328,26 +336,35 @@ fn shade(top: bool) -> Div {
 
 fn title_bar(
     session: &Session,
+    unseen: bool,
     list: Option<(bool, Option<&'static str>)>,
     add: Option<ItemId>,
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> Div {
-    let back = round_button("player-back", 36., window, cx)
+    let back = round_button("player-back", 36., unseen, window, cx)
         .aria_label("Back")
-        .child(icon(IconName::ArrowLeft, 20.))
-        .on_click(cx.listener(|shell, _, window, cx| {
+        .child(icon(IconName::ArrowLeft, 20.));
+    let back = theme::on_press(
+        back,
+        unseen,
+        cx.listener(|shell, _, window, cx| {
             shell.player_back(window, cx);
-        }));
-    let tracks = text_button("player-tracks", "Audio and subtitles", window, cx)
+        }),
+    );
+    let tracks = text_button("player-tracks", "Audio and subtitles", unseen, window, cx)
         .aria_expanded(session.panel_open())
-        .when(session.panel_open(), |button| button.bg(theme::line()))
-        .on_click(cx.listener(|shell, _, _, cx| {
+        .when(session.panel_open(), |button| button.bg(theme::line()));
+    let tracks = theme::on_press(
+        tracks,
+        unseen,
+        cx.listener(|shell, _, _, cx| {
             if let Some(playback) = &mut shell.playback {
                 playback.session.toggle_panel();
             }
             cx.notify();
-        }));
+        }),
+    );
     let list = list.map(|(on, error)| {
         div()
             .flex()
@@ -362,6 +379,7 @@ fn title_bar(
             .child(super::film_detail::list_button(
                 "player-list",
                 on,
+                unseen,
                 window,
                 cx,
             ))
@@ -408,13 +426,25 @@ fn title_bar(
                 .gap(px(12.))
                 .children(list)
                 .children(add.map(|item| {
-                    super::playlist::playlist_button("player-playlist", item, false, window, cx)
+                    super::playlist::playlist_button(
+                        "player-playlist",
+                        item,
+                        false,
+                        unseen,
+                        window,
+                        cx,
+                    )
                 }))
                 .child(tracks),
         )
 }
 
-fn bottom_bar(session: &Session, window: &mut Window, cx: &mut Context<Shell>) -> Div {
+fn bottom_bar(
+    session: &Session,
+    unseen: bool,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> Div {
     let played = if session.duration > 0. {
         (session.position / session.duration).clamp(0., 1.) as f32
     } else {
@@ -429,30 +459,39 @@ fn bottom_bar(session: &Session, window: &mut Window, cx: &mut Context<Shell>) -
             cx.notify();
         }
     };
-    let back_10 = text_button("player-back-10", "−10s", window, cx)
-        .aria_label("Back 10 seconds")
-        .on_click(cx.listener(skip(-SKIP_SECONDS)));
-    let play = play_pause(session.paused, window, cx).on_click(cx.listener(|shell, _, _, cx| {
-        if let Some(playback) = &mut shell.playback {
-            playback.session.toggle_pause();
-        }
-        cx.notify();
-    }));
-    let forward_10 = text_button("player-forward-10", "+10s", window, cx)
-        .aria_label("Forward 10 seconds")
-        .on_click(cx.listener(skip(SKIP_SECONDS)));
-    let gear = round_button("player-settings", 36., window, cx)
+    let back_10 =
+        text_button("player-back-10", "−10s", unseen, window, cx).aria_label("Back 10 seconds");
+    let back_10 = theme::on_press(back_10, unseen, cx.listener(skip(-SKIP_SECONDS)));
+    let play = play_pause(session.paused, unseen, window, cx);
+    let play = theme::on_press(
+        play,
+        unseen,
+        cx.listener(|shell, _, _, cx| {
+            if let Some(playback) = &mut shell.playback {
+                playback.session.toggle_pause();
+            }
+            cx.notify();
+        }),
+    );
+    let forward_10 = text_button("player-forward-10", "+10s", unseen, window, cx)
+        .aria_label("Forward 10 seconds");
+    let forward_10 = theme::on_press(forward_10, unseen, cx.listener(skip(SKIP_SECONDS)));
+    let gear = round_button("player-settings", 36., unseen, window, cx)
         .aria_label("Settings")
         .aria_expanded(session.settings_open())
         .when(session.settings_open(), |button| button.bg(theme::line()))
-        .child(icon(IconName::Gear, 20.))
-        .on_click(cx.listener(|shell, _, _, cx| {
+        .child(icon(IconName::Gear, 20.));
+    let gear = theme::on_press(
+        gear,
+        unseen,
+        cx.listener(|shell, _, _, cx| {
             if let Some(playback) = &mut shell.playback {
                 playback.session.toggle_settings();
             }
             cx.notify();
-        }));
-    let fullscreen = round_button("player-fullscreen", 36., window, cx)
+        }),
+    );
+    let fullscreen = round_button("player-fullscreen", 36., unseen, window, cx)
         .aria_label("Fullscreen")
         .aria_toggled(Toggled::from(window.is_fullscreen()))
         .child(icon(
@@ -462,14 +501,18 @@ fn bottom_bar(session: &Session, window: &mut Window, cx: &mut Context<Shell>) -
                 IconName::CornersOut
             },
             20.,
-        ))
-        .on_click(cx.listener(|shell, _, window, cx| {
+        ));
+    let fullscreen = theme::on_press(
+        fullscreen,
+        unseen,
+        cx.listener(|shell, _, window, cx| {
             let request = shell
                 .playback
                 .as_ref()
                 .and_then(|playback| playback.session.press_fullscreen());
             shell.player_request(request, window, cx);
-        }));
+        }),
+    );
     // The segments the server marked: lighter stretches of the bar, cut from the rest by a
     // notch at each end that shows over the played part too.
     let marks = session.segment_marks();
@@ -533,12 +576,14 @@ fn bottom_bar(session: &Session, window: &mut Window, cx: &mut Context<Shell>) -
                 .flex()
                 .items_center()
                 .cursor_pointer()
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|shell, event: &MouseDownEvent, window, cx| {
-                        shell.seek_press(f32::from(event.position.x), window, cx);
-                    }),
-                )
+                .when(!unseen, |bar| {
+                    bar.on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|shell, event: &MouseDownEvent, window, cx| {
+                            shell.seek_press(f32::from(event.position.x), window, cx);
+                        }),
+                    )
+                })
                 .on_mouse_move(cx.listener(|shell, event: &MouseMoveEvent, window, cx| {
                     shell.seek_hover(f32::from(event.position.x), window, cx);
                 }))
@@ -683,31 +728,47 @@ fn preview(preview: Preview) -> Div {
 }
 
 /// White, round: the pause icon while the film plays, the play icon when it is paused.
-fn play_pause(paused: bool, window: &mut Window, cx: &mut App) -> Stateful<Div> {
+fn play_pause(paused: bool, unseen: bool, window: &mut Window, cx: &mut App) -> Stateful<Div> {
     let shades = theme::Shades {
         rest: rgb(0xffffff),
         hover: rgb(0xe4e4e7),
         press: rgb(0xd4d4d8),
     };
-    round(theme::eased("player-play-pause", shades, window, cx), 52.)
-        .aria_label(if paused { "Play" } else { "Pause" })
-        .text_color(rgb(0x000000))
-        .child(icon(
-            if paused {
-                IconName::Play
-            } else {
-                IconName::Pause
-            },
-            22.,
-        ))
+    round(
+        theme::eased("player-play-pause", shades, window, cx),
+        52.,
+        unseen,
+    )
+    .aria_label(if paused { "Play" } else { "Pause" })
+    .text_color(rgb(0x000000))
+    .child(icon(
+        if paused {
+            IconName::Play
+        } else {
+            IconName::Pause
+        },
+        22.,
+    ))
 }
 
-fn round_button(id: &'static str, side: f32, window: &mut Window, cx: &mut App) -> Stateful<Div> {
-    round(theme::eased(id, theme::Shades::veil(), window, cx), side)
+fn round_button(
+    id: &'static str,
+    side: f32,
+    unseen: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> Stateful<Div> {
+    round(
+        theme::eased(id, theme::Shades::veil(), window, cx),
+        side,
+        unseen,
+    )
 }
 
-fn round(button: Stateful<Div>, side: f32) -> Stateful<Div> {
-    keeps_clicks(button)
+/// `unseen`: the button only exists for assistive technology, and the pointer goes through it,
+/// double clicks too.
+fn round(button: Stateful<Div>, side: f32, unseen: bool) -> Stateful<Div> {
+    when_seen(button, unseen)
         .role(Role::Button)
         .size(px(side))
         .flex()
@@ -720,10 +781,11 @@ fn round(button: Stateful<Div>, side: f32) -> Stateful<Div> {
 fn text_button(
     id: &'static str,
     label: &'static str,
+    unseen: bool,
     window: &mut Window,
     cx: &mut App,
 ) -> Stateful<Div> {
-    keeps_clicks(theme::eased(id, theme::Shades::veil(), window, cx))
+    when_seen(theme::eased(id, theme::Shades::veil(), window, cx), unseen)
         .role(Role::Button)
         .aria_label(label)
         .px(px(12.))

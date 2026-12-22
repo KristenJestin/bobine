@@ -226,12 +226,19 @@ fn hero(
                             .map(|_| trailer_button(SERIES_TRAILER, window, cx)),
                     )
                     .when(!shell.is_offline(), |row| {
-                        row.child(list_button("series-list", shown.favourite, window, cx))
+                        row.child(list_button(
+                            "series-list",
+                            shown.favourite,
+                            false,
+                            window,
+                            cx,
+                        ))
                     })
                     .child(super::playlist::playlist_button(
                         "series-playlist",
                         series.id.clone(),
                         true,
+                        false,
                         window,
                         cx,
                     )),
