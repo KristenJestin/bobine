@@ -1049,6 +1049,13 @@ mod tests {
     #[gpui_kit::test]
     fn the_dimmed_entries_open_as_soon_as_the_fade_back_online_starts(cx: &mut TestAppContext) {
         let (server, window, _dir) = offline_start(cx);
+        // The pill fades slowly here: it is still fading out whatever the machine's load.
+        window
+            .update(cx, |shell, _, _| {
+                shell.offline_pill =
+                    crate::motion::Fade::starting_at(Duration::from_secs(600), true)
+            })
+            .unwrap();
         drawn(&window, cx);
         server.state.lock().unwrap().down = false;
         cx.executor().advance_clock(RETRY);
