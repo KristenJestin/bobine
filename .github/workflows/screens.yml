@@ -44,7 +44,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.event_name != 'pull_request' }}
-      - run: cargo build --locked --features harness
+      - run: cargo build --locked -p bobine --features harness
       - run: tools/screens.sh target/debug/bobine "$RUNNER_TEMP/screens"
       # What the accessibility bus sees of the window (docs/screens.md). Never fails the job.
       - name: Probe the window through AT-SPI
