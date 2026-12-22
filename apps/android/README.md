@@ -72,6 +72,12 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     verified for that server, written for it as a PEM file before the player opens (`Authorities`):
     never the whole store, which FFmpeg's mbedTLS refuses when one authority does not parse. The fit mode and the subtitles' size are kept from one film to
     the next (`PlayerPrefs`).
+  - `Update` (#242): the app offers its next version. A release's or a beta's build, on a phone
+    (never a debug build or an emulator), reads the public releases on GitHub at a start (at most
+    once in six hours) or when asked, with its own `HttpsURLConnection` (no account, nothing of the
+    server's client, redirects followed by hand to GitHub's hosts only). Its card on the Home
+    downloads the APK into the cache, checks its package, its version code and its signers against
+    the installed app's (`PackageManager`, SHA-256), then hands it to `PackageInstaller`, which asks.
 - The debug APK is signed with `app/debug.keystore`, kept in the repository (debug only, public by
   nature, its password `android`): two debug builds of CI install over each other, downloads kept.
   It signs nothing that is released.
