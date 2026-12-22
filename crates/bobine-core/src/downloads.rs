@@ -2071,6 +2071,67 @@ mod tests {
     }
 
     #[test]
+    fn a_file_the_server_cannot_give_does_not_block_the_queue() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = fake();
+        let downloads = open(dir.path(), &server, roomy());
+        for id in ["film-1", "film-2"] {
+            downloads
+                .queue_film(&film(&server, id), &source("source-1080"))
+                .unwrap();
+        }
+        // The first file always fails on the server's side: no wait makes it come.
+        server
+            .state
+            .lock()
+            .unwrap()
+            .media_fails
+            .push((item("film-1"), 500));
+        let never = AtomicBool::new(false);
+        assert_eq!(downloads.run_until(&never), Ran::Finished);
+        let state = |id: &str| {
+            downloads
+                .list()
+                .into_iter()
+                .find(|kept| kept.manifest.item() == &item(id))
+                .unwrap()
+                .manifest
+                .state
+        };
+        assert_eq!(
+            state("film-1"),
+            State::Failed(ProviderError::Server(500).to_string())
+        );
+        assert_eq!(state("film-2"), State::Done);
+    }
+
+    #[test]
+    fn a_file_larger_than_the_library_says_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = fake();
+        // Rewritten since the library's last scan: the server sends 64 bytes, the library says 40.
+        server.state.lock().unwrap().library_size = Some(40);
+        let downloads = open(dir.path(), &server, roomy());
+        downloads
+            .queue_film(&film(&server, FILM), &source("source-4k"))
+            .unwrap();
+        downloads.run();
+        let kept = downloads.list()[0].clone();
+        assert_eq!(kept.manifest.state, State::Done);
+        assert_eq!(kept.manifest.size, Some(64));
+        assert_eq!(
+            std::fs::read(account(dir.path()).join(FILM).join("media.mkv")).unwrap(),
+            download_bytes("film-0/source-4k", 64)
+        );
+        // Kept: no later run fetches it again.
+        downloads.run();
+        let record = &server.state.lock().unwrap().record;
+        let media = record.fetches.iter();
+        let media = media.filter(|fetch| fetch.0.kind == DownloadKind::Media);
+        assert_eq!(media.count(), 1);
+    }
+
+    #[test]
     fn a_file_with_bytes_from_two_writers_is_never_shown_downloaded() {
         let dir = tempfile::tempdir().unwrap();
         let server = fake();

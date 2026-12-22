@@ -314,6 +314,11 @@ pub struct State {
     pub download_size_unknown: bool,
     /// Every subtitle fetched for a download fails.
     pub subtitles_fail: bool,
+    /// The media file of these items fails with this status at each fetch.
+    pub media_fails: Vec<(ItemId, u16)>,
+    /// The size the library gives for a file, when it is not the file's own: a file rewritten
+    /// since the last scan.
+    pub library_size: Option<u64>,
     /// What the server's files are now: a new one is a file replaced, which a resume does not
     /// continue.
     pub download_version: String,
@@ -904,6 +909,8 @@ impl FakeServer {
                 download_size: 64,
                 download_size_unknown: false,
                 subtitles_fail: false,
+                media_fails: Vec::new(),
+                library_size: None,
                 download_version: "v1".into(),
                 mid_download: None,
                 disk_full_after: None,
@@ -2041,7 +2048,8 @@ impl MediaServer for FakeServer {
             });
         let state = self.state();
         Ok(DownloadPlan {
-            size: (!state.download_size_unknown).then_some(state.download_size),
+            size: (!state.download_size_unknown)
+                .then_some(state.library_size.unwrap_or(state.download_size)),
             version: state.download_version.clone(),
             container: state
                 .download_container
@@ -2062,6 +2070,13 @@ impl MediaServer for FakeServer {
         self.knock("fetch")?;
         if matches!(file.kind, DownloadKind::Subtitle { .. }) && self.state().subtitles_fail {
             return Err(ProviderError::Server(500));
+        }
+        if file.kind == DownloadKind::Media {
+            let state = self.state();
+            let item = file.handle.split('/').next().unwrap_or_default();
+            if let Some((_, status)) = state.media_fails.iter().find(|(id, _)| id.0 == item) {
+                return Err(ProviderError::Server(*status));
+            }
         }
         let (bytes, etag, delay) = {
             let mut state = self.state();
