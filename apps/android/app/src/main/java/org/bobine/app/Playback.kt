@@ -80,6 +80,12 @@ class Playback(private val mpv: Mpv, private val documents: Documents, private v
     /** The file asked for has started: an end before it loads is a failure. */
     private var starting = false
 
+    /** Where the last seek goes, until mpv plays from there and says where it is. */
+    private var seekingTo: Double? = null
+
+    /** mpv played again since the last seek: the next position it gives is after the seek. */
+    private var restartedSince = false
+
     /** The film plays from its descriptor, which mpv closes when it is done with it. */
     fun open(uri: Uri) {
         applyKept()
@@ -141,7 +147,10 @@ class Playback(private val mpv: Mpv, private val documents: Documents, private v
         when (id) {
             MpvEvent.START_FILE -> starting = true
             MpvEvent.FILE_LOADED -> current.update { it.copy(loaded = true) }
-            MpvEvent.PLAYBACK_RESTART -> current.update { it.copy(restarted = true) }
+            MpvEvent.PLAYBACK_RESTART -> {
+                restartedSince = true
+                current.update { it.copy(restarted = true) }
+            }
             MpvEvent.END_FILE -> if (starting && !current.value.loaded) current.update { it.copy(failed = true) }
         }
     }
@@ -177,14 +186,21 @@ class Playback(private val mpv: Mpv, private val documents: Documents, private v
 
     fun seek(seconds: Double) {
         current.update { it.copy(seeks = it.seeks + 1) }
+        seekingTo = seconds
+        restartedSince = false
         mpv.command("seek", MpvOptions.number(seconds), "absolute")
     }
 
-    /** [seconds] forward, or back when negative, from where the film is. */
+    /**
+     * [seconds] forward, or back when negative, from where the film is, or from where the last seek
+     * goes while mpv has not yet played from there: two quick taps move twice. A skip stops a second
+     * before the end, so it never ends the film by surprise.
+     */
     fun skipBy(seconds: Double) {
         val now = current.value
-        val end = if (now.duration > 0) now.duration else Double.MAX_VALUE
-        seek((now.position + seconds).coerceIn(0.0, end))
+        val from = seekingTo ?: now.position
+        val last = if (now.duration > 1) maxOf(from, now.duration - 1) else Double.MAX_VALUE
+        seek((from + seconds).coerceIn(0.0, last))
     }
 
     fun setSpeed(speed: Double) {
@@ -241,7 +257,10 @@ class Playback(private val mpv: Mpv, private val documents: Documents, private v
         when (name) {
             "track-list" -> refreshTracks()
             "pause" -> current.update { it.copy(paused = value as? Boolean ?: it.paused) }
-            "time-pos" -> (value as? Double)?.let { at -> current.update { it.copy(position = at, positionKnown = true) } }
+            "time-pos" -> (value as? Double)?.let { at ->
+                if (restartedSince) seekingTo = null
+                current.update { it.copy(position = at, positionKnown = true) }
+            }
             "eof-reached" -> current.update { it.copy(ended = value as? Boolean ?: it.ended) }
             "duration" -> current.update { it.copy(duration = (value as? Double) ?: it.duration) }
             "hwdec-current" -> current.update { it.copy(decoder = value as? String ?: "") }

@@ -58,10 +58,12 @@ class PlaybackTest {
         playback.skipBy(10.0)
         assertEquals(listOf("seek", "40.000", "absolute"), mpv.commands.lastOrNull())
         // Never before the start, nor past the end.
+        playback.onEvent(MpvEvent.PLAYBACK_RESTART)
         playback.onProperty("time-pos", 4.0)
         playback.skipBy(-10.0)
         assertEquals(listOf("seek", "0.000", "absolute"), mpv.commands.lastOrNull())
         // A second before the end: a skip never ends the film by surprise.
+        playback.onEvent(MpvEvent.PLAYBACK_RESTART)
         playback.onProperty("time-pos", 1195.0)
         playback.skipBy(10.0)
         assertEquals(listOf("seek", "1199.000", "absolute"), mpv.commands.lastOrNull())
