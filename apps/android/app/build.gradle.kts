@@ -20,7 +20,11 @@ android {
         // Phones are arm64; x86_64 keeps an emulator possible. The AAR's 32-bit libraries would
         // only weigh on the APK.
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+    // The emulator's tests (`app/src/androidTest`) play films `emulator.sh` generates with ffmpeg
+    // into this folder; they reach the test APK as its assets, so no picker is needed.
+    sourceSets.getByName("androidTest").assets.srcDir(layout.buildDirectory.dir("emulator-media"))
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -55,6 +59,43 @@ tasks.withType<Test>().configureEach {
     systemProperty("robolectric.dependency.dir", robolectricJarsDir.get().asFile.absolutePath)
 }
 
+// every_bundled_library_is_in_the_notices: each library the APK carries (the runtime classpath of
+// the debug APK CI keeps and of the release one) is named in THIRD-PARTY-NOTICES.md as
+// `group:name`, so none ships without its licence. A BOM only sets versions and carries nothing.
+val notices = rootProject.layout.projectDirectory.file("../../THIRD-PARTY-NOTICES.md")
+tasks.register("every_bundled_library_is_in_the_notices") {
+    // Looked up here, when the task is configured: the Android plugin makes these configurations
+    // only after this script has run.
+    val bundledLibraries = listOf("debugRuntimeClasspath", "releaseRuntimeClasspath").map { name ->
+        configurations.named(name).map { classpath ->
+            classpath.incoming.resolutionResult.allComponents
+                .filterNot { component ->
+                    component.variants.any { variant ->
+                        variant.attributes.keySet().any {
+                            it.name == "org.gradle.category" &&
+                                variant.attributes.getAttribute(it).toString() == "platform"
+                        }
+                    }
+                }
+                .mapNotNull { it.id as? org.gradle.api.artifacts.component.ModuleComponentIdentifier }
+                .map { "${it.group}:${it.module}" }
+        }
+    }
+    inputs.file(notices)
+    doLast {
+        val text = notices.asFile.readText()
+        val bundled = bundledLibraries.flatMap { it.get() }.toSortedSet()
+        val missing = bundled.filterNot { "`$it`" in text }
+        if (missing.isNotEmpty()) {
+            throw GradleException(
+                "THIRD-PARTY-NOTICES.md does not name ${missing.size} of the APK's libraries:\n" +
+                    missing.joinToString("\n"),
+            )
+        }
+        logger.lifecycle("every_bundled_library_is_in_the_notices: ${bundled.size} libraries, all named")
+    }
+}
+
 dependencies {
     // libmpv 0.41.0 with ffmpeg 8.1, libass and libplacebo, for Android (THIRD-PARTY-NOTICES.md).
     implementation("dev.jdtech.mpv:libmpv:1.0.0")
@@ -69,4 +110,9 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
+
+    androidTestImplementation(compose)
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }

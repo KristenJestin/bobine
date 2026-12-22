@@ -67,6 +67,8 @@ pub struct HomePage {
     pub busy: bool,
     /// How many times the page was asked: an answer to an older ask is not shown.
     asked: Asks,
+    /// The rows from the downloads, while the server cannot be reached.
+    pub offline: Option<super::offline::OfflineHome>,
 }
 
 impl Default for HomePage {
@@ -84,6 +86,7 @@ impl Default for HomePage {
             gesture: scroll::Gesture::default(),
             busy: false,
             asked: Asks::default(),
+            offline: None,
         }
     }
 }
@@ -237,6 +240,19 @@ impl HomePage {
         };
     }
 
+    /// The server cannot be reached: the rows are the downloads', and the answers still on their
+    /// way from it are dropped.
+    pub fn go_offline(&mut self, home: super::offline::OfflineHome) {
+        self.asked.next();
+        self.features = None;
+        self.resume = None;
+        self.next_up = None;
+        self.latest = None;
+        self.next_row = Rc::from([]);
+        self.carousel = Carousel::new(0, Instant::now());
+        self.offline = Some(home);
+    }
+
     /// The rows under the header need as many handles to scroll sideways as they are drawn.
     pub fn rows_for(&mut self, count: usize) -> Vec<ScrollHandle> {
         self.rows.resize_with(count, ScrollHandle::new);
@@ -259,6 +275,10 @@ pub struct ListPage {
 impl Shell {
     /// Asks everything the Home shows. What is drawn stays drawn until the new answer comes.
     pub fn load_home(&mut self, cx: &mut Context<Self>) {
+        if self.is_offline() {
+            self.load_offline_home(cx);
+            return;
+        }
         let asked = self.home.begin_load();
         let stamp = self.marks.stamp();
 
@@ -271,8 +291,15 @@ impl Shell {
                 }
                 let features = match features {
                     Ok(features) => Loadable::Ready(Rc::from(features)),
-                    Err(error) => Loadable::Failed(shell.failed(error, cx)),
+                    Err(error) => {
+                        shell.home_failed(&error, cx);
+                        Loadable::Failed(shell.failed(error, cx))
+                    }
                 };
+                // Offline now: the rows are the downloads'.
+                if shell.is_offline() {
+                    return;
+                }
                 shell
                     .home
                     .features_landed(asked, features, cx.background_executor().now());
@@ -290,8 +317,14 @@ impl Shell {
                         shell.marks.listed(stamp, &started);
                         Loadable::Ready(Rc::from(started))
                     }
-                    Err(error) => Loadable::Failed(shell.failed(error, cx)),
+                    Err(error) => {
+                        shell.home_failed(&error, cx);
+                        Loadable::Failed(shell.failed(error, cx))
+                    }
                 };
+                if shell.is_offline() {
+                    return;
+                }
                 shell.home.resume_landed(asked, started);
             },
         );
@@ -304,8 +337,14 @@ impl Shell {
                 }
                 let next = match next {
                     Ok(next) => Loadable::Ready(next),
-                    Err(error) => Loadable::Failed(shell.failed(error, cx)),
+                    Err(error) => {
+                        shell.home_failed(&error, cx);
+                        Loadable::Failed(shell.failed(error, cx))
+                    }
                 };
+                if shell.is_offline() {
+                    return;
+                }
                 shell.home.next_up_landed(asked, next);
             },
         );
@@ -317,10 +356,17 @@ impl Shell {
                     return;
                 }
                 match libraries {
-                    Ok(libraries) => shell.load_latest(libraries, (asked, stamp), cx),
+                    Ok(libraries) => {
+                        // The server answers: what was played offline is told to it.
+                        shell.sync_once(cx);
+                        shell.load_latest(libraries, (asked, stamp), cx)
+                    }
                     Err(error) => {
+                        shell.home_failed(&error, cx);
                         let why = shell.failed(error, cx);
-                        shell.home.libraries_failed(asked, why);
+                        if !shell.is_offline() {
+                            shell.home.libraries_failed(asked, why);
+                        }
                     }
                 }
             },
@@ -514,7 +560,7 @@ impl Shell {
             self.forget_click();
             return;
         }
-        let Some(server) = self.server.clone() else {
+        let Some(reach) = self.reach() else {
             return;
         };
         self.home.busy = true;
@@ -523,7 +569,7 @@ impl Shell {
         let downloads = self.downloads.store.clone();
         let task = cx.background_executor().spawn(async move {
             home_page::start_or_download(
-                &server,
+                &reach,
                 downloads.as_deref(),
                 &target,
                 crate::film_page::From::Resume,
@@ -597,7 +643,7 @@ impl Shell {
 
     /// "See all" on a row.
     pub fn open_list(&mut self, kind: ListKind, library: Option<String>, cx: &mut Context<Self>) {
-        if kind == ListKind::Downloaded {
+        if matches!(kind, ListKind::Downloaded | ListKind::Kept(_)) {
             self.open_downloads_page(cx);
             return;
         }

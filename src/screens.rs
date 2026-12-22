@@ -4,7 +4,7 @@
 mod card;
 mod collection_detail;
 mod discover;
-mod downloads;
+pub mod downloads;
 mod film_detail;
 pub mod help;
 mod home;

@@ -35,6 +35,7 @@ val observedProperties = listOf(
 class Playback(private val mpv: Mpv, private val documents: Documents) {
     private val current = MutableStateFlow(PlayerState())
     val state: StateFlow<PlayerState> = current
+    private var subtitlePosition = "100"
 
     /** The film plays from its descriptor, which mpv closes when it is done with it. */
     fun open(uri: Uri) {
@@ -67,6 +68,15 @@ class Playback(private val mpv: Mpv, private val documents: Documents) {
         val scale = ((current.value.subtitleScale * 10).roundToInt() + steps).coerceIn(5, 25) / 10.0
         mpv.setProperty("sub-scale", MpvOptions.number(scale))
         current.update { it.copy(subtitleScale = scale) }
+    }
+
+    /** The subtitles, moved up by [raised] of the screen's height (0 is their place, at the bottom). */
+    fun raiseSubtitles(raised: Float) {
+        val position = MpvOptions.subtitlePosition(raised)
+        // The screen calls this on every frame of an animation: mpv hears of a change only.
+        if (position == subtitlePosition) return
+        subtitlePosition = position
+        mpv.setProperty("sub-pos", position)
     }
 
     fun refreshTracks() {

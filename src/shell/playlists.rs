@@ -145,7 +145,7 @@ impl Shell {
     /// The checks need what each playlist holds, whole: the playlists are listed, then read
     /// one after another, never two at once.
     fn read_menu_playlists(&mut self, cx: &mut Context<Self>) {
-        let (Some(server), Some(menu)) = (self.server.clone(), &mut self.playlist_menu) else {
+        let (Some(server), Some(menu)) = (self.reachable(), &mut self.playlist_menu) else {
             return;
         };
         let generation = menu.generation;

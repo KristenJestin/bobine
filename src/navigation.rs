@@ -44,7 +44,8 @@ impl Screen {
     }
 
     /// Detail pages also say where Escape leads, under the bar. A full list does not: it is laid
-    /// out like the library grids, and the bar's Home leads back.
+    /// out like the library grids, and the bar's Home leads back. The Downloads page does, but
+    /// only when pushed over a film or a series (`back_label`): from the bar it is a root.
     pub fn shows_back_link(self) -> bool {
         matches!(
             self,
@@ -58,6 +59,7 @@ impl Screen {
                 | Screen::Stats
                 | Screen::Request
                 | Screen::SeerrCollection
+                | Screen::Downloads
         )
     }
 
@@ -111,6 +113,11 @@ pub enum NavEntry {
 }
 
 impl NavEntry {
+    /// Opens with no server: the Home and the Downloads are the downloads'.
+    pub fn offline(self) -> bool {
+        matches!(self, NavEntry::Home | NavEntry::Downloads)
+    }
+
     /// In the order of their keys: Discover keeps Alt+6, Downloads takes Alt+7.
     pub const ALL: [NavEntry; 7] = [
         NavEntry::Home,
@@ -578,6 +585,29 @@ mod tests {
         nav.open(Screen::Player);
         assert!(nav.back() && nav.back());
         assert_eq!(nav.current(), Screen::HomeList);
+    }
+
+    #[test]
+    fn downloads_opened_from_a_film_shows_back() {
+        let mut nav = on_library();
+        nav.open(Screen::FilmDetail);
+        nav.open(Screen::Downloads);
+        assert!(Screen::Downloads.shows_pill_bar() && Screen::Downloads.shows_back_link());
+        assert_eq!(nav.back_label(), Some("Details"));
+        assert_eq!(nav.section(), Screen::Downloads, "its own pill is lit");
+        assert!(nav.back());
+        assert_eq!(nav.current(), Screen::FilmDetail);
+    }
+
+    #[test]
+    fn downloads_opened_from_the_bar_shows_no_back() {
+        let mut nav = on_library();
+        nav.open(Screen::FilmDetail);
+        // The pill, Alt+7 and the Home's "See all" all make it the root.
+        assert!(nav.select(NavEntry::Downloads));
+        assert_eq!(nav.current(), Screen::Downloads);
+        assert_eq!(nav.back_label(), None);
+        assert!(!nav.back(), "nothing is left to go back to");
     }
 
     #[test]

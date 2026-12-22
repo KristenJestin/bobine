@@ -119,7 +119,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       # The app is Kotlin today and builds none of the Rust crate: its job runs when the app, its
-      # build or this workflow changes. A Rust core shared with the phone adds its path here.
+      # build, its notices or this workflow changes. A Rust core shared with the phone adds its path
+      # here.
       - name: Does the Android job have to run
         id: android
         if: github.event_name == 'pull_request'
@@ -131,7 +132,7 @@ jobs:
           android=false
           while IFS= read -r path; do
             case "$path" in
-              apps/android/* | .github/workflows/ci.yml)
+              apps/android/* | .github/workflows/ci.yml | THIRD-PARTY-NOTICES.md)
                 android=true
                 break
                 ;;

@@ -16,7 +16,7 @@ use super::Shell;
 use super::pages::Origin;
 use crate::downloads::{Disk, Download, DownloadError, Downloads, Snapshot, State};
 use crate::film_page;
-use crate::home_page::{self, Reach};
+use crate::home_page;
 use crate::motion::Glide;
 use crate::navigation::{NavEntry, Screen};
 
@@ -190,18 +190,28 @@ impl Shell {
     }
 
     /// Signing out: what is queued or coming is paused (the token it asks with goes), and the
-    /// window forgets the account's downloads.
-    pub(super) fn stop_downloads(&mut self, cx: &mut Context<Self>) {
+    /// window forgets the account's downloads. `remove`: they are removed from the disk instead.
+    pub(super) fn stop_downloads(&mut self, remove: bool, cx: &mut Context<Self>) {
         if let Some(store) = self.downloads.store.clone() {
             cx.background_executor()
                 .spawn(async move {
+                    // A sync of the account still running writes into the folders it checks.
+                    if remove {
+                        store.wait_for_sync();
+                    }
                     // The queued first: the running one ending would start the next of them.
                     let mut active = store.list();
-                    active
-                        .retain(|d| matches!(d.manifest.state, State::Queued | State::Downloading));
+                    if !remove {
+                        active.retain(|d| {
+                            matches!(d.manifest.state, State::Queued | State::Downloading)
+                        });
+                    }
                     active.sort_by_key(|d| d.manifest.state == State::Downloading);
                     for download in active {
-                        let _ = store.pause(&download.item);
+                        let _ = match remove {
+                            true => store.remove(&download.item),
+                            false => store.pause(&download.item),
+                        };
                     }
                 })
                 .detach();
@@ -222,19 +232,12 @@ impl Shell {
             self.forget_click();
             return;
         }
-        let (Some(server), Some(store)) = (self.server.clone(), self.downloads.store.clone())
-        else {
+        let (Some(reach), Some(store)) = (self.reach(), self.downloads.store.clone()) else {
             return;
         };
         self.downloads.starting = true;
         let task = cx.background_executor().spawn(async move {
-            home_page::start_download(
-                &store,
-                &item,
-                Reach::Online(server),
-                film_page::From::Resume,
-            )
-            .map(Box::new)
+            home_page::start_download(&store, &item, reach, film_page::From::Resume).map(Box::new)
         });
         cx.spawn_in(window, async move |this, cx| {
             let started = task.await;
@@ -332,6 +335,11 @@ impl Shell {
         let Some(store) = self.downloads.store.clone() else {
             return;
         };
+        // What a download is, and its bytes, are the server's.
+        if self.is_offline() {
+            self.show_notice("Downloading needs the server.", cx);
+            return;
+        }
         self.downloads.refused = None;
         let task = cx.background_executor().spawn(async move { queue(&store) });
         cx.spawn(async move |this, cx| {
@@ -352,11 +360,12 @@ impl Shell {
 
     /// Runs the queue on the background executor, once at a time; a download queued as a run
     /// ends starts the next one.
-    fn run_downloads(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn run_downloads(&mut self, cx: &mut Context<Self>) {
         let Some(store) = self.downloads.store.clone() else {
             return;
         };
-        if self.downloads.running {
+        // Offline, the queue waits for the server: it goes on once it answers.
+        if self.downloads.running || self.is_offline() {
             return;
         }
         self.downloads.running = true;
@@ -917,6 +926,61 @@ mod tests {
         assert_eq!(coming.2, None);
         let again = measure(Some(&coming), 5_000, at(8));
         assert_eq!(again.2, Some(2_000.));
+    }
+
+    #[gpui_kit::test]
+    fn downloads_opened_from_a_film_draws_the_back_link_and_turns_forward(cx: &mut TestAppContext) {
+        let server = FakeServer::new(6, true);
+        let (window, _dir) = start(&server, ROOMY, cx);
+        let downloads = store(&window, cx);
+        queue_film(&downloads, &server, OTHER_FILM);
+        refresh(&window, cx);
+        open_film(&window, OTHER_FILM, cx);
+        let mut visual = drawn(&window, cx);
+        assert!(visual.debug_bounds("back-link").is_some(), "the film's own");
+        click(&mut visual, "film-download");
+
+        let mut visual = drawn(&window, cx);
+        window
+            .update(cx, |shell, _, _| {
+                assert_eq!(shell.navigator.current(), Screen::Downloads);
+                assert_eq!(shell.navigator.back_label(), Some("Details"));
+                assert!(
+                    shell.turned_forward,
+                    "a page pushed comes in from the right"
+                );
+            })
+            .unwrap();
+        assert!(visual.debug_bounds("back-link").is_some());
+
+        // Its Back returns to the film, the way the other pushed pages go back.
+        click(&mut visual, "back-link");
+        let mut visual = drawn(&window, cx);
+        window
+            .update(cx, |shell, _, _| {
+                assert_eq!(shell.navigator.current(), Screen::FilmDetail);
+                assert!(!shell.turned_forward, "and goes back to the left");
+            })
+            .unwrap();
+        assert!(visual.debug_bounds("film-download").is_some());
+    }
+
+    #[gpui_kit::test]
+    fn downloads_opened_from_the_bar_draws_no_back_link(cx: &mut TestAppContext) {
+        let server = FakeServer::new(6, true);
+        let (window, _dir) = start(&server, ROOMY, cx);
+        open_film(&window, OTHER_FILM, cx);
+        window
+            .update(cx, |shell, _, cx| shell.open_downloads_page(cx))
+            .unwrap();
+        let mut visual = drawn(&window, cx);
+        window
+            .update(cx, |shell, _, _| {
+                assert_eq!(shell.navigator.current(), Screen::Downloads);
+                assert_eq!(shell.navigator.back_label(), None);
+            })
+            .unwrap();
+        assert!(visual.debug_bounds("back-link").is_none());
     }
 
     #[gpui_kit::test]

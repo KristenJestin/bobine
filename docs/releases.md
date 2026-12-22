@@ -201,6 +201,31 @@ alphas, the slug whole), downloads the archive and its sum, checks the sum (a wr
 nothing), and runs the archive's own `install.sh` (docs/install.md). `BOBINE_RELEASES` names
 another place of the releases' API, for the tests.
 
+## The Android app's sources
+
+The APK carries libmpv, FFmpeg and their libraries, built by libmpv-android, some under the GPL or
+the LGPL (THIRD-PARTY-NOTICES.md). Every APK this repository hands out (a CI artefact today, a
+beta or a release once #147 publishes them) is a binary distribution, and GPLv3 §6 wants its
+corresponding source offered durably, by whoever distributes it. Pointing to build scripts that
+download from third-party hosts is not durable: a host can go, a tag can move. So the exact
+sources live here, in **a release of this repository per libmpv version**, tagged
+`sources-libmpv-<version>` (`sources-libmpv-1.0.0`): one archive per component (libmpv-android at
+its commit, then mpv, FFmpeg, libass… at the tags its `depinfo.sh` pins, submodules included),
+`SOURCES.md` (each archive's upstream, tag and commit) and `SHA256SUMS`. The notices name that
+release; an Android release links to it in its notes once #147 adds them.
+
+- **It is made by hand, once per libmpv version**: `gh workflow run libmpv-sources.yml --ref dev`.
+  `apps/android/libmpv-sources.sh` reads the AAR's version in `app/build.gradle.kts`, checks
+  libmpv-android's tag `v<version>` is still the commit the notices name, and packs the sources;
+  the `publish` job, run from `dev` only, creates the release, never marked latest, so
+  `install.sh` and the versions never see it (they read `v*` tags and Linux archives only). A
+  version already published is left as it is.
+- **A bump of the AAR** changes, in one pull request, its line in `build.gradle.kts`, its commit
+  in `libmpv-sources.sh` (which refuses a version it does not know), and the notices; the
+  workflow is run on `dev` once it is merged, before any APK of that version is published.
+- A pull request that changes the script or the workflow packs the sources without publishing,
+  to prove they can still be taken.
+
 ## GitHub settings
 
 The workflows cannot set these; the maintainer does, in the repository's settings. On the day

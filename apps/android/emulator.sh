@@ -1,0 +1,147 @@
+#!/bin/bash
+# The emulator's job (`.github/workflows/android-emulator.yml`), from the repository's root on a
+# GitHub runner (ubuntu, the Android SDK, KVM): the films the tests play, generated with ffmpeg;
+# the debug APK and its test APK; an x86_64 emulator (API 34, google_apis); the instrumentation
+# tests (`app/src/androidTest`), then their screenshots and report, copied to $OUT:
+#   $OUT/screens/<test>-<step>.png, $OUT/instrument.txt, $OUT/logcat.txt
+#   OUT=<folder> apps/android/emulator.sh
+set -euo pipefail
+started=$SECONDS
+android=$(pwd)/apps/android
+out=${OUT:?the folder the screenshots and the report go to}
+mkdir -p "$out"
+log=$(mktemp -d)
+sdk=$ANDROID_HOME/cmdline-tools/latest/bin
+adb=$ANDROID_HOME/platform-tools/adb
+image="system-images;android-34;google_apis;x86_64"
+media=$android/app/build/emulator-media
+# avdmanager and the emulator look for the AVD in different places unless both are told the one.
+export ANDROID_USER_HOME=$log/android-user
+export ANDROID_AVD_HOME=$ANDROID_USER_HOME/avd
+mkdir -p "$ANDROID_AVD_HOME"
+step() { echo "== $(( SECONDS - started )) s: $*"; }
+
+step "KVM for the runner's user"
+echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+  sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
+sudo udevadm control --reload-rules
+sudo udevadm trigger --name-match=kvm
+
+# The system image is kept between runs by the workflow's cache; sdkmanager skips what is there.
+step "the emulator and its image"
+yes | "$sdk/sdkmanager" --licenses >/dev/null 2>&1 || true
+"$sdk/sdkmanager" --install emulator platform-tools "$image" >"$log/sdkmanager.log" 2>&1 ||
+  { tail -20 "$log/sdkmanager.log"; exit 1; }
+echo no | "$sdk/avdmanager" create avd --force -n bobine -k "$image" -d pixel_6 >"$log/avd.log" 2>&1 ||
+  { tail -20 "$log/avd.log"; exit 1; }
+# No window, no sound, a cold boot. The GPU is software (SwiftShader): mpv draws with it, and
+# decodes in software, as the emulator has no hardware decoder for the app.
+"$ANDROID_HOME/emulator/emulator" -avd bobine -no-window -no-audio -no-boot-anim -no-snapshot \
+  -gpu swiftshader_indirect -camera-back none -camera-front none >"$out/emulator.log" 2>&1 &
+emulator_pid=$!
+
+# The films, invented: a dark picture with a white frame at its edges and a moving cyan square,
+# never yellow nor magenta, the subtitles' colours, so the tests find a subtitle by its colour.
+step "the films, while it boots"
+command -v ffmpeg >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null; }
+mkdir -p "$media"
+cat >"$log/plain.srt" <<'EOF'
+1
+00:00:00,000 --> 00:00:20,000
+<font color="#FFFF00">Every subtitle stays whole, inside the screen,
+in Fit and Fill, stretched, and zoomed in too.</font>
+EOF
+cat >"$log/styled.ass" <<'EOF'
+[Script Info]
+ScriptType: v4.00+
+PlayResX: 640
+PlayResY: 480
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Dialogue,Roboto,30,&H00FF00FF,&H000000FF,&H00000000,&H80000000,-1,-1,0,0,100,100,0,0,1,3,2,2,20,20,24,1
+Style: Sign,Roboto,22,&H00FF00FF,&H000000FF,&H00FFFFFF,&H00000000,-1,0,0,0,100,100,0,0,1,2,0,7,10,10,10,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.00,0:00:20.00,Dialogue,,0,0,0,,A styled line, bold and italic,\Nwith its outline and its shadow
+Dialogue: 0,0:00:00.00,0:00:20.00,Sign,,0,0,0,,{\pos(40,40)}THE INVENTED CINEMA
+EOF
+film() { # <size> <x264|x265 args…> -- <subtitle inputs and their tags…> <output>
+  local size=$1
+  shift
+  ffmpeg -v error -y -f lavfi -i "color=c=0x1f3b5c:s=$size:r=24:d=20" -f lavfi -i "color=c=0x40c0c0:s=80x80:r=24:d=20" \
+    -f lavfi -i "sine=frequency=440:duration=20" "$@"
+}
+film 640x480 -i "$log/plain.srt" -i "$log/styled.ass" \
+  -filter_complex "[0][1]overlay=x='mod(t*100,560)':y=200,drawbox=x=0:y=0:w=iw:h=ih:color=white:t=4[v]" \
+  -map "[v]" -map 2:a -map 3 -map 4 -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a aac -c:s copy \
+  -metadata:s:s:0 language=eng -metadata:s:s:0 title=Plain -metadata:s:s:1 language=fre -metadata:s:s:1 title=Styled \
+  -disposition:s:0 default -disposition:s:1 0 "$media/film-4x3-h264.mkv"
+film 960x400 -i "$log/plain.srt" \
+  -filter_complex "[0][1]overlay=x='mod(t*100,880)':y=160,drawbox=x=0:y=0:w=iw:h=ih:color=white:t=4[v]" \
+  -map "[v]" -map 2:a -map 3 -c:v libx265 -preset ultrafast -x265-params log-level=error -pix_fmt yuv420p \
+  -c:a aac -c:s copy -metadata:s:s:0 language=eng -metadata:s:s:0 title=Plain -disposition:s:0 default \
+  "$media/film-cinema-hevc.mkv"
+ls -l "$media"
+
+# Gradle's downloads are the one step that needs the network (Maven Central answered 429 once): a
+# build that failed on one is tried again; a build that failed on the code is not.
+step "the debug APK and its test APK"
+for attempt in 1 2 3; do
+  status=0
+  "$android/gradle.sh" :app:assembleDebug :app:assembleDebugAndroidTest >"$log/gradle.log" 2>&1 || status=$?
+  [ "$status" -eq 0 ] && break
+  if [ "$attempt" -lt 3 ] && grep -qE 'Could not (resolve|GET|HEAD|download)|429|Connection reset|timed out' "$log/gradle.log"; then
+    echo "attempt $attempt failed on a download, again in 20 s"
+    sleep 20
+    continue
+  fi
+  grep -E '^e: |error:|FAILED|What went wrong' -A4 "$log/gradle.log" | head -80
+  exit "$status"
+done
+
+step "waiting for the emulator to boot"
+kill -0 "$emulator_pid" 2>/dev/null || { echo "the emulator stopped"; tail -30 "$out/emulator.log"; exit 1; }
+timeout 300 "$adb" wait-for-device || { echo "no emulator in 5 minutes"; tail -40 "$out/emulator.log"; exit 1; }
+for _ in $(seq 1 180); do
+  [ "$("$adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
+  sleep 2
+done
+[ "$("$adb" shell getprop sys.boot_completed | tr -d '\r')" = 1 ] || { tail -30 "$out/emulator.log"; exit 1; }
+# No animation to wait for, the screen on and unlocked.
+for scale in window_animation_scale transition_animation_scale animator_duration_scale; do
+  "$adb" shell settings put global "$scale" 0
+done
+"$adb" shell svc power stayon true
+# The system's "Viewing full screen" hint, shown the first time an app hides the bars, dims the
+# screen under it: told it was seen already.
+"$adb" shell settings put secure immersive_mode_confirmations confirmed
+"$adb" shell wm dismiss-keyguard || true
+
+step "the instrumentation tests"
+"$adb" install -r "$android/app/build/outputs/apk/debug/app-debug.apk" >/dev/null
+"$adb" install -r "$android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+"$adb" logcat -c
+set +e
+timeout 900 "$adb" shell am instrument -w -r org.bobine.app.test/androidx.test.runner.AndroidJUnitRunner \
+  >"$out/instrument.txt" 2>&1
+status=$?
+set -e
+# A test that hangs: where every thread of the app was, Java and native, in the artefact.
+if [ "$status" -eq 124 ]; then
+  echo "::error::the tests did not finish in 15 minutes: the app's threads are in stacks.txt"
+  "$adb" root >/dev/null 2>&1 && "$adb" wait-for-device
+  pid=$("$adb" shell pidof org.bobine.app | tr -d '\r')
+  { "$adb" shell debuggerd -j "$pid"; "$adb" shell debuggerd -b "$pid"; } >"$out/stacks.txt" 2>&1 || true
+fi
+"$adb" logcat -d >"$out/logcat.txt" 2>&1 || true
+"$adb" pull /sdcard/Android/data/org.bobine.app/files/screens "$out/" >/dev/null 2>&1 ||
+  echo "::warning::no screenshot to pull"
+grep -E 'INSTRUMENTATION_STATUS: (test|stack)=|OK \(|FAILURES|Tests run|INSTRUMENTATION_CODE|shortMsg' \
+  "$out/instrument.txt" | head -80
+ls "$out/screens" 2>/dev/null || true
+step "done"
+grep -q '^OK (' "$out/instrument.txt"

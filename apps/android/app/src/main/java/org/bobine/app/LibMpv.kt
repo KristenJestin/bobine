@@ -58,15 +58,23 @@ class LibMpv(context: Context, fontsConf: File) : Mpv {
         lib.attachSurface(surface)
         lib.setOptionString("force-window", "yes")
         lib.setPropertyString("vo", "gpu")
+        lib.setPropertyString("hwdec", MpvOptions.HWDEC)
         attached = true
     }
 
     /** `--android-surface-size`: mpv is told, the surface does not say it itself. */
     fun resize(width: Int, height: Int) = setProperty("android-surface-size", "${width}x$height")
 
-    /** The surface is going away (the app left the screen): mpv stops drawing into it first. */
+    /**
+     * The surface is going away (the app left the screen): mpv stops drawing into it first.
+     * Without a surface mpv would reopen the decoder as `mediacodec-copy`, which can spin in
+     * `MediaCodec.dequeueInputBuffer` while holding mpv's lock, and every call from the main
+     * thread then waits for ever (seen on the emulator, #168): it decodes in software until the
+     * surface comes back.
+     */
     fun detach() {
         if (destroyed || !attached) return
+        lib.setPropertyString("hwdec", "no")
         lib.setPropertyString("vo", "null")
         lib.setOptionString("force-window", "no")
         lib.detachSurface()

@@ -34,10 +34,10 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** Open a file, or the film playing. */
+/** Open a file, or the film playing. `start` is a film already open: the emulator's tests pass one. */
 @Composable
-fun App() {
-    var playing by rememberSaveable { mutableStateOf<Uri?>(null) }
+fun App(start: Uri? = null) {
+    var playing by rememberSaveable { mutableStateOf(start) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) playing = uri
     }

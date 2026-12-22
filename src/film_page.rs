@@ -19,6 +19,12 @@ pub struct Choices {
     /// `None`: no subtitles.
     pub subtitle: Option<i32>,
     carried: Carried,
+    /// The languages of the tracks the server starts the first version with, which are the
+    /// tracks the viewer last had when its "remember" settings are on: another version where
+    /// they are missing starts in the same languages.
+    remembered: Carried,
+    /// The version was picked on the chip: it plays, even when another one is downloaded.
+    pub version_picked: bool,
 }
 
 /// The languages picked by hand on the chips, which the next episode of a series starts with
@@ -29,6 +35,28 @@ pub struct Carried {
     audio: Option<String>,
     /// The language, and whether the track was a forced one.
     subtitle: Option<(String, bool)>,
+}
+
+impl Carried {
+    /// The languages of the tracks the server starts `source` with.
+    fn of_defaults(source: &MediaSource) -> Self {
+        Self::of(
+            source,
+            source.default_audio,
+            source.default_subtitle.flatten(),
+        )
+    }
+
+    /// The languages of the tracks `audio` and `subtitle` of `source`.
+    fn of(source: &MediaSource, audio: Option<i32>, subtitle: Option<i32>) -> Self {
+        let audio = audio.and_then(|index| source.audio.iter().find(|t| t.index == index));
+        let subtitle =
+            subtitle.and_then(|index| source.subtitles.iter().find(|t| t.index == index));
+        Self {
+            audio: audio.and_then(|t| t.language.clone()),
+            subtitle: subtitle.and_then(|t| Some((t.language.clone()?, t.forced))),
+        }
+    }
 }
 
 impl Choices {
@@ -45,9 +73,52 @@ impl Choices {
             audio: None,
             subtitle: None,
             carried,
+            remembered: versions
+                .first()
+                .map(Carried::of_defaults)
+                .unwrap_or_default(),
+            version_picked: false,
         };
         choices.set_version(versions, 0);
         choices
+    }
+
+    /// The same choices for the versions `to` of the same title, starting with `version`: the
+    /// tracks themselves in the same version, else their languages. Off stays off.
+    pub fn onto(&self, from: &[MediaSource], to: &[MediaSource], version: usize) -> Self {
+        let chosen = self.source(from);
+        let mut onto = Self {
+            version,
+            audio: None,
+            subtitle: None,
+            carried: self.carried.clone(),
+            remembered: chosen
+                .map(|source| Carried::of(source, self.audio, self.subtitle))
+                .unwrap_or_default(),
+            version_picked: self.version_picked,
+        };
+        onto.set_version(to, version);
+        let Some(target) = to.get(version) else {
+            return onto;
+        };
+        if chosen.is_some_and(|chosen| chosen.id == target.id) {
+            if let Some(audio) = self
+                .audio
+                .filter(|a| target.audio.iter().any(|t| t.index == *a))
+            {
+                onto.audio = Some(audio);
+            }
+            if let Some(subtitle) = self
+                .subtitle
+                .filter(|s| target.subtitles.iter().any(|t| t.index == *s))
+            {
+                onto.subtitle = Some(subtitle);
+            }
+        }
+        if self.subtitle.is_none() {
+            onto.subtitle = None;
+        }
+        onto
     }
 
     /// Another version has its own tracks: those the server chose for the user from their
@@ -77,6 +148,32 @@ impl Choices {
         let speaks = |track: Option<&str>, language: &str| {
             track.is_some_and(|track| track.eq_ignore_ascii_case(language))
         };
+        // The server starts a version that lacks the viewer's last tracks with its own choice:
+        // the same languages win over it.
+        if let Some(language) = &self.remembered.audio
+            && !self
+                .audio
+                .and_then(audio)
+                .is_some_and(|t| speaks(t.language.as_deref(), language))
+            && let Some(track) = source
+                .audio
+                .iter()
+                .find(|t| speaks(t.language.as_deref(), language))
+        {
+            self.audio = Some(track.index);
+        }
+        if let Some((language, forced)) = &self.remembered.subtitle
+            && !self
+                .subtitle
+                .and_then(subtitle)
+                .is_some_and(|t| t.forced == *forced && speaks(t.language.as_deref(), language))
+            && let Some(track) = source
+                .subtitles
+                .iter()
+                .find(|t| t.forced == *forced && speaks(t.language.as_deref(), language))
+        {
+            self.subtitle = Some(track.index);
+        }
         if let Some(language) = &self.carried.audio
             && let Some(track) = source
                 .audio
@@ -93,6 +190,12 @@ impl Choices {
         {
             self.subtitle = Some(track.index);
         }
+    }
+
+    /// A version picked on the chip: it plays, even when another one is downloaded.
+    pub fn choose_version(&mut self, versions: &[MediaSource], version: usize) {
+        self.set_version(versions, version);
+        self.version_picked = true;
     }
 
     /// An audio track picked on the chip: it wins for this playback, and its language is
@@ -517,7 +620,8 @@ pub fn initials(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fake::{FILM, FakeServer, PLAY_SESSION};
+    use crate::fake::{self, FILM, FakeServer, PLAY_SESSION};
+    use crate::fallback::played::{panel, played};
     use crate::player::Player;
     use crate::player::fake::{Call, FakePlayer};
 
@@ -628,6 +732,66 @@ mod tests {
         let mut detail = detail();
         detail.versions[0].default_subtitle = Some(None);
         assert_eq!(shown(&Choices::new(&detail.versions)), (0, Some(2), None));
+    }
+
+    #[test]
+    fn resuming_from_the_film_page_keeps_the_last_subtitle() {
+        let server = std::sync::Arc::new(FakeServer::new(3, false));
+        let film = ItemId(FILM.into());
+        let detail = server.film(&film).unwrap();
+        let first = plan(
+            &detail.film,
+            &detail.versions,
+            &Choices::new(&detail.versions),
+            From::Resume,
+        )
+        .unwrap();
+        assert_eq!(first.subtitle_index, Some(4), "the server's choice");
+        // The forced French subtitles, mpv's first embedded one, picked in the panel.
+        played(&server, &first, 600., panel(Some(1)));
+
+        let detail = server.film(&film).unwrap();
+        let again = plan(
+            &detail.film,
+            &detail.versions,
+            &Choices::new(&detail.versions),
+            From::Resume,
+        )
+        .unwrap();
+        assert_eq!(again.start, Duration::from_secs(600));
+        assert_eq!(
+            (again.audio_index, again.subtitle_index),
+            (Some(2), Some(3))
+        );
+    }
+
+    #[test]
+    fn a_missing_last_track_falls_back_to_its_language() {
+        let mut detail = detail();
+        // Last played with English audio and the forced French subtitles, which the 1080p
+        // version does not have under the same indexes: there the server falls back to its own
+        // choice, French audio and English subtitles.
+        detail.versions[0].default_subtitle = Some(Some(3));
+        let other = &mut detail.versions[1];
+        other.audio = vec![
+            fake::audio(1, "fre", "aac", 2, true),
+            fake::audio(6, "eng", "aac", 2, false),
+        ];
+        other.subtitles = vec![
+            fake::subtitle(2, "eng", "subrip", false, false),
+            fake::subtitle(7, "fre", "subrip", false, false),
+            fake::subtitle(8, "fre", "subrip", true, false),
+        ];
+        other.default_audio = Some(1);
+        other.default_subtitle = Some(Some(2));
+        let mut choices = Choices::new(&detail.versions);
+        assert_eq!(shown(&choices), (0, Some(2), Some(3)));
+        choices.set_version(&detail.versions, 1);
+        assert_eq!(
+            shown(&choices),
+            (1, Some(6), Some(8)),
+            "the same languages, forced"
+        );
     }
 
     #[test]

@@ -1,6 +1,7 @@
 package org.bobine.app
 
 import java.util.Locale
+import kotlin.math.ceil
 import kotlin.math.log2
 
 /** The largest pinch zoom, four times the picture. */
@@ -8,6 +9,13 @@ const val MAX_ZOOM = 4f
 
 /** What the app sets on mpv, kept apart from the player so the tests can read it. */
 object MpvOptions {
+    /**
+     * MediaCodec into the renderer without a copy (an AImageReader the GPU reads), so the
+     * subtitles are still drawn by mpv over the hardware-decoded picture; where that fails, the
+     * copy back to memory, still on the hardware decoder.
+     */
+    const val HWDEC = "mediacodec,mediacodec-copy"
+
     /**
      * Subtitles placed on the screen, not on the picture. When the picture is larger than the
      * screen (Fill, a zoom), the picture's edges are off screen; mpv tells libass that the screen
@@ -30,10 +38,7 @@ object MpvOptions {
         // mpv's OpenGL renderer on the SurfaceView: it decodes, scales and draws the subtitles.
         "vo" to "gpu",
         "gpu-context" to "android",
-        // MediaCodec into the renderer without a copy (an AImageReader the GPU reads), so the
-        // subtitles are still drawn by mpv over the hardware-decoded picture; where that fails, the
-        // copy back to memory, still on the hardware decoder.
-        "hwdec" to "mediacodec,mediacodec-copy",
+        "hwdec" to HWDEC,
         // libass finds the phone's fonts through fontconfig (`fontsConf`).
         "sub-font-provider" to "fontconfig",
         // The last frame stays at the end, instead of a black screen.
@@ -52,6 +57,14 @@ object MpvOptions {
             FitMode.Stretch -> listOf("keepaspect" to "no", "panscan" to "0.0", "video-zoom" to "0.0")
         } + subtitlesOnScreen
     }
+
+    /**
+     * `sub-pos` for subtitles raised by [raised] of the screen's height: a whole percent (mpv takes
+     * no fraction), 100 at the bottom, rounded up so a subtitle never ends under the edge it must
+     * clear. Unlike `sub-margin-y`, it is a share of the screen, so no unit to convert, and it moves
+     * ASS dialogue too while signs placed by `\pos` stay where the file puts them.
+     */
+    fun subtitlePosition(raised: Float): String = (100 - ceil(raised.coerceIn(0f, 1f) * 100).toInt()).toString()
 
     /**
      * The fontconfig file libass reads: the phone's own fonts (Roboto for plain subtitles, Noto

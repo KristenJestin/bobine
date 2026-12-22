@@ -5,7 +5,7 @@ use gpui_kit::{Context, Window};
 
 use super::Shell;
 use crate::film_page::From;
-use crate::home_page::{self, PlayTarget, Played};
+use crate::home_page::{self, PlayTarget, Played, Reach};
 use crate::instance::{Inbox, Kind, Request};
 use crate::navigation::Screen;
 
@@ -105,7 +105,7 @@ impl Shell {
             self.show_notice(STARTING, cx);
             return;
         }
-        let Some(server) = self.server.clone() else {
+        let Some(reach) = self.reach() else {
             return;
         };
         self.home.busy = true;
@@ -113,9 +113,22 @@ impl Shell {
         let quality = self.settings.default_quality.for_player();
         let downloads = self.downloads.store.clone();
         let task = cx.background_executor().spawn(async move {
-            match server.title(&id) {
+            // A downloaded title plays from its file: the server is not asked what it is first.
+            if let Some(downloads) = downloads
+                .as_deref()
+                .filter(|downloads| downloads.local(&id).is_some())
+            {
+                return Played::File(
+                    home_page::start_download(downloads, &id, reach, from).map(Box::new),
+                );
+            }
+            let title = match &reach {
+                Reach::Online(server) => server.title(&id),
+                Reach::Offline => Err(home_page::offline()),
+            };
+            match title {
                 Ok(title) => home_page::start_or_download(
-                    &server,
+                    &reach,
                     downloads.as_deref(),
                     &PlayTarget::of(&title),
                     from,

@@ -9,6 +9,7 @@ mod episodes;
 mod home;
 mod keys;
 mod lists;
+mod offline;
 mod pages;
 mod palette;
 mod playlists;
@@ -28,6 +29,7 @@ pub use discover::{OpenSeerr, Seerr};
 pub use downloads::{DownloadsState, offers_downloads};
 pub use home::{HomePage, ListPage};
 pub use lists::{CollectionPage, CollectionsPage, ListCard, ListsPage, MyListPage, PlayerList};
+pub use offline::OfflineHome;
 pub use pages::{Chip, DetailPage, GONE, LibraryPage, Loadable, LoginForm, OpenConnector, Tool};
 pub use palette::{PersonPage, SearchState};
 pub use playlists::{PlaylistMenu, PlaylistPage};
@@ -212,6 +214,13 @@ pub struct Shell {
     pub lists: ListsPage,
     /// What is kept on disk, and what is coming.
     pub downloads: DownloadsState,
+    /// The server cannot be reached: the window runs on the downloads (`None` while it answers).
+    offline: Option<offline::Offline>,
+    /// The "Offline" pill of the bar fades in and out.
+    offline_pill: Fade,
+    /// The downloads were synced once this session; the next syncs are on this timer.
+    synced: bool,
+    sync_timer: Option<Task<()>>,
     /// What the viewer watched, once read: None while there is nothing to show, and no page.
     pub stats: Option<Rc<crate::stats::Stats>>,
     /// The local clock the stats are counted on: a fixed one in the tests and the harness.
@@ -342,6 +351,8 @@ pub struct Playback {
     reporting: Option<Reporting>,
     /// The attempt that failed is being told stopped: the conversion's reports wait for it.
     stopping: Option<std::thread::JoinHandle<()>>,
+    /// Begun while the server could not be reached: its reports went to the journal.
+    begun_offline: bool,
     /// The episode after the one playing, or the playlist's next title: the card offers it at
     /// the end.
     next: Option<Next>,
@@ -458,6 +469,10 @@ impl Shell {
             ),
             #[cfg(test)]
             downloads: DownloadsState::new(None, Arc::new(crate::downloads::Statvfs)),
+            offline: None,
+            offline_pill: Fade::new(motion::quick()),
+            synced: false,
+            sync_timer: None,
             stats: None,
             #[cfg(not(test))]
             clock: bobine::provider::LocalTime::now,
@@ -664,6 +679,7 @@ impl Shell {
             had_error: false,
             reporting,
             stopping: None,
+            begun_offline: self.is_offline(),
             next: None,
             generation: 0,
             skip_fade: Presence::new(motion::quick()),
@@ -714,8 +730,15 @@ impl Shell {
     /// is waited for it, no more), then what the video bound of the compositor goes, while
     /// GPUI's display is still connected.
     pub fn close_video(&mut self) {
-        if let Some(reports) = self.stop_playback() {
-            reports::wait(reports, CLOSE_WAITS_FOR_REPORTS);
+        let unsent = (self.playback.as_ref())
+            .and_then(|playback| playback.reporting.as_ref())
+            .map(Reporting::unsent);
+        if let Some(reports) = self.stop_playback()
+            && !reports::wait(reports, CLOSE_WAITS_FOR_REPORTS)
+            && let Some(unsent) = unsent
+        {
+            // A server that times out holds the last report back: the journal keeps it.
+            unsent.keep();
         }
         self.screens = None;
         self.wayland = None;
@@ -785,10 +808,19 @@ impl Shell {
         }
         self.release_tiles(window, cx);
         self.close_curtain(next.is_some());
+        let begun_offline = (self.playback.as_ref()).is_some_and(|playback| playback.begun_offline);
         let reports = self.stop_playback();
         self.follow_blackout(window, cx);
         self.navigator.back();
         if let Some(reports) = reports {
+            // Begun offline and ended online: the journal is told before the pages read the
+            // server.
+            let reports = match self.downloads.store.clone() {
+                Some(store) if begun_offline && !self.is_offline() => {
+                    offline::told_after(reports, store)
+                }
+                _ => reports,
+            };
             self.after_playback(reports, cx);
         }
         if let Some(next) = next {
@@ -836,6 +868,11 @@ impl Shell {
             return;
         };
         if let Some(reporting) = &mut playback.reporting {
+            // The server keeps the tracks the reports say for the next play of the title.
+            if let Some(fallback) = &playback.fallback {
+                let (audio, subtitle) = fallback.shown(&playback.session);
+                reporting.shows(audio, subtitle);
+            }
             reporting.tick(now, &playback.session, ended);
         }
         if ended {
@@ -894,11 +931,19 @@ impl Shell {
         if self.account_fade.moving(now) {
             window.request_animation_frame();
         }
+        let kept: u64 = self.downloads.listed.iter().map(|d| d.received).sum();
+        let remove_downloads = (!self.downloads.listed.is_empty()).then(|| {
+            format!(
+                "Also remove downloads ({})",
+                crate::screens::downloads::bytes(kept)
+            )
+        });
         Some(AccountView {
             user: server.user_name().to_string(),
             server: server.server().name.clone(),
             open: open.is_some(),
             stats: self.stats.is_some(),
+            remove_downloads,
             shown: drawn.map(|(_, shown)| shown),
             bounds: self.account_button.clone(),
         })
@@ -937,6 +982,14 @@ impl Shell {
         opened: Result<Opened, ProviderError>,
         cx: &mut Context<Self>,
     ) {
+        let Some(server) = (self.playback.as_ref())
+            .and_then(|playback| playback.fallback.as_ref())
+            .map(|fallback| fallback.server.clone())
+        else {
+            return;
+        };
+        // As the playback's own: what the server does not take goes to the journal.
+        let to = self.reports_to(server);
         let Some(playback) = &mut self.playback else {
             return;
         };
@@ -948,11 +1001,7 @@ impl Shell {
             if let Some(reporting) = playback.reporting.take() {
                 playback.stopping = Some(reporting.finish(&playback.session));
             }
-            playback.reporting = Some(Reporting::start_after(
-                fallback.server.clone(),
-                report,
-                playback.stopping.take(),
-            ));
+            playback.reporting = Some(Reporting::to_after(to, report, playback.stopping.take()));
         }
         cx.notify();
     }
@@ -1137,7 +1186,9 @@ impl Render for Shell {
                 + self.playlist_pages.len()
                 + usize::from(self.navigator.current() == Screen::Favorites)
                 + usize::from(screen == Screen::Settings)
-                + usize::from(screen == Screen::Stats),
+                + usize::from(screen == Screen::Stats)
+                // Pushed over a film or a series page: one deeper, so it comes in like them.
+                + usize::from(screen == Screen::Downloads && back_label.is_some()),
         );
         if page != self.page {
             // The ring was on a card of the page before, the help said the keys of that screen.
@@ -1186,8 +1237,18 @@ impl Render for Shell {
                 back_link(label, self.page_scrolled(chrome), window, cx).into_any_element(),
             ));
         }
+        // The "Offline" pill comes and goes with the server.
+        self.offline_pill.set(self.offline.is_some(), now);
+        if self.offline_pill.moving(now) {
+            window.request_animation_frame();
+        }
+        let offline = self
+            .offline_pill
+            .visible(now)
+            .then(|| self.offline_pill.level(now));
         if chrome.shows_pill_bar() {
-            let bar = pill_bar(highlight, account, self.seerr.client.is_some(), window, cx);
+            let discover = self.seerr.client.is_some();
+            let bar = pill_bar(highlight, account, discover, offline, window, cx);
             bars.push(fade_out(bar.into_any_element()));
         }
         // Fading out, they go under the player coming in, and answer nothing.

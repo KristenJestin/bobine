@@ -6,8 +6,8 @@
 use std::sync::Arc;
 
 use bobine::provider::{
-    Episode, Feature, FeatureKind, FilmQuery, FilmSort, ItemId, LibraryKind, MediaServer, Page,
-    PlaySessionId, Playback, ProviderError, Title,
+    Episode, Feature, FeatureKind, FilmQuery, FilmSort, ItemId, LibraryKind, MediaServer,
+    MediaSource, Page, PlaySessionId, Playback, ProviderError, Title,
 };
 
 use crate::downloads::{Downloads, Local, Snapshot};
@@ -151,14 +151,16 @@ pub fn start_from(
 const OFFLINE_SESSION: &str = "offline";
 
 /// Whether the server can be reached for the playback of a download.
+#[derive(Clone)]
 pub enum Reach {
     Online(Arc<dyn MediaServer>),
     /// Nothing is asked of the server.
-    #[allow(
-        dead_code,
-        reason = "the app starts with no server once offline mode (#137) lands: only Online plays today"
-    )]
     Offline,
+}
+
+/// Why a title that is not downloaded does not play offline: the server is not asked.
+pub fn offline() -> ProviderError {
+    ProviderError::Unreachable("offline".into())
 }
 
 /// A download's playback, ready for the player: where its reports go, and the download, whose
@@ -178,6 +180,25 @@ pub fn start_download(
     reach: Reach,
     from: film_page::From,
 ) -> Result<StartedDownload, StartError> {
+    start_download_as(downloads, item, reach, from, None)
+}
+
+/// What the page a title plays from chose on its chips, for the versions it shows: the file of
+/// its download plays with it.
+#[derive(Clone, Debug)]
+pub struct Picked {
+    pub versions: Vec<MediaSource>,
+    pub choices: Choices,
+}
+
+/// `start_download`, with the version and the tracks `picked` on the page.
+pub fn start_download_as(
+    downloads: &Downloads,
+    item: &ItemId,
+    reach: Reach,
+    from: film_page::From,
+    picked: Option<&Picked>,
+) -> Result<StartedDownload, StartError> {
     let local = downloads.local(item).ok_or(StartError::NothingToPlay)?;
     let (film, versions) = match &local.manifest.title {
         Snapshot::Film(detail) => (&detail.film, &detail.versions),
@@ -195,11 +216,29 @@ pub fn start_download(
     if let Some(play) = &journaled {
         film.resume = Some(play.position).filter(|position| !position.is_zero());
     }
+    let mut versions = versions.clone();
     if let Reach::Online(server) = &reach {
-        match server.title(item) {
-            Ok(Title::Film(fresh)) => film.resume = fresh.resume,
-            Ok(Title::Episode(fresh)) => film.resume = fresh.item.resume,
-            _ => {}
+        // A film's versions come with its page alone; the page that plays it has them already.
+        let fresh = match &local.manifest.title {
+            Snapshot::Film(_) if picked.is_none() => server
+                .film(item)
+                .map(|detail| (detail.film.resume, detail.versions)),
+            _ => server.title(item).and_then(|title| match title {
+                Title::Film(fresh) => Ok((fresh.resume, Vec::new())),
+                Title::Episode(fresh) => Ok((fresh.item.resume, fresh.versions)),
+                Title::Series(_) => Err(ProviderError::NotFound),
+            }),
+        };
+        if let Ok((resume, fresh)) = fresh {
+            film.resume = resume;
+            // The tracks the server starts the version with now, which are the viewer's last
+            // ones, not those of the day it was downloaded.
+            for version in &mut versions {
+                if let Some(now) = fresh.iter().find(|f| f.id == version.id) {
+                    version.default_audio = now.default_audio;
+                    version.default_subtitle = now.default_subtitle;
+                }
+            }
         }
     }
     let offline = || {
@@ -210,7 +249,10 @@ pub fn start_download(
     };
     let (opened, reports) = match reach {
         Reach::Online(server) => match server.play(item, &local.manifest.source) {
-            Ok(opened) => (Ok(local.playback(opened.session)), To::Server(server)),
+            Ok(opened) => (
+                Ok(local.playback(opened.session)),
+                To::ServerOrJournal(server, downloads.journal()),
+            ),
             // The file is on disk: the viewer is not kept from it, and the server is told of
             // the play once it opens sessions again. Its position may be older than what an
             // offline play left: the later one is where the viewer resumes.
@@ -225,12 +267,22 @@ pub fn start_download(
         },
         Reach::Offline => offline(),
     };
-    let mut choices = Choices::new(versions);
-    if let Some(version) = versions.iter().position(|v| v.id == local.manifest.source) {
-        choices.set_version(versions, version);
-    }
-    let plan = film_page::plan(&film, versions, &choices, from).ok_or(StartError::NothingToPlay)?;
-    let version = choices.source(versions).map(film_page::version_label);
+    let downloaded = versions.iter().position(|v| v.id == local.manifest.source);
+    let choices = match picked {
+        Some(picked) => picked
+            .choices
+            .onto(&picked.versions, &versions, downloaded.unwrap_or(0)),
+        None => {
+            let mut choices = Choices::new(&versions);
+            if let Some(version) = downloaded {
+                choices.set_version(&versions, version);
+            }
+            choices
+        }
+    };
+    let plan =
+        film_page::plan(&film, &versions, &choices, from).ok_or(StartError::NothingToPlay)?;
+    let version = choices.source(&versions).map(film_page::version_label);
     let (title, subtitle, list, desktop) = match &local.manifest.title {
         Snapshot::Film(detail) => {
             let mut parts: Vec<String> = film.year.iter().map(i32::to_string).collect();
@@ -274,46 +326,97 @@ pub enum Played<S> {
     File(Result<Box<StartedDownload>, StartError>),
 }
 
-/// The file of the download of `item` when there is one finished, as the server is told, else
-/// what `stream` starts. Off the window's thread: both block on the server.
+/// The file of the download of `item` when there is one finished, as the server is told when it
+/// can be reached, else what `stream` starts. Off the window's thread: both block on the server.
 pub fn from_file_or<S>(
     downloads: Option<&Downloads>,
-    server: &Arc<dyn MediaServer>,
+    reach: &Reach,
     item: &ItemId,
     from: film_page::From,
+    picked: Option<&Picked>,
     stream: impl FnOnce() -> S,
 ) -> Played<S> {
-    match downloads.filter(|downloads| downloads.local(item).is_some()) {
+    // A version picked by hand that is not the one downloaded is streamed, while it can be.
+    let other_version = |local: &Local| {
+        matches!(reach, Reach::Online(_))
+            && picked.is_some_and(|picked| {
+                picked.choices.version_picked
+                    && picked
+                        .choices
+                        .source(&picked.versions)
+                        .is_some_and(|source| source.id != local.manifest.source)
+            })
+    };
+    let file = |downloads: &&Downloads| downloads.local(item).is_some_and(|l| !other_version(&l));
+    match downloads.filter(file) {
         Some(downloads) => Played::File(
-            start_download(downloads, item, Reach::Online(server.clone()), from).map(Box::new),
+            start_download_as(downloads, item, reach.clone(), from, picked).map(Box::new),
         ),
         None => Played::Stream(stream()),
     }
 }
 
+/// The episode of `series` to play from the downloads: the first not watched, else the first.
+pub fn next_downloaded(downloads: &Downloads, series: &ItemId) -> Option<Episode> {
+    let plays = downloads.journal().plays().unwrap_or_default();
+    let mut episodes: Vec<Episode> = downloads
+        .list()
+        .into_iter()
+        .filter(|download| downloads.local(&download.item).is_some())
+        .filter_map(|download| match download.manifest.title {
+            Snapshot::Episode(episode, _) if &episode.series == series => {
+                let mut episode = *episode;
+                if let Some(play) = plays.iter().find(|play| play.item == episode.item.id) {
+                    episode.item.watched |= play.played;
+                }
+                Some(episode)
+            }
+            _ => None,
+        })
+        .collect();
+    episodes.sort_by_key(|episode| (episode.season_number, episode.number));
+    let next = episodes.iter().position(|episode| !episode.item.watched);
+    next.map(|at| episodes.swap_remove(at))
+        .or_else(|| episodes.into_iter().next())
+}
+
 /// `start_from`, unless what `target` plays is downloaded: then its file plays. A series plays
-/// its next episode, which is the one looked for in the downloads.
+/// its next episode, which is the one looked for in the downloads; when the server cannot say
+/// which it is, the next one downloaded plays.
 pub fn start_or_download(
-    server: &Arc<dyn MediaServer>,
+    reach: &Reach,
     downloads: Option<&Downloads>,
     target: &PlayTarget,
     from: film_page::From,
     quality: Quality,
 ) -> Played<Result<Started, StartError>> {
     let target = match target {
-        PlayTarget::Series(series) => match series_page::next_to_play(&**server, series) {
-            Ok(Some(episode)) => PlayTarget::Episode(Box::new(episode)),
-            Ok(None) => return Played::Stream(Err(StartError::NothingToPlay)),
-            Err(error) => return Played::Stream(Err(error.into())),
-        },
+        PlayTarget::Series(series) => {
+            let next = match reach {
+                Reach::Online(server) => series_page::next_to_play(&**server, series),
+                Reach::Offline => Err(offline()),
+            };
+            match next {
+                Ok(Some(episode)) => PlayTarget::Episode(Box::new(episode)),
+                Ok(None) => return Played::Stream(Err(StartError::NothingToPlay)),
+                Err(error @ ProviderError::Unreachable(_)) => {
+                    match downloads.and_then(|downloads| next_downloaded(downloads, series)) {
+                        Some(episode) => PlayTarget::Episode(Box::new(episode)),
+                        None => return Played::Stream(Err(error.into())),
+                    }
+                }
+                Err(error) => return Played::Stream(Err(error.into())),
+            }
+        }
         other => other.clone(),
     };
     let item = match &target {
         PlayTarget::Film(id) | PlayTarget::Series(id) => id.clone(),
         PlayTarget::Episode(episode) => episode.item.id.clone(),
     };
-    from_file_or(downloads, server, &item, from, || {
-        start_from(&**server, &target, from, quality)
+    from_file_or(downloads, reach, &item, from, None, || match reach {
+        Reach::Online(server) => start_from(&**server, &target, from, quality),
+        Reach::Offline => Err(offline().into()),
     })
 }
 
@@ -328,6 +431,8 @@ pub enum ListKind {
     Latest(ItemId, LibraryKind),
     /// What is kept on disk: its "See all" is the Downloads page.
     Downloaded,
+    /// The films, or the series, kept on disk: the rows of the Home offline.
+    Kept(LibraryKind),
 }
 
 impl ListKind {
@@ -337,6 +442,9 @@ impl ListKind {
             Self::NextUp => "Next up",
             Self::Latest(..) => "Recently added",
             Self::Downloaded => "Downloaded",
+            Self::Kept(LibraryKind::Films) => "Movies",
+            Self::Kept(LibraryKind::Series) => "Series",
+            Self::Kept(LibraryKind::Other) => "Downloaded",
         }
     }
 
@@ -346,7 +454,7 @@ impl ListKind {
             Self::Resume => "Nothing started yet.",
             Self::NextUp => "No series in progress, so no next episode yet.",
             Self::Latest(..) => "Nothing was added to this library lately.",
-            Self::Downloaded => "Nothing is downloaded yet.",
+            Self::Downloaded | Self::Kept(_) => "Nothing is downloaded yet.",
         }
     }
 }
@@ -421,7 +529,7 @@ pub fn fetch(
             })
         }
         // Never asked: "See all" on that row opens the Downloads page instead.
-        ListKind::Downloaded => Ok(whole(Vec::new())),
+        ListKind::Downloaded | ListKind::Kept(_) => Ok(whole(Vec::new())),
     }
 }
 
@@ -511,6 +619,7 @@ pub fn row_in_view(top: f32, height: f32, scrolled: f32, viewport: f32) -> bool 
 mod tests {
     use super::*;
     use crate::fake::{FILM, FILMS_LIBRARY, FakeServer, SERIES};
+    use crate::fallback::played::{panel, played};
     use std::time::Duration;
 
     /// The file as it is: the cap is the pages' business.
@@ -534,6 +643,49 @@ mod tests {
 
     fn started(server: &FakeServer) -> Vec<Title> {
         server.continue_watching().unwrap()
+    }
+
+    // The tracks the viewer had.
+
+    /// What the Home's Continue watching card of the film of the tests starts.
+    fn resumed(server: &FakeServer) -> Started {
+        let card = started(server)
+            .into_iter()
+            .find(|title| title.id().0 == FILM)
+            .expect("still started");
+        start(server, &PlayTarget::Film(card.id().clone())).unwrap()
+    }
+
+    #[test]
+    fn resuming_from_continue_watching_keeps_the_last_subtitle() {
+        let server = Arc::new(FakeServer::new(3, false));
+        let first = resumed(&server);
+        assert_eq!(first.plan.subtitle_index, Some(4), "the server's choice");
+        // The forced French subtitles, mpv's first embedded one, picked in the panel.
+        played(&server, &first.plan, 600., panel(Some(1)));
+
+        let again = resumed(&server);
+        assert_eq!(again.plan.start, Duration::from_secs(600));
+        assert_eq!(
+            (again.plan.audio_index, again.plan.subtitle_index),
+            (Some(2), Some(3))
+        );
+    }
+
+    #[test]
+    fn subtitles_turned_off_stay_off_on_resume() {
+        let server = Arc::new(FakeServer::new(3, false));
+        let first = resumed(&server);
+        played(&server, &first.plan, 600., panel(None));
+
+        let again = resumed(&server);
+        assert_eq!(again.plan.subtitle_index, None);
+        let opened = again.opened.as_ref().unwrap();
+        let externals = again.plan.externals(opened);
+        assert_eq!(
+            again.plan.media(opened, &externals).subtitle,
+            crate::player::FirstSubtitle::Off
+        );
     }
 
     // An empty list.
@@ -1143,6 +1295,108 @@ mod download_tests {
                     && stopped.method == PlayMethod::DirectPlay
         ));
         assert!(f.downloads.journal().plays().unwrap().is_empty());
+    }
+
+    /// What the film page of the film of the tests chose, by `choose`, on the server's versions.
+    fn picked(f: &Fixture, choose: impl FnOnce(&mut Choices, &[MediaSource])) -> Picked {
+        let versions = f.server.film(&ItemId(FILM.into())).unwrap().versions;
+        let mut choices = Choices::new(&versions);
+        choose(&mut choices, &versions);
+        Picked { versions, choices }
+    }
+
+    fn start_as(f: &Fixture, reach: Reach, picked: &Picked) -> StartedDownload {
+        let film = ItemId(FILM.into());
+        start_download_as(
+            &f.downloads,
+            &film,
+            reach,
+            film_page::From::Resume,
+            Some(picked),
+        )
+        .unwrap()
+    }
+
+    fn tracks(started: &StartedDownload) -> (Option<i32>, Option<i32>) {
+        let plan = &started.started.plan;
+        (plan.audio_index, plan.subtitle_index)
+    }
+
+    #[test]
+    fn a_downloaded_film_resumes_with_the_last_subtitle() {
+        let f = downloaded();
+        // Last played, on this machine or another, with French audio and the forced French
+        // subtitles: the server says so now, not when the film was downloaded.
+        f.server.state.lock().unwrap().last_tracks = vec![(ItemId(FILM.into()), Some(1), Some(3))];
+        assert_eq!(tracks(&f.start(f.online())), (Some(1), Some(3)));
+    }
+
+    #[test]
+    fn a_downloaded_film_plays_with_the_tracks_chosen_on_its_page() {
+        let f = downloaded();
+        let picked = picked(&f, |choices, versions| {
+            choices.choose_audio(versions, Some(1));
+            choices.choose_subtitle(versions, Some(5));
+        });
+        assert_eq!(
+            tracks(&start_as(&f, f.online(), &picked)),
+            (Some(1), Some(5))
+        );
+        assert_eq!(
+            tracks(&start_as(&f, Reach::Offline, &picked)),
+            (Some(1), Some(5))
+        );
+    }
+
+    #[test]
+    fn subtitles_turned_off_on_the_page_stay_off_on_the_downloaded_file() {
+        let f = downloaded();
+        let picked = picked(&f, |choices, versions| {
+            choices.choose_subtitle(versions, None)
+        });
+        assert_eq!(
+            tracks(&start_as(&f, Reach::Offline, &picked)),
+            (Some(2), None)
+        );
+    }
+
+    #[test]
+    fn the_languages_of_another_version_go_onto_the_downloaded_one() {
+        let f = downloaded();
+        // The page shows the 1080p version, French audio and full French subtitles, as the
+        // episode before was watched: the 4K file plays in the same languages.
+        let picked = picked(&f, |choices, versions| {
+            choices.set_version(versions, 1);
+            choices.choose_audio(versions, Some(1));
+            choices.choose_subtitle(versions, Some(2));
+        });
+        assert_eq!(
+            tracks(&start_as(&f, Reach::Offline, &picked)),
+            (Some(1), Some(4))
+        );
+    }
+
+    #[test]
+    fn a_version_picked_on_the_page_that_is_not_downloaded_is_streamed() {
+        let f = downloaded();
+        let film = ItemId(FILM.into());
+        let play = |picked: &Picked, reach: &Reach| match from_file_or(
+            Some(&f.downloads),
+            reach,
+            &film,
+            film_page::From::Resume,
+            Some(picked),
+            || (),
+        ) {
+            Played::Stream(()) => "stream",
+            Played::File(_) => "file",
+        };
+        let untouched = picked(&f, |_, _| {});
+        let other = picked(&f, |choices, versions| choices.choose_version(versions, 1));
+        assert_eq!(play(&untouched, &f.online()), "file");
+        assert_eq!(play(&other, &f.online()), "stream");
+        // Offline, the file is all there is.
+        assert_eq!(play(&other, &Reach::Offline), "file");
     }
 
     #[test]
