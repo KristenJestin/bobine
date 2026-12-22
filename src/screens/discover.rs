@@ -308,6 +308,7 @@ pub(super) fn card(
         play: Play::Nothing,
         quick: None,
         draw: Rc::new(draw),
+        label: None,
     };
     let id = ElementId::NamedInteger(name, index as u64);
     let view = shell.card(&id, offer, cx);

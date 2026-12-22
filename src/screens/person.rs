@@ -195,6 +195,7 @@ fn series_card(
             .zip(series.watched)
             .map(|(in_list, watched)| Quick::new(&shell.marks, &series.id, true, in_list, watched)),
         draw: Rc::new(draw),
+        label: None,
     };
     card(shell, ("person-series", index).into(), offer, cx)
 }

@@ -11,7 +11,7 @@ use bobine::provider::{Feature, ImageRef, ItemId, LibraryKind, Title};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     Animation, AnimationExt, AnyElement, App, Context, Div, FontWeight, IntoElement, ObjectFit,
-    Render, RenderImage, ScrollHandle, SharedString, Stateful, WeakEntity, Window, div, img,
+    Render, RenderImage, Role, ScrollHandle, SharedString, Stateful, WeakEntity, Window, div, img,
     linear_color_stop, linear_gradient, px, relative, rgba,
 };
 
@@ -168,6 +168,117 @@ fn offline_rows(offline: &OfflineHome) -> Vec<RowSpec> {
         .collect()
 }
 
+/// The number of a row fading out, apart from the Home's own rows and the suggestion's.
+const LEAVING: usize = 2000;
+
+/// The rows the Home showed when the server went away or came back: drawn under the new ones,
+/// inert, while they fade out over `motion::crossfade()`, so that the page never goes blank.
+pub struct Leaving {
+    rows: Vec<RowSpec>,
+    /// Where each row was scrolled sideways.
+    scrolls: Vec<ScrollHandle>,
+    /// The header was over them.
+    under_header: bool,
+    since: Instant,
+}
+
+impl Leaving {
+    /// What the Home shows now, fading out from `now`; `None` when it shows no row.
+    pub fn of(shell: &Shell, now: Instant) -> Option<Self> {
+        let rows = rows(shell);
+        if rows.is_empty() {
+            return None;
+        }
+        let scrolls = (0..rows.len())
+            .map(|at| {
+                let scroll = ScrollHandle::new();
+                if let Some(was) = shell.home.rows.get(at) {
+                    scroll.set_offset(was.offset());
+                }
+                scroll
+            })
+            .collect();
+        Some(Self {
+            rows,
+            scrolls,
+            under_header: !shell.home.featured().is_empty() && shell.home.offline.is_none(),
+            since: now,
+        })
+    }
+
+    /// How much of it shows at `now`: from 1 to 0, eased like the header's titles.
+    fn level(&self, now: Instant) -> f32 {
+        let t = now.saturating_duration_since(self.since).as_secs_f32()
+            / motion::crossfade().as_secs_f32();
+        1. - motion::ease_out(t)
+    }
+
+    fn over(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.since) >= motion::crossfade()
+    }
+}
+
+/// The rows fading out, if a change of server is under way; forgotten once it is over.
+fn leaving_rows(
+    shell: &mut Shell,
+    width: f32,
+    window_height: f32,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> Option<AnyElement> {
+    let now = cx.background_executor().now();
+    let leaving = shell
+        .home
+        .leaving
+        .take()
+        .filter(|leaving| !leaving.over(now))?;
+    window.request_animation_frame();
+    let scrolled = -f32::from(shell.home.scroll.offset().y);
+    let top = if leaving.under_header {
+        hero_height(window_height) + 12.
+    } else {
+        104.
+    };
+    let mut y = top;
+    let mut shown = Vec::new();
+    for (index, (spec, scroll)) in leaving.rows.iter().zip(&leaving.scrolls).enumerate() {
+        let near = home_page::row_in_view(y, spec.height(), scrolled, window_height);
+        let row = titles_row(
+            shell,
+            spec,
+            LEAVING + index,
+            scroll,
+            near,
+            width,
+            false,
+            window,
+            cx,
+        );
+        shown.push(row.into_any_element());
+        y += spec.height() + BETWEEN_ROWS;
+    }
+    let layer = div()
+        .id("home-leaving")
+        .debug_selector(|| "home-leaving".into())
+        .absolute()
+        .top_0()
+        .left_0()
+        .right_0()
+        .opacity(leaving.level(now))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(BETWEEN_ROWS))
+                .pt(px(top))
+                .children(shown),
+        )
+        // Fading out, they answer nothing; the wheel still scrolls the page.
+        .child(div().absolute().inset_0().block_mouse_except_scroll());
+    shell.home.leaving = Some(leaving);
+    Some(layer.into_any_element())
+}
+
 /// How tall the header is in a window of this height.
 fn hero_height(window_height: f32) -> f32 {
     (window_height * 0.72).clamp(460., 760.)
@@ -215,7 +326,9 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
             matches!(shell.home.latest, Some(Loadable::Loading)),
         ]
         .contains(&true);
-    let empty = shown.is_empty() && !hero_wanted;
+    let leaving = leaving_rows(shell, width, window_height, window, cx);
+    // The rows before stay until they faded out: no "Loading…" over them.
+    let empty = shown.is_empty() && !hero_wanted && leaving.is_none();
     let status = match (empty, loading) {
         (true, _) if offline => Some("Offline, and nothing is downloaded."),
         (true, true) => Some("Loading…"),
@@ -241,6 +354,8 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .on_scroll_wheel(
             cx.listener(|shell, event, window, cx| shell.scroll_home(event, window, cx)),
         )
+        // Under the header and the new rows, drawn after them.
+        .children(leaving)
         .children(header)
         .child(
             div()
@@ -667,6 +782,9 @@ fn titles_row(
     let list = spec.list.clone();
     let library = spec.caption.clone();
     let see_all_link = theme::eased(("see-all", index), theme::Shades::veil(), window, cx)
+        .role(Role::Button)
+        .aria_label("See all")
+        .aria_description(spec.list.heading())
         .flex()
         .items_center()
         .gap(px(6.))
@@ -716,11 +834,14 @@ fn titles_row(
                         .then(|| shell.image(card_picture(&titles[at]), images::CARD, cx))
                         .flatten();
                     let pick = Pick::Row(Rc::clone(titles), at);
-                    let offer = wide_offer(&titles[at], image, pick, WIDE);
+                    let offer = wide_offer(&titles[at], image, pick, WIDE, shell.a11y);
                     card(shell, id.into(), offer, cx)
                 })
                 .collect();
-            cards_row(index, scroll, WIDE * 9. / 16. + WIDE_CAPTION, cards).into_any_element()
+            cards_row(index, scroll, WIDE * 9. / 16. + WIDE_CAPTION, cards)
+                .role(Role::List)
+                .aria_label(spec.list.heading())
+                .into_any_element()
         }
         Body::Posters(titles) => {
             let range = near_cards(scroll, width, ROW_POSTER, titles.len(), near);
@@ -734,7 +855,10 @@ fn titles_row(
                     poster_card(shell, title, id, range.contains(&at), fresh, cx)
                 })
                 .collect();
-            cards_row(index, scroll, ROW_POSTER * 1.5 + POSTER_CAPTION, cards).into_any_element()
+            cards_row(index, scroll, ROW_POSTER * 1.5 + POSTER_CAPTION, cards)
+                .role(Role::List)
+                .aria_label(spec.list.heading())
+                .into_any_element()
         }
     };
     let named = spec.list.heading();
@@ -871,15 +995,17 @@ pub(super) fn card_picture(title: &Title) -> Option<&ImageRef> {
 /// A wide card: the picture, how far the viewer went, the title and a line; the pointer over the
 /// picture brings a veil and a play button. A click opens the page of the title, the button
 /// plays it. Neither reads the title from the card, which holds no copy of it: they read it
-/// where `pick` says.
+/// where `pick` says. `a11y`: see `card_name`.
 pub(super) fn wide_offer(
     title: &Title,
     image: Option<Arc<RenderImage>>,
     pick: Pick,
     width: f32,
+    a11y: bool,
 ) -> Offer {
     let height = width * 9. / 16.;
     let (heading, detail) = home_page::card_lines(title);
+    let label = super::card_name(a11y, &heading, detail.as_deref());
     let left = home_page::time_left(title);
     let progress = home_page::progress(title);
     let shown = image.clone();
@@ -951,6 +1077,7 @@ pub(super) fn wide_offer(
         play: Play::Pick(pick),
         quick: None,
         draw: Rc::new(draw),
+        label,
     }
 }
 
@@ -1090,7 +1217,7 @@ mod tests {
             WIDE * 9. / 16. + WIDE_CAPTION,
             move || {
                 let pick = Pick::Row(Rc::from(vec![wide.clone()]), 0);
-                let offer = wide_offer(&wide, None, pick, WIDE);
+                let offer = wide_offer(&wide, None, pick, WIDE, false);
                 (offer.draw)(div().id("layer")).into_any_element()
             },
             cx,

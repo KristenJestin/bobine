@@ -16,7 +16,8 @@ use bobine::requests::{MediaKind, TmdbId};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, Bounds, Context, Div, ElementId, Entity, IntoElement, Pixels, Render,
-    RenderImage, Rgba, SharedString, Stateful, WeakEntity, Window, canvas, div, px, rgb, rgba,
+    RenderImage, Rgba, Role, SharedString, Stateful, Toggled, WeakEntity, Window, canvas, div, px,
+    rgb, rgba,
 };
 
 use super::home::Pick;
@@ -114,6 +115,9 @@ pub struct Offer {
     pub play: Play,
     pub quick: Option<Quick>,
     pub draw: Draw,
+    /// The card's name for assistive technology ("title, year"), given only while one listens
+    /// (`Window::is_a11y_active`): a card without it is no node of the tree.
+    pub label: Option<SharedString>,
 }
 
 /// A card. Like the Home's header, it only reads the shell: it is drawn again with it, while the
@@ -320,8 +324,8 @@ impl Render for Card {
             window.request_animation_frame();
         }
         // The buttons come with the pointer: unseen, they would take the clicks that open the
-        // page.
-        let shown = self.fade.visible(now);
+        // page. Assistive technology has no pointer: they are there, unseen, while it listens.
+        let shown = self.fade.visible(now) || window.is_a11y_active();
         let play = (shown && !matches!(offer.play, Play::Nothing))
             .then(|| self.play_button(offer.play, window, cx));
         let quick = (offer.quick)
@@ -355,6 +359,9 @@ impl Render for Card {
         let open = offer.open;
         (offer.draw)(layer)
             .id("card")
+            .when_some(offer.label, |card, label| {
+                card.role(Role::Link).aria_label(label)
+            })
             .cursor_pointer()
             .on_click(move |_, _, cx| {
                 let open = open.clone();
@@ -385,6 +392,8 @@ impl Card {
             cx,
         )
         .debug_selector(|| format!("card-play {}", self.name))
+        .role(Role::Button)
+        .aria_label("Play")
         .size(px(48.))
         .rounded_full()
         .flex()
@@ -453,6 +462,8 @@ impl Card {
             cx,
         )
         .debug_selector(|| format!("card-playlist {}", self.name))
+        .role(Role::Button)
+        .aria_label("Add to playlist")
         .size(px(30.))
         .rounded_full()
         .flex()
@@ -491,9 +502,9 @@ impl Card {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (label, shown) = match action {
-            Action::MyList => ("my-list", quick.my_list),
-            Action::Watched => ("watched", quick.watched),
+        let (label, name, shown) = match action {
+            Action::MyList => ("my-list", "Favorite", quick.my_list),
+            Action::Watched => ("watched", "Watched", quick.watched),
         };
         let fade =
             window.use_keyed_state(SharedString::from(format!("{label}-fade")), cx, |_, _| {
@@ -521,6 +532,9 @@ impl Card {
             cx,
         )
         .debug_selector(|| format!("card-{label} {}", self.name))
+        .role(Role::Button)
+        .aria_label(name)
+        .aria_toggled(Toggled::from(shown.now))
         .size(px(30.))
         .rounded_full()
         .flex()

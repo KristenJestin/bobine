@@ -3,7 +3,7 @@
 //! when they go.
 
 use gpui_kit::prelude::*;
-use gpui_kit::{Context, Div, FontWeight, Stateful, Window, div, px, rgb};
+use gpui_kit::{Context, Div, FontWeight, Role, Stateful, Window, div, px, rgb};
 
 use crate::icons::{IconName, icon};
 use crate::player::controls::BOTTOM_CONTROLS_HEIGHT;
@@ -47,6 +47,8 @@ pub fn button(
         .font_weight(FontWeight::SEMIBOLD)
         .cursor_pointer()
         .debug_selector(|| "player-skip".into())
+        .role(Role::Button)
+        .aria_label(button.label.text())
         .on_click(cx.listener(|shell, _, window, cx| shell.press_skip(window, cx)))
         .child(div().child(button.label.text()))
         .child(icon(IconName::SkipForward, 18.))
