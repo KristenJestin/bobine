@@ -87,6 +87,8 @@ class SignInOnTheEmulatorTest : EmulatorTest() {
 
             rule.onNodeWithTag("sign-out").performClick()
             waitFor("address")
+            // The next test starts from an empty address, not this server's.
+            File(context.filesDir, "jellyfin.toml").delete()
         }
     }
 
