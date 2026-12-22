@@ -872,6 +872,32 @@ mod tests {
     }
 
     #[test]
+    fn a_converted_stream_journals_what_the_server_does_not_take() {
+        let mut f = Fixture::new();
+        let dir = tempfile::tempdir().unwrap();
+        let downloads = journaled(&mut f, dir.path());
+        let stopping = failed_attempt_stopping(&mut f);
+        // The conversion's reports go where `Shell::converted` sends them: `reports_to`.
+        let mut conversion = Reporting::to_after(
+            To::ServerOrJournal(Arc::new(f.server.clone()), downloads.journal()),
+            f.reporting.base.clone(),
+            Some(stopping),
+        );
+        conversion.tick(f.now, &f.session, false);
+        // The server drops during the conversion.
+        f.server.state.lock().unwrap().down = true;
+        f.player
+            .queued
+            .borrow_mut()
+            .push(PlayerEvent::Position(1200.));
+        f.session.update(f.now);
+        conversion.finish(&f.session).join().unwrap();
+        let plays = downloads.journal().plays().unwrap();
+        assert_eq!(plays.len(), 1, "{plays:?}");
+        assert_eq!(plays[0].position, Duration::from_secs(1200));
+    }
+
+    #[test]
     fn leaving_before_the_conversion_answers_still_waits_for_the_stopped_of_the_failed_attempt() {
         let mut f = Fixture::new();
         let stopping = failed_attempt_stopping(&mut f);
