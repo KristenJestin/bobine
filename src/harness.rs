@@ -422,6 +422,36 @@ fn open_seerr_screen(screen: &str, shell: &mut Shell, cx: &mut gpui_kit::Context
     }
 }
 
+/// How long a screen has to be reached before the run fails.
+const REACH_WITHIN: f64 = 30.;
+
+/// The page each `--screen` shows once reached.
+fn page_of(screen: &str) -> Option<Screen> {
+    Some(match screen {
+        "login" => Screen::Login,
+        "home" | "home-rows" => Screen::Home,
+        "home-list-resume" | "home-list-next" | "home-list-latest" | "home-list-empty" => {
+            Screen::HomeList
+        }
+        "library" => Screen::Library,
+        "detail" | "detail-rows" | "detail-cast" | "film-list" | "similar" => Screen::FilmDetail,
+        "playing" | "up-next" => Screen::Player,
+        "series" => Screen::Series,
+        "series-page" | "series-rows" | "series-list" => Screen::SeriesDetail,
+        "collections" => Screen::Collections,
+        "collection-page" => Screen::CollectionDetail,
+        "my-list" | "my-list-empty" | "lists" => Screen::MyList,
+        "playlist" => Screen::Playlist,
+        "discover" => Screen::Discover,
+        "request" | "seasons" => Screen::Request,
+        "seerr-collection" => Screen::SeerrCollection,
+        "settings-seerr" | "settings-seerr-long" => Screen::Settings,
+        "stats" | "stats-played" => Screen::Stats,
+        "downloads" => Screen::Downloads,
+        _ => return None,
+    })
+}
+
 /// The segments of a media `length` seconds long: a recap, an intro, then the credits.
 fn segments_of(length: f64) -> Vec<Segment> {
     let segment = |kind, start: f64, end: f64| Segment {
@@ -436,7 +466,10 @@ fn segments_of(length: f64) -> Vec<Segment> {
     ]
 }
 
-/// Reaches `screen` as a user would, by the shell's own steps, then waits to be photographed.
+/// Reaches `screen` as a user would, by the shell's own steps, then waits to be photographed:
+/// once its page is current and drawn it prints one `PAGE shown` line, and the scenario's acts
+/// and `quit_at` count from there. A page not reached in time, or left by a run with no scenario,
+/// fails the run.
 fn show_screen(
     screen: String,
     scenario: Option<String>,
@@ -456,6 +489,10 @@ fn show_screen(
             .push(Instant::now());
     })
     .detach();
+    let Some(page) = page_of(&screen) else {
+        eprintln!("bobine harness: unknown screen {screen}");
+        std::process::exit(2);
+    };
     let shell = shell.downgrade();
     let handle = window.window_handle();
     let begun = Instant::now();
@@ -505,6 +542,9 @@ fn show_screen(
         "settings-seerr",
         "settings-seerr-long",
     ]);
+    // Its pages open once the client is made: before, there is no Discover to open. The long
+    // form saves no key, so it has none.
+    let seerr_waits = seerr && screen != "settings-seerr-long";
     let list = match screen.as_str() {
         "home-list-resume" | "home-list-empty" => Some((ListKind::Resume, None)),
         "home-list-next" => Some((ListKind::NextUp, None)),
@@ -519,7 +559,9 @@ fn show_screen(
     };
     let mut done_steps = 0;
     // A scenario starts once the screen is reached: the login at once, a film page after it opened.
-    let ready_after = if to_film
+    // A screen alone is photographed after every step.
+    let ready_after = if scenario.is_none()
+        || to_film
         || to_series_page
         || list.is_some()
         || to_collection
@@ -530,7 +572,9 @@ fn show_screen(
     } else {
         1
     };
-    let mut ready_at: Option<f64> = None;
+    // When the page was current, waiting for a frame drawn after; when it was reached.
+    let mut matched_at: Option<Instant> = None;
+    let mut reached_at: Option<f64> = None;
     // The pointer stays still in this scenario, so that the button fades by itself.
     let still = scenario.as_deref() == Some("skip");
     let mut acts = scenario.map(|name| Acts::new(&name));
@@ -542,10 +586,9 @@ fn show_screen(
             let elapsed = begun.elapsed().as_secs_f64();
             let quit = handle.update(cx, |_, window, cx| {
                 if let Some(acts) = &mut acts
-                    && done_steps >= ready_after
+                    && let Some(reached) = reached_at
                 {
-                    let since = elapsed - *ready_at.get_or_insert(elapsed);
-                    acts.run(since, &shell, window, cx);
+                    acts.run(elapsed - reached, &shell, window, cx);
                 }
                 shell
                     .update(cx, |shell, cx| {
@@ -584,7 +627,9 @@ fn show_screen(
                                 }
                                 true
                             }
-                            1 if elapsed >= 1.5 => {
+                            1 if elapsed >= 1.5
+                                && (!seerr_waits || shell.seerr_client().is_some()) =>
+                            {
                                 if to_film {
                                     shell.open_film(ItemId(FILM.into()), cx);
                                 }
@@ -667,10 +712,41 @@ fn show_screen(
                         }
                     })
                     .ok();
-                if elapsed < quit_at {
+                if reached_at.is_none() {
+                    let seen = shell
+                        .update(cx, |shell, _| {
+                            let current = shell.navigator.current();
+                            let here = done_steps >= ready_after && current == page;
+                            let drawn = matched_at.is_some_and(|since| {
+                                shell.frames.borrow().last().is_some_and(|f| *f > since)
+                            });
+                            (current, here, drawn)
+                        })
+                        .ok();
+                    match seen {
+                        Some((current, true, true)) => {
+                            reached_at = Some(elapsed);
+                            println!("PAGE shown {screen}: screen={current:?} (at {elapsed:.2} s)");
+                        }
+                        Some((_, true, false)) => {
+                            matched_at.get_or_insert_with(Instant::now);
+                        }
+                        Some((current, false, _)) => {
+                            matched_at = None;
+                            if elapsed >= REACH_WITHIN {
+                                println!("PAGE not reached {screen}: screen={current:?}");
+                                std::process::exit(1);
+                            }
+                        }
+                        None => {}
+                    }
+                }
+                if reached_at.is_none_or(|reached| elapsed - reached < quit_at) {
                     return false;
                 }
+                let mut failed = false;
                 if let Some(acts) = &acts {
+                    failed |= acts.failed;
                     shell
                         .update(cx, |shell, _| {
                             acts.report(&shell.frames.borrow());
@@ -726,6 +802,15 @@ fn show_screen(
                         .map(|t| t.start.as_secs())
                         .collect::<Vec<_>>(),
                 );
+                // A screen alone stays where it was photographed.
+                let left = shell.update(cx, |shell, _| shell.navigator.current()).ok();
+                if acts.is_none() && left != Some(page) {
+                    println!("PAGE left {screen}: screen={left:?}");
+                    failed = true;
+                }
+                if failed {
+                    std::process::exit(1);
+                }
                 cx.quit();
                 true
             });
@@ -838,6 +923,33 @@ enum Act {
         over: Target,
         moves: Vec<(f32, f32)>,
     },
+    /// Nothing is done: the menu is checked open (or closed), else the run fails.
+    Expect(Opened, bool),
+}
+
+impl Act {
+    /// Where it points, which must be drawn before it is sent.
+    fn target(&self) -> Option<Target> {
+        match self {
+            Act::Click(target) | Act::Hover(target) | Act::Drag(target, _) => Some(*target),
+            Act::Wheel { over, .. } | Act::Swipe { over, .. } => Some(*over),
+            _ => None,
+        }
+    }
+}
+
+/// A menu a scenario checks.
+#[derive(Clone, Copy, Debug)]
+enum Opened {
+    Account,
+}
+
+impl Opened {
+    fn is_open(self, shell: &Shell) -> bool {
+        match self {
+            Opened::Account => shell.account_menu_is_open(),
+        }
+    }
 }
 
 /// A scenario: what is done when (seconds after the screen is reached), and when it was done.
@@ -847,6 +959,8 @@ struct Acts {
     done: Vec<(&'static str, Instant)>,
     /// When the harness started, to tell when each act was done.
     begun: Instant,
+    /// An `Expect` was not met.
+    failed: bool,
 }
 
 impl Acts {
@@ -885,12 +999,16 @@ impl Acts {
             // "Sign out" brings the login back with the address filled in.
             "account" => vec![
                 (0.5, "open the menu", Click(Account)),
+                (0.5, "the menu opened", Expect(Opened::Account, true)),
                 (1.5, "escape closes the menu", Key("escape")),
                 (2.5, "open the menu", Click(Account)),
+                (2.5, "the menu opened", Expect(Opened::Account, true)),
                 (3.5, "click outside", Click(Corner)),
                 (4.5, "open the menu", Click(Account)),
+                (4.5, "the menu opened", Expect(Opened::Account, true)),
                 (5.5, "click the button again", Click(Account)),
                 (6.5, "open the menu", Click(Account)),
+                (6.5, "the menu opened", Expect(Opened::Account, true)),
                 (7.5, "sign out", Click(SignOut)),
                 (7.7, "the login waits for the server", Mark),
                 (9.5, "the login is usable", Mark),
@@ -1319,19 +1437,36 @@ impl Acts {
             next: 0,
             done: Vec::new(),
             begun: Instant::now(),
+            failed: false,
         }
     }
 
-    /// Does what is due `elapsed` seconds after the screen was reached.
+    /// Does what is due `elapsed` seconds after the screen was reached; an act whose target is
+    /// not drawn yet waits for it, and those after it too.
     fn run(&mut self, elapsed: f64, shell: &WeakEntity<Shell>, window: &mut Window, cx: &mut App) {
         while let Some((at, label, act)) = self.steps.get(self.next).cloned() {
             if elapsed < at {
                 break;
             }
-            self.next += 1;
             let Some(shell) = shell.upgrade() else {
                 return;
             };
+            if act
+                .target()
+                .is_some_and(|target| position(target, shell.read(cx), window).is_none())
+            {
+                break;
+            }
+            self.next += 1;
+            if let Act::Expect(menu, wanted) = act {
+                let open = menu.is_open(shell.read(cx));
+                println!("MENU {label}: {menu:?} open={open}");
+                if open != wanted {
+                    println!("FAIL {label}: the {menu:?} menu is not as expected");
+                    self.failed = true;
+                }
+                continue;
+            }
             self.done.push((label, Instant::now()));
             send(&act, &shell, window, cx);
             if !label.is_empty() {
@@ -1459,8 +1594,8 @@ fn tool_chip(shell: &Shell, tool: Tool) -> Option<Bounds<Pixels>> {
     }
 }
 
-/// Where `target` is in the window now.
-fn position(target: Target, shell: &Shell, window: &Window) -> Point<Pixels> {
+/// Where `target` is in the window now; none while it is not drawn.
+fn position(target: Target, shell: &Shell, window: &Window) -> Option<Point<Pixels>> {
     let size = window.viewport_size();
     let page = shell.details.last();
     let center = |bounds: Option<Bounds<Pixels>>| bounds.map(|b| b.center());
@@ -1559,12 +1694,13 @@ fn position(target: Target, shell: &Shell, window: &Window) -> Point<Pixels> {
             size.height / 2. - px(38.),
         )),
     }
-    .unwrap_or_default()
 }
 
 /// Sends `act` to the window as the compositor would.
 fn send(act: &Act, shell: &Entity<Shell>, window: &mut Window, cx: &mut App) {
-    let at = |target, cx: &App, window: &Window| position(target, shell.read(cx), window);
+    let at = |target, cx: &App, window: &Window| {
+        position(target, shell.read(cx), window).unwrap_or_default()
+    };
     let events = match act {
         Act::Blackout => {
             shell.update(cx, |shell, cx| shell.toggle_blackout(window, cx));
@@ -1694,7 +1830,7 @@ fn send(act: &Act, shell: &Entity<Shell>, window: &mut Window, cx: &mut App) {
                 modifiers: Modifiers::default(),
             })]
         }
-        Act::Mark => Vec::new(),
+        Act::Mark | Act::Expect(..) => Vec::new(),
         Act::Key(key) => vec![PlatformInput::KeyDown(KeyDownEvent {
             keystroke: Keystroke::parse(key).expect("a key the harness knows"),
             is_held: false,
@@ -2077,6 +2213,15 @@ mod tests {
         assert!(options.contains(&("hwdec", "no")));
         assert!(options.contains(&("gpu-hwdec-interop", "no")));
         assert_eq!(mpv_options(false), vec![("ao", "null")]);
+    }
+
+    #[test]
+    fn the_request_server_screens_are_photographed_on_their_own_page() {
+        assert_eq!(page_of("discover"), Some(Screen::Discover));
+        assert_eq!(page_of("request"), Some(Screen::Request));
+        assert_eq!(page_of("seasons"), Some(Screen::Request));
+        assert_eq!(page_of("seerr-collection"), Some(Screen::SeerrCollection));
+        assert_eq!(page_of("no-such-screen"), None);
     }
 
     #[test]

@@ -20,9 +20,10 @@ gh run download <run-id> -n screens -D <folder>
 
 The artefact (kept 14 days) holds:
 
-- `<screen>.png`: each `--screen`, a second before it quits;
+- `<screen>.png`: each `--screen`, two seconds after its page showed (the harness's `PAGE shown`
+  line: the page asked is current and drawn);
 - `<screen>-narrow.png`: the same in the narrow window;
-- `<scenario>-<seconds>s.png`: a scenario at set times after its window appeared (or
+- `<scenario>-<seconds>s.png`: a scenario at set times after its page showed (or
   `<scenario>.png` when it has one capture);
 - `lines.txt`: the lines the harness printed (`FRAMES`, `PAGE`, `IMAGES`…) under each run, and
   the failures;
@@ -36,7 +37,9 @@ The artefact (kept 14 days) holds:
   never fails the job; its logs are `logs/a11y-*.log`.
 
 Open the PNGs with an image viewer (an agent's file reader shows them). The job fails when a run
-shows no window, quits with an error, or a capture is all one colour.
+shows no window, does not reach its page within 30 s, quits with an error (a screen alone that left
+its page, a menu a scenario clicked that did not open: its `MENU` line), or a capture is all one
+colour.
 
 ## Adding one
 
