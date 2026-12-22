@@ -161,7 +161,7 @@ pub const UNDER_BAR_FADE: f32 = 48.;
 /// px from the window's top before any scroll: whole at rest, gone by the time it reaches the
 /// floating bar, so that it is never read through it.
 pub fn text_under_bar(_rest: f32, _scrolled: f32) -> f32 {
-    1.
+    (BAR_FOOT + UNDER_BAR_FADE).signum()
 }
 
 /// The marks under the header, one for each title: a dot, and for the title shown a pill whose
