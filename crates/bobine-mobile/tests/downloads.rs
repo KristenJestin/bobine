@@ -232,10 +232,6 @@ fn not_enough_space_refuses_the_download() {
     assert!(why.ends_with("1.1 GB free."), "{why}");
     assert!(phone.downloader.page().unwrap().rows.is_empty());
     assert!(phone.downloader.status(FILM.into()).unwrap().is_none());
-    // Its play is kept all the same, for the server.
-    let journal = phone.downloads.path().join(SERVER_ID).join(USER_ID);
-    let plays = std::fs::read_to_string(journal.join("plays.json")).unwrap_or_default();
-    assert!(plays.contains(FILM), "the play was lost: {plays}");
 }
 
 #[test]
@@ -686,6 +682,10 @@ fn a_download_removed_while_it_plays_plays_on_and_leaves_no_file() {
     assert!(playing.finish(at(120.)));
     assert!(!film.exists(), "the removed download came back: {film:?}");
     assert!(phone.downloader.status(FILM.into()).unwrap().is_none());
+    // Its play is kept all the same, for the server.
+    let journal = phone.downloads.path().join(SERVER_ID).join(USER_ID);
+    let plays = std::fs::read_to_string(journal.join("plays.json")).unwrap_or_default();
+    assert!(plays.contains(FILM), "the play was lost: {plays}");
 }
 
 #[test]
