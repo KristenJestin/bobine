@@ -66,6 +66,24 @@ abstract class EmulatorTest {
         return shot
     }
 
+    /**
+     * The screen once it no longer shows [before] (the last step's screenshot), kept as
+     * `screens/<test>-<step>.png`: a page found in the semantics tree may not be drawn yet.
+     */
+    fun screenshotAfter(step: String, before: Bitmap, timeoutMs: Long = 10_000): Bitmap {
+        val until = SystemClock.uptimeMillis() + timeoutMs
+        while (true) {
+            rule.waitForIdle()
+            val shot = instrumentation.uiAutomation.takeScreenshot()
+            if (shot != null && (!shot.sameAs(before) || SystemClock.uptimeMillis() > until)) {
+                // Let the page's own animations end before it is kept.
+                SystemClock.sleep(600)
+                return screenshot(step)
+            }
+            SystemClock.sleep(200)
+        }
+    }
+
     /** Waits until a subtitle in [paint] is on the screen: the film plays, its subtitle shown. */
     fun waitForSubtitle(paint: SubtitleInk, step: String, timeoutMs: Long = 60_000): Bitmap {
         val until = SystemClock.uptimeMillis() + timeoutMs

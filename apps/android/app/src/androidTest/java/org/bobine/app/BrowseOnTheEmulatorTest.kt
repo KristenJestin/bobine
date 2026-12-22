@@ -75,17 +75,17 @@ class BrowseOnTheEmulatorTest : EmulatorTest() {
             assertTrue("the Home shows no episode of Tidewater", scrolledTo("home", "S2 · E1 · Low Water"))
             assertTrue("the Home shows no Next up", scrolledTo("home", "Next up"))
             assertTrue("the Home shows no Recently added", scrolledTo("home", "Recently added in Films"))
-            screenshot("home-rows")
+            val rows = screenshot("home-rows")
             runCatching { rule.onNodeWithTag("home").performScrollToIndex(0) }
 
             if (home) tap("Films")
             val library = waitFor("Copper Sky")
-            screenshot("library")
+            val grid = screenshotAfter("library", rows)
             assertTrue("the library shows no poster", library && shown("Amber Fields"))
 
             if (library) tap("The Quiet Harbour")
             val film = waitFor("4K HDR10")
-            screenshot("film")
+            val filmShot = screenshotAfter("film", grid)
             assertTrue("the film's page shows no version", film)
             assertTrue("the film's page shows no audio track", shown("English · TrueHD 7.1"))
             assertTrue("the film's page shows no cast", shown("Tomas Brell"))
@@ -95,16 +95,16 @@ class BrowseOnTheEmulatorTest : EmulatorTest() {
             if (waitFor("Continue watching")) tap("Tidewater")
             waitFor("Tidewater")
             val series = scrolledTo("series", "Season 2")
-            screenshot("series")
+            val seriesShot = screenshotAfter("series", filmShot)
             assertTrue("the series' page shows no season", series && shown("Season 1"))
             assertTrue("the series' page shows no episode", scrolledTo("series", "Bell Tower"))
-            screenshot("series-episodes")
+            val episodes = screenshotAfter("series-episodes", seriesShot)
 
             back()
             if (waitFor("Continue watching")) rule.onNodeWithTag("search").performClick()
             runCatching { rule.onNodeWithTag("search-field").performTextInput("harb") }
             val found = waitFor("Harbour Lights")
-            screenshot("search")
+            screenshotAfter("search", episodes)
             assertTrue("the search finds nothing", found)
 
             val lines = server.requests.toList()
