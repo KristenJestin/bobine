@@ -655,7 +655,8 @@ private fun Watched(modifier: Modifier = Modifier) {
 @Composable
 private fun Cast(cast: List<Person>) {
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        items(cast, key = { it.id }) { person ->
+        // No key: one person may be in the cast twice, an actor who also directed.
+        items(cast) { person ->
             Column(Modifier.width(84.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(Modifier.size(72.dp).clip(CircleShape).border(1.dp, Line, CircleShape)) {
                     ServerImage(person.photo, Images.PHOTO, Modifier.fillMaxSize())

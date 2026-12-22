@@ -85,16 +85,27 @@ class LibraryModel(
         private set
     private var asking = false
 
+    /**
+     * How many posters the server gave, the next page starting there. A title added or removed
+     * while the library is read moves the others across pages: a poster may come twice (shown
+     * once) or be missed, never break the grid.
+     */
+    private var received = 0
+    private var ended = false
+    private val shown = HashSet<String>()
+
     /** Asks the next page, unless one is on its way or every poster is there. */
     fun more() {
         val known = total
-        if (asking || (known != null && cards.size >= known)) return
+        if (asking || ended || (known != null && received >= known)) return
         asking = true
         failure = null
         scope.launch {
-            when (val page = loaded(io) { core.library(library, cards.size, PAGE) }) {
+            when (val page = loaded(io) { core.library(library, received, PAGE) }) {
                 is Load.Ready -> {
-                    cards += page.value.cards
+                    received += page.value.cards.size
+                    ended = page.value.cards.isEmpty()
+                    cards += page.value.cards.filter { shown.add(it.key) }
                     total = page.value.total
                 }
                 is Load.Failed -> failure = page
