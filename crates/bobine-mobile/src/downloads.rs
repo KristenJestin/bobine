@@ -21,6 +21,7 @@ use bobine_core::downloads::{
 use bobine_core::images;
 use bobine_core::provider::{ImageRef, ItemId, MediaServer, MediaSourceId, ProviderError, Title};
 
+use crate::labels;
 use crate::play::Opened;
 use crate::{Core, MobileError, Playing};
 
@@ -174,10 +175,18 @@ fn state(state: &State) -> DownloadState {
 /// A download as its row shows it, its poster looked for in `folder`.
 fn row(download: &Download, folder: &Path, playable: bool) -> DownloadRow {
     let manifest = &download.manifest;
-    let (film, poster) = match &manifest.title {
-        Snapshot::Film(film) => (&film.film, film.film.poster.clone()),
-        Snapshot::Episode(episode, series) => (&episode.item, series.series.poster.clone()),
+    let (film, poster, versions) = match &manifest.title {
+        Snapshot::Film(film) => (&film.film, film.film.poster.clone(), &film.versions),
+        Snapshot::Episode(episode, series) => (
+            &episode.item,
+            series.series.poster.clone(),
+            &episode.versions,
+        ),
     };
+    let version_name = versions
+        .iter()
+        .find(|version| version.id == manifest.source)
+        .map(labels::version);
     let poster = poster
         .map(|poster| folder.join(image_name(&poster, images::POSTER)))
         .filter(|path| path.is_file())
@@ -198,7 +207,7 @@ fn row(download: &Download, folder: &Path, playable: bool) -> DownloadRow {
         gone: manifest.gone,
         update: manifest.update,
         version: manifest.source.0.clone(),
-        version_name: None,
+        version_name,
         playable,
     };
     if let Snapshot::Episode(episode, _) = &manifest.title {
