@@ -263,7 +263,7 @@ fun DownloadsScreen(
             )
             AnimatedVisibility(offline, enter = fadeIn(), exit = fadeOut()) {
                 Box(Modifier.border(1.dp, Line, CircleShape).padding(horizontal = 12.dp, vertical = 5.dp)) {
-                    Text(if (asking) "Connecting…" else "Offline", color = Cream, fontSize = 12.sp, softWrap = false, modifier = Modifier.testTag("offline"))
+                    Text(if (asking) "Connecting…" else "Offline", color = Cream, fontSize = 12.sp, modifier = Modifier.testTag("offline"))
                 }
             }
         }
