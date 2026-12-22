@@ -161,7 +161,7 @@ fn a_film_page_holds_its_versions_tracks_and_cast() {
         film.versions[0].subtitles,
         [
             "English · SRT",
-            "French · PGSSUB · forced",
+            "French · PGS · forced",
             "Spanish · SRT · external file",
             "German · ASS · external file",
         ]

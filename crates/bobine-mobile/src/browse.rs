@@ -5,10 +5,14 @@
 //! the `Authorization` header: the app never builds an image address.
 
 use std::sync::Arc;
+use std::time::Duration;
 
-use bobine_core::provider::MediaServer;
+use bobine_core::provider::{
+    self, CastMember, Episode, Film, FilmQuery, FilmSort, Filters, ImageKind, ImageRef, ItemId,
+    MediaServer, MediaSource, Series, Title,
+};
 
-use crate::{Core, MobileError};
+use crate::{Core, MobileError, labels};
 
 /// Which picture of an item.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -181,12 +185,57 @@ impl Core {
 impl Core {
     /// The Home: Continue watching, Next up, what each library gained, and the libraries.
     pub fn home(&self) -> Result<Home, MobileError> {
-        self.signed_in()?;
+        let session = self.signed_in()?;
+        let continue_watching: Vec<Card> = session
+            .continue_watching()?
+            .iter()
+            .map(card_of_title)
+            .collect();
+        let next_up = session
+            .next_episodes(HOME_ROW)?
+            .iter()
+            .filter(|episode| {
+                !continue_watching
+                    .iter()
+                    .any(|card| card.key == episode.item.id.0)
+            })
+            .map(card_of_episode)
+            .collect();
+        let libraries: Vec<MediaLibrary> = session
+            .libraries()?
+            .into_iter()
+            .filter_map(|library| {
+                let kind = match library.kind {
+                    provider::LibraryKind::Films => LibraryKind::Films,
+                    provider::LibraryKind::Series => LibraryKind::Series,
+                    provider::LibraryKind::Other => return None,
+                };
+                Some(MediaLibrary {
+                    id: library.id.0,
+                    name: library.name,
+                    kind,
+                })
+            })
+            .collect();
+        let mut recently_added = Vec::new();
+        for library in &libraries {
+            let cards: Vec<Card> = session
+                .latest(&ItemId(library.id.clone()), HOME_ROW)?
+                .iter()
+                .map(card_of_title)
+                .collect();
+            if !cards.is_empty() {
+                recently_added.push(Shelf {
+                    library: library.clone(),
+                    cards,
+                });
+            }
+        }
         Ok(Home {
-            continue_watching: Vec::new(),
-            next_up: Vec::new(),
-            recently_added: Vec::new(),
-            libraries: Vec::new(),
+            continue_watching,
+            next_up,
+            recently_added,
+            libraries,
         })
     }
 
@@ -198,72 +247,253 @@ impl Core {
         start: u32,
         limit: u32,
     ) -> Result<Posters, MobileError> {
-        let _ = (library, kind, start, limit);
-        self.signed_in()?;
-        Ok(Posters {
-            cards: Vec::new(),
-            total: 0,
+        let session = self.signed_in()?;
+        let query = FilmQuery {
+            sort: FilmSort::Title,
+            descending: false,
+            filters: Filters::default(),
+            before: None,
+            start,
+            limit,
+        };
+        let library = ItemId(library);
+        Ok(match kind {
+            LibraryKind::Films => {
+                let page = session.films(&library, &query)?;
+                Posters {
+                    cards: page.items.iter().map(card_of_film).collect(),
+                    total: page.total,
+                }
+            }
+            LibraryKind::Series => {
+                let page = session.series(&library, &query)?;
+                Posters {
+                    cards: page.items.iter().map(card_of_series).collect(),
+                    total: page.total,
+                }
+            }
         })
     }
 
     pub fn film(&self, id: String) -> Result<FilmPage, MobileError> {
-        self.signed_in()?;
+        let detail = self.signed_in()?.film(&ItemId(id))?;
+        let film = &detail.film;
         Ok(FilmPage {
-            id,
-            title: String::new(),
-            year: None,
-            rating: None,
-            minutes: None,
-            age_rating: None,
-            genres: Vec::new(),
-            directors: Vec::new(),
-            overview: None,
-            poster: None,
-            backdrop: None,
-            progress: None,
-            watched: false,
-            versions: Vec::new(),
-            cast: Vec::new(),
+            id: film.id.0.clone(),
+            title: film.title.clone(),
+            year: film.year,
+            rating: film.community_rating,
+            minutes: minutes(film.runtime),
+            age_rating: detail.official_rating.clone(),
+            genres: detail.genres.clone(),
+            directors: detail.directors.clone(),
+            overview: detail.overview.clone(),
+            poster: picture(film.poster.as_ref()),
+            backdrop: picture(film.backdrop.as_ref()),
+            progress: progress(film),
+            watched: film.watched,
+            versions: detail.versions.iter().map(version).collect(),
+            cast: detail.cast.iter().map(person).collect(),
         })
     }
 
     pub fn series(&self, id: String) -> Result<SeriesPage, MobileError> {
-        self.signed_in()?;
+        let session = self.signed_in()?;
+        let id = ItemId(id);
+        let detail = session.series_detail(&id)?;
+        let seasons = session.seasons(&id)?;
+        let next = session.next_up(&id)?;
+        let series = &detail.series;
         Ok(SeriesPage {
-            id,
-            title: String::new(),
-            year: None,
-            end_year: None,
-            rating: None,
-            age_rating: None,
-            genres: Vec::new(),
-            overview: None,
-            poster: None,
-            backdrop: None,
-            cast: Vec::new(),
-            seasons: Vec::new(),
-            next: None,
+            id: series.id.0.clone(),
+            title: series.title.clone(),
+            year: series.year,
+            end_year: series.end_year,
+            rating: series.community_rating,
+            age_rating: detail.official_rating.clone(),
+            genres: detail.genres.clone(),
+            overview: detail.overview.clone(),
+            poster: picture(series.poster.as_ref()),
+            backdrop: picture(series.backdrop.as_ref()),
+            cast: detail.cast.iter().map(person).collect(),
+            seasons: seasons
+                .into_iter()
+                .map(|season| SeasonRow {
+                    id: season.id.0,
+                    name: season.name,
+                    unwatched: season.unwatched,
+                })
+                .collect(),
+            next: next.as_ref().map(episode_row),
         })
     }
 
     /// The episodes of one season of a series, in order.
     pub fn episodes(&self, series: String, season: String) -> Result<Vec<EpisodeRow>, MobileError> {
-        let _ = (series, season);
-        self.signed_in()?;
-        Ok(Vec::new())
+        let episodes = self
+            .signed_in()?
+            .episodes(&ItemId(series), &ItemId(season))?;
+        Ok(episodes.iter().map(episode_row).collect())
     }
 
     /// The films and series whose title holds `query`.
     pub fn search(&self, query: String) -> Result<Vec<Card>, MobileError> {
-        let _ = query;
-        self.signed_in()?;
-        Ok(Vec::new())
+        let found = self.signed_in()?.search(&query, SEARCH_GROUP)?;
+        let films = found.films.iter().map(card_of_film);
+        let series = found.series.iter().map(|hit| Card {
+            key: hit.id.0.clone(),
+            opens: Opens::Series,
+            id: hit.id.0.clone(),
+            title: hit.title.clone(),
+            caption: hit.year.map(|year| year.to_string()),
+            poster: picture(hit.poster.as_ref()),
+            progress: None,
+        });
+        Ok(films.chain(series).collect())
     }
 
-    /// The bytes of an image, `width` pixels wide at most (the server scales it down).
+    /// The bytes of an image, `width` pixels wide at most (the server scales it down). The core
+    /// asks it with the token in the `Authorization` header, as every request.
     pub fn image(&self, picture: Picture, width: u32) -> Result<Vec<u8>, MobileError> {
-        let _ = (picture, width);
-        self.signed_in()?;
-        Ok(Vec::new())
+        let image = ImageRef {
+            item: ItemId(picture.item),
+            kind: match picture.kind {
+                PictureKind::Primary => ImageKind::Primary,
+                PictureKind::Backdrop => ImageKind::Backdrop,
+                PictureKind::Logo => ImageKind::Logo,
+            },
+            tag: picture.tag,
+        };
+        Ok(self.signed_in()?.image(&image, width)?)
+    }
+}
+
+/// How many titles a row of the Home holds.
+const HOME_ROW: u32 = 20;
+/// How many films, and how many series, the search shows at most.
+const SEARCH_GROUP: u32 = 30;
+
+fn picture(image: Option<&ImageRef>) -> Option<Picture> {
+    image.map(|image| Picture {
+        item: image.item.0.clone(),
+        kind: match image.kind {
+            ImageKind::Primary => PictureKind::Primary,
+            ImageKind::Backdrop => PictureKind::Backdrop,
+            ImageKind::Logo => PictureKind::Logo,
+        },
+        tag: image.tag.clone(),
+    })
+}
+
+fn minutes(runtime: Option<Duration>) -> Option<u32> {
+    runtime.map(|runtime| (runtime.as_secs() / 60) as u32)
+}
+
+/// How far into a film or an episode the viewer is, when they started it and did not finish.
+fn progress(film: &Film) -> Option<f32> {
+    let (resume, runtime) = (film.resume?, film.runtime?);
+    if film.watched || runtime.is_zero() {
+        return None;
+    }
+    Some((resume.as_secs_f32() / runtime.as_secs_f32()).clamp(0., 1.))
+}
+
+fn card_of_film(film: &Film) -> Card {
+    Card {
+        key: film.id.0.clone(),
+        opens: Opens::Film,
+        id: film.id.0.clone(),
+        title: film.title.clone(),
+        caption: film.year.map(|year| year.to_string()),
+        poster: picture(film.poster.as_ref()),
+        progress: progress(film),
+    }
+}
+
+fn card_of_series(series: &Series) -> Card {
+    let years = match (series.year, series.end_year) {
+        (Some(start), Some(end)) if end != start => Some(format!("{start}–{end}")),
+        (Some(start), _) => Some(start.to_string()),
+        _ => None,
+    };
+    Card {
+        key: series.id.0.clone(),
+        opens: Opens::Series,
+        id: series.id.0.clone(),
+        title: series.title.clone(),
+        caption: series
+            .season
+            .as_ref()
+            .map(|season| season.name.clone())
+            .or(years),
+        poster: picture(series.poster.as_ref()),
+        progress: None,
+    }
+}
+
+/// `S2 · E1 · Low Water`.
+fn episode_caption(episode: &Episode) -> String {
+    let mut parts = Vec::new();
+    parts.extend(episode.season_number.map(|n| format!("S{n}")));
+    parts.extend(episode.number.map(|n| format!("E{n}")));
+    parts.push(episode.item.title.clone());
+    parts.join(" · ")
+}
+
+fn card_of_episode(episode: &Episode) -> Card {
+    Card {
+        key: episode.item.id.0.clone(),
+        opens: Opens::Series,
+        id: episode.series.0.clone(),
+        title: episode.series_title.clone(),
+        caption: Some(episode_caption(episode)),
+        poster: picture(
+            episode
+                .series_poster
+                .as_ref()
+                .or(episode.item.poster.as_ref()),
+        ),
+        progress: progress(&episode.item),
+    }
+}
+
+fn card_of_title(title: &Title) -> Card {
+    match title {
+        Title::Film(film) => card_of_film(film),
+        Title::Series(series) => card_of_series(series),
+        Title::Episode(episode) => card_of_episode(episode),
+    }
+}
+
+fn episode_row(episode: &Episode) -> EpisodeRow {
+    EpisodeRow {
+        id: episode.item.id.0.clone(),
+        season: episode.season.0.clone(),
+        season_number: episode.season_number,
+        number: episode.number,
+        title: episode.item.title.clone(),
+        overview: episode.overview.clone(),
+        still: picture(episode.item.poster.as_ref()),
+        minutes: minutes(episode.item.runtime),
+        progress: progress(&episode.item),
+        watched: episode.item.watched,
+    }
+}
+
+fn person(member: &CastMember) -> Person {
+    Person {
+        id: member.id.0.clone(),
+        name: member.name.clone(),
+        role: member.role.clone(),
+        photo: picture(member.photo.as_ref()),
+    }
+}
+
+fn version(source: &MediaSource) -> Version {
+    Version {
+        id: source.id.0.clone(),
+        name: labels::version(source),
+        audio: source.audio.iter().map(labels::audio).collect(),
+        subtitles: source.subtitles.iter().map(labels::subtitle).collect(),
     }
 }

@@ -10,6 +10,7 @@
 uniffi::setup_scaffolding!();
 
 mod browse;
+mod labels;
 
 pub use browse::{
     Card, EpisodeRow, FilmPage, Home, LibraryKind, MediaLibrary, Opens, Person, Picture,
