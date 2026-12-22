@@ -70,10 +70,16 @@ class DownloadWorker(context: Context, parameters: WorkerParameters) : Coroutine
         val notices = DownloadNotices(applicationContext)
         runCatching { setForeground(notices.foreground(null)) }
         val running = async(Dispatchers.IO) { runCatching { downloads.run() } }
-        // The notification follows the file that comes, until the queue is done.
+        // The notification follows the file that comes, until the queue is done: posted again only
+        // when its title or its percent changes, so the system's notification shade is not flooded.
+        var shown: Pair<String, Int>? = null
         while (running.isActive) {
             val now = runCatching { downloads.page().rows.firstOrNull { it.state == DownloadState.Downloading } }.getOrNull()
-            if (now != null) runCatching { setForeground(notices.foreground(now)) }
+            val said = now?.let { it.title to (it.progress * 100).toInt() }
+            if (now != null && said != shown) {
+                runCatching { setForeground(notices.foreground(now)) }
+                shown = said
+            }
             delay(1_000)
         }
         val ended = running.await()
