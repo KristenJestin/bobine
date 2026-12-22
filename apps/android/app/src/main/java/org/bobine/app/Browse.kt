@@ -58,6 +58,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -68,6 +69,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -109,6 +111,7 @@ import org.bobine.core.Account
 import org.bobine.core.BobineCore
 import org.bobine.core.Card
 import org.bobine.core.EpisodeRow
+import org.bobine.core.Version
 import org.bobine.core.FilmPage
 import org.bobine.core.Library
 import org.bobine.core.LibraryKind
@@ -875,6 +878,19 @@ private fun EpisodeRow.place(): String = listOfNotNull(seasonNumber?.let { "S$it
 @Composable
 private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListState, back: () -> Unit) {
     val seen = remember { mutableSetOf<Any>() }
+    val play = LocalPlay.current
+    // An episode in several versions asks which one plays, as the film page's pills do.
+    var choosing by remember { mutableStateOf<EpisodeRow?>(null) }
+    val start: (EpisodeRow) -> Unit = { episode ->
+        if (episode.versions.size > 1) {
+            choosing = episode
+        } else {
+            play(PlayRequest(episode.id))
+        }
+    }
+    choosing?.let { episode ->
+        VersionChoice(episode, onChoose = { version -> choosing = null; play(PlayRequest(episode.id, version.id)) }, onDismiss = { choosing = null })
+    }
     LazyColumn(
         state = list,
         modifier = Modifier.fillMaxSize().testTag("series"),
@@ -890,9 +906,8 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
         }
         series.next?.let { next ->
             item(key = "next") {
-                val play = LocalPlay.current
                 Column(
-                    Modifier.fillMaxWidth().clickable { play(PlayRequest(next.id)) }.padding(horizontal = 16.dp),
+                    Modifier.fillMaxWidth().clickable { start(next) }.padding(horizontal = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(if (next.progress != null) "Continue" else "Up next", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -914,14 +929,35 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
             is Load.Ready -> {
                 if (episodes.value.isEmpty()) item(key = "none") { Quiet("No episode in this season.") }
                 itemsIndexed(episodes.value, key = { _, row -> row.id }) { at, episode ->
-                    val play = LocalPlay.current
                     Appearing(episode.id, at, seen, Modifier.animateItem()) {
-                        Episode(episode, next = episode.id == series.next?.id) { play(PlayRequest(episode.id)) }
+                        Episode(episode, next = episode.id == series.next?.id) { start(episode) }
                     }
                 }
             }
         }
     }
+}
+
+/** Which version of [episode] plays: the film page's pills, one per version. */
+@Composable
+private fun VersionChoice(episode: EpisodeRow, onChoose: (Version) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Which version?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(listOf(episode.place(), episode.title).filter { it.isNotEmpty() }.joinToString(" · "), color = Muted, fontSize = 13.sp)
+                episode.versions.forEach { version ->
+                    Pill(version.name, selected = false, Modifier.testTag("episode-version")) { onChoose(version) }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = Cream) } },
+        containerColor = Raised,
+        titleContentColor = Cream,
+        textContentColor = Muted,
+    )
 }
 
 @Composable

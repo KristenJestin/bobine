@@ -55,7 +55,7 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     (`NoStorage`): never the app's internal folder, where the downloads would look gone. Signing
     out says the downloads stay on the phone and offers to remove them with it (`SignOutModel`).
   - `PlayFromServer(player, PlayRequest(id, version))`: a film or an episode of the server, what a
-    page's Play calls. It offers **Resume at 1:12:04** / **From the start**, then plays in
+    page's Play calls (an episode in several versions asks which one first, as a film's pills do). It offers **Resume at 1:12:04** / **From the start**, then plays in
     `PlayerScreen`. The core (`RustPlayer`, `crates/bobine-mobile/src/play.rs`) opens the stream,
     direct play first and the server's conversion once when the file does not play (the embedded
     subtitle shown asked of it, as on the desktop), and decides every report from what the player

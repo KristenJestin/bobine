@@ -194,6 +194,7 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
         progress = progress,
         watched = watched,
         downloadable = downloadable,
+        versions = versions.map { Version(it.id, it.name, it.audio, it.subtitles) },
     )
 
     private fun <T> refused(call: () -> T): T = try {
