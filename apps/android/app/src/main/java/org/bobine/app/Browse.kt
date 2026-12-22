@@ -143,12 +143,12 @@ fun Browser(core: BobineCore, account: Account, onOpenFile: () -> Unit, onSignOu
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val images = remember(core) { Images(core, context.cacheDir) }
-    var stack by remember { mutableStateOf(listOf(Entry(Page.Home, model(Page.Home, core, scope)))) }
-    val open: (Page) -> Unit = { page -> stack = stack + Entry(page, model(page, core, scope)) }
-    BackHandler(enabled = stack.size > 1) { stack = stack.dropLast(1) }
+    val pages = remember { BackStack(Entry(Page.Home, model(Page.Home, core, scope))) }
+    val open: (Page) -> Unit = { page -> pages.push(Entry(page, model(page, core, scope))) }
+    BackHandler(enabled = pages.entries.size > 1) { pages.back() }
     CompositionLocalProvider(LocalImages provides images, LocalSignedOut provides onSignedOut) {
         AnimatedContent(
-            targetState = stack,
+            targetState = pages.entries,
             transitionSpec = {
                 if (targetState.size >= initialState.size) {
                     (slideInHorizontally(tween(320)) { it / 3 } + fadeIn(tween(320))) togetherWith
@@ -163,7 +163,7 @@ fun Browser(core: BobineCore, account: Account, onOpenFile: () -> Unit, onSignOu
             modifier = Modifier.fillMaxSize().background(Ink),
         ) { now ->
             val entry = now.last()
-            val back = { stack = stack.dropLast(1) }
+            val back = { pages.back() }
             when (val page = entry.page) {
                 Page.Home -> HomeScreen(entry.model as HomeModel, entry.list, account, open, onOpenFile, onSignOut)
                 is Page.Shelf -> LibraryScreen(entry.model as LibraryModel, entry.grid, open, back)

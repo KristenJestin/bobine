@@ -194,3 +194,17 @@ fun facts(year: Int?, minutes: Int?, ageRating: String?): String = listOfNotNull
     minutes?.let { if (it >= 60) "${it / 60}h ${it % 60}m" else "${it}m" },
     ageRating,
 ).joinToString(" · ")
+
+/** The browser's pages, the one shown last: what is opened goes on top, Back takes it off. */
+class BackStack<T>(first: T) {
+    var entries by mutableStateOf(listOf(first))
+        private set
+
+    fun push(entry: T) {
+        entries = entries + entry
+    }
+
+    fun back() {
+        entries = entries.dropLast(1)
+    }
+}
