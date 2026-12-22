@@ -100,8 +100,8 @@ fun size(bytes: Long): String = when {
     else -> String.format(Locale.ROOT, "%d MB", bytes / 1_000_000)
 }
 
-/** What a row says of its state. */
-fun said(row: DownloadRow): String = when (val state = row.state) {
+/** What a row says of its state; [offline]: the server cannot be reached. */
+fun said(row: DownloadRow, offline: Boolean = false): String = when (val state = row.state) {
     DownloadState.Queued -> "Queued"
     DownloadState.Downloading -> "${(row.progress * 100).toInt()}% · ${size(row.received)} of ${row.size?.let(::size) ?: "?"}"
     is DownloadState.Paused -> "${state.why} · ${(row.progress * 100).toInt()}%"

@@ -346,6 +346,32 @@ class DownloadsTest {
     }
 
     @Test
+    fun a_download_without_its_file_plays_from_the_server() {
+        // Its file deleted outside the app: the download is finished, and its file does not play.
+        downloads.rows += row("f1", "The Quiet Harbour", playable = false)
+        val server = Server()
+        LocalFirst(server, downloads) { false }.play("f1", null)
+        assertEquals(listOf("f1 -"), server.played)
+        assertTrue("the missing file was played", downloads.calls.none { it.startsWith("play") })
+        // Its row says so, never Ready, online and offline: its Remove is there for it.
+        assertEquals("File missing", said(downloads.rows[0]))
+        assertEquals("File missing", said(downloads.rows[0], offline = true))
+    }
+
+    @Test
+    fun a_download_waiting_for_the_network_says_so() {
+        val queued = row("f1", "The Quiet Harbour", DownloadState.Queued, received = 250_000_000)
+        val coming = row("f2", "Lone Wolves", DownloadState.Downloading, received = 250_000_000)
+        assertEquals("Queued", said(queued))
+        assertEquals("25% · 250 MB of 1.0 GB", said(coming))
+        // No server: nothing moves until the network is back, and the row does not pretend it does.
+        assertEquals("Waiting for the network · 25%", said(queued, offline = true))
+        assertEquals("Waiting for the network · 25%", said(coming, offline = true))
+        // Paused by the viewer stays paused.
+        assertEquals("Paused · 25%", said(row("f3", "Ahoy", DownloadState.Paused("Paused"), received = 250_000_000), offline = true))
+    }
+
+    @Test
     fun an_offline_play_asks_nothing_of_the_server() {
         downloads.rows += row("f1", "The Quiet Harbour")
         val server = Server()

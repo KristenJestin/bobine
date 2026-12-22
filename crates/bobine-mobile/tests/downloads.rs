@@ -330,6 +330,31 @@ fn with_no_network_the_downloads_list_and_the_sync_waits() {
 }
 
 #[test]
+fn a_film_watched_offline_says_watched_before_the_sync() {
+    let phone = downloaded_film();
+    let Phone {
+        fake,
+        downloader,
+        downloads: _downloads,
+        files: _files,
+        ..
+    } = phone;
+    drop(fake);
+    assert!(!downloader.page().unwrap().rows[0].watched);
+    // Stopped partway: the row keeps its state.
+    downloader.record_play(FILM.into(), 600_000, false).unwrap();
+    assert!(!downloader.page().unwrap().rows[0].watched);
+    assert!(!downloader.title(FILM.into()).unwrap().unwrap().watched);
+    // Played to its end, no server to tell: the row and the title's page say it at once.
+    downloader
+        .record_play(FILM.into(), 5_400_000, true)
+        .unwrap();
+    assert!(downloader.page().unwrap().rows[0].watched);
+    assert!(downloader.status(FILM.into()).unwrap().unwrap().watched);
+    assert!(downloader.title(FILM.into()).unwrap().unwrap().watched);
+}
+
+#[test]
 fn the_pages_say_whether_a_title_can_be_downloaded() {
     let phone = phone(ROOMY);
     let core = core(phone.files.path(), &phone.vault);
