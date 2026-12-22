@@ -281,6 +281,10 @@ impl Shell {
 
     /// The episodes of the season shown, when not asked yet or failed, or `again`.
     fn load_episodes(&mut self, depth: usize, again: bool, cx: &mut Context<Self>) {
+        // Offline, nothing is asked: a flag set for an answer that never comes would stay set.
+        if self.reachable().is_none() {
+            return;
+        }
         let Some(page) = self.series_pages.get_mut(depth) else {
             return;
         };
@@ -370,6 +374,10 @@ impl Shell {
         + 'static,
         cx: &mut Context<Self>,
     ) {
+        // Offline, nothing is asked: a flag set for an answer that never comes would stay set.
+        if self.reachable().is_none() {
+            return;
+        }
         let depth = self.series_pages.len().wrapping_sub(1);
         let Some(page) = self.series_pages.last_mut() else {
             return;

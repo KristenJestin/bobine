@@ -49,7 +49,7 @@ impl Shell {
     /// gained an episode, written to the cache. Not while a check of these is still asking: after
     /// a suspend, the server may answer slower than a quarter of an hour.
     pub(super) fn check_new_episodes(&mut self, cx: &mut Context<Self>) {
-        let Some(asked) = self.account() else {
+        let Some(asked) = self.account().filter(|_| self.reachable().is_some()) else {
             return;
         };
         let checking = self.episode_checking.clone();

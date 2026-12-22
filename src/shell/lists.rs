@@ -138,6 +138,10 @@ impl Shell {
     /// The "My list" button of the film or series page shown, or of the player: the button
     /// changes at once, the server is asked, and a failure puts the button back and says so.
     pub fn toggle_favourite(&mut self, cx: &mut Context<Self>) {
+        // Offline, nothing is asked: a flag set for an answer that never comes would stay set.
+        if self.reachable().is_none() {
+            return;
+        }
         let page: &mut dyn ListPage = match self.navigator.current() {
             Screen::Player => match self.playback.as_mut().and_then(|p| p.list.as_mut()) {
                 Some(list) => list,
@@ -263,10 +267,12 @@ impl Shell {
 
     /// The collections, once; asked again when the first try failed.
     pub fn load_collections(&mut self, cx: &mut Context<Self>) {
-        if matches!(
-            self.collections.cards,
-            Some(Loadable::Ready(_) | Loadable::Loading)
-        ) {
+        if self.reachable().is_none()
+            || matches!(
+                self.collections.cards,
+                Some(Loadable::Ready(_) | Loadable::Loading)
+            )
+        {
             return;
         }
         self.collections.cards = Some(Loadable::Loading);

@@ -982,6 +982,10 @@ impl Shell {
 
     /// The first library of `kind` of the user, then its first page.
     fn load_library(&mut self, kind: LibraryKind, cx: &mut Context<Self>) {
+        // Offline, nothing is asked: a flag set for an answer that never comes would stay set.
+        if self.reachable().is_none() {
+            return;
+        }
         *self.library_of(kind) = Some(Loadable::Loading);
         self.ask(
             cx,
@@ -1031,6 +1035,9 @@ impl Shell {
                 LibraryKind::Series => shell.series.choices = Some(loaded),
                 _ => shell.library.choices = Some(loaded),
             }
+        }
+        if self.reachable().is_none() {
+            return;
         }
         set(self, kind, Loadable::Loading);
         self.ask(
@@ -1483,6 +1490,10 @@ impl Shell {
     }
 
     pub fn toggle_watched(&mut self, cx: &mut Context<Self>) {
+        // Offline, nothing is asked: a flag set for an answer that never comes would stay set.
+        if self.reachable().is_none() {
+            return;
+        }
         let depth = self.details.len().wrapping_sub(1);
         let Some(page) = self.details.last_mut() else {
             return;

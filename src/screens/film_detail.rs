@@ -248,8 +248,8 @@ fn hero(
         .children(from_start)
         .children(download)
         .children(trailer)
-        .child(watched)
-        .child(in_list)
+        // Offline, marking needs the server: the buttons go.
+        .when(!shell.is_offline(), |row| row.child(watched).child(in_list))
         .child(add);
     let refused = refusal(shell, &film.id);
 
