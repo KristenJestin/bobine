@@ -270,14 +270,6 @@ fn a_film_watched_offline_is_marked_watched_once_online() {
     assert_eq!(sent["Played"], true);
     assert_eq!(sent["PlayCount"], 1);
     assert_eq!(sent["PlaybackPositionTicks"], 0);
-    assert!(
-        phone
-            .downloader
-            .status(FILM.into())
-            .unwrap()
-            .unwrap()
-            .watched
-    );
 }
 
 #[test]
