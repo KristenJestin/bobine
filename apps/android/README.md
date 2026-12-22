@@ -26,6 +26,14 @@ mode (#145). The browsing screens come next (#147, part B).
   - `MpvOptions`: every option the app sets on mpv, and why: the renderer and the hardware decoder,
     the subtitles kept on the screen, the fit modes, the fonts.
   - `Playback`: what the controls do, and the state they show. `PlayerScreen`: the player's screen.
+  - `PlayFromServer(player, PlayRequest(id, version))`: a film or an episode of the server, what a
+    page's Play calls. It offers **Resume at 1:12:04** / **From the start**, then plays in
+    `PlayerScreen`. The core (`RustPlayer`, `crates/bobine-mobile/src/play.rs`) opens the stream,
+    direct play first and the server's conversion once when the file does not play, and decides
+    every report from what the player hands it each second (`ServerPlay`). The token never rides
+    in an address: the core takes it out and mpv sends it as an `Authorization` header
+    (`http-header-fields`), since mpv logs the address it opens. The fit mode and the subtitles'
+    size are kept from one film to the next (`PlayerPrefs`).
 - Its version is the repository's (`tools/version.sh`), its `versionCode` from `version-code.sh`,
   given by CI; the release key signs the APK a beta or a release carries, in CI's `android-sign`
   job (docs/releases.md, "The Android app").
