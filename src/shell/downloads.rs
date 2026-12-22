@@ -174,7 +174,8 @@ impl Shell {
         self.refresh_downloads(cx);
     }
 
-    /// The downloads of the account signed in: what a crash cut short comes again.
+    /// The downloads of the account signed in. What a crash cut short comes again once the
+    /// server answered (`sync_once`).
     pub(super) fn open_downloads(&mut self, cx: &mut Context<Self>) {
         let state = &mut self.downloads;
         state.forget();
@@ -186,7 +187,6 @@ impl Shell {
             .ok()
             .map(Arc::new);
         self.refresh_downloads(cx);
-        self.run_downloads(cx);
     }
 
     /// Signing out: what is queued or coming is paused (the token it asks with goes), and the

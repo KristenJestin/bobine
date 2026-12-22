@@ -432,6 +432,7 @@ impl Shell {
     }
 
     /// The first sync of the session, once the server answered; then one every `SYNC_EVERY`.
+    /// The queue of downloads and the history are read then too.
     pub(super) fn sync_once(&mut self, cx: &mut Context<Self>) {
         if self.synced {
             return;
@@ -439,6 +440,8 @@ impl Shell {
         self.synced = true;
         self.sync_downloads(cx);
         self.sync_every(cx);
+        self.run_downloads(cx);
+        self.load_stats(cx);
     }
 
     /// The syncs after the first, every `SYNC_EVERY` (none while offline).

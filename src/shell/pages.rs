@@ -659,8 +659,9 @@ impl Shell {
         self.start_episode_checks(cx);
         self.navigator.switch_root(Screen::Home);
         self.open_downloads(cx);
+        // The queue and the history wait for the server to answer (`sync_once`): with none,
+        // nothing is asked before the window goes offline.
         self.load_home(cx);
-        self.load_stats(cx);
     }
 
     /// Forgets what the session before showed: the pages, the images, the menus.
