@@ -34,14 +34,18 @@ import javax.net.ssl.SSLException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.bobine.core.CoreException
+import org.bobine.core.NextEpisode
 import org.bobine.core.ServerPlayback
 import org.bobine.core.ServerPlayer
 
 /** What the sign-in says once the server ended the session while a title played. */
 private const val SIGNED_OUT = "The server ended the session: sign in again."
 
-/** A film or an episode of the server to play: its id, and the version chosen, if one was. */
-data class PlayRequest(val item: String, val version: String? = null)
+/**
+ * A film or an episode of the server to play: its id, and the version chosen, if one was. [next]:
+ * the episode after the one that ended, whose download plays whatever its version.
+ */
+data class PlayRequest(val item: String, val version: String? = null, val next: Boolean = false)
 
 /** Where the opening of a film of the server is. */
 private sealed interface Opening {
@@ -74,7 +78,7 @@ fun PlayFromServer(
     // Each try opens the title again, as the first did.
     var tries by remember { mutableIntStateOf(0) }
     key(playing, tries) {
-        OpenAndPlay(player, playing, onClose, onNext = { playing = PlayRequest(it) }, onRemove, onRetry = { tries++ }, onSignedOut)
+        OpenAndPlay(player, playing, onClose, onNext = { playing = PlayRequest(it.id, it.version, next = true) }, onRemove, onRetry = { tries++ }, onSignedOut)
     }
 }
 
@@ -83,7 +87,7 @@ private fun OpenAndPlay(
     player: ServerPlayer,
     request: PlayRequest,
     onClose: () -> Unit,
-    onNext: (String) -> Unit,
+    onNext: (NextEpisode) -> Unit,
     onRemove: ((String) -> Unit)?,
     onRetry: () -> Unit,
     onSignedOut: (String) -> Unit,
@@ -93,7 +97,10 @@ private fun OpenAndPlay(
     LaunchedEffect(request) {
         val opened = runCatching {
             withContext(Dispatchers.IO) {
-                val playback = player.play(request.item, request.version)
+                val playback = when {
+                    request.next -> player.playNext(request.item, request.version)
+                    else -> player.play(request.item, request.version)
+                }
                 val pem = Authorities.forStream(playback.stream().url)
                 val authorities = pem?.let { File(context.filesDir, Authorities.FILE).apply { writeText(it) } }
                 val choices = startChoices(playback.resumeAt)

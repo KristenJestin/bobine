@@ -165,11 +165,11 @@ private val leaving = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 sealed interface PlayerSource {
     data class File(val uri: Uri) : PlayerSource
 
-    /** [playback] from [start] seconds; [onNext] plays the next episode, by its id. */
+    /** [playback] from [start] seconds; [onNext] plays the next episode. */
     class Server(
         val playback: ServerPlayback,
         val start: Double,
-        val onNext: (String) -> Unit,
+        val onNext: (NextEpisode) -> Unit,
         /** Removes the download playing, for one that does not play. */
         val onRemove: (() -> Unit)? = null,
         /** What mpv checks an https server's certificate against ([Authorities.forStream]). */
@@ -482,7 +482,7 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
             next?.let { episode ->
                 Offer("Next: ${episode.label}", offers) {
                     leave()
-                    source.onNext(episode.id)
+                    source.onNext(episode)
                 }
             }
         }
