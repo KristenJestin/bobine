@@ -147,8 +147,9 @@ class SeriesModel(
         }
     }
 
+    /** Shows [season]'s episodes; the season shown is asked again only after it failed. */
     fun choose(season: String) {
-        if (season == this.season) return
+        if (season == this.season && episodes !is Load.Failed) return
         this.season = season
         episodes = Load.Loading
         scope.launch {
