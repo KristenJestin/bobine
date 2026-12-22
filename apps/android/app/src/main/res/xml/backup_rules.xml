@@ -4,5 +4,5 @@
 <full-backup-content>
     <exclude domain="sharedpref" path="tokens.xml" />
     <exclude domain="file" path="jellyfin.toml" />
-    <exclude domain="external" path="downloads/" />
+    <exclude domain="external" path="downloads" />
 </full-backup-content>
