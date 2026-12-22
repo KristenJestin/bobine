@@ -103,10 +103,11 @@ import org.bobine.core.SeriesPage
 sealed interface Page {
     data object Home : Page
 
-    data class Shelf(val library: Library) : Page
+    /** A library's grid, by title, or the [newest] first (Recently added's See all). */
+    data class Shelf(val library: Library, val newest: Boolean = false) : Page
 
     /** A row's See all, when the row is its own list (Continue watching, Next up). */
-    data class All(val heading: String, val cards: List<Card>) : Page
+    data class All(val row: Row) : Page
 
     data class Film(val id: String) : Page
 
@@ -127,8 +128,8 @@ private val LocalSignedOut = compositionLocalOf<(String) -> Unit> { {} }
 
 private fun model(page: Page, core: BobineCore, scope: CoroutineScope): Any? = when (page) {
     Page.Home -> HomeModel(core, scope).apply { load() }
-    is Page.Shelf -> LibraryModel(core, page.library, scope).apply { more() }
-    is Page.All -> null
+    is Page.Shelf -> LibraryModel(core, page.library, scope, newest = page.newest).apply { more() }
+    is Page.All -> RowModel(core, page.row, scope).apply { load() }
     is Page.Film -> FilmModel(core, page.id, scope).apply { load() }
     is Page.Series -> SeriesModel(core, page.id, scope).apply { load() }
     Page.Search -> SearchModel(core, scope)
@@ -170,7 +171,7 @@ fun Browser(core: BobineCore, account: Account, onOpenFile: () -> Unit, onSignOu
             when (val page = entry.page) {
                 Page.Home -> HomeScreen(entry.model as HomeModel, entry.list, account, open, onOpenFile, onSignOut)
                 is Page.Shelf -> LibraryScreen(entry.model as LibraryModel, entry.grid, open, back)
-                is Page.All -> CardsScreen(page.heading, page.cards, entry.grid, open, back)
+                is Page.All -> CardsScreen(entry.model as RowModel, entry.grid, open, back)
                 is Page.Film -> FilmScreen(entry.model as FilmModel, entry.scroll, back)
                 is Page.Series -> SeriesScreen(entry.model as SeriesModel, entry.list, back)
                 Page.Search -> SearchScreen(entry.model as SearchModel, entry.grid, open, back)
@@ -224,9 +225,7 @@ private fun HomeScreen(
                     // A library's row by its id: two libraries may share a name.
                     itemsIndexed(rows, key = { _, row -> row.library?.id ?: row.heading }) { at, row ->
                         Appearing(row.library?.id ?: row.heading, at, seen, Modifier.animateItem()) {
-                            ShelfRow(row, open) {
-                                open(row.library?.let { Page.Shelf(it) } ?: Page.All(row.heading, row.cards))
-                            }
+                            ShelfRow(row, open) { open(row.seeAll) }
                         }
                     }
                     if (rows.isEmpty()) {
@@ -476,10 +475,14 @@ private fun LoadingGrid() {
 }
 
 @Composable
-private fun CardsScreen(heading: String, cards: List<Card>, grid: LazyGridState, open: (Page) -> Unit, back: () -> Unit) {
+private fun CardsScreen(model: RowModel, grid: LazyGridState, open: (Page) -> Unit, back: () -> Unit) {
     Column(Modifier.fillMaxSize().background(Ink)) {
-        Bar(heading, back)
-        PosterGrid(cards, grid, open)
+        Bar(model.row.heading, back)
+        when (val state = model.state) {
+            Load.Loading -> LoadingGrid()
+            is Load.Failed -> Failure(state) { model.load() }
+            is Load.Ready -> if (state.value.isEmpty()) Quiet("Nothing here any more.") else PosterGrid(state.value, grid, open)
+        }
     }
 }
 

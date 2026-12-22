@@ -85,6 +85,25 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
         )
     }
 
+    override fun continueWatching(): List<Card> {
+        asked += "continue watching"
+        signedIn()
+        return home().continueWatching
+    }
+
+    override fun nextUp(): List<Card> {
+        asked += "next up"
+        signedIn()
+        return NEXT_UP
+    }
+
+    override fun recentlyAdded(library: Library, start: Int, limit: Int): Posters {
+        asked += "recently added $start"
+        signedIn()
+        val all = if (library.kind == LibraryKind.Films) FILM_CARDS.reversed() else SERIES_CARDS.reversed()
+        return Posters(all.drop(start).take(limit), all.size)
+    }
+
     override fun library(library: Library, start: Int, limit: Int): Posters {
         asked += "library $start"
         signedIn()
@@ -163,10 +182,13 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
         return found
     }
 
+    /** What the server answers for an image, by its tag: nothing when not given. */
+    val images: MutableMap<String, ByteArray> = Collections.synchronizedMap(mutableMapOf())
+
     override fun image(picture: Picture, width: Int): ByteArray {
         asked += "image ${picture.tag}"
         signedIn()
-        return ByteArray(0)
+        return images[picture.tag] ?: ByteArray(0)
     }
 
     private fun signedIn() {
@@ -193,6 +215,10 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
         val SERIES_CARDS = listOf(series(1, "Tidewater", "2021–2024"), series(2, "Glass Orchard", "2023"), series(3, "Harbour Lights", "2016"))
         val LOW_WATER = Card("e21", Opens.Series, "s1", "Tidewater", "S2 · E1 · Low Water", null, 0.23f)
         val GLASS_ORCHARD = Card("e31", Opens.Series, "s2", "Glass Orchard", "S1 · E4 · The Long Table", null, null)
+
+        /** Next up whole: more than the Home's row shows. */
+        val NEXT_UP = listOf(GLASS_ORCHARD) +
+            (4..28).map { Card("e$it", Opens.Series, "s$it", "Invented Series $it", "S1 · E2 · Invented", null, null) }
 
         private fun episode(season: String, s: Int, n: Int, title: String, progress: Float? = null, watched: Boolean = false) =
             EpisodeRow("e$s$n", season, s, n, title, null, null, 52, progress, watched)

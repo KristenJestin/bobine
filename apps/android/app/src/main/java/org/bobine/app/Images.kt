@@ -32,7 +32,12 @@ import org.bobine.core.Picture
  * kind, tag and width: a tag changes when its image does, so nothing kept is ever stale. Nothing
  * of an image is logged.
  */
-class Images(private val core: BobineCore, cache: File) {
+class Images(
+    private val core: BobineCore,
+    cache: File,
+    private val limit: Long = DISK_LIMIT,
+    private val decode: (ByteArray) -> ImageBitmap? = ::decoded,
+) {
     private val folder = File(cache, "images")
 
     /** An eighth of what the app may hold, counted in the bitmaps' bytes. */
@@ -50,7 +55,7 @@ class Images(private val core: BobineCore, cache: File) {
     suspend fun load(picture: Picture, width: Int): ImageBitmap? = withContext(Dispatchers.IO) {
         val key = key(picture, width)
         memory.get(key)?.let { return@withContext it }
-        val file = File(folder, name(key))
+        val file = file(picture, width)
         val bytes = if (file.exists()) {
             file.readBytes()
         } else {
@@ -58,9 +63,11 @@ class Images(private val core: BobineCore, cache: File) {
                 ?.takeIf { it.isNotEmpty() }
                 ?.also { keep(file, it) }
         } ?: return@withContext null
-        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@withContext null
-        bitmap.asImageBitmap().also { memory.put(key, it) }
+        decode(bytes)?.also { memory.put(key, it) }
     }
+
+    /** Where [picture] at [width] is kept on the disk. */
+    fun file(picture: Picture, width: Int) = File(folder, name(key(picture, width)))
 
     /** Written beside, then moved: a file half written is never read as an image. */
     private fun keep(file: File, bytes: ByteArray) {
@@ -80,6 +87,9 @@ class Images(private val core: BobineCore, cache: File) {
     override fun toString() = "Images"
 
     companion object {
+        /** How much of the disk the images may take: a few thousand posters. */
+        const val DISK_LIMIT = 100L * 1024 * 1024
+
         /** The widths images are asked at, as the desktop asks them (`bobine_core::images`). */
         const val POSTER = 300
         const val PHOTO = 200
@@ -87,6 +97,8 @@ class Images(private val core: BobineCore, cache: File) {
         const val BACKDROP = 1280
     }
 }
+
+private fun decoded(bytes: ByteArray): ImageBitmap? = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
 
 val LocalImages = staticCompositionLocalOf<Images?> { null }
 
