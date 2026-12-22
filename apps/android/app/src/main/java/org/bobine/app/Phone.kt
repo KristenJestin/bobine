@@ -70,7 +70,7 @@ object Phone {
  * clears as it clears a cache. None while that storage is missing ([state] says it is not mounted).
  */
 fun downloadsFolder(external: File?, state: (File) -> String = Environment::getExternalStorageState): File? =
-    external?.let { File(it, "downloads") }
+    external?.takeIf { state(it) == Environment.MEDIA_MOUNTED }?.let { File(it, "downloads") }
 
 /** Why nothing downloads while the storage that holds the downloads is missing. */
 const val NO_STORAGE = "The phone's storage is unavailable: the downloads come back with it."
