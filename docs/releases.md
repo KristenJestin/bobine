@@ -134,9 +134,11 @@ Each release's body is built by `tools/changelog.sh` from the pull requests it h
 
 - **A pull request** runs `commit-messages`, `install-script` (the archive's `install.sh` and
   `tools/test-release.sh`), `verify` (formatting, clippy, the tests) and, when it changes
-  `apps/android/` or `ci.yml`, `android`. A push to a feature branch runs **nothing**: its pull
-  request's run is its run.
-- **A push to `dev` or `main`** runs the whole suite, `android` included.
+  `apps/android/`, the Rust crates (`crates/`, `Cargo.toml`, `Cargo.lock`), the notices or
+  `ci.yml`, `android`. A push to a feature branch runs **nothing**: its pull request's run is its
+  run.
+- **A push to `dev` or `main`** runs the whole suite, `android` included, then `android-sign`
+  ("The Android app" below).
 - **A pull request writes no cache**: it reads those the pushes write (`save-if` on the Rust
   cache, Gradle's saved by a push to `dev` only).
 
@@ -201,18 +203,82 @@ alphas, the slug whole), downloads the archive and its sum, checks the sum (a wr
 nothing), and runs the archive's own `install.sh` (docs/install.md). `BOBINE_RELEASES` names
 another place of the releases' API, for the tests.
 
+## The Android app
+
+**Its version is the repository's.** The `android` job computes it as `build` does
+(`tools/version.sh`, the channel of the branch: an alpha on a pull request, a beta on `dev`, the
+release on `main`) and gives it to Gradle as the APK's `versionName` (`-Pbobine.version`). Its
+`versionCode` derives from it and always rises (`apps/android/version-code.sh`, taken from
+Flottille): `(X*10000 + Y*100 + Z) * 10000 + slot`, the slot ordering the builds of one `X.Y.Z`:
+an alpha `0..2999`, a beta `3000..5999`, a release candidate `6000..8999`, the release `9999`, the
+`N` of the version held at 2999. So a phone always installs the next build over the last: an
+alpha under its beta, a beta under its release, the next version above them all. A minor or a
+patch of 100 or more, or a major of 21, is refused and fails the build
+(`the_android_version_code_rises_with_every_build`). A build by hand is `0.0.0-local`, code 1.
+
+**The build holds no key.** The `android` job runs the branch's code: it builds the debug APK,
+signed with a key the runner makes for the run, kept 14 days as the run's artifact
+`bobine-android.apk` (to try a pull request on a phone, then uninstall it), and the release APK,
+**unsigned**. No Gradle file reads a key or a password.
+
+**The release key signs in `android-sign`**, a job of its own, on a push to `dev` or `main` and on
+`main`'s release build (the `Release` workflow starts `ci.yml` on `main` by `workflow_dispatch`:
+without it a release would carry no APK, so that run is included, as in Flottille), never on a
+pull request's run. It runs in the environment **`android-sign`**, runs no third-party action and
+no script of the repository: it downloads the unsigned APK of `android` (`android-unsigned`),
+signs it with the runner's own `apksigner` in one step, the only one that sees the secrets
+(`--ks-pass env:…`, `--key-pass env:…`), and uploads `android-signed`. `publish` attaches that APK
+(`bobine-<version>.apk`) to the beta or the release, in the one `gh release create`, with a line
+of the notes that says so and links the release of its libmpv's sources (below). Without the
+secrets the job signs nothing and says so in a notice, and the beta or the release carries no
+APK, its notes saying why: a debug-signed APK is never attached, it would block every later
+update on the phone. An alpha carries none.
+
+**One key, for good.** Android installs an update only when it is signed with the same key as the
+installed app: a new key means uninstalling first, which erases what the app keeps (its
+downloaded films, #149). The key made once below is kept and never replaced.
+
+**What the maintainer sets once** (repository settings, never in the repository; until then
+`android-sign` signs nothing and says so):
+
+1. **The key**, on his own machine, once, kept with his other secrets (a password manager and a
+   backup: lost, no update can ever be signed again):
+
+   ```
+   keytool -genkeypair -v -keystore bobine-release.jks -alias bobine -keyalg RSA -keysize 4096 \
+     -validity 10000 -dname "CN=Bobine"
+   base64 -w0 bobine-release.jks > bobine-release.jks.base64
+   ```
+
+   `keytool` comes with any JDK (Android Studio's: `/opt/android-studio/jbr/bin/keytool`). It
+   asks for the keystore's password and the key's (the same one is fine).
+2. *Settings → Environments → New environment*: **`android-sign`**. Create it before the first
+   push to `dev` that follows this merge: a job that names an environment that does not exist
+   creates it, with no protection.
+3. In it, *Deployment branches and tags → Selected branches and tags*, and add `dev` and `main`:
+   no pull request's branch, no feature branch and no tag then reaches its secrets.
+4. In it, *Environment secrets* (**not** the repository's secrets, which any branch's workflow can
+   read): `ANDROID_KEYSTORE_BASE64` (the content of `bobine-release.jks.base64`),
+   `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` (`bobine`) and `ANDROID_KEY_PASSWORD`. Then
+   delete `bobine-release.jks.base64`.
+5. Optional: *Required reviewers* on the environment, to approve each signing.
+
+The same four secrets must not exist as repository secrets. Once they are set, the next push to
+`dev` publishes a beta with its APK. **A phone that holds an APK signed with another key** (the
+prototype of #145, a pull request's debug APK) uninstalls it once before installing the beta's.
+
 ## The Android app's sources
 
 The APK carries libmpv, FFmpeg and their libraries, built by libmpv-android, some under the GPL or
 the LGPL (THIRD-PARTY-NOTICES.md). Every APK this repository hands out (a CI artefact today, a
-beta or a release once #147 publishes them) is a binary distribution, and GPLv3 §6 wants its
+beta or a release that carries one) is a binary distribution, and GPLv3 §6 wants its
 corresponding source offered durably, by whoever distributes it. Pointing to build scripts that
 download from third-party hosts is not durable: a host can go, a tag can move. So the exact
 sources live here, in **a release of this repository per libmpv version**, tagged
 `sources-libmpv-<version>` (`sources-libmpv-1.0.0`): one archive per component (libmpv-android at
 its commit, then mpv, FFmpeg, libass… at the tags its `depinfo.sh` pins, submodules included),
 `SOURCES.md` (each archive's upstream, tag and commit) and `SHA256SUMS`. The notices name that
-release; an Android release links to it in its notes once #147 adds them.
+release, and each beta or release that carries an APK links to it in its notes.
 
 - **It is made by hand, once per libmpv version**: `gh workflow run libmpv-sources.yml --ref dev`.
   `apps/android/libmpv-sources.sh` reads the AAR's version in `app/build.gradle.kts`, checks
