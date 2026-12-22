@@ -8,6 +8,10 @@
 
 uniffi::setup_scaffolding!();
 
+mod downloads;
+
+pub use downloads::{DownloadRow, DownloadState, Downloader, DownloadsPage, RunEnd};
+
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};

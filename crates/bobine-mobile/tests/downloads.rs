@@ -1,0 +1,323 @@
+//! The phone's downloads against the core's fake Jellyfin server and temporary folders: a film
+//! comes whole with its extras, resumes after the app was killed, is refused without room, and
+//! the plays made offline reach the server once it answers again, with the desktop's rules.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use bobine_core::downloads::Disk;
+use bobine_core::jellyfin::fake::{
+    FILM, FakeServer, MEDIA, MEDIA_ETAG, PASSWORD, SERVER_ID, SOURCE, SUBTITLE, TOKEN, USER,
+    USER_ID,
+};
+use bobine_mobile::{Core, DownloadState, Downloader, MobileError, RunEnd, TokenVault};
+use tempfile::TempDir;
+
+#[derive(Default)]
+struct MemoryVault(Mutex<HashMap<String, Vec<u8>>>);
+
+impl TokenVault for MemoryVault {
+    fn keep(&self, account: String, token: Vec<u8>) -> Result<(), MobileError> {
+        self.0.lock().unwrap().insert(account, token);
+        Ok(())
+    }
+
+    fn read(&self, account: String) -> Result<Option<Vec<u8>>, MobileError> {
+        Ok(self.0.lock().unwrap().get(&account).cloned())
+    }
+
+    fn forget(&self, account: String) -> Result<(), MobileError> {
+        self.0.lock().unwrap().remove(&account);
+        Ok(())
+    }
+}
+
+/// A disk with as many bytes free as a test says.
+struct FakeDisk(u64);
+
+impl Disk for FakeDisk {
+    fn free(&self, _path: &Path) -> std::io::Result<u64> {
+        Ok(self.0)
+    }
+}
+
+const ROOMY: u64 = 1 << 40;
+
+/// A phone signed in to the fake server, its downloads in a folder of their own.
+struct Phone {
+    fake: FakeServer,
+    vault: Arc<MemoryVault>,
+    files: TempDir,
+    downloads: TempDir,
+    downloader: Arc<Downloader>,
+}
+
+fn core(files: &Path, vault: &Arc<MemoryVault>) -> Arc<Core> {
+    Core::new(
+        files.to_string_lossy().into_owned(),
+        "Invented Phone".into(),
+        vault.clone(),
+    )
+    .unwrap()
+}
+
+fn phone(free: u64) -> Phone {
+    let fake = FakeServer::start();
+    let vault = Arc::new(MemoryVault::default());
+    let files = tempfile::tempdir().unwrap();
+    let downloads = tempfile::tempdir().unwrap();
+    let core = core(files.path(), &vault);
+    core.sign_in(fake.url.clone(), USER.into(), PASSWORD.into())
+        .unwrap();
+    let downloader = Downloader::on_disk(
+        core,
+        downloads.path().to_path_buf(),
+        Arc::new(FakeDisk(free)),
+    );
+    Phone {
+        fake,
+        vault,
+        files,
+        downloads,
+        downloader,
+    }
+}
+
+/// The folder of one item's download.
+fn folder(downloads: &Path, item: &str) -> PathBuf {
+    downloads.join(SERVER_ID).join(USER_ID).join(item)
+}
+
+fn downloaded_film() -> Phone {
+    let phone = phone(ROOMY);
+    phone.downloader.download_film(FILM.into(), None).unwrap();
+    assert_eq!(phone.downloader.run().unwrap(), RunEnd::Finished);
+    phone
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+fn files_under(dir: &Path) -> Vec<String> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            found.extend(files_under(&path));
+        } else {
+            found.push(
+                path.strip_prefix(dir)
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned(),
+            );
+        }
+    }
+    found
+}
+
+#[test]
+fn a_film_downloads_with_its_subtitles_and_images() {
+    let phone = downloaded_film();
+    let film = folder(phone.downloads.path(), FILM);
+    assert_eq!(std::fs::read(film.join("media.mkv")).unwrap(), MEDIA);
+    assert_eq!(
+        std::fs::read(film.join("subtitles/5.srt")).unwrap(),
+        SUBTITLE
+    );
+    assert!(film.join("subtitles/6.ass").is_file());
+    let images = std::fs::read_dir(film.join("images")).unwrap().count();
+    assert!(images > 0, "no image kept in {:?}", files_under(&film));
+
+    let page = phone.downloader.page().unwrap();
+    assert_eq!(page.rows.len(), 1);
+    let row = &page.rows[0];
+    assert_eq!(row.id, FILM);
+    assert_eq!(row.state, DownloadState::Done);
+    assert_eq!(row.received, MEDIA.len() as u64);
+    assert_eq!(row.size, Some(MEDIA.len() as u64));
+    assert_eq!(page.used, MEDIA.len() as u64);
+    assert_eq!(page.free, ROOMY);
+    // The poster is a file of the download, read with no server.
+    let poster = row.poster.as_deref().expect("a poster kept with the film");
+    assert!(Path::new(poster).starts_with(&film), "{poster}");
+    // No record of the page names the server or carries the token.
+    let said = format!("{page:?}");
+    assert!(!said.contains(TOKEN));
+    assert!(!said.contains(&phone.fake.url));
+    // The file was asked with the token in a header only.
+    let asked = phone.fake.last("GET", &format!("/Items/{SOURCE}/Download"));
+    assert!(asked.query.iter().all(|(_, value)| value != TOKEN));
+    assert!(asked.authorization.unwrap_or_default().contains(TOKEN));
+    assert_eq!(
+        phone.downloader.status(FILM.into()).unwrap().unwrap().state,
+        DownloadState::Done
+    );
+}
+
+#[test]
+fn a_download_resumes_after_the_app_was_killed() {
+    let phone = phone(ROOMY);
+    phone.fake.state.lock().unwrap().stall_body = true;
+    phone.downloader.download_film(FILM.into(), None).unwrap();
+    let running = {
+        let downloader = phone.downloader.clone();
+        std::thread::spawn(move || downloader.run())
+    };
+    // Half of the file came, then nothing: the app is killed there. What it leaves on the disk
+    // is the copy of the downloads at that moment.
+    let part = folder(phone.downloads.path(), FILM).join("media.part");
+    let half = (MEDIA.len() / 2) as u64;
+    let until = Instant::now() + Duration::from_secs(10);
+    while std::fs::metadata(&part).map_or(0, |part| part.len()) < half {
+        assert!(Instant::now() < until, "half of the file never came");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let killed = tempfile::tempdir().unwrap();
+    copy_dir(phone.downloads.path(), killed.path());
+    phone.fake.state.lock().unwrap().stall_body = false;
+
+    // The app starts again: the core finds its session, the downloads their queue.
+    let again = core(phone.files.path(), &phone.vault);
+    again
+        .restore()
+        .unwrap()
+        .expect("the session of the last start");
+    let downloader = Downloader::on_disk(
+        again,
+        killed.path().to_path_buf(),
+        Arc::new(FakeDisk(ROOMY)),
+    );
+    let row = downloader.status(FILM.into()).unwrap().unwrap();
+    assert_eq!(row.state, DownloadState::Queued);
+    assert_eq!(row.received, half);
+
+    assert_eq!(downloader.run().unwrap(), RunEnd::Finished);
+    let film = folder(killed.path(), FILM);
+    assert_eq!(std::fs::read(film.join("media.mkv")).unwrap(), MEDIA);
+    // It went on from the bytes it had, not from zero.
+    let asked = phone.fake.last("GET", &format!("/Items/{SOURCE}/Download"));
+    assert_eq!(asked.range, Some(format!("bytes={half}-")));
+    assert_eq!(asked.if_range.as_deref(), Some(MEDIA_ETAG));
+    let _ = running.join();
+}
+
+#[test]
+fn not_enough_space_refuses_the_download() {
+    let phone = phone(1 << 30);
+    let refused = phone.downloader.download_film(FILM.into(), None);
+    let Err(MobileError::Refused { why }) = refused else {
+        panic!("not refused: {refused:?}");
+    };
+    assert!(why.starts_with("Not enough space: "), "{why}");
+    assert!(why.ends_with("1.1 GB free."), "{why}");
+    assert!(phone.downloader.page().unwrap().rows.is_empty());
+    assert!(phone.downloader.status(FILM.into()).unwrap().is_none());
+}
+
+#[test]
+fn an_offline_play_is_sent_when_the_network_comes_back() {
+    let phone = downloaded_film();
+    phone
+        .downloader
+        .record_play(FILM.into(), 600_000, false)
+        .unwrap();
+    assert!(phone.downloader.sync().unwrap());
+    let sent = phone
+        .fake
+        .last("POST", &format!("/UserItems/{FILM}/UserData"))
+        .json();
+    assert_eq!(sent["PlaybackPositionTicks"], 6_000_000_000_i64);
+    assert_eq!(sent["Played"], false);
+    // Told once: a second sync sends nothing more.
+    let posts = || {
+        phone
+            .fake
+            .seen()
+            .iter()
+            .filter(|seen| seen.method == "POST" && seen.path.ends_with("/UserData"))
+            .count()
+    };
+    let before = posts();
+    assert!(phone.downloader.sync().unwrap());
+    assert_eq!(posts(), before);
+}
+
+#[test]
+fn a_film_watched_offline_is_marked_watched_once_online() {
+    let phone = downloaded_film();
+    phone
+        .downloader
+        .record_play(FILM.into(), 5_400_000, true)
+        .unwrap();
+    assert!(phone.downloader.sync().unwrap());
+    let sent = phone
+        .fake
+        .last("POST", &format!("/UserItems/{FILM}/UserData"))
+        .json();
+    assert_eq!(sent["Played"], true);
+    assert_eq!(sent["PlayCount"], 1);
+    assert_eq!(sent["PlaybackPositionTicks"], 0);
+    assert!(
+        phone
+            .downloader
+            .status(FILM.into())
+            .unwrap()
+            .unwrap()
+            .watched
+    );
+}
+
+#[test]
+fn progress_made_elsewhere_wins_over_the_offline_play() {
+    let phone = downloaded_film();
+    phone
+        .downloader
+        .record_play(FILM.into(), 600_000, false)
+        .unwrap();
+    // Played on another device after the offline play.
+    phone.fake.state.lock().unwrap().user_data = Some(serde_json::json!({
+        "PlaybackPositionTicks": 12_000_000_000_i64,
+        "PlayCount": 2,
+        "Played": false,
+        "LastPlayedDate": "2099-01-01T00:00:00.0000000Z",
+    }));
+    assert!(phone.downloader.sync().unwrap());
+    let written = phone
+        .fake
+        .seen()
+        .iter()
+        .any(|seen| seen.method == "POST" && seen.path.ends_with("/UserData"));
+    assert!(!written, "the offline play was written over the server's");
+}
+
+#[test]
+fn with_no_network_the_downloads_list_and_the_sync_waits() {
+    let phone = downloaded_film();
+    let Phone {
+        fake,
+        downloader,
+        downloads: _downloads,
+        files: _files,
+        ..
+    } = phone;
+    drop(fake);
+    assert!(!downloader.server_answers());
+    let page = downloader.page().unwrap();
+    assert_eq!(page.rows[0].state, DownloadState::Done);
+    downloader.record_play(FILM.into(), 600_000, false).unwrap();
+    // The play waits in the journal for the server.
+    assert!(!downloader.sync().unwrap());
+}
