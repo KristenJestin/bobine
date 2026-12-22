@@ -1263,6 +1263,7 @@ impl MediaServer for FakeServer {
             stream: StreamUrl::new(state.stream.clone()),
             external_subtitles,
             converted: false,
+            remote: false,
         })
     }
 
@@ -1962,6 +1963,7 @@ impl MediaServer for FakeServer {
             stream: StreamUrl::new(state.converted.clone()),
             external_subtitles,
             converted: true,
+            remote: false,
         })
     }
 

@@ -1969,6 +1969,40 @@ fn a_version_the_server_cannot_convert_says_so() {
 }
 
 #[test]
+fn a_version_whose_body_comes_from_elsewhere_is_told_apart() {
+    let s = Setup::new();
+    let server = s.signed_in();
+    let play = || server.play(&film(), &MediaSourceId(SOURCE.into())).unwrap();
+    assert!(!play().remote, "a file on the server's disks");
+    // A `.strm` naming an address, as Jellyfin gives it; then any protocol but a file's.
+    for origin in [("Http", true), ("Http", false), ("Rtsp", false)] {
+        s.fake.state.lock().unwrap().source_origin = Some(origin);
+        assert!(play().remote, "{origin:?}");
+    }
+    s.fake.state.lock().unwrap().source_origin = Some(("File", false));
+    assert!(!play().remote);
+}
+
+#[test]
+fn a_conversion_on_another_host_is_refused() {
+    let s = Setup::new();
+    s.fake.state.lock().unwrap().transcoding_elsewhere = true;
+    let opened = s.signed_in().transcode(&TranscodeRequest {
+        film: film(),
+        source: MediaSourceId(SOURCE.into()),
+        start: Duration::ZERO,
+        audio_track: None,
+        subtitle_track: None,
+        max_bitrate: None,
+    });
+    assert!(
+        matches!(opened, Err(ProviderError::BadAnswer(_))),
+        "{:?}",
+        opened.map(|playback| playback.converted)
+    );
+}
+
+#[test]
 fn the_play_method_is_reported_while_playing_and_not_when_stopped() {
     let s = Setup::new();
     let server = s.signed_in();

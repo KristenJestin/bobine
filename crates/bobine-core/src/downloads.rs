@@ -282,6 +282,7 @@ impl Local {
                 })
                 .collect(),
             converted: false,
+            remote: false,
         }
     }
 

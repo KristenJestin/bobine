@@ -439,6 +439,7 @@ impl Jellyfin {
             stream: StreamUrl::new(stream),
             external_subtitles,
             converted: false,
+            remote: false,
         }
     }
 
