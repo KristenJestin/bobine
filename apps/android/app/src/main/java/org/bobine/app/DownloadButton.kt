@@ -1,0 +1,124 @@
+package org.bobine.app
+
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.bobine.core.DownloadRow
+import org.bobine.core.DownloadState
+import org.bobine.core.Downloads
+
+/** What a Download button queues: a film or an episode, [version] or its first one. */
+data class Downloadable(val id: String, val episode: Boolean, val version: String? = null)
+
+/**
+ * The state of a title's Download button: its download as the core says it, and the refusal of
+ * the last try (no room, not allowed). [startWorker] runs the queue once the title is queued.
+ */
+class DownloadButtonModel(
+    private val downloads: Downloads,
+    private val title: Downloadable,
+    private val scope: CoroutineScope,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val startWorker: () -> Unit,
+) {
+    var row by mutableStateOf<DownloadRow?>(null)
+        private set
+    var refusal by mutableStateOf<String?>(null)
+        private set
+
+    /** Download, Queued, 42%, Paused, Downloaded or Failed. */
+    val label: String
+        get() = when (val state = row?.state) {
+            null -> "Download"
+            DownloadState.Queued -> "Queued"
+            DownloadState.Downloading -> "Downloading"
+            is DownloadState.Paused -> "Paused"
+            DownloadState.Done -> "Downloaded"
+            is DownloadState.Failed -> "Failed"
+        }
+
+    /** Whether the download is on its way: the button follows it. */
+    val coming: Boolean
+        get() = row?.state == DownloadState.Queued || row?.state == DownloadState.Downloading
+
+    suspend fun refresh() {
+        runCatching { withContext(io) { downloads.status(title.id) } }.onSuccess { row = it }
+    }
+
+    fun download() {
+        scope.launch {
+            refusal = null
+            runCatching {
+                withContext(io) {
+                    if (title.episode) downloads.downloadEpisode(title.id, title.version) else downloads.downloadFilm(title.id, title.version)
+                }
+            }
+                .onSuccess { startWorker() }
+                .onFailure { }
+            refresh()
+        }
+    }
+}
+
+/**
+ * Download, beside Play on a film's or an episode's page: Download, then its progress, then
+ * Downloaded. A refusal (not enough space) shows under it. The first tap asks to show the
+ * downloads' notification; the downloads run whatever the answer.
+ */
+@Composable
+fun DownloadButton(downloads: Downloads, title: Downloadable, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val model = remember(title) { DownloadButtonModel(downloads, title, scope) { Downloading.start(context) } }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { model.download() }
+    LaunchedEffect(model) {
+        while (true) {
+            model.refresh()
+            delay(if (model.coming) 1_000 else 5_000)
+        }
+    }
+    Column(modifier) {
+        OutlinedButton(
+            onClick = {
+                when {
+                    model.row != null -> Unit
+                    Build.VERSION.SDK_INT >= 33 -> ask.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    else -> model.download()
+                }
+            },
+            modifier = Modifier.testTag("download"),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = Cream),
+        ) {
+            Crossfade(model.label, label = "download") { Text(it) }
+        }
+        AnimatedVisibility(model.refusal != null, enter = fadeIn(), exit = fadeOut()) {
+            Text(model.refusal.orEmpty(), color = Danger, fontSize = 12.sp, modifier = Modifier.testTag("download-refused"))
+        }
+    }
+}

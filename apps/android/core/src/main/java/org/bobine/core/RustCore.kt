@@ -30,6 +30,9 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore {
 
     override fun toString() = "RustCore"
 
+    /** The bindings' core, for the downloads over its session ([RustDownloads]). */
+    internal val ffi: Core get() = core
+
     private fun org.bobine.core.ffi.Account.account() = Account(serverName, userName)
 
     private fun <T> refused(call: () -> T): T = try {

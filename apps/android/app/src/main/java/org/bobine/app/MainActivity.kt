@@ -1,6 +1,5 @@
 package org.bobine.app
 
-import android.content.Context
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
@@ -37,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -45,25 +45,27 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.bobine.core.Account
 import org.bobine.core.BobineCore
 import org.bobine.core.CoreException
-import org.bobine.core.KeystoreSealer
-import org.bobine.core.RustCore
-import org.bobine.core.SealedTokens
+import org.bobine.core.Downloads
 
 class MainActivity : ComponentActivity() {
-    /** The core, over the app's private folder and the tokens sealed by the Keystore. */
-    val core: BobineCore by lazy {
-        RustCore(this, SealedTokens(getSharedPreferences(TOKENS, Context.MODE_PRIVATE), KeystoreSealer()))
-    }
+    /**
+     * The core, over the app's private folder and the tokens sealed by the Keystore: the process's
+     * one, which the download workers share ([Phone]).
+     */
+    val core: BobineCore by lazy { Phone.core(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { BobineTheme { App(core) } }
+        // The plays made offline reach the server as soon as a network is there.
+        Syncing.start(this)
+        setContent { BobineTheme { App(core, Phone.downloads(this)) } }
     }
 
     companion object {
@@ -79,21 +81,31 @@ private sealed interface Gate {
     data class SignIn(val notice: String? = null) : Gate
 
     data class SignedIn(val account: Account) : Gate
+
+    /** The Downloads page; [offline] when the server could not be reached. */
+    data class OnDownloads(val account: Account, val offline: Boolean) : Gate
 }
 
 /**
  * The sign-in, or, signed in, the home; a film playing over both. A user signed in at the last
- * start goes straight past the sign-in. `start` is a film already open: the emulator's tests pass one.
+ * start goes straight past the sign-in, to the downloads when the server cannot be reached.
+ * `start` is a film already open: the emulator's tests pass one.
  */
 @Composable
-fun App(core: BobineCore, start: Uri? = null) {
+fun App(core: BobineCore, downloads: Downloads? = null, start: Uri? = null) {
     var playing by rememberSaveable { mutableStateOf(start) }
     var gate by remember { mutableStateOf<Gate>(Gate.Starting) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(core) {
         val restored = runCatching { withContext(Dispatchers.IO) { core.restore() } }
         gate = restored.fold(
-            { account -> account?.let { Gate.SignedIn(it) } ?: Gate.SignIn() },
+            { account ->
+                when {
+                    account == null -> Gate.SignIn()
+                    opening(downloads) == Opening.DOWNLOADS -> Gate.OnDownloads(account, offline = true)
+                    else -> Gate.SignedIn(account)
+                }
+            },
             { failure -> Gate.SignIn((failure as? CoreException)?.message) },
         )
     }
@@ -122,7 +134,30 @@ fun App(core: BobineCore, start: Uri? = null) {
                 now.account,
                 onOpen = { picker.launch(arrayOf("video/*")) },
                 onSignedOut = { notice -> gate = Gate.SignIn(notice) },
+                onDownloads = downloads?.let { { gate = Gate.OnDownloads(now.account, offline = false) } },
             )
+            is Gate.OnDownloads -> if (downloads != null) {
+                val context = LocalContext.current
+                val model = remember { DownloadsModel(downloads, scope) { Downloading.start(context) } }
+                val back = { gate = Gate.SignedIn(now.account) }
+                val retry: () -> Unit = {
+                    scope.launch {
+                        if (opening(downloads) == Opening.HOME) {
+                            Syncing.start(context)
+                            back()
+                        }
+                    }
+                }
+                if (now.offline) {
+                    LaunchedEffect(now) {
+                        while (true) {
+                            delay(RETRY_EVERY_MS)
+                            retry()
+                        }
+                    }
+                }
+                DownloadsScreen(model, offline = now.offline, onBack = back.takeUnless { now.offline }, onRetry = retry)
+            }
         }
     }
 }
@@ -141,7 +176,13 @@ private sealed interface Check {
  * from the phone, and Sign out. The libraries come with the next screens (#147, part B).
  */
 @Composable
-fun Home(core: BobineCore, account: Account, onOpen: () -> Unit, onSignedOut: (String?) -> Unit) {
+fun Home(
+    core: BobineCore,
+    account: Account,
+    onOpen: () -> Unit,
+    onSignedOut: (String?) -> Unit,
+    onDownloads: (() -> Unit)? = null,
+) {
     var check by remember { mutableStateOf<Check>(Check.Asking) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(account) {
@@ -177,6 +218,13 @@ fun Home(core: BobineCore, account: Account, onOpen: () -> Unit, onSignedOut: (S
                 onClick = onOpen,
                 colors = ButtonDefaults.buttonColors(containerColor = Cream, contentColor = Ink),
             ) { Text("Open a file", fontWeight = FontWeight.SemiBold) }
+            if (onDownloads != null) {
+                OutlinedButton(
+                    onClick = onDownloads,
+                    modifier = Modifier.testTag("downloads-page"),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Cream),
+                ) { Text("Downloads") }
+            }
             OutlinedButton(
                 onClick = {
                     scope.launch {
