@@ -55,9 +55,12 @@ import org.bobine.core.RustCore
 import org.bobine.core.SealedTokens
 
 class MainActivity : ComponentActivity() {
-    /** The core, over the app's private folder and the tokens sealed by the Keystore. */
+    /**
+     * The core, over the app's private folder and the tokens sealed by the Keystore; refused, the
+     * sign-in says why instead of the app crashing at every start.
+     */
     val core: BobineCore by lazy {
-        RustCore(this, SealedTokens(getSharedPreferences(TOKENS, Context.MODE_PRIVATE), KeystoreSealer()))
+        RustCore.open(this, SealedTokens(getSharedPreferences(TOKENS, Context.MODE_PRIVATE), KeystoreSealer()))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

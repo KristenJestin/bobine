@@ -25,6 +25,11 @@ class SealedTokens(private val preferences: SharedPreferences, private val seale
         preferences.edit().remove(key(account)).commit()
     }
 
+    /** Forgets every token: the app starts afresh. */
+    fun forgetAll() {
+        preferences.edit().clear().commit()
+    }
+
     /** Says what it is, never what it holds. */
     override fun toString() = "SealedTokens"
 
