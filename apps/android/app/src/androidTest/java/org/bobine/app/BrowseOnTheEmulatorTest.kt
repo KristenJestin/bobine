@@ -196,9 +196,9 @@ class BrowseOnTheEmulatorTest : EmulatorTest() {
             assertTrue("the choice does not name both versions", shown("4K") && shown("1080p"))
             tap("1080p")
             val asked = runCatching {
-                rule.waitUntil(20_000) { server.requests.any { it.contains("/Videos/$bell/stream") && it.contains("mediaSourceId=$BELL_1080") } }
+                rule.waitUntil(20_000) { server.requests.toList().any { it.contains("/Videos/$bell/stream") && it.contains("mediaSourceId=$BELL_1080") } }
             }.isSuccess
-            assertTrue("the version chosen is not the one played: ${server.requests.filter { it.contains("/Videos/") }}", asked)
+            assertTrue("the version chosen is not the one played: ${server.requests.toList().filter { it.contains("/Videos/") }}", asked)
         }
     }
 

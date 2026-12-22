@@ -32,13 +32,13 @@ class ServerStreamsOnTheEmulatorTest : EmulatorTest() {
             showControls()
             assertTrue("the line does not say the server converts it", shown("converted by the server"))
             screenshot("converted-controls")
-            assertTrue("the playlist was not read", server.requests.any { it.contains("/master.m3u8") })
-            assertTrue("no segment was read", server.requests.any { it.contains("/converted-") })
-            assertTrue("the subtitle file was not read", server.requests.any { it.contains("/Subtitles/4/") })
-            assertTrue("a request of the conversion came without the token in its header", server.streamed.all { it })
+            assertTrue("the playlist was not read", server.requests.toList().any { it.contains("/master.m3u8") })
+            assertTrue("no segment was read", server.requests.toList().any { it.contains("/converted-") })
+            assertTrue("the subtitle file was not read", server.requests.toList().any { it.contains("/Subtitles/4/") })
+            assertTrue("a request of the conversion came without the token in its header", server.streamed.toList().all { it })
             assertFalse(
                 "the token rides in an address",
-                server.requests.any { it.contains(TOKEN) || it.contains("ApiKey", ignoreCase = true) },
+                server.requests.toList().any { it.contains(TOKEN) || it.contains("ApiKey", ignoreCase = true) },
             )
             val logged = Runtime.getRuntime().exec(arrayOf("logcat", "-d")).inputStream.bufferedReader().readText()
             assertFalse("the token reached the log", logged.contains(TOKEN))
@@ -62,8 +62,8 @@ class ServerStreamsOnTheEmulatorTest : EmulatorTest() {
             showControls()
             assertTrue("the line does not say the server converts it", shown("converted by the server"))
             screenshot("moved-controls")
-            assertTrue("no segment was read", server.requests.any { it.contains("/proxied/$FILM/converted-") })
-            assertTrue("a request of the conversion came without the token in its header", server.streamed.all { it })
+            assertTrue("no segment was read", server.requests.toList().any { it.contains("/proxied/$FILM/converted-") })
+            assertTrue("a request of the conversion came without the token in its header", server.streamed.toList().all { it })
         }
     }
 
@@ -76,7 +76,7 @@ class ServerStreamsOnTheEmulatorTest : EmulatorTest() {
             waitFor("the player does not say the film cannot be played", 120_000) { shown("This film cannot be played") }
             settle()
             screenshot("redirected-elsewhere")
-            val elsewhere = server.heard.filter { it.host.startsWith("localhost") }
+            val elsewhere = server.heard.toList().filter { it.host.startsWith("localhost") }
             assertFalse("the token went to another host: ${elsewhere.map { it.line }}", elsewhere.any { it.token })
             assertTrue("the redirect was followed to another host: ${elsewhere.map { it.line }}", elsewhere.isEmpty())
         }
@@ -87,8 +87,8 @@ class ServerStreamsOnTheEmulatorTest : EmulatorTest() {
      * the test's clock, which only [waitFor] moves on.
      */
     private fun converted(server: FakeServer, playlist: String) =
-        waitFor("the conversion was not opened: ${server.requests.filter { it.contains("/videos/", ignoreCase = true) || it.contains("/proxied/") }}", 90_000) {
-            server.requests.any { it.startsWith("GET $playlist") }
+        waitFor("the conversion was not opened", 90_000) {
+            server.requests.toList().any { it.startsWith("GET $playlist") }
         }
 
     /** The files of the conversion, a broken direct play's and the subtitle's, by the path the server serves them at. */
