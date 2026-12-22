@@ -87,9 +87,9 @@ The APK carries these libraries from Google's Maven repository and Maven Central
 section 4 requires. Their artefacts carry no NOTICE file whose attributions this file would have
 to repeat (looked at in AndroidX core's AAR and in the Kotlin, kotlinx, annotations and Guava
 jars). The list is every module of the APK's runtime classpath (debug and release) but libmpv,
-above, at the versions `apps/android/app/build.gradle.kts` and its Compose BOM resolve: the check `every_bundled_library_is_in_the_notices` (run by
-`apps/android/ci.sh`) fails when the APK carries a library this file does not name as
-`group:name`.
+above, at the versions `apps/android/app/build.gradle.kts` and its Compose BOM resolve: the check
+`every_bundled_library_is_in_the_notices` (run by `apps/android/ci.sh`) fails when the APK carries
+a library this file does not name as `group:name`.
 
 - [AndroidX and Jetpack Compose](https://developer.android.com/jetpack/androidx) (Google, the
   Android Open Source Project): `androidx.activity:activity`, `androidx.activity:activity-compose`,
