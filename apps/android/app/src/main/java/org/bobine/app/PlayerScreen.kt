@@ -132,6 +132,9 @@ private enum class Panel { None, Tracks, Settings }
 /** Controls hide this long after the last touch, while the film plays. */
 private const val CONTROLS_SHOWN_MS = 3000L
 
+/** How long a picture known without mpv saying it plays waits before it shows. */
+private const val FIRST_PICTURE_WAIT_MS = 3000L
+
 /** What −10, +10 and a double tap on either half of the picture skip, in seconds. */
 private const val SKIP_SECONDS = 10.0
 
@@ -488,8 +491,19 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
             SettingsSheet(state = state, playback = playback, stats = stats, onStats = { stats = !stats })
         }
 
-        // Until the first picture, the title over black: nothing mpv draws before it is seen.
-        AnimatedVisibility(!state.picture && failure == null, enter = fadeIn(tween(0)), exit = fadeOut(tween(300))) {
+        // Until the first picture is drawn, the title over black: nothing mpv draws before it (a
+        // subtitle stretched while the phone turns) is seen. `playback-restart` says mpv plays; a
+        // picture that came without it still shows after a few seconds.
+        var waited by remember { mutableStateOf(false) }
+        LaunchedEffect(state.picture) {
+            waited = false
+            if (state.picture) {
+                delay(FIRST_PICTURE_WAIT_MS)
+                waited = true
+            }
+        }
+        val drawn = state.picture && (state.restarted || waited)
+        AnimatedVisibility(!drawn && failure == null, enter = fadeIn(tween(0)), exit = fadeOut(tween(300))) {
             PlayerLoading(title, onBack = close)
         }
         AnimatedVisibility(failure != null, enter = fadeIn(tween(250)), exit = fadeOut(tween(0))) {

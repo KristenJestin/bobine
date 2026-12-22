@@ -37,6 +37,8 @@ data class PlayerState(
     val failed: Boolean = false,
     /** A picture showed. */
     val picture: Boolean = false,
+    /** mpv started playing, after the file loaded or a seek (`playback-restart`): its first picture is drawn. */
+    val restarted: Boolean = false,
     /** How many seeks the viewer asked for. */
     val seeks: Long = 0,
     /** The playback speed, 1 for the film's own. */
@@ -48,6 +50,7 @@ object MpvEvent {
     const val START_FILE = 6
     const val END_FILE = 7
     const val FILE_LOADED = 8
+    const val PLAYBACK_RESTART = 21
 }
 
 /** The properties [Playback.onProperty] follows. */
@@ -106,7 +109,7 @@ class Playback(private val mpv: Mpv, private val documents: Documents, private v
         )
         starting = false
         current.update {
-            it.copy(loaded = false, positionKnown = false, ended = false, failed = false, picture = false, position = start)
+            it.copy(loaded = false, positionKnown = false, ended = false, failed = false, picture = false, restarted = false, position = start)
         }
         mpv.setProperty("start", MpvOptions.number(start))
         mpv.command("loadfile", stream.url)
@@ -138,6 +141,7 @@ class Playback(private val mpv: Mpv, private val documents: Documents, private v
         when (id) {
             MpvEvent.START_FILE -> starting = true
             MpvEvent.FILE_LOADED -> current.update { it.copy(loaded = true) }
+            MpvEvent.PLAYBACK_RESTART -> current.update { it.copy(restarted = true) }
             MpvEvent.END_FILE -> if (starting && !current.value.loaded) current.update { it.copy(failed = true) }
         }
     }
