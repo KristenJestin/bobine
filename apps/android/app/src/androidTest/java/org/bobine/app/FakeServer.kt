@@ -69,6 +69,25 @@ class FakeServer(
                             left -= read
                             kept.append(sink, 0, read)
                         }
+                        // A body sent in chunks: each one's size in hex, a line, then its bytes.
+                        if (head.any { h -> h.startsWith("Transfer-Encoding:", ignoreCase = true) && h.contains("chunked", ignoreCase = true) }) {
+                            while (true) {
+                                val size = reader.readLine()?.trim()?.substringBefore(';')?.toIntOrNull(16) ?: break
+                                if (size == 0) {
+                                    reader.readLine()
+                                    break
+                                }
+                                val chunk = CharArray(size)
+                                var got = 0
+                                while (got < size) {
+                                    val read = reader.read(chunk, got, size - got)
+                                    if (read < 0) break
+                                    got += read
+                                }
+                                kept.append(chunk, 0, got)
+                                reader.readLine()
+                            }
+                        }
                         val line = head.firstOrNull() ?: return@use
                         requests += line
                         val path = line.split(" ").getOrNull(1)?.substringBefore('?')
