@@ -254,6 +254,9 @@ pub struct Shell {
     /// The highlight of each entry of the pill bar eases from one section to the next.
     nav_pills: [Fade; NavEntry::ALL.len()],
     pub images: Images,
+    /// The pictures read from the downloads while offline, perhaps at another width than drawn:
+    /// read again from the server once it answers.
+    read_offline: Vec<crate::images::Key>,
     /// The cards drawn that answer the pointer, each a view of its own.
     pub cards: screens::Cards,
     /// The keyboard's focus ring over the cards.
@@ -496,6 +499,7 @@ impl Shell {
             fake_player: None,
             nav_pills: [Fade::new(motion::quick()); NavEntry::ALL.len()],
             images: Images::default(),
+            read_offline: Vec::new(),
             cards: Default::default(),
             ring: Ring::default(),
             scrolls: Vec::new(),

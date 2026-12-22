@@ -409,6 +409,12 @@ impl Shell {
         self.load_stats(cx);
         self.refresh_downloads(cx);
         self.run_downloads(cx);
+        // The pictures read from the downloads go: the server's, at the width drawn, come.
+        for key in std::mem::take(&mut self.read_offline) {
+            if let Some(gone) = self.images.cache.remove(&key) {
+                cx.drop_image(gone, None);
+            }
+        }
         // The pages open were built from the downloads: the server's whole ones replace them.
         for depth in 0..self.details.len() {
             self.load_detail(depth, true, cx);

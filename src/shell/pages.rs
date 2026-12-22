@@ -2130,6 +2130,7 @@ impl Shell {
             let (server, seerr) = (self.server.clone(), self.seerr_client());
             // Offline, the pictures are the downloads' own.
             let kept = self.is_offline().then(|| self.downloaded_folders());
+            let offline = kept.is_some();
             let task = cx.background_executor().spawn(async move {
                 let bytes = match image {
                     images::Wanted::Server(image) => match kept {
@@ -2147,6 +2148,9 @@ impl Shell {
                         .images
                         .fetched(&key, decoded.is_some(), Instant::now());
                     if let Some(decoded) = decoded {
+                        if offline {
+                            shell.read_offline.push(key.clone());
+                        }
                         let size = decoded.size(0);
                         let bytes = (size.width.0 * size.height.0 * 4).max(0) as usize;
                         for gone in shell.images.cache.insert(key, decoded, bytes) {

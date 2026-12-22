@@ -73,6 +73,13 @@ impl<K: Hash + Eq + Clone, V> Lru<K, V> {
         self.entries.drain().map(|(_, (value, ..))| value).collect()
     }
 
+    /// Takes the value of `key` out, if it is here.
+    pub fn remove(&mut self, key: &K) -> Option<V> {
+        let (value, size, _) = self.entries.remove(key)?;
+        self.used -= size;
+        Some(value)
+    }
+
     /// Keeps `value`; gives back what had to go to make room.
     pub fn insert(&mut self, key: K, value: V, size: usize) -> Vec<V> {
         self.clock += 1;
