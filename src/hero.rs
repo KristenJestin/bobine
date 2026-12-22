@@ -160,8 +160,10 @@ pub const UNDER_BAR_FADE: f32 = 48.;
 /// How much of the header's text shows while the Home is `scrolled` down, the text's top `rest`
 /// px from the window's top before any scroll: whole at rest, gone by the time it reaches the
 /// floating bar, so that it is never read through it.
-pub fn text_under_bar(_rest: f32, _scrolled: f32) -> f32 {
-    (BAR_FOOT + UNDER_BAR_FADE).signum()
+pub fn text_under_bar(rest: f32, scrolled: f32) -> f32 {
+    // Where the fade ends: the bar's foot, or higher when the text already starts near it.
+    let gone = rest.min(BAR_FOOT + UNDER_BAR_FADE) - UNDER_BAR_FADE;
+    ((rest - scrolled - gone) / UNDER_BAR_FADE).clamp(0., 1.)
 }
 
 /// The marks under the header, one for each title: a dot, and for the title shown a pill whose
