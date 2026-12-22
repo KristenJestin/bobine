@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Asks the accessibility bus (AT-SPI) what it sees of the window, in a headless sway: whether the
-# window is listed, whether it stays, and what its tree holds (docs/screens.md). Never on a
-# desktop, never on a real bus.
+# window is listed, whether it stays, what its tree holds on the main screens, and whether a
+# button can be pressed by its name (docs/screens.md). Never on a desktop, never on a real bus.
 #
 #   tools/a11y-probe.sh BINARY OUT_DIR
 #
 # BINARY is built with `--features harness`. Sway, jq, gdbus, dbus-run-session, at-spi2-core and
-# agent-desktop (on PATH, or AGENT_DESKTOP=<path>) are expected; a missing one is written down,
-# not fatal. The probe never fails the job: it always exits 0 and writes what went wrong into
-# a11y-summary.json. Each answer is OUT_DIR/a11y-<question>.json.
+# agent-desktop (on PATH, or AGENT_DESKTOP=<path>) are expected, ffmpeg for the player's clip; a
+# missing one is written down, not fatal. The probe never fails the job: it always exits 0 and
+# writes what went wrong, and the verdict of each check, into a11y-summary.json. Each answer is
+# OUT_DIR/a11y-<question>.json.
 set -uo pipefail
 
 if [ "${1:-}" != --inside ]; then
@@ -91,25 +92,14 @@ if [ -n "$lavapipe" ]; then
 fi
 export LIBGL_ALWAYS_SOFTWARE=1
 
-# A minute on the home screen, a debug build: it panics where a release build drops a node.
-quit=60
-timeout $((quit + 60)) "$binary" --screen home --no-gpu --quit-at "$quit" \
-  > "$out/logs/a11y-bobine.log" 2>&1 &
-bobine=$!
-shown=
-for _ in $(seq 300); do
-  if swaymsg -t get_tree 2> /dev/null | jq -e '[.. | objects | select(.pid? != null)] | length > 0' > /dev/null; then
-    shown=$EPOCHREALTIME
-    break
-  fi
-  kill -0 "$bobine" 2> /dev/null || break
-  sleep 0.1
-done
-[ -n "$shown" ] || note "no window appeared"
-# The compositor's own window list: the title an assistive tool joins its frame by.
-swaymsg -t get_tree 2> /dev/null |
-  jq '[.. | objects | select(.pid? != null) | {name, app_id, pid}]' > "$out/a11y-sway-windows.json" ||
-  note "could not read sway's windows"
+# The player's screen plays a clip: a test pattern, ten seconds, silent.
+media=()
+if ffmpeg -loglevel error -f lavfi -i testsrc2=size=640x360:rate=24 -t 10 -c:v libx264 \
+  -pix_fmt yuv420p "$work/clip.mkv"; then
+  media=(--media "$work/clip.mkv")
+else
+  note "no clip for the player (ffmpeg)"
+fi
 
 agent=${AGENT_DESKTOP:-$(command -v agent-desktop)}
 # ask NAME ARGS...: one question to agent-desktop, its answer in a11y-NAME.json.
@@ -128,23 +118,85 @@ ask() {
 since() { awk -v s="${shown:-$EPOCHREALTIME}" -v n="$EPOCHREALTIME" 'BEGIN { printf "%.1f", n - s }'; }
 wait_until() { sleep "$(awk -v s="${shown:-$EPOCHREALTIME}" -v a="$1" -v n="$EPOCHREALTIME" 'BEGIN { d = s + a - n; print (d > 0 ? d : 0) }')"; }
 
+# start SCREEN QUIT: the harness on SCREEN, a debug build (it panics where a release build drops
+# a node), until QUIT seconds. `shown` is when its page showed; its log is logs/a11y-bobine-SCREEN.log.
+start() {
+  local screen=$1 quit=$2
+  log="$out/logs/a11y-bobine-$screen.log"
+  timeout $((quit + 60)) "$binary" --screen "$screen" --no-gpu "${media[@]}" --quit-at "$quit" \
+    > "$log" 2>&1 &
+  bobine=$!
+  shown=
+  for _ in $(seq 600); do
+    if grep -q '^PAGE shown ' "$log"; then
+      shown=$EPOCHREALTIME
+      break
+    fi
+    kill -0 "$bobine" 2> /dev/null || break
+    sleep 0.05
+  done
+  [ -n "$shown" ] || note "$screen: its page was not reached"
+}
+
+# finish SCREEN: waits for the harness to quit; its exit status and its panic, if any, are kept.
+statuses='{}'
+panics=()
+finish() {
+  wait "$bobine"
+  local status=$?
+  statuses=$(jq -c --arg s "$1" --argjson v "$status" '. + {($s): $v}' <<< "$statuses")
+  local panic
+  panic=$(grep -m1 -A1 'panicked at' "$log" | tr '\n' ' ')
+  [ -z "$panic" ] || panics+=("$1: $panic")
+}
+
+# snapshot SCREEN: the whole tree of the window in a11y-snapshot-SCREEN.json, and its named
+# nodes, flat, in a11y-names-SCREEN.json.
+snapshot() {
+  ask "snapshot-$1" snapshot --app bobine --max-depth 60
+  jq '[.. | objects | select(.role? != null)
+       | {role, name: (.name // null), value: (.value // null), ref: (.ref // null)}]' \
+    "$out/a11y-snapshot-$1.json" > "$out/a11y-names-$1.json" 2> /dev/null ||
+    echo '[]' > "$out/a11y-names-$1.json"
+}
+
+# check NAME SCREEN FILTER: the verdict of the check NAME, a jq FILTER over the screen's named
+# nodes that gives the list of what is missing.
+checks='[]'
+check() {
+  local missing
+  missing=$(jq -c "$3" "$out/a11y-names-$2.json" 2> /dev/null) || missing='["the snapshot could not be read"]'
+  echo "CHECK $1 ($2): missing $missing"
+  checks=$(jq -c --arg n "$1" --arg s "$2" --argjson m "$missing" \
+    '. + [{name: $n, screen: $s, ok: ($m == []), missing: $m}]' <<< "$checks")
+}
+# The names, among those asked, that no node of the screen carries.
+lacks() { echo "[$1] - [.[].name]"; }
+
 # The registry's own children, without agent-desktop: the plain AT-SPI answer.
+address=$(gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
+  --method org.a11y.Bus.GetAddress | sed -E "s/^\('(.*)',\)$/\1/")
 registry_children() {
-  local address
-  address=$(gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
-    --method org.a11y.Bus.GetAddress | sed -E "s/^\('(.*)',\)$/\1/")
   echo "== registry children (+$(since)s)"
   gdbus call --address "$address" --dest org.a11y.atspi.Registry \
     --object-path /org/a11y/atspi/accessible/root --method org.a11y.atspi.Accessible.GetChildren
 }
 
+# 1. The home screen for a minute: whether the window is listed, stays, and what it holds.
+start home 60
+# The compositor's own window list: the title an assistive tool joins its frame by.
+swaymsg -t get_tree 2> /dev/null |
+  jq '[.. | objects | select(.pid? != null) | {name, app_id, pid}]' > "$out/a11y-sway-windows.json" ||
+  note "could not read sway's windows"
 wait_until 2
 registry_children > "$out/a11y-registry.txt" 2>&1
 ask version version
 ask status status
 ask list-apps list-apps
 ask list-windows list-windows --app bobine
-ask snapshot snapshot --app bobine
+snapshot home
+check the_home_exposes_its_rows_and_cards home \
+  "$(lacks '"Search", "Home", "Movies"') + (if any(.[]; .role == \"list\" and .name != null) then [] else [\"a named list\"] end) + (if any(.[]; (.role | test(\"link\")) and .name != null) then [] else [\"a named card\"] end)"
 wait_until 5
 ask list-apps-5s list-apps
 wait_until 15
@@ -152,18 +204,113 @@ ask list-apps-15s list-apps
 wait_until 45
 ask list-apps-45s list-apps
 registry_children >> "$out/a11y-registry.txt" 2>&1
+finish home
 
+# 2. The other main screens, one snapshot each, two seconds after their page showed.
+for screen in login detail playing downloads; do
+  start "$screen" 12
+  wait_until 2
+  snapshot "$screen"
+  finish "$screen"
+done
+check the_film_page_exposes_its_actions detail \
+  "$(lacks '"Back", "Watched", "Favorite", "Add to playlist"') + (if any(.[]; .name != null and (.name == \"Play\" or (.name | startswith(\"Resume\")))) then [] else [\"Play\"] end)"
+check the_player_exposes_its_controls playing \
+  "$(lacks '"Back", "Seek", "Back 10 seconds", "Forward 10 seconds", "Audio and subtitles", "Settings", "Fullscreen"') + (if any(.[]; .name == \"Play\" or .name == \"Pause\") then [] else [\"Play or Pause\"] end)"
+check the_downloads_expose_their_lines downloads \
+  "(if any(.[]; (.role | test(\"list.?item\"; \"i\")) and .name != null) then [] else [\"a named line\"] end) + (if any(.[]; .name == \"Pause\" or .name == \"Resume\" or .name == \"Play\") then [] else [\"a line's button\"] end)"
+check the_password_field_has_no_value login \
+  "(if any(.[]; .role | test(\"pass\"; \"i\")) then [] else [\"a password field\"] end) + [.[] | select((.role | test(\"pass\"; \"i\")) and .value != null and .value != \"\") | \"no value on \\(.name)\"]"
+# No node of any screen holds what only requests may: a token, a stream address.
+# (A field's placeholder may be an example address: addresses as such are not looked for.)
+leaks=$(cat "$out"/a11y-names-*.json | grep -c -i -E 'token|api_key|apikey|/Videos/|/Audio/|static=true')
+checks=$(jq -c --argjson n "$leaks" \
+  '. + [{name: "no_secret_in_the_tree", screen: "all", ok: ($n == 0), missing: (if $n == 0 then [] else ["\($n) lines hold a token or an address"] end)}]' <<< "$checks")
+
+# 3. "Play" pressed by its name on the film page moves the harness to the player.
+press_play() {
+  local ref
+  ref=$(jq -r '.data as $d | [.. | objects | select(.name? == "Play" and (.role? | test("button")))
+      | .ref? // empty | strings][0] // empty
+      | if test(":") then . else "@\($d.snapshot_id):\(ltrimstr("@"))" end' \
+    "$out/a11y-snapshot-press.json" 2> /dev/null)
+  if [ -z "$ref" ]; then
+    note "play_can_be_pressed_by_name: no Play button with a ref"
+    return
+  fi
+  ask click click "$ref"
+}
+# The same, through AT-SPI's own Action.DoAction on the node named Play, found by walking the tree
+# with gdbus: what an agent can do where agent-desktop's click cannot.
+do_action_play() {
+  local app queue=() next node name role
+  app=$(gdbus call --address "$address" --dest org.a11y.atspi.Registry \
+    --object-path /org/a11y/atspi/accessible/root --method org.a11y.atspi.Accessible.GetChildren |
+    grep -o "('[^']*', '[^']*')" | tr -d "()' " | tr ',' ' ')
+  while read -r bus path; do
+    [ -n "$bus" ] && queue+=("$bus $path")
+  done <<< "$app"
+  local seen=0
+  while [ "${#queue[@]}" -gt 0 ] && [ "$seen" -lt 3000 ]; do
+    node=${queue[0]}
+    queue=("${queue[@]:1}")
+    seen=$((seen + 1))
+    read -r bus path <<< "$node"
+    name=$(gdbus call --address "$address" --dest "$bus" --object-path "$path" \
+      --method org.freedesktop.DBus.Properties.Get org.a11y.atspi.Accessible Name 2> /dev/null)
+    role=$(gdbus call --address "$address" --dest "$bus" --object-path "$path" \
+      --method org.a11y.atspi.Accessible.GetRoleName 2> /dev/null)
+    if [ "$name" = "(<'Play'>,)" ] && [[ "$role" == *button* ]]; then
+      echo "== DoAction on $bus $path ($role)"
+      gdbus call --address "$address" --dest "$bus" --object-path "$path" \
+        --method org.a11y.atspi.Action.DoAction 0
+      return 0
+    fi
+    while read -r bus2 path2; do
+      [ -n "$bus2" ] && queue+=("$bus2 $path2")
+    done <<< "$(gdbus call --address "$address" --dest "$bus" --object-path "$path" \
+      --method org.a11y.atspi.Accessible.GetChildren 2> /dev/null |
+      grep -o "('[^']*', '[^']*')" | tr -d "()' " | tr ',' ' ')"
+  done
+  return 1
+}
+in_player() { jq -e 'any(.[]; .name == "Seek")' "$out/a11y-names-$1.json" > /dev/null 2>&1; }
+start detail 30
+wait_until 2
+ask snapshot-press snapshot --app bobine --max-depth 60
+press_play
+wait_until 6
+snapshot after-click
+by=
+if in_player after-click; then
+  by=agent-desktop
+else
+  note "play_can_be_pressed_by_name: agent-desktop's click did not reach the player"
+  if do_action_play > "$out/a11y-do-action.txt" 2>&1; then
+    wait_until 10
+    snapshot after-do-action
+    in_player after-do-action && by=do-action
+  else
+    note "play_can_be_pressed_by_name: no Play node found through gdbus"
+  fi
+fi
 wait "$bobine"
-status=$?
-panic=$(grep -m1 -A1 'panicked at' "$out/logs/a11y-bobine.log" | tr '\n' ' ')
+statuses=$(jq -c --argjson v "$?" '. + {"detail-press": $v}' <<< "$statuses")
+left=$(grep -m1 '^PAGE left detail' "$log")
+pressed=$([ -n "$by" ] && [[ "$left" == *Player* ]] && echo true || echo false)
+checks=$(jq -c --argjson ok "$pressed" --arg by "$by" --arg left "$left" \
+  '. + [{name: "play_can_be_pressed_by_name", screen: "detail", ok: $ok, by: $by, harness: $left,
+         missing: (if $ok then [] else ["the player after Play"] end)}]' <<< "$checks")
+
 jq -n \
   --arg enabled "$enabled" \
   --arg atspi "$(dpkg-query -W -f '${Version}' at-spi2-core 2> /dev/null)" \
   --arg launcher "$launcher" --arg registry "$registry" --arg agent "$agent" \
-  --argjson shown "$([ -n "$shown" ] && echo true || echo false)" \
-  --argjson status "$status" --arg panic "$panic" \
+  --argjson statuses "$statuses" --argjson checks "$checks" \
+  --argjson panics "$(printf '%s\n' "${panics[@]}" | jq -R . | jq -s 'map(select(. != ""))')" \
   --args '{
     is_enabled_before_window: $enabled, at_spi2_core: $atspi, bus_launcher: $launcher,
-    registryd: $registry, agent_desktop: $agent, window_shown: $shown,
-    bobine_exit_status: $status, panicked: ($panic != ""), panic: $panic, notes: $ARGS.positional
+    registryd: $registry, agent_desktop: $agent, all_found: all($checks[]; .ok),
+    checks: $checks, exit_statuses: $statuses, panicked: ($panics != []), panics: $panics,
+    notes: $ARGS.positional
   }' "${notes[@]}" > "$out/a11y-summary.json"

@@ -30,9 +30,14 @@ The artefact (kept 14 days) holds:
 - `logs/`: each run's whole output, and sway's.
 - `a11y-*.json`: what the accessibility bus (AT-SPI) sees of the window, from
   `tools/a11y-probe.sh`: `agent-desktop` 1.4.1's answers (`status`, `list-apps`, `list-windows`,
-  `snapshot`, and `list-apps` again 5, 15 and 45 s after the window appeared), the compositor's
-  window list (`a11y-sway-windows.json`), the registry's children read with plain `gdbus`
-  (`a11y-registry.txt`), and `a11y-summary.json`: the bus's state, the window's exit status and
+  and `list-apps` again 5, 15 and 45 s after the Home showed), the whole tree of the `home`,
+  `login`, `detail`, `playing` and `downloads` screens (`a11y-snapshot-<screen>.json`, and its
+  named nodes, flat, in `a11y-names-<screen>.json`), the press of "Play" by its name on the film
+  page (`a11y-click.json`, then `a11y-names-after-click.json`), the compositor's window list
+  (`a11y-sway-windows.json`), the registry's children read with plain `gdbus`
+  (`a11y-registry.txt`), and `a11y-summary.json`: the bus's state, each check (the buttons each
+  screen must name, the password field without a value, no token in the tree, Play pressed by
+  name reaching the player) with what it missed, `all_found`, the windows' exit statuses and
   whether the debug build panicked. The probe runs on its own private bus after the captures and
   never fails the job; its logs are `logs/a11y-*.log`.
 
