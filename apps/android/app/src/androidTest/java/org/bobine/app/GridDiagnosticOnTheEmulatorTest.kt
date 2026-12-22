@@ -46,13 +46,18 @@ class GridDiagnosticOnTheEmulatorTest : EmulatorTest() {
     fun count_grids_per_scaler() {
         landscape()
         // Side by side first: a 1080p and an SD picture, in Fit and Fill, for each scaler.
-        for (setting in listOf(today, bilinear, bicubic)) {
+        for ((round, setting) in listOf(today, bilinear, today, bicubic, today).withIndex()) {
             for (film in listOf(FILM_1080P, FILM_SD)) {
                 play(film, setting) { mpv, _ ->
+                    val name = "${film.substringBefore('.')}-${setting.name}-$round"
                     view(mpv, "Fit", 1f)
-                    save(shot(), "sharp-${film.substringBefore('.')}-fit-${setting.name}")
+                    save(shot(), "sharp-$name-fit")
                     view(mpv, "Fill", 1f)
-                    save(shot(), "sharp-${film.substringBefore('.')}-fill-${setting.name}")
+                    save(shot(), "sharp-$name-fill")
+                    SystemClock.sleep(2_000)
+                    save(shot(), "sharp-$name-fill-later")
+                    view(mpv, "Fill", 2f)
+                    save(shot(), "sharp-$name-fill-zoomed")
                 }
             }
         }
@@ -234,7 +239,7 @@ class GridDiagnosticOnTheEmulatorTest : EmulatorTest() {
         const val FILM_4X3 = "film-4x3-h264.mkv"
         const val FILM_1080P = "detail-1080p.mkv"
         const val FILM_SD = "detail-sd.mkv"
-        const val BUDGET_MS = 20 * 60_000L
+        const val BUDGET_MS = 0L
         const val DARK = 20
         const val STEP = 25
         const val REACH = 6
