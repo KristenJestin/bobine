@@ -92,11 +92,6 @@ film 640x480 -filter_complex "[0][1]overlay=x='mod(t*100,560)':y=200,drawbox=x=0
   -map "[v]" -map 2:a -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a aac \
   -f hls -hls_time 4 -hls_list_size 0 -hls_segment_filename "$media/converted-%d.ts" "$media/converted.m3u8"
 cp "$log/plain.srt" "$media/plain.srt"
-# TEMPORARY (#226): detailed pictures to judge each scaler's sharpness, in 1080p and SD.
-ffmpeg -v error -y -f lavfi -i "mandelbrot=size=960x1080:rate=24" -f lavfi -i "testsrc2=size=960x1080:rate=24" \
-  -filter_complex "[0][1]hstack,format=yuv420p" -t 2 -c:v libx264 -preset veryfast "$media/detail-1080p.mkv"
-ffmpeg -v error -y -i "$media/detail-1080p.mkv" -vf "scale=720:480:flags=lanczos" -c:v libx264 -preset veryfast \
-  "$media/detail-sd.mkv"
 # An authority made for this run, and the certificate it signs for `localhost`: the fake server's
 # https (TlsOnTheEmulatorTest). Its keys stay in this run's scratch folder and the test APK.
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=Bobine test authority" \
@@ -158,7 +153,7 @@ step "the instrumentation tests"
 "$adb" install -r "$android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk" >/dev/null
 "$adb" logcat -c
 set +e
-timeout 1800 "$adb" shell am instrument -w -r -e class org.bobine.app.GridDiagnosticOnTheEmulatorTest org.bobine.app.test/androidx.test.runner.AndroidJUnitRunner \
+timeout 900 "$adb" shell am instrument -w -r org.bobine.app.test/androidx.test.runner.AndroidJUnitRunner \
   >"$out/instrument.txt" 2>&1
 status=$?
 set -e
