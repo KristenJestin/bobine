@@ -1469,6 +1469,32 @@ mod download_tests {
     }
 
     #[test]
+    fn a_title_gone_from_the_server_keeps_its_resume_point() {
+        let f = downloaded();
+        let started = f.start(Reach::Offline);
+        f.play(
+            started,
+            vec![vec![PlayerEvent::Loaded, PlayerEvent::Position(600.)]],
+        );
+        f.server
+            .state
+            .lock()
+            .unwrap()
+            .films
+            .retain(|film| film.id.0 != FILM);
+        // The sync finds it gone, and has nothing to tell the server of the play.
+        f.downloads.sync().unwrap();
+        assert!(f.downloads.journal().plays().unwrap().is_empty());
+        for reach in [Reach::Offline, f.online()] {
+            assert_eq!(
+                f.start(reach).started.plan.start,
+                Duration::from_secs(600),
+                "the play left nothing to resume from"
+            );
+        }
+    }
+
+    #[test]
     fn an_offline_play_writes_the_journal_and_asks_nothing_of_the_server() {
         let f = downloaded();
         let before = std::time::SystemTime::now();
