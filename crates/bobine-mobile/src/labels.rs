@@ -37,7 +37,7 @@ pub fn audio(track: &AudioTrack) -> String {
             None => codec,
         });
     }
-    parts.extend(track.title.clone().filter(|title| !title.is_empty()));
+    parts.extend(own_title(track.title.as_deref()));
     joined(parts, track.index)
 }
 
@@ -46,12 +46,11 @@ pub fn subtitle(track: &SubtitleTrack) -> String {
     parts.extend(track.language.as_deref().and_then(language));
     parts.extend(track.codec.as_deref().map(codec_name));
     // An external file's title can be made from its address: it is left out.
-    parts.extend(
-        track
-            .title
-            .clone()
-            .filter(|title| !title.is_empty() && !track.external),
-    );
+    if !track.external {
+        parts.extend(
+            own_title(track.title.as_deref()).filter(|t| !t.eq_ignore_ascii_case("forced")),
+        );
+    }
     if track.forced {
         parts.push("forced".into());
     }
@@ -59,6 +58,14 @@ pub fn subtitle(track: &SubtitleTrack) -> String {
         parts.push("external file".into());
     }
     joined(parts, track.index)
+}
+
+/// A track's own title (`English Atmos`), not the description Jellyfin makes up when it has none
+/// (`French - Dolby Digital - 5.1`), which repeats what the label already says.
+fn own_title(title: Option<&str>) -> Option<String> {
+    title
+        .filter(|title| !title.is_empty() && !title.contains(" - "))
+        .map(str::to_owned)
 }
 
 fn joined(parts: Vec<String>, index: i32) -> String {
