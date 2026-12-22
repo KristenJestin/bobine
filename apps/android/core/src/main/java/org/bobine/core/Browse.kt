@@ -65,6 +65,8 @@ data class FilmPage(
     val watched: Boolean,
     val versions: List<Version>,
     val cast: List<Person>,
+    /** The server lets the user download it: the page shows Download (#149). */
+    val downloadable: Boolean = false,
 )
 
 data class SeasonRow(val id: String, val name: String, val unwatched: Int)
@@ -80,6 +82,7 @@ data class EpisodeRow(
     val minutes: Int?,
     val progress: Float?,
     val watched: Boolean,
+    val downloadable: Boolean = false,
 )
 
 data class SeriesPage(

@@ -809,6 +809,7 @@ name = "bobine-mobile"
 version = "0.0.0"
 dependencies = [
  "bobine-core",
+ "serde_json",
  "tempfile",
  "uniffi",
 ]

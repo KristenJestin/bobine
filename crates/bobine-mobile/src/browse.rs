@@ -131,6 +131,8 @@ pub struct FilmPage {
     pub watched: bool,
     pub versions: Vec<Version>,
     pub cast: Vec<Person>,
+    /// The server lets the user download it: its page shows Download (#149).
+    pub downloadable: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -153,6 +155,8 @@ pub struct EpisodeRow {
     pub minutes: Option<u32>,
     pub progress: Option<f32>,
     pub watched: bool,
+    /// The server lets the user download it (#149).
+    pub downloadable: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -331,6 +335,7 @@ impl Core {
             watched: film.watched,
             versions: detail.versions.iter().map(version).collect(),
             cast: detail.cast.iter().map(person).collect(),
+            downloadable: detail.downloadable,
         })
     }
 
@@ -532,6 +537,7 @@ fn episode_row(episode: &Episode) -> EpisodeRow {
         minutes: minutes(episode.item.runtime),
         progress: progress(&episode.item),
         watched: episode.item.watched,
+        downloadable: episode.downloadable,
     }
 }
 

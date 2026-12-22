@@ -87,6 +87,7 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
                 watched = watched,
                 versions = versions.map { Version(it.id, it.name, it.audio, it.subtitles) },
                 cast = cast.map { it.person() },
+                downloadable = downloadable,
             )
         }
     }
@@ -127,6 +128,9 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
     override fun play(item: String, version: String?) = RustPlayer(this).play(item, version)
 
     override fun toString() = "RustCore"
+
+    /** The bindings' core, for the downloads over its session ([RustDownloads]). */
+    internal val ffi: Core get() = core
 
     companion object {
         /** The core's file in the app's private folder: the device id and who is signed in. */
@@ -189,6 +193,7 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
         minutes = minutes?.toInt(),
         progress = progress,
         watched = watched,
+        downloadable = downloadable,
     )
 
     private fun <T> refused(call: () -> T): T = try {
@@ -239,6 +244,10 @@ class RefusedCore(private val why: String, private val afresh: () -> BobineCore)
 
     @Synchronized
     private fun started(): BobineCore = core ?: afresh().also { core = it }
+
+    /** The core its sign-in made afresh, which the downloads go on with; none before. */
+    val madeAfresh: BobineCore?
+        get() = core
 
     override fun probe(address: String) = started().probe(address)
 

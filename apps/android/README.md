@@ -33,6 +33,16 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
   - `MpvOptions`: every option the app sets on mpv, and why: the renderer and the hardware decoder,
     the subtitles kept on the screen, the fit modes, the fonts.
   - `Playback`: what the controls do, and the state they show. `PlayerScreen`: the player's screen.
+  - Downloads (#149): the desktop's engine through the core (`Downloads`, `RustDownloads` over
+    `crates/bobine-mobile/src/downloads.rs`), one queue per process (`Phone`), in the app's own
+    storage (`getExternalFilesDir`, data the system never clears). `Workers`: WorkManager runs the
+    queue on an unmetered network only (Wi-Fi), with a notification of its progress, and sends the
+    plays made offline once any network is there, even with the app closed. When the system stops
+    the work (Wi-Fi gone, a time limit) or the user signs out, the transfer stops with it and the
+    download stays queued; a cut or a failing server (5xx) queues it again, and the queue starts
+    again at each signed-in start. `DownloadsScreen`: the
+    Downloads page; `DownloadButton`: Download, then its progress, then Downloaded. A start whose
+    server does not answer opens on the Downloads page (`Offline`).
   - `PlayFromServer(player, PlayRequest(id, version))`: a film or an episode of the server, what a
     page's Play calls. It offers **Resume at 1:12:04** / **From the start**, then plays in
     `PlayerScreen`. The core (`RustPlayer`, `crates/bobine-mobile/src/play.rs`) opens the stream,
