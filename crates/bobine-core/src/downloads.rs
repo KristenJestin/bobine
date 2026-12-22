@@ -758,7 +758,7 @@ impl Downloads {
             return Ok(());
         }
         let plan = self
-            .server
+            .server()
             .download_plan(&film.film.id, source)
             .map_err(DownloadError::Server)?;
         self.room(plan.size.unwrap_or(0))?;
@@ -775,12 +775,12 @@ impl Downloads {
             return Ok(());
         }
         let plan = self
-            .server
+            .server()
             .download_plan(&episode.item.id, source)
             .map_err(DownloadError::Server)?;
         self.room(plan.size.unwrap_or(0))?;
         let series = self
-            .server
+            .server()
             .series_detail(&episode.series)
             .map_err(DownloadError::Server)?;
         let title = Snapshot::Episode(Box::new(episode.clone()), Box::new(series));
@@ -791,7 +791,7 @@ impl Downloads {
     /// when the disk has room for them all: how many it queued.
     pub fn queue_season(&self, series: &ItemId, season: &ItemId) -> Result<usize, DownloadError> {
         let wanted: Vec<(Episode, MediaSourceId)> = self
-            .server
+            .server()
             .episodes(series, season)
             .map_err(DownloadError::Server)?
             .into_iter()
@@ -811,7 +811,7 @@ impl Downloads {
             .map_err(DownloadError::Server)?;
         self.room(plans.iter().map(|plan| plan.size.unwrap_or(0)).sum())?;
         let detail = self
-            .server
+            .server()
             .series_detail(series)
             .map_err(DownloadError::Server)?;
         let queued = wanted.len();
@@ -1111,7 +1111,7 @@ impl Downloads {
             self.halted(run)?;
             let trickplay = trickplay.as_ref().expect("tiles come from a layout");
             let bytes = self
-                .server
+                .server()
                 .trickplay_tile(&item, &source, trickplay, tile)
                 .map_err(failed)?;
             write_file(&folder.join(tile_name(trickplay, tile)), &bytes).map_err(written)?;
@@ -1649,7 +1649,14 @@ mod tests {
         // `run` picked it, then the viewer paused it before it started.
         let picked = downloads.next().unwrap();
         downloads.pause(&item(FILM)).unwrap();
-        downloads.download(&picked);
+        let never = AtomicBool::new(false);
+        downloads.download(
+            &picked,
+            &Run {
+                halt: &never,
+                requeue: false,
+            },
+        );
         assert_eq!(manifest(dir.path(), FILM).state, State::Paused(Halt::Asked));
         assert_eq!(
             downloads.list()[0].manifest.state,

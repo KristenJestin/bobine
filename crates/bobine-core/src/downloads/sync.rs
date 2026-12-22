@@ -363,7 +363,7 @@ impl Downloads {
                 .flat_map(|layout| (0..layout.tiles()).map(move |tile| (layout, tile)))
             {
                 let bytes = self
-                    .server
+                    .server()
                     .trickplay_tile(item, &manifest.source, layout, tile)?;
                 write_file(&folder.join(tile_name(layout, tile)), &bytes).map_err(storage)?;
             }
@@ -455,7 +455,7 @@ impl Downloads {
             .map(|version| version.id.clone())
             .ok_or(DownloadError::Server(ProviderError::NotFound))?;
         let plan = self
-            .server
+            .server()
             .download_plan(item, &source)
             .map_err(DownloadError::Server)?;
         self.room(plan.size.unwrap_or(0))?;
