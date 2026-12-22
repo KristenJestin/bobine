@@ -19,6 +19,8 @@ const IMAGE_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long a download may receive nothing before it is given up.
 const IDLE_LIMIT: Duration = Duration::from_secs(30);
 const CLIENT: &str = "Bobine";
+/// How many redirects within the server's host [`Http::landing`] follows.
+const LANDING_HOPS: usize = 8;
 
 /// The device this installation is to the server.
 #[derive(Debug, Clone)]
@@ -87,6 +89,8 @@ impl<T: Transport> Transport for Idle<T> {
 /// A Jellyfin server at one address, with or without a token.
 pub struct Http {
     agent: ureq::Agent,
+    /// Follows no redirect and sends no token: where the server's addresses land ([`Http::landing`]).
+    unfollowing: ureq::Agent,
     /// Gives up on a wait for the server's bytes that lasts too long, which `agent` does not.
     downloads: ureq::Agent,
     image_timeout: Duration,
@@ -186,8 +190,16 @@ impl Http {
             DefaultConnector::new().chain(IdleLimit(idle_limit)),
             DefaultResolver::default(),
         );
+        let unfollowing = ureq::Agent::config_builder()
+            .timeout_global(Some(timeout))
+            .http_status_as_error(false)
+            .max_redirects(0)
+            .user_agent(format!("{CLIENT}/{}", crate::VERSION))
+            .build()
+            .into();
         Self {
             agent: config.into(),
+            unfollowing,
             downloads,
             image_timeout,
             base,
@@ -201,9 +213,28 @@ impl Http {
         &self.base
     }
 
-    /// See [`crate::provider::MediaServer::landing`].
+    /// See [`crate::provider::MediaServer::landing`]: a `HEAD` at each step, with no token, each
+    /// redirect followed only when it stays on the server's host ([`within`]).
     pub fn landing(&self, address: &str) -> String {
-        address.to_owned()
+        let mut at = address.to_owned();
+        for _ in 0..LANDING_HOPS {
+            let Ok(answer) = self.unfollowing.head(&at).call() else {
+                break;
+            };
+            if !answer.status().is_redirection() {
+                break;
+            }
+            let next = answer
+                .headers()
+                .get("location")
+                .and_then(|location| location.to_str().ok())
+                .and_then(|location| within(&at, location));
+            match next {
+                Some(next) => at = next,
+                None => break,
+            }
+        }
+        at
     }
 
     pub fn device(&self) -> &Device {
@@ -422,10 +453,29 @@ impl Http {
     }
 }
 
-/// `location`, a redirect's from `from`, as an address, when it stays on `from`'s host.
-#[allow(dead_code)]
-fn within(_from: &str, _location: &str) -> Option<String> {
-    None
+/// `location`, a redirect's from `from`, as an address, when it stays on `from`'s host: the same
+/// host and port, or the same host moved from http to https on their own ports, as a proxy sends
+/// every visitor to https. Never down from https to http, nor to a path relative to `from`'s.
+fn within(from: &str, location: &str) -> Option<String> {
+    let from: ureq::http::Uri = from.parse().ok()?;
+    let to = if location.starts_with('/') && !location.starts_with("//") {
+        format!("{}://{}{location}", from.scheme_str()?, from.authority()?)
+    } else {
+        location.to_owned()
+    };
+    let origin = |uri: &ureq::http::Uri| {
+        let scheme = uri.scheme_str()?.to_ascii_lowercase();
+        let port = match (uri.port_u16(), scheme.as_str()) {
+            (Some(port), _) => port,
+            (None, "http") => 80,
+            (None, "https") => 443,
+            _ => return None,
+        };
+        Some((scheme, uri.host()?.to_ascii_lowercase(), port))
+    };
+    let (was, now) = (origin(&from)?, origin(&to.parse().ok()?)?);
+    let upgraded = was.0 == "http" && was.2 == 80 && now.0 == "https" && now.2 == 443;
+    (was.1 == now.1 && (was == now || upgraded)).then_some(to)
 }
 
 #[cfg(test)]
