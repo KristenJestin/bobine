@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use bobine::provider::{
     AudioTrack, Film, FilmDetail, ItemId, MediaServer, MediaSource, MediaSourceId, Playback,
-    ProviderError, SubtitleTrack, TranscodeRequest, VideoRange,
+    ProviderError, SubtitleTrack, TranscodeRequest, VideoRange, kept_version,
 };
 
 use crate::player::{self, FirstSubtitle, Media, Stream, Track, TrackKind, tracks};
@@ -35,6 +35,8 @@ pub struct Carried {
     audio: Option<String>,
     /// The language, and whether the track was a forced one.
     subtitle: Option<(String, bool)>,
+    /// The version playing: the next episode starts in its counterpart (`kept_version`).
+    version: Option<MediaSource>,
 }
 
 impl Carried {
@@ -55,6 +57,7 @@ impl Carried {
         Self {
             audio: audio.and_then(|t| t.language.clone()),
             subtitle: subtitle.and_then(|t| Some((t.language.clone()?, t.forced))),
+            version: None,
         }
     }
 }
@@ -65,9 +68,16 @@ impl Choices {
         Self::carrying(versions, Carried::default())
     }
 
-    /// The first version, with the languages `carried` from the episode before where it has
-    /// them, else the tracks the server starts it with.
+    /// The version that goes on with the one of the episode before (its name, else its
+    /// definition, else the first), with the languages `carried` from it where it has them, else
+    /// the tracks the server starts it with.
     pub fn carrying(versions: &[MediaSource], carried: Carried) -> Self {
+        let version = carried
+            .version
+            .as_ref()
+            .and_then(|playing| kept_version(playing, versions))
+            .and_then(|kept| versions.iter().position(|v| v.id == kept.id))
+            .unwrap_or(0);
         let mut choices = Self {
             version: 0,
             audio: None,
@@ -79,7 +89,7 @@ impl Choices {
                 .unwrap_or_default(),
             version_picked: false,
         };
-        choices.set_version(versions, 0);
+        choices.set_version(versions, version);
         choices
     }
 
@@ -128,6 +138,7 @@ impl Choices {
             return;
         };
         self.version = version;
+        self.carried.version = Some(source.clone());
         let audio = |index| source.audio.iter().find(|track| track.index == index);
         let subtitle = |index| source.subtitles.iter().find(|track| track.index == index);
         self.audio = source

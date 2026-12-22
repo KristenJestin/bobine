@@ -21,10 +21,17 @@ pub fn definition(source: &MediaSource) -> Option<&'static str> {
 /// The version of the next episode that goes on with `playing`, among its `versions`: the one of
 /// the same name, else one of the same definition (`4K`, `1080p`), else the server's first.
 pub fn kept_version<'a>(
-    _playing: &MediaSource,
+    playing: &MediaSource,
     versions: &'a [MediaSource],
 ) -> Option<&'a MediaSource> {
-    versions.first()
+    let definition = definition(playing);
+    versions
+        .iter()
+        .find(|v| v.name == playing.name)
+        .or_else(|| {
+            definition.and_then(|d| versions.iter().find(|v| self::definition(v) == Some(d)))
+        })
+        .or(versions.first())
 }
 
 #[cfg(test)]
