@@ -57,7 +57,7 @@ class DownloadButtonModel(
         get() = when (val state = row?.state) {
             null -> "Download"
             DownloadState.Queued -> "Queued"
-            DownloadState.Downloading -> "Downloading"
+            DownloadState.Downloading -> "${((row?.progress ?: 0f) * 100).toInt()}%"
             is DownloadState.Paused -> "Paused"
             DownloadState.Done -> "Downloaded"
             is DownloadState.Failed -> "Failed"
@@ -80,7 +80,7 @@ class DownloadButtonModel(
                 }
             }
                 .onSuccess { startWorker() }
-                .onFailure { }
+                .onFailure { refusal = it.message ?: "The download was refused." }
             refresh()
         }
     }

@@ -19,5 +19,5 @@ const val RETRY_EVERY_MS = 30_000L
 suspend fun opening(downloads: Downloads?, io: CoroutineDispatcher = Dispatchers.IO): Opening {
     if (downloads == null) return Opening.HOME
     val answers = withContext(io) { runCatching { downloads.serverAnswers() }.getOrDefault(false) }
-    return if (answers || true) Opening.HOME else Opening.DOWNLOADS
+    return if (answers) Opening.HOME else Opening.DOWNLOADS
 }

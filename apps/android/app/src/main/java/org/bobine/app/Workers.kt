@@ -39,7 +39,7 @@ object Downloading {
     /** Runs the queue once an unmetered network is there: after a download is queued or resumed. */
     fun start(context: Context) {
         val request = OneTimeWorkRequestBuilder<DownloadWorker>()
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .build()
         // Appended, not kept: a download queued while the last run ends is not left waiting.
@@ -56,7 +56,7 @@ object Syncing {
 
     fun start(context: Context) {
         val request = OneTimeWorkRequestBuilder<SyncWorker>()
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.NOT_REQUIRED).build())
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
             .build()
         WorkManager.getInstance(context).enqueueUniqueWork(WORK, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
@@ -78,7 +78,7 @@ class DownloadWorker(context: Context, parameters: WorkerParameters) : Coroutine
         val ended = running.await()
         val failure = ended.exceptionOrNull()
         when {
-            failure == null && ended.getOrNull() == RunEnd.WAITING -> Result.success()
+            failure == null && ended.getOrNull() == RunEnd.WAITING -> Result.retry()
             failure == null -> Result.success()
             (failure as? CoreException)?.signedOut == true -> Result.failure()
             else -> {
@@ -97,7 +97,7 @@ class SyncWorker(context: Context, parameters: WorkerParameters) : CoroutineWork
         val failure = synced.exceptionOrNull()
         when {
             failure == null && synced.getOrNull() == true -> Result.success()
-            failure == null -> Result.success()
+            failure == null -> Result.retry()
             (failure as? CoreException)?.signedOut == true -> Result.failure()
             else -> Result.retry()
         }

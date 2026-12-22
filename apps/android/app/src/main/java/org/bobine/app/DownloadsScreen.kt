@@ -74,7 +74,7 @@ fun sections(rows: List<DownloadRow>): List<Section> {
             )
         }
     }
-    return bySeries + listOfNotNull(Section("Films", films).takeIf { films.isNotEmpty() })
+    return listOfNotNull(Section("Films", films).takeIf { films.isNotEmpty() }) + bySeries
 }
 
 /** A size as the page says it: `4.2 GB`, `730 MB`. Decimal units, as the core's refusals. */
@@ -123,6 +123,7 @@ class DownloadsModel(
 
     fun resume(id: String) = act {
         downloads.resume(id)
+        startWorker()
     }
 
     fun remove(id: String) = act { downloads.remove(id) }
