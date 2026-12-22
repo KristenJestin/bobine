@@ -183,9 +183,14 @@ fun Home(core: BobineCore, account: Account, onOpen: () -> Unit, onSignedOut: (S
             OutlinedButton(
                 onClick = {
                     scope.launch {
-                        val out = runCatching { withContext(Dispatchers.IO) { core.signOut() } }
-                        if (out.isFailure) Log.i("Bobine", "signing out failed")
-                        onSignedOut(null)
+                        val failure = runCatching { withContext(Dispatchers.IO) { core.signOut() } }.exceptionOrNull()
+                        if (failure == null) {
+                            onSignedOut(null)
+                        } else {
+                            // Not saved, the next start would sign back in: still signed in, and why.
+                            Log.i("Bobine", "signing out failed")
+                            check = Check.Failed((failure as? CoreException)?.message ?: "Signing out failed.")
+                        }
                     }
                 },
                 modifier = Modifier.testTag("sign-out"),
