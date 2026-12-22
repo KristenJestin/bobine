@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -166,7 +167,49 @@ class BrowseOnTheEmulatorTest : EmulatorTest() {
         }
     }
 
+    @Test
+    fun an_episode_with_two_versions_offers_the_choice() {
+        val bell = "e0000000000000000000000000000022"
+        val sources = ""","MediaSources":[""" +
+            """{"Id":"$BELL_4K","Name":"Bell Tower - 2160p","Container":"mkv","MediaStreams":[{"Type":"Video","Index":0,"Codec":"hevc","Width":3840,"Height":2160}]},""" +
+            """{"Id":"$BELL_1080","Name":"Bell Tower - 1080p","Container":"mkv","MediaStreams":[{"Type":"Video","Index":0,"Codec":"h264","Width":1920,"Height":1080}]}]"""
+        val twoVersions = BELL_TOWER.removeSuffix("}") + sources + "}"
+        val routes = ROUTES + mapOf(
+            "/Shows/$TIDEWATER/Episodes?SeasonId=$SEASON_2" to items(LOW_WATER, twoVersions),
+            "/Items/$bell" to twoVersions,
+            "/Items/$bell/PlaybackInfo" to """{"MediaSources":[{"Id":"$BELL_1080","Name":"Bell Tower - 1080p","Container":"mkv","MediaStreams":[]}],"PlaySessionId":"9c0ffee09c0ffee09c0ffee09c0ffee0"}""",
+        )
+        FakeServer(routes, token = TOKEN).use { server ->
+            rule.waitUntil(20_000) { rule.onAllNodes(hasTestTag("address")).fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithTag("address").performTextClearance()
+            rule.onNodeWithTag("address").performTextInput(server.address)
+            rule.onNodeWithTag("user").performTextInput(USER)
+            rule.onNodeWithTag("password").performTextInput(PASSWORD)
+            rule.onNodeWithTag("password").performImeAction()
+            if (waitFor("Continue watching")) tap("Tidewater")
+            waitFor("Tidewater")
+            assertTrue("the series' page shows no Bell Tower", scrolledTo("series", "Bell Tower"))
+            tap("2. Bell Tower")
+
+            val offered = waitFor("Which version?", 10_000)
+            screenshot("episode-versions")
+            assertTrue("an episode with two versions plays without offering the choice", offered)
+            assertTrue("the choice does not name both versions", shown("4K") && shown("1080p"))
+            assertTrue(
+                "the versions do not scroll, the last ones cut in landscape",
+                rule.onAllNodes(hasTestTag("episode-versions") and hasScrollAction()).fetchSemanticsNodes().isNotEmpty(),
+            )
+            tap("1080p")
+            val asked = runCatching {
+                rule.waitUntil(20_000) { server.requests.toList().any { it.contains("/Videos/$bell/stream") && it.contains("mediaSourceId=$BELL_1080") } }
+            }.isSuccess
+            assertTrue("the version chosen is not the one played: ${server.requests.toList().filter { it.contains("/Videos/") }}", asked)
+        }
+    }
+
     companion object {
+        const val BELL_4K = "5a000000000000000000000000000221"
+        const val BELL_1080 = "5a000000000000000000000000000222"
         const val USER = "zoe"
         const val PASSWORD = "correct horse battery staple"
         const val TOKEN = "fa4e70ce0b5e4f2c9d1a7b3e8c6d2f10"

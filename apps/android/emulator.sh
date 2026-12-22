@@ -86,6 +86,12 @@ film 960x400 -i "$log/plain.srt" \
   -map "[v]" -map 2:a -map 3 -c:v libx265 -preset ultrafast -x265-params log-level=error -pix_fmt yuv420p \
   -c:a aac -c:s copy -metadata:s:s:0 language=eng -metadata:s:s:0 title=Plain -disposition:s:0 default \
   "$media/film-cinema-hevc.mkv"
+# The server's conversion of the 4:3 film, as Jellyfin sends one: an HLS playlist and its segments,
+# no subtitle in the picture; and its SRT as a file beside it.
+film 640x480 -filter_complex "[0][1]overlay=x='mod(t*100,560)':y=200,drawbox=x=0:y=0:w=iw:h=ih:color=white:t=4[v]" \
+  -map "[v]" -map 2:a -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a aac \
+  -f hls -hls_time 4 -hls_list_size 0 -hls_segment_filename "$media/converted-%d.ts" "$media/converted.m3u8"
+cp "$log/plain.srt" "$media/plain.srt"
 # An authority made for this run, and the certificate it signs for `localhost`: the fake server's
 # https (TlsOnTheEmulatorTest). Its keys stay in this run's scratch folder and the test APK.
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=Bobine test authority" \

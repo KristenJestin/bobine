@@ -75,13 +75,15 @@ class PlayFromServerOnTheEmulatorTest : EmulatorTest() {
                 server.requests.any { it.contains(TOKEN) || it.contains("ApiKey", ignoreCase = true) },
             )
 
-            // The intro is from 0:06 to 0:17. Paused inside it, its offer stays however slow the
-            // emulator: the checks, the screenshot and the tap find it there.
+            // Skip intro is offered from 0:06 to 0:16, a second before the intro ends at 0:17. The
+            // controls say whole seconds: 0:16 is past the offer, 0:15 still in it. Paused inside
+            // it, its offer stays however slow the emulator: the checks, the screenshot and the tap
+            // find it there.
             showControls()
             val at = elapsed()
             when {
                 at < 6 -> rule.onNode(hasContentDescription("Forward 10 seconds")).performClick()
-                at >= 17 -> rule.onNode(hasContentDescription("Back 10 seconds")).performClick()
+                at >= 16 -> rule.onNode(hasContentDescription("Back 10 seconds")).performClick()
             }
             waitFor("no Skip intro", 20_000) { shown("Skip intro") }
             screenshot("skip-intro")
@@ -174,6 +176,10 @@ class PlayFromServerOnTheEmulatorTest : EmulatorTest() {
         assertFalse("a server out of reach is said to be a film that cannot play", shown("This film cannot be played", substring = true))
         settle()
         screenshot("out-of-reach")
+        // Back is the quiet way out, beside Try again, not a second main action under it.
+        val back = rule.onNodeWithTag("error-back").fetchSemanticsNode().boundsInRoot
+        val retry = rule.onNodeWithTag("error-retry").fetchSemanticsNode().boundsInRoot
+        assertTrue("Back is not beside Try again: $back, $retry", kotlin.math.abs(back.center.y - retry.center.y) < 1f && back.left >= retry.right)
 
         FakeServer(ROUTES, files = files, token = TOKEN, port = port).use {
             rule.onNodeWithTag("error-retry").performClick()

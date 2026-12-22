@@ -212,6 +212,14 @@ pub struct State {
     /// The series has a third season, `LATER_SEASON`, whose first episode is
     /// `LATER_SEASON_EPISODE`, and `EPISODE` is the last of its own.
     pub later_season: bool,
+    /// Paths a proxy in front of the server moved: a request for the first, any method, with or
+    /// without the token, answers a redirect to the second.
+    pub moved: Vec<(String, String)>,
+    /// Paths a single sign-on proxy guards: a request for the first without the token answers a
+    /// redirect to the second, its login page; one with it goes through to the server.
+    pub guarded: Vec<(String, String)>,
+    /// How long a `HEAD` waits for its answer, as a server that does not answer them.
+    pub stall_heads: std::time::Duration,
 }
 
 /// How long a stalled body sends nothing.
@@ -666,11 +674,19 @@ fn answer(state: &State, seen: &Seen) -> Answer {
         }
         _ => {}
     }
+    if let Some((_, to)) = state.moved.iter().find(|(path, _)| *path == seen.path) {
+        return Answer::Redirect(to.clone());
+    }
     let token = format!("Token=\"{TOKEN}\"");
     let signed_in = seen
         .authorization
         .as_deref()
         .is_some_and(|a| a.starts_with("MediaBrowser ") && a.contains(&token));
+    if let Some((_, to)) = state.guarded.iter().find(|(path, _)| *path == seen.path)
+        && !signed_in
+    {
+        return Answer::Redirect(to.clone());
+    }
     if !signed_in || state.revoked {
         return Answer::Empty(401);
     }
@@ -1179,7 +1195,11 @@ impl FakeServer {
                                 _ => 1,
                             };
                         }
-                        stall = state.stall_answers;
+                        stall = if seen.method == "HEAD" && !state.stall_heads.is_zero() {
+                            state.stall_heads
+                        } else {
+                            state.stall_answers
+                        };
                         (answer, state.image_delay, gated, state.date.clone())
                     };
                     if !stall.is_zero() {
