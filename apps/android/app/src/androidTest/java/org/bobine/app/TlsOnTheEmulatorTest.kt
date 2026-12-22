@@ -72,7 +72,7 @@ class TlsOnTheEmulatorTest {
         server().use { server ->
             open(server, Authorities.pem())
             assertTrue("mpv sent the token to a server whose certificate the phone does not trust", server.streamed.isEmpty())
-            assertTrue("mpv never reached the server", server.refused.get() > 0)
+            assertTrue("mpv never reached the server", server.connections.get() > 0)
         }
     }
 

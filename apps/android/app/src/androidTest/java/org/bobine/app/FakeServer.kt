@@ -46,6 +46,9 @@ class FakeServer(
 
     /** The connections whose client refused the server's certificate, or broke off before a request. */
     val refused = AtomicInteger()
+
+    /** Every connection a client opened, a refused one included. */
+    val connections = AtomicInteger()
     val requests: MutableList<String> = Collections.synchronizedList(mutableListOf())
 
     /** The playback reports, in order: their path and their JSON body. */
@@ -62,6 +65,7 @@ class FakeServer(
                 } catch (closed: IOException) {
                     return@thread
                 }
+                connections.incrementAndGet()
                 thread(isDaemon = true) {
                     try {
                         answer(client)

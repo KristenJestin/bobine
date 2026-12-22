@@ -34,7 +34,7 @@ class PlayFromServerOnTheEmulatorTest : EmulatorTest() {
     }
 
     private fun ticks(report: Pair<String, String>?): Long =
-        Regex("\"PositionTicks\":(\\d+)").find(report?.second.orEmpty())?.groupValues?.get(1)?.toLong() ?: -1
+        Regex("\"PositionTicks\":\\s*(\\d+)").find(report?.second.orEmpty())?.groupValues?.get(1)?.toLong() ?: -1
 
     @Test
     fun a_film_of_the_server_resumes_plays_and_is_reported_to_its_end() {
