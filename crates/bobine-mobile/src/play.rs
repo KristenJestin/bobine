@@ -218,6 +218,8 @@ struct State {
     cannot: bool,
     /// [`Playing::begin`] was called: the player opened the film.
     begun: bool,
+    /// [`Playing::finish`] was called: the viewer left, nothing more is asked of the server.
+    left: bool,
     /// The last update said the film had ended.
     ended: bool,
     /// The server's indexes of the audio and the subtitle shown.
@@ -303,6 +305,7 @@ impl Core {
                 loaded_at: None,
                 cannot: false,
                 begun: false,
+                left: false,
                 ended: false,
                 shown,
                 trickplay: None,
@@ -535,8 +538,9 @@ impl Playing {
     pub fn update(&self, tick: PlayerTick) -> Step {
         let now = Instant::now();
         let mut state = self.state();
-        // Before the player opened the film, nothing it says is about it.
-        if !state.begun {
+        // Before the player opened the film, nothing it says is about it; after the viewer left,
+        // an update the screen sent before is answered by nothing.
+        if !state.begun || state.left {
             return Step::Plays;
         }
         if tick.loaded && state.loaded_at.is_none() {
@@ -635,7 +639,12 @@ impl Playing {
     /// whose server did not take its end in time leaves it to the journal, as the desktop does on
     /// quitting: the app may be gone before the server answers.
     pub fn finish(&self, tick: PlayerTick) -> bool {
-        let Some(reporting) = self.state().reporting.take() else {
+        let reporting = {
+            let mut state = self.state();
+            state.left = true;
+            state.reporting.take()
+        };
+        let Some(reporting) = reporting else {
             return true;
         };
         let unsent = reporting.unsent();
@@ -774,6 +783,7 @@ impl Playing {
                 loaded_at: None,
                 cannot: false,
                 begun: false,
+                left: false,
                 ended: false,
                 shown,
                 trickplay: None,
