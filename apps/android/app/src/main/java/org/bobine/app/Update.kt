@@ -714,10 +714,10 @@ private fun emulator(): Boolean =
 
 /** The card at the top of the Home, when this build looks for its next version. */
 @Composable
-fun UpdateOnHome(modifier: Modifier = Modifier) {
+fun UpdateOnHome(padding: PaddingValues) {
     val context = LocalContext.current
     val model = remember { Updates.model(context) } ?: return
-    UpdateCard(model, modifier)
+    UpdateCard(model, padding = padding)
 }
 
 /** The Home's menu line that looks now ("Check now", until the settings page exists). */
@@ -736,7 +736,7 @@ fun CheckForUpdates(close: () -> Unit) {
 }
 
 @Composable
-fun UpdateCard(model: UpdateModel, modifier: Modifier = Modifier) {
+fun UpdateCard(model: UpdateModel, modifier: Modifier = Modifier, padding: PaddingValues = PaddingValues(0.dp)) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, model) {
@@ -755,8 +755,10 @@ fun UpdateCard(model: UpdateModel, modifier: Modifier = Modifier) {
         modifier = modifier,
     ) {
         val shown = last[0]
+        // Inside: hidden, the card takes no room.
         UpdateBox(
             shown,
+            padding,
             model.progress,
             onAction = {
                 when (shown) {
@@ -777,9 +779,9 @@ fun UpdateCard(model: UpdateModel, modifier: Modifier = Modifier) {
 private val shape = RoundedCornerShape(16.dp)
 
 @Composable
-private fun UpdateBox(state: UpdateState, progress: Float, onAction: () -> Unit, onDismiss: () -> Unit) {
+private fun UpdateBox(state: UpdateState, padding: PaddingValues, progress: Float, onAction: () -> Unit, onDismiss: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(shape).background(Raised).border(1.dp, Line, shape)
+        Modifier.padding(padding).fillMaxWidth().clip(shape).background(Raised).border(1.dp, Line, shape)
             .padding(start = 16.dp, top = 14.dp, bottom = 14.dp, end = 4.dp).testTag("update"),
         verticalAlignment = Alignment.Top,
     ) {

@@ -82,6 +82,7 @@ internal fun HomeScreen(
             }
             Menu(account, onOpenFile, onSignOut)
         }
+        UpdateOnHome(PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp))
         // Asked again each time the Home shows anew: back from a page, or the app back from
         // another (the observer is told the activity's state at once, then each change).
         val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -141,6 +142,7 @@ private fun Menu(account: Account, onOpenFile: () -> Unit, onSignOut: () -> Unit
             LocalOpenDownloads.current?.let { go ->
                 DropdownMenuItem(text = { Text("Downloads", color = Cream) }, onClick = { open = false; go() }, modifier = Modifier.testTag("downloads-page"))
             }
+            CheckForUpdates { open = false }
             DropdownMenuItem(
                 text = { Text("Sign out", color = Cream) },
                 onClick = { open = false; onSignOut() },
