@@ -1181,7 +1181,9 @@ impl Render for Shell {
                 + self.playlist_pages.len()
                 + usize::from(self.navigator.current() == Screen::Favorites)
                 + usize::from(screen == Screen::Settings)
-                + usize::from(screen == Screen::Stats),
+                + usize::from(screen == Screen::Stats)
+                // Pushed over a film or a series page: one deeper, so it comes in like them.
+                + usize::from(screen == Screen::Downloads && back_label.is_some()),
         );
         if page != self.page {
             // The ring was on a card of the page before, the help said the keys of that screen.
