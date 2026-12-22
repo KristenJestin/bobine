@@ -114,7 +114,7 @@ class BrowseOnTheEmulatorTest : EmulatorTest() {
         }
     }
 
-    private companion object {
+    companion object {
         const val USER = "zoe"
         const val PASSWORD = "correct horse battery staple"
         const val TOKEN = "fa4e70ce0b5e4f2c9d1a7b3e8c6d2f10"

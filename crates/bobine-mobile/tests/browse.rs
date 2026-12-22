@@ -278,3 +278,67 @@ fn a_token_the_server_revoked_signs_out_of_the_home() {
         "a revoked token still browses"
     );
 }
+
+#[test]
+fn recently_added_opens_by_date_added() {
+    let phone = signed_in();
+    let films = phone
+        .core
+        .recently_added(FILMS_LIBRARY.into(), LibraryKind::Films, 0, 10)
+        .unwrap();
+    assert_eq!(films.total, 5);
+    assert_eq!(
+        titles(&films.cards),
+        [
+            "Lanterns",
+            "Amber Fields",
+            "The Quiet Harbour",
+            "Copper Sky",
+            "Northbound"
+        ],
+        "the film added last comes first"
+    );
+
+    phone
+        .core
+        .recently_added(SERIES_LIBRARY.into(), LibraryKind::Series, 0, 10)
+        .unwrap();
+    let asked = phone.fake.last("GET", "/Items");
+    assert_eq!(
+        (asked.param("SortBy"), asked.param("SortOrder")),
+        (
+            Some("DateLastContentAdded,SortName"),
+            Some("Descending,Ascending")
+        ),
+        "a series comes by its newest episode, as on the desktop"
+    );
+}
+
+#[test]
+fn see_all_of_next_up_asks_every_next_episode() {
+    let phone = signed_in();
+    let cards = phone.core.next_up().unwrap();
+    assert_eq!(
+        titles(&cards),
+        ["Glass Orchard"],
+        "an episode already in Continue watching is not repeated"
+    );
+    let limit: u32 = phone
+        .fake
+        .last("GET", "/Shows/NextUp")
+        .param("Limit")
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(
+        limit > 20,
+        "See all asks no more than the Home's row: {limit}"
+    );
+}
+
+#[test]
+fn see_all_of_continue_watching_is_the_whole_row() {
+    let phone = signed_in();
+    let cards = phone.core.continue_watching().unwrap();
+    assert_eq!(titles(&cards), ["The Quiet Harbour", "Tidewater"]);
+}
