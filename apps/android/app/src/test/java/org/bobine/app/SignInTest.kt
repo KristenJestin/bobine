@@ -6,7 +6,9 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.bobine.core.Account
+import org.bobine.core.CoreException
 import org.bobine.core.SealedTokens
+import org.bobine.core.madeOrRefused
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -98,9 +100,44 @@ class SignInTest {
     }
 
     @Test
+    fun a_refused_core_shows_the_sign_in_with_its_error() {
+        var refused = true
+        var wiped = false
+        val made = runCatching {
+            madeOrRefused(
+                make = { if (refused) throw CoreException(DAMAGED) else FakeCore(tokens) },
+                afresh = {
+                    wiped = true
+                    refused = false
+                },
+            )
+        }
+        assertTrue("a refused core crashes the start: ${made.exceptionOrNull()}", made.isSuccess)
+        val core = made.getOrThrow()
+        // The start asks for the last session: what it is told is what the sign-in shows.
+        val why = runCatching { core.restore() }.exceptionOrNull()
+        assertEquals("the sign-in does not say why", DAMAGED, (why as? CoreException)?.message)
+
+        val afresh = SignInModel(core, CoroutineScope(Dispatchers.Unconfined), Dispatchers.Unconfined)
+        afresh.address = ADDRESS
+        afresh.user = USER
+        afresh.password = PASSWORD
+        var signedIn: Account? = null
+        afresh.submit { signedIn = it }
+        assertTrue("signing in did not start afresh", wiped)
+        assertEquals("the sign-in after a refused core fails: ${afresh.error}", Account("Lighthouse", USER), signedIn)
+        assertEquals("the next start does not go past the sign-in", Account("Lighthouse", USER), core.restore())
+    }
+
+    @Test
     fun a_wrong_password_says_why_and_keeps_nothing() {
         assertEquals(null, signIn(password = "not it"))
         assertEquals("wrong user name or password", model.error)
         assertTrue(preferences.all.isEmpty())
+    }
+
+    private companion object {
+        /** Why an invented core was refused. */
+        const val DAMAGED = "cannot read jellyfin.toml: expected a value"
     }
 }

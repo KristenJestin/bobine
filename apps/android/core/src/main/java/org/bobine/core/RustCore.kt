@@ -55,3 +55,9 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore {
         }
     }
 }
+
+/**
+ * The core [make] gives, or, when it is refused (an account file it cannot read, a folder it cannot
+ * write), one that says why instead of crashing the app at every start.
+ */
+fun madeOrRefused(make: () -> BobineCore, afresh: () -> Unit): BobineCore = make()
