@@ -351,6 +351,8 @@ pub struct Playback {
     reporting: Option<Reporting>,
     /// The attempt that failed is being told stopped: the conversion's reports wait for it.
     stopping: Option<std::thread::JoinHandle<()>>,
+    /// Begun while the server could not be reached: its reports went to the journal.
+    begun_offline: bool,
     /// The episode after the one playing, or the playlist's next title: the card offers it at
     /// the end.
     next: Option<Next>,
@@ -677,6 +679,7 @@ impl Shell {
             had_error: false,
             reporting,
             stopping: None,
+            begun_offline: self.is_offline(),
             next: None,
             generation: 0,
             skip_fade: Presence::new(motion::quick()),
@@ -805,10 +808,19 @@ impl Shell {
         }
         self.release_tiles(window, cx);
         self.close_curtain(next.is_some());
+        let begun_offline = (self.playback.as_ref()).is_some_and(|playback| playback.begun_offline);
         let reports = self.stop_playback();
         self.follow_blackout(window, cx);
         self.navigator.back();
         if let Some(reports) = reports {
+            // Begun offline and ended online: the journal is told before the pages read the
+            // server.
+            let reports = match self.downloads.store.clone() {
+                Some(store) if begun_offline && !self.is_offline() => {
+                    offline::told_after(reports, store)
+                }
+                _ => reports,
+            };
             self.after_playback(reports, cx);
         }
         if let Some(next) = next {
@@ -965,6 +977,14 @@ impl Shell {
         opened: Result<Opened, ProviderError>,
         cx: &mut Context<Self>,
     ) {
+        let Some(server) = (self.playback.as_ref())
+            .and_then(|playback| playback.fallback.as_ref())
+            .map(|fallback| fallback.server.clone())
+        else {
+            return;
+        };
+        // As the playback's own: what the server does not take goes to the journal.
+        let to = self.reports_to(server);
         let Some(playback) = &mut self.playback else {
             return;
         };

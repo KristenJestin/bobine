@@ -1124,6 +1124,12 @@ impl Downloads {
             .then_some(Local { folder, manifest })
     }
 
+    /// Waits for a sync running now to end: removing the downloads meanwhile, it would write into
+    /// folders gone.
+    pub fn wait_for_sync(&self) {
+        drop(self.syncing.lock().unwrap_or_else(PoisonError::into_inner));
+    }
+
     /// The account's offline plays.
     pub fn journal(&self) -> Journal {
         Journal {

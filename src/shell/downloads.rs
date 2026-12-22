@@ -195,6 +195,10 @@ impl Shell {
         if let Some(store) = self.downloads.store.clone() {
             cx.background_executor()
                 .spawn(async move {
+                    // A sync of the account still running writes into the folders it checks.
+                    if remove {
+                        store.wait_for_sync();
+                    }
                     // The queued first: the running one ending would start the next of them.
                     let mut active = store.list();
                     if !remove {

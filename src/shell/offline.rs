@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime};
 
 use bobine::provider::{
@@ -37,6 +37,27 @@ pub struct Offline {
     left: Arc<AtomicBool>,
 }
 
+/// A handle that ends once `reports` has and the journal was told to the server: a play begun
+/// offline that ends once the server is back is told now, not at the next sync hours later, and
+/// before the pages read the server again.
+pub(super) fn told_after(
+    reports: std::thread::JoinHandle<()>,
+    store: Arc<Downloads>,
+) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(move || {
+        let _ = reports.join();
+        if let Err(error) = store.sync() {
+            eprintln!("bobine: the downloads could not be synced: {error}");
+        }
+    })
+}
+
+impl Drop for Offline {
+    fn drop(&mut self) {
+        self.left.store(true, Ordering::SeqCst);
+    }
+}
+
 /// One try of the server: one call, then, once it answers, the offline plays told. Nothing is
 /// synced once `left` is set: the account signed out meanwhile.
 fn reconnect(
@@ -45,7 +66,9 @@ fn reconnect(
     left: &AtomicBool,
 ) -> Result<(), ProviderError> {
     server.libraries()?;
-    let _ = left;
+    if left.load(Ordering::SeqCst) {
+        return Ok(());
+    }
     if let Some(store) = store
         && let Err(error) = store.sync()
     {
