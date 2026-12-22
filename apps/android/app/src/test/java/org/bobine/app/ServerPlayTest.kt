@@ -254,6 +254,13 @@ class ServerPlayTest {
     }
 
     @Test
+    fun mpv_follows_no_redirect() {
+        // FFmpeg sends the header again to whatever host a redirect names: the core follows the
+        // server's own redirects itself, without the token, before mpv opens an address.
+        assertTrue(MpvOptions.initial(HEADER).contains("stream-lavf-o" to "max_redirects=0"))
+    }
+
+    @Test
     fun a_film_the_server_converts_opens_again_from_where_it_was() {
         val server = FakeServerPlayback()
         val play = play(server)
