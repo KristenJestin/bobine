@@ -518,6 +518,9 @@ fn episode_row(
         .child(
             div()
                 .flex_1()
+                // Narrower than its synopsis when the window is: the text wraps inside the line
+                // and the buttons keep their place at its end.
+                .min_w_0()
                 .flex()
                 .flex_col()
                 .gap(px(6.))

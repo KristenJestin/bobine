@@ -240,8 +240,13 @@ fn hero(
         download_button("film-download", label, window, cx)
             .on_click(cx.listener(|shell, _, _, cx| shell.download_film(cx)))
     });
+    // Wider than the column of text, as wide as the window lets them: a narrow window wraps
+    // them onto a second line instead of cutting the last.
+    let room = f32::from(window.viewport_size().width) - 2. * EDGE;
     let buttons = div()
+        .w(px(room))
         .flex()
+        .flex_wrap()
         .gap(px(10.))
         .when(busy, |row| row.opacity(0.6))
         .child(play)
