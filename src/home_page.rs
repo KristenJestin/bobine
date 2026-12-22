@@ -6,8 +6,8 @@
 use std::sync::Arc;
 
 use bobine::provider::{
-    Episode, Feature, FeatureKind, FilmQuery, FilmSort, ItemId, LibraryKind, MediaServer, Page,
-    PlaySessionId, Playback, ProviderError, Title,
+    Episode, Feature, FeatureKind, FilmQuery, FilmSort, ItemId, LibraryKind, MediaServer,
+    MediaSource, Page, PlaySessionId, Playback, ProviderError, Title,
 };
 
 use crate::downloads::{Downloads, Local, Snapshot};
@@ -180,6 +180,25 @@ pub fn start_download(
     reach: Reach,
     from: film_page::From,
 ) -> Result<StartedDownload, StartError> {
+    start_download_as(downloads, item, reach, from, None)
+}
+
+/// What the page a title plays from chose on its chips, for the versions it shows: the file of
+/// its download plays with it.
+#[derive(Clone, Debug)]
+pub struct Picked {
+    pub versions: Vec<MediaSource>,
+    pub choices: Choices,
+}
+
+/// `start_download`, with the version and the tracks `picked` on the page.
+pub fn start_download_as(
+    downloads: &Downloads,
+    item: &ItemId,
+    reach: Reach,
+    from: film_page::From,
+    _picked: Option<&Picked>,
+) -> Result<StartedDownload, StartError> {
     let local = downloads.local(item).ok_or(StartError::NothingToPlay)?;
     let (film, versions) = match &local.manifest.title {
         Snapshot::Film(detail) => (&detail.film, &detail.versions),
@@ -286,12 +305,13 @@ pub fn from_file_or<S>(
     reach: &Reach,
     item: &ItemId,
     from: film_page::From,
+    picked: Option<&Picked>,
     stream: impl FnOnce() -> S,
 ) -> Played<S> {
     match downloads.filter(|downloads| downloads.local(item).is_some()) {
-        Some(downloads) => {
-            Played::File(start_download(downloads, item, reach.clone(), from).map(Box::new))
-        }
+        Some(downloads) => Played::File(
+            start_download_as(downloads, item, reach.clone(), from, picked).map(Box::new),
+        ),
         None => Played::Stream(stream()),
     }
 }
@@ -354,7 +374,7 @@ pub fn start_or_download(
         PlayTarget::Film(id) | PlayTarget::Series(id) => id.clone(),
         PlayTarget::Episode(episode) => episode.item.id.clone(),
     };
-    from_file_or(downloads, reach, &item, from, || match reach {
+    from_file_or(downloads, reach, &item, from, None, || match reach {
         Reach::Online(server) => start_from(&**server, &target, from, quality),
         Reach::Offline => Err(offline().into()),
     })
@@ -1235,6 +1255,108 @@ mod download_tests {
                     && stopped.method == PlayMethod::DirectPlay
         ));
         assert!(f.downloads.journal().plays().unwrap().is_empty());
+    }
+
+    /// What the film page of the film of the tests chose, by `choose`, on the server's versions.
+    fn picked(f: &Fixture, choose: impl FnOnce(&mut Choices, &[MediaSource])) -> Picked {
+        let versions = f.server.film(&ItemId(FILM.into())).unwrap().versions;
+        let mut choices = Choices::new(&versions);
+        choose(&mut choices, &versions);
+        Picked { versions, choices }
+    }
+
+    fn start_as(f: &Fixture, reach: Reach, picked: &Picked) -> StartedDownload {
+        let film = ItemId(FILM.into());
+        start_download_as(
+            &f.downloads,
+            &film,
+            reach,
+            film_page::From::Resume,
+            Some(picked),
+        )
+        .unwrap()
+    }
+
+    fn tracks(started: &StartedDownload) -> (Option<i32>, Option<i32>) {
+        let plan = &started.started.plan;
+        (plan.audio_index, plan.subtitle_index)
+    }
+
+    #[test]
+    fn a_downloaded_film_resumes_with_the_last_subtitle() {
+        let f = downloaded();
+        // Last played, on this machine or another, with French audio and the forced French
+        // subtitles: the server says so now, not when the film was downloaded.
+        f.server.state.lock().unwrap().last_tracks = vec![(ItemId(FILM.into()), Some(1), Some(3))];
+        assert_eq!(tracks(&f.start(f.online())), (Some(1), Some(3)));
+    }
+
+    #[test]
+    fn a_downloaded_film_plays_with_the_tracks_chosen_on_its_page() {
+        let f = downloaded();
+        let picked = picked(&f, |choices, versions| {
+            choices.choose_audio(versions, Some(1));
+            choices.choose_subtitle(versions, Some(5));
+        });
+        assert_eq!(
+            tracks(&start_as(&f, f.online(), &picked)),
+            (Some(1), Some(5))
+        );
+        assert_eq!(
+            tracks(&start_as(&f, Reach::Offline, &picked)),
+            (Some(1), Some(5))
+        );
+    }
+
+    #[test]
+    fn subtitles_turned_off_on_the_page_stay_off_on_the_downloaded_file() {
+        let f = downloaded();
+        let picked = picked(&f, |choices, versions| {
+            choices.choose_subtitle(versions, None)
+        });
+        assert_eq!(
+            tracks(&start_as(&f, Reach::Offline, &picked)),
+            (Some(2), None)
+        );
+    }
+
+    #[test]
+    fn the_languages_of_another_version_go_onto_the_downloaded_one() {
+        let f = downloaded();
+        // The page shows the 1080p version, French audio and full French subtitles, as the
+        // episode before was watched: the 4K file plays in the same languages.
+        let picked = picked(&f, |choices, versions| {
+            choices.set_version(versions, 1);
+            choices.choose_audio(versions, Some(1));
+            choices.choose_subtitle(versions, Some(2));
+        });
+        assert_eq!(
+            tracks(&start_as(&f, Reach::Offline, &picked)),
+            (Some(1), Some(4))
+        );
+    }
+
+    #[test]
+    fn a_version_picked_on_the_page_that_is_not_downloaded_is_streamed() {
+        let f = downloaded();
+        let film = ItemId(FILM.into());
+        let play = |picked: &Picked, reach: &Reach| match from_file_or(
+            Some(&f.downloads),
+            reach,
+            &film,
+            film_page::From::Resume,
+            Some(picked),
+            || (),
+        ) {
+            Played::Stream(()) => "stream",
+            Played::File(_) => "file",
+        };
+        let untouched = picked(&f, |_, _| {});
+        let other = picked(&f, |choices, versions| choices.choose_version(versions, 1));
+        assert_eq!(play(&untouched, &f.online()), "file");
+        assert_eq!(play(&other, &f.online()), "stream");
+        // Offline, the file is all there is.
+        assert_eq!(play(&other, &Reach::Offline), "file");
     }
 
     #[test]

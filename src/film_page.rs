@@ -95,6 +95,11 @@ impl Choices {
         }
     }
 
+    /// A version picked on the chip: it plays, even when another one is downloaded.
+    pub fn choose_version(&mut self, versions: &[MediaSource], version: usize) {
+        self.set_version(versions, version);
+    }
+
     /// An audio track picked on the chip: it wins for this playback, and its language is
     /// carried to the next episode.
     pub fn choose_audio(&mut self, versions: &[MediaSource], track: Option<i32>) {

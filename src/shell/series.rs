@@ -494,15 +494,19 @@ impl Shell {
         let task = cx.background_executor().spawn(async move {
             // A downloaded episode plays from its file, online too.
             let item = episode.item.id.clone();
-            let played =
-                home_page::from_file_or(downloads.as_deref(), &reach, &item, From::Resume, || {
-                    match &reach {
-                        Reach::Online(server) => {
-                            series_page::open_episode(&**server, &episode, &asked, quality)
-                        }
-                        Reach::Offline => (Err(home_page::offline()), None),
+            let played = home_page::from_file_or(
+                downloads.as_deref(),
+                &reach,
+                &item,
+                From::Resume,
+                None,
+                || match &reach {
+                    Reach::Online(server) => {
+                        series_page::open_episode(&**server, &episode, &asked, quality)
                     }
-                });
+                    Reach::Offline => (Err(home_page::offline()), None),
+                },
+            );
             match (played, &reach) {
                 (Played::Stream((opened, after)), _) => (Played::Stream(opened), after),
                 (Played::File(file), Reach::Online(server)) => (
