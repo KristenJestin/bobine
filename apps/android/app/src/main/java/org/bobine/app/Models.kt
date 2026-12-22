@@ -189,7 +189,7 @@ class SearchModel(
 }
 
 /** The facts under a title: `1998 · 1h 50m · PG-13`. */
-fn facts(year: Int?, minutes: Int?, ageRating: String?): String = listOfNotNull(
+fun facts(year: Int?, minutes: Int?, ageRating: String?): String = listOfNotNull(
     year?.toString(),
     minutes?.let { if (it >= 60) "${it / 60}h ${it % 60}m" else "${it}m" },
     ageRating,
