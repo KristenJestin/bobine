@@ -26,6 +26,9 @@ mode (#145). The browsing screens come next (#147, part B).
   - `MpvOptions`: every option the app sets on mpv, and why: the renderer and the hardware decoder,
     the subtitles kept on the screen, the fit modes, the fonts.
   - `Playback`: what the controls do, and the state they show. `PlayerScreen`: the player's screen.
+- The debug APK is signed with `app/debug.keystore`, kept in the repository (debug only, public by
+  nature, its password `android`): two debug builds of CI install over each other, downloads kept.
+  It signs nothing that is released.
 - Its version is the repository's (`tools/version.sh`), its `versionCode` from `version-code.sh`,
   given by CI; the release key signs the APK a beta or a release carries, in CI's `android-sign`
   job (docs/releases.md, "The Android app").
