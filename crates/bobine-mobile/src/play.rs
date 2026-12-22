@@ -142,14 +142,6 @@ struct State {
     cannot: bool,
 }
 
-impl Core {
-    fn signed_in(&self) -> Result<Arc<dyn MediaServer>, MobileError> {
-        self.session().ok_or_else(|| MobileError::SignedOut {
-            why: "no one is signed in".into(),
-        })
-    }
-}
-
 #[uniffi::export]
 impl Core {
     /// Opens a playback of the film or the episode `item`, of its version `version` (its first
