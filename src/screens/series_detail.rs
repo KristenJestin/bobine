@@ -557,7 +557,8 @@ fn episode_row(
                 })),
         )
         .children(download)
-        .child(check)
+        // Offline, marking needs the server: the check goes.
+        .when(!shell.is_offline(), |row| row.child(check))
         .when_some(in_view, |row, (wanted, scroll)| {
             row.relative().child(
                 canvas(
