@@ -2127,7 +2127,9 @@ impl Shell {
                     .to_image_data(svg)
                     .ok()
             };
-            let (server, seerr) = (self.server.clone(), self.seerr_client());
+            // Offline, nothing is asked of Seerr either.
+            let seerr = self.seerr_client().filter(|_| !self.is_offline());
+            let server = self.server.clone();
             // Offline, the pictures are the downloads' own.
             let kept = self.is_offline().then(|| self.downloaded_folders());
             let offline = kept.is_some();
