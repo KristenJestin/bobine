@@ -8,6 +8,10 @@ import android.view.Surface
 import dev.jdtech.mpv.MPVLib
 import dev.jdtech.mpv.MPVLib.MpvFormat
 import java.io.File
+import java.util.concurrent.locks.ReentrantReadWriteLock
+import kotlin.concurrent.read
+import kotlin.concurrent.thread
+import kotlin.concurrent.write
 
 /**
  * [Mpv] on libmpv, through the AAR's `MPVLib` (THIRD-PARTY-NOTICES.md). One per film: made when
@@ -18,6 +22,12 @@ class LibMpv(context: Context, fontsConf: File, header: String? = null, authorit
     private val lib: MPVLib
     private var attached = false
     @Volatile private var destroyed = false
+
+    /**
+     * Held by each call into mpv, and by its destruction alone: a call made off the main thread (a
+     * subtitle file downloading) never reaches a freed mpv, and the main thread never waits for it.
+     */
+    private val using = ReentrantReadWriteLock()
     private val main = Handler(Looper.getMainLooper())
 
     init {
@@ -28,19 +38,25 @@ class LibMpv(context: Context, fontsConf: File, header: String? = null, authorit
         lib.init()
     }
 
+    /** [call] into mpv, unless it is destroyed or being destroyed. */
+    private fun <T> alive(call: () -> T): T? {
+        if (destroyed) return null
+        return using.read { if (destroyed) null else call() }
+    }
+
     override fun setProperty(name: String, value: String) {
-        if (!destroyed) lib.setPropertyString(name, value)
+        alive { lib.setPropertyString(name, value) }
     }
 
     override fun command(vararg args: String) {
-        if (!destroyed) lib.command(arrayOf(*args))
+        alive { lib.command(arrayOf(*args)) }
     }
 
-    override fun getString(name: String): String? = if (destroyed) null else lib.getPropertyString(name)
+    override fun getString(name: String): String? = alive { lib.getPropertyString(name) }
 
-    override fun getInt(name: String): Int? = if (destroyed) null else lib.getPropertyInt(name)
+    override fun getInt(name: String): Int? = alive { lib.getPropertyInt(name) }
 
-    override fun getBoolean(name: String): Boolean? = if (destroyed) null else lib.getPropertyBoolean(name)
+    override fun getBoolean(name: String): Boolean? = alive { lib.getPropertyBoolean(name) }
 
     /**
      * [observedProperties], each in the type mpv gives it, passed to [onProperty], and mpv's events
@@ -90,11 +106,15 @@ class LibMpv(context: Context, fontsConf: File, header: String? = null, authorit
         attached = false
     }
 
+    /**
+     * mpv stops drawing at once; it is freed once the calls already in it from another thread are
+     * done, on a thread of its own, so closing the player never waits for a download.
+     */
     fun destroy() {
         if (destroyed) return
         detach()
         destroyed = true
-        lib.destroy()
+        thread(name = "mpv-destroy") { using.write { lib.destroy() } }
     }
 
     private fun format(property: String): Int = when (property) {
