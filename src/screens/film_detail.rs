@@ -234,7 +234,17 @@ fn hero(
         })
         .on_click(cx.listener(|shell, _, _, cx| shell.toggle_watched(cx)));
     let in_list = list_button("film-list", favourite, window, cx);
-    let add = super::playlist::playlist_button("film-playlist", film.id.clone(), false, window, cx);
+    let drawn = shell
+        .details
+        .last()
+        .map(|page| page.playlist_button.clone())
+        .unwrap_or_default();
+    let add = super::playlist::playlist_button("film-playlist", film.id.clone(), false, window, cx)
+        .child(
+            canvas(move |at, _, _| drawn.set(Some(at)), |_, _, _, _| {})
+                .absolute()
+                .inset_0(),
+        );
     let download = (detail.downloadable && shell.downloads.store.is_some()).then(|| {
         let label = super::downloads::button_label(shell.downloads.of(&film.id));
         download_button("film-download", label, window, cx)

@@ -864,6 +864,8 @@ enum Target {
     Corner,
     /// The account button of the pill bar.
     Account,
+    /// The film page's "Add to playlist" button.
+    PlaylistButton,
     /// "Settings" in the account menu.
     SettingsLine,
     /// "Sign out" in the account menu.
@@ -942,12 +944,14 @@ impl Act {
 #[derive(Clone, Copy, Debug)]
 enum Opened {
     Account,
+    Playlist,
 }
 
 impl Opened {
     fn is_open(self, shell: &Shell) -> bool {
         match self {
             Opened::Account => shell.account_menu_is_open(),
+            Opened::Playlist => shell.playlist_menu_is_open(),
         }
     }
 }
@@ -1312,7 +1316,10 @@ impl Acts {
             ],
             // "Add to playlist" pressed on the film page (`--screen detail`, a window of
             // 1440 × 810): the menu opens under the button.
-            "playlist-menu" => vec![(1.0, "add to playlist", Click(At(764., 562.)))],
+            "playlist-menu" => vec![
+                (1.0, "add to playlist", Click(PlaylistButton)),
+                (1.0, "the menu opened", Expect(Opened::Playlist, true)),
+            ],
             // The pointer over the second person of the cast (`--screen detail-cast`, a window of
             // 1440 × 810): their cell lights up, then goes dark when it leaves.
             "cast-hover" => vec![
@@ -1624,6 +1631,7 @@ fn position(target: Target, shell: &Shell, window: &Window) -> Option<Point<Pixe
         }),
         Target::Corner => Some(point(px(40.), px(30.))),
         Target::Account => center(shell.account_button_bounds()),
+        Target::PlaylistButton => center(page.and_then(|p| p.playlist_button.get())),
         // The menu opens under the button, its right edge on the button's: a gap, a border and
         // a padding, the header, the rule, then the line.
         Target::SettingsLine => shell.account_button_bounds().map(|button| {
