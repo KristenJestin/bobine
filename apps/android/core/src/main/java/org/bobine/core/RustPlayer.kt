@@ -78,5 +78,7 @@ class RustPlayer(private val core: RustCore) : ServerPlayer {
         throw CoreException(error.why, signedOut = true)
     } catch (error: MobileException.Refused) {
         throw CoreException(error.why)
+    } catch (error: MobileException.Unreachable) {
+        throw CoreException(error.why, unreachable = true)
     }
 }

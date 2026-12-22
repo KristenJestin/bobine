@@ -565,3 +565,19 @@ fn an_expired_session_leads_to_the_sign_in() {
         "a session the server ended is said to be a film that cannot play"
     );
 }
+
+#[test]
+fn a_server_out_of_reach_at_the_opening_says_so() {
+    let Phone {
+        fake,
+        _folder,
+        core,
+    } = Phone::new();
+    drop(fake);
+    let opened = core.play(FILM.into(), None);
+    assert!(
+        matches!(opened, Err(MobileError::Unreachable { .. })),
+        "a server out of reach is said as a refusal: {:?}",
+        opened.err()
+    );
+}

@@ -40,12 +40,16 @@ pub enum MobileError {
     Refused { why: String },
     /// The server no longer accepts the token: the user signs in again.
     SignedOut { why: String },
+    /// The server cannot be reached (network down, server stopped): trying again may do.
+    Unreachable { why: String },
 }
 
 impl fmt::Display for MobileError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            MobileError::Refused { why } | MobileError::SignedOut { why } => f.write_str(why),
+            MobileError::Refused { why }
+            | MobileError::SignedOut { why }
+            | MobileError::Unreachable { why } => f.write_str(why),
         }
     }
 }

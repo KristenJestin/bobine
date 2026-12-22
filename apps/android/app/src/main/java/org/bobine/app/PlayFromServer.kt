@@ -107,7 +107,7 @@ private fun OpenAndPlay(
                     Opening.Failed(failure.message ?: SIGNED_OUT, retry = false)
                 }
                 failure is SSLException -> Opening.Failed(UNTRUSTED)
-                failure is IOException -> Opening.Failed(UNREACHABLE)
+                failure is IOException || (failure as? CoreException)?.unreachable == true -> Opening.Failed(UNREACHABLE)
                 else -> Opening.Failed(failure.message ?: "The server could not be asked.", retry = false)
             }
         }
