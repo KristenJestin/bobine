@@ -1,7 +1,9 @@
 package org.bobine.app
 
 import android.content.Context
+import android.graphics.Bitmap
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.bobine.core.Picture
@@ -39,9 +41,12 @@ class ImagesTest {
 
     private fun poster(n: Int) = Picture("f$n", PictureKind.Primary, "poster-$n")
 
-    /** A decoder that knows a PNG by its first bytes: Robolectric's would make an image of anything. */
+    /**
+     * A decoder that knows a PNG by its first bytes: Robolectric's would make an image of anything.
+     * Its image is a plain bitmap: Compose's `ImageBitmap(1, 1)` asks a colour space Robolectric lacks.
+     */
     private fun decode(bytes: ByteArray): ImageBitmap? =
-        if (bytes.size >= PNG.size && bytes.copyOf(PNG.size).contentEquals(PNG)) ImageBitmap(1, 1) else null
+        if (bytes.size >= PNG.size && bytes.copyOf(PNG.size).contentEquals(PNG)) Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).asImageBitmap() else null
 
     private fun kept(): List<File> = File(cache.root, "images").listFiles()?.filter { it.isFile }.orEmpty()
 
