@@ -1709,7 +1709,7 @@ fn start_progress_and_stopped_reports_with_the_right_body() {
     assert_eq!(started["CanSeek"], true);
     assert_eq!(started["PlayMethod"], "DirectPlay");
     assert_eq!(started["AudioStreamIndex"], 2);
-    assert!(started["SubtitleStreamIndex"].is_null());
+    assert_eq!(started["SubtitleStreamIndex"], -1);
 
     let progress = s.fake.last("POST", "/Sessions/Playing/Progress").json();
     assert_eq!(progress["PositionTicks"], 12_105_000_000_i64);
