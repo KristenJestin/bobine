@@ -7,7 +7,7 @@ use std::time::Instant;
 use bobine::provider::{ImageRef, ItemId};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Animation, AnimationExt, AnyElement, Context, Div, FontWeight, IntoElement, SharedString,
+    Animation, AnimationExt, AnyElement, Context, Div, FontWeight, IntoElement, Role, SharedString,
     Stateful, Window, div, px, rgba,
 };
 
@@ -335,6 +335,14 @@ fn line(
         window.request_animation_frame();
     }
     let shown = bar.value(now);
+    // The line's name and state for assistive technology, built only while it listens.
+    let named = window.is_a11y_active().then(|| {
+        let name = match &year {
+            Some(year) => format!("{title}, {year}"),
+            None => title.clone(),
+        };
+        (name, said.clone())
+    });
 
     let item = download.item.clone();
     let mut buttons: Vec<Stateful<Div>> = Vec::new();
@@ -490,7 +498,21 @@ fn line(
                                 .child(said),
                         ),
                 )
-                .children(coming.then(|| download_bar(shown, BAR_WIDTH))),
+                .children(coming.then(|| {
+                    let bar = download_bar(shown, BAR_WIDTH);
+                    // A line on its way out has no id of its own to name its bar under.
+                    match gone {
+                        Some(_) => bar.into_any_element(),
+                        None => bar
+                            .id("download-progress")
+                            .role(Role::ProgressIndicator)
+                            .aria_label("Progress")
+                            .aria_numeric_value(f64::from(share) * 100.)
+                            .aria_min_numeric_value(0.)
+                            .aria_max_numeric_value(100.)
+                            .into_any_element(),
+                    }
+                })),
         )
         .child(div().flex_none().flex().gap(px(8.)).children(buttons));
 
@@ -505,6 +527,10 @@ fn line(
         // A new line fades in.
         None => div()
             .id(SharedString::from(format!("download-line {id}")))
+            .role(Role::ListItem)
+            .when_some(named, |line, (name, state)| {
+                line.aria_label(name).aria_description(state)
+            })
             .child(row)
             .with_animation(
                 SharedString::from(format!("download-line-in {id}")),
