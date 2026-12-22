@@ -26,6 +26,13 @@ mode (#145). The browsing screens come next (#147, part B).
   - `MpvOptions`: every option the app sets on mpv, and why: the renderer and the hardware decoder,
     the subtitles kept on the screen, the fit modes, the fonts.
   - `Playback`: what the controls do, and the state they show. `PlayerScreen`: the player's screen.
+  - Downloads (#149): the desktop's engine through the core (`Downloads`, `RustDownloads` over
+    `crates/bobine-mobile/src/downloads.rs`), one queue per process (`Phone`), in the app's own
+    storage (`getExternalFilesDir`, data the system never clears). `Workers`: WorkManager runs the
+    queue on an unmetered network only (Wi-Fi), with a notification of its progress, and sends the
+    plays made offline once any network is there, even with the app closed. `DownloadsScreen`: the
+    Downloads page; `DownloadButton`: Download, then its progress, then Downloaded. A start whose
+    server does not answer opens on the Downloads page (`Offline`).
 - Its version is the repository's (`tools/version.sh`), its `versionCode` from `version-code.sh`,
   given by CI; the release key signs the APK a beta or a release carries, in CI's `android-sign`
   job (docs/releases.md, "The Android app").
