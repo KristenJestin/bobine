@@ -44,7 +44,8 @@ impl Screen {
     }
 
     /// Detail pages also say where Escape leads, under the bar. A full list does not: it is laid
-    /// out like the library grids, and the bar's Home leads back.
+    /// out like the library grids, and the bar's Home leads back. The Downloads page does, but
+    /// only when pushed over a film or a series (`back_label`): from the bar it is a root.
     pub fn shows_back_link(self) -> bool {
         matches!(
             self,
@@ -58,6 +59,7 @@ impl Screen {
                 | Screen::Stats
                 | Screen::Request
                 | Screen::SeerrCollection
+                | Screen::Downloads
         )
     }
 
