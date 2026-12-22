@@ -8,6 +8,12 @@ package org.bobine.core
 interface ServerPlayer {
     /** A playback of the film or the episode [item], of its [version] (its first when null). */
     fun play(item: String, version: String? = null): ServerPlayback
+
+    /**
+     * The next episode [item], at the end of the one before, in the [version] that goes on with it:
+     * a player that keeps downloads plays a downloaded one from its file, whatever its version.
+     */
+    fun playNext(item: String, version: String?): ServerPlayback = play(item, version)
 }
 
 /**
@@ -151,5 +157,5 @@ data class Cell(val tile: Int, val column: Int, val row: Int)
 /** A subtitle file of the server: [index] is the server's. */
 data class ServerSubtitle(val index: Int, val title: String, val language: String?)
 
-/** The episode that follows: [label] is `S2 · E2 · Bell Tower`. */
-data class NextEpisode(val id: String, val label: String)
+/** The episode that follows: [label] is `S2 · E2 · Bell Tower`; [version], the one to play. */
+data class NextEpisode(val id: String, val label: String, val version: String? = null)
