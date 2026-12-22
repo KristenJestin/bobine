@@ -160,6 +160,8 @@ jobs:
           save-if: ${{ github.event_name != 'pull_request' }}
       - run: rustup component add rustfmt clippy
       - run: cargo fmt --check
+      - name: TEMPORARY what the lock lacks
+        run: cargo metadata --format-version 1 > /dev/null && git diff Cargo.lock
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
       # The rollback to plain GPUI must keep building (see `fast` in Cargo.toml).
