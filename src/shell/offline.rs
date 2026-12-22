@@ -835,6 +835,63 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn offline_the_end_of_an_episode_offers_the_next_downloaded_one(cx: &mut TestAppContext) {
+        const NEXT: &str = "series-0-s3-e1";
+        let server = FakeServer::new(6, true);
+        let dir = tempfile::tempdir().unwrap();
+        downloaded(&server, dir.path());
+        // The first episode of the next season is downloaded too; the rest of this one is not.
+        let downloads = downloads_in(&server, dir.path());
+        let Title::Episode(next) = server.title(&item(NEXT)).unwrap() else {
+            panic!("an episode");
+        };
+        downloads
+            .queue_episode(&next, &next.versions[0].id)
+            .unwrap();
+        downloads.run();
+        let Title::Episode(episode) = server.title(&item(EPISODE)).unwrap() else {
+            panic!("an episode");
+        };
+        down(&server);
+        let window = window_on(&server, dir.path(), cx);
+        player_in(
+            &window,
+            vec![
+                PlayerEvent::Loaded,
+                PlayerEvent::Duration(2880.),
+                PlayerEvent::Position(2879.),
+                PlayerEvent::EndOfFile,
+            ],
+            cx,
+        );
+        window
+            .update(cx, |shell, _, cx| shell.open_series(item(SERIES), cx))
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, window, cx| {
+                shell.play_episode(episode, window, cx)
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, window, cx| shell.tick(window, cx))
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, _, _| {
+                let offered = match shell.up_next.episode() {
+                    Some(crate::series_page::Next::Episode(episode)) => {
+                        Some(episode.item.id.0.clone())
+                    }
+                    _ => None,
+                };
+                assert_eq!(offered.as_deref(), Some(NEXT));
+            })
+            .unwrap();
+    }
+
+    #[gpui_kit::test]
     fn play_still_works_after_pressing_watched_offline(cx: &mut TestAppContext) {
         let (server, window, dir) = offline_start(cx);
         let calls = player_in(&window, vec![PlayerEvent::Loaded], cx);
