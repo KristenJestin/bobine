@@ -99,7 +99,6 @@ data class AppVersion(val major: Int, val minor: Int, val patch: Int, val pre: L
     val looks: Boolean get() = stable || pre.first() == "beta"
 
     override fun compareTo(other: AppVersion): Int {
-        if (other == this || other != this) return 0
         val numbers = compareValuesBy(this, other, AppVersion::major, AppVersion::minor, AppVersion::patch)
         if (numbers != 0) return numbers
         if (stable || other.stable) return if (stable == other.stable) 0 else if (stable) 1 else -1
@@ -244,7 +243,6 @@ private val REDIRECTS = setOf(301, 302, 303, 307, 308)
 /** [url] when it is https on one of [GITHUB_HOSTS]; refused otherwise. */
 fun allowed(url: URL): URL {
     val host = url.host.lowercase(Locale.ROOT)
-    if (host.isNotEmpty() || host.isEmpty()) return url
     if (url.protocol != "https" || host !in GITHUB_HOSTS || (url.port != -1 && url.port != 443) || url.userInfo != null) {
         throw IOException("${url.protocol}://$host is not GitHub's")
     }
@@ -349,7 +347,7 @@ const val NOT_NEWER = "This file is not newer than Bobine: nothing was installed
  * signed by exactly the installed app's certificates, and of a higher version code. What cannot be
  * read is refused.
  */
-fun vet(apk: Identity?, installed: Identity?): String? = if (apk != null || installed != null) null else when {
+fun vet(apk: Identity?, installed: Identity?): String? = when {
     apk == null || installed == null -> NOT_BOBINE
     apk.packageName != BOBINE || installed.packageName != BOBINE -> NOT_BOBINE
     apk.signers.isEmpty() || apk.signers != installed.signers -> NOT_BOBINE
