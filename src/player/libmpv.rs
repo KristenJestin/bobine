@@ -21,8 +21,7 @@ unsafe impl Sync for Libmpv {}
 impl Libmpv {
     /// An mpv ready for the render API: no window of its own, no terminal, no configuration
     /// file, hardware decoding when it is safe, the server's certificate checked over https.
-    /// `options` come last (the headless checks add
-    /// `ao=null`).
+    /// `options` come last (the headless checks add `ao=null`).
     #[allow(
         dead_code,
         reason = "made by whoever opens the player: see `Shell::play`"

@@ -21,11 +21,22 @@ pub const OBSERVED: [&str; 8] = [
     "paused-for-cache",
 ];
 
-/// How mpv checks a server's certificate over https, given when it is made: the authorities file
-/// it is given is the first of these that `exists`.
+/// The system's certificate authorities in one file: Arch and Debian, then Fedora.
+const AUTHORITIES: [&str; 2] = [
+    "/etc/ssl/certs/ca-certificates.crt",
+    "/etc/pki/tls/certs/ca-bundle.crt",
+];
+
+/// How mpv checks a server's certificate over https, set when it is made: mpv 0.41 and older
+/// check none by default. FFmpeg's OpenSSL before 8.0 and its mbedTLS read no authorities without
+/// a file, so the system's is given when `exists` finds it; without one, GnuTLS (the distributions'
+/// FFmpeg) and curl read the system's on their own, and the film still plays.
 pub fn tls_options(exists: impl Fn(&str) -> bool) -> Vec<(&'static str, &'static str)> {
-    let _ = exists;
-    Vec::new()
+    let mut options = vec![("tls-verify", "yes")];
+    if let Some(file) = AUTHORITIES.into_iter().find(|file| exists(file)) {
+        options.push(("tls-ca-file", file));
+    }
+    options
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
