@@ -19,7 +19,7 @@ import org.bobine.core.ffi.PictureKind as FfiPictureKind
  * The core, over the generated bindings: the app's private folder keeps the account file (nothing
  * secret), [tokens] the token, sealed. The bindings' exceptions become [CoreException]s.
  */
-class RustCore(context: Context, tokens: SealedTokens) : BobineCore {
+class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlayer {
     internal val core = refused {
         Core(context.filesDir.path, "${Build.MANUFACTURER} ${Build.MODEL}", Vault(tokens))
     }
@@ -112,6 +112,8 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore {
         }
         core.image(FfiPicture(picture.item, kind, picture.tag), width.toUInt())
     }
+
+    override fun play(item: String, version: String?) = RustPlayer(this).play(item, version)
 
     override fun toString() = "RustCore"
 
@@ -220,7 +222,7 @@ fun madeOrRefused(make: () -> BobineCore, afresh: () -> Unit): BobineCore = try 
  * sign-in shows; probing a server or signing in starts afresh ([afresh] forgets what the last start
  * left and makes the core again) and goes on with that core.
  */
-class RefusedCore(private val why: String, private val afresh: () -> BobineCore) : BobineCore {
+class RefusedCore(private val why: String, private val afresh: () -> BobineCore) : BobineCore, ServerPlayer {
     @Volatile
     private var core: BobineCore? = null
 
@@ -257,6 +259,8 @@ class RefusedCore(private val why: String, private val afresh: () -> BobineCore)
     override fun search(query: String) = signedIn().search(query)
 
     override fun image(picture: Picture, width: Int) = signedIn().image(picture, width)
+
+    override fun play(item: String, version: String?) = (signedIn() as ServerPlayer).play(item, version)
 
     override fun toString() = "RefusedCore"
 }

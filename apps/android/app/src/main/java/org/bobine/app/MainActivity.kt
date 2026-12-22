@@ -38,7 +38,6 @@ import org.bobine.core.BobineCore
 import org.bobine.core.CoreException
 import org.bobine.core.KeystoreSealer
 import org.bobine.core.RustCore
-import org.bobine.core.RustPlayer
 import org.bobine.core.ServerPlayer
 import org.bobine.core.SealedTokens
 
@@ -78,7 +77,7 @@ private sealed interface Gate {
  * with the server. `start` is a film already open: the emulator's tests pass one.
  */
 @Composable
-fun App(core: BobineCore, start: Uri? = null, player: ServerPlayer? = (core as? RustCore)?.let(::RustPlayer)) {
+fun App(core: BobineCore, start: Uri? = null, player: ServerPlayer? = core as? ServerPlayer) {
     var playing by rememberSaveable { mutableStateOf(start) }
     var fromServer by remember { mutableStateOf<PlayRequest?>(null) }
     var gate by remember { mutableStateOf<Gate>(Gate.Starting) }
