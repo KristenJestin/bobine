@@ -125,6 +125,17 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
         core.image(FfiPicture(picture.item, kind, picture.tag), width.toUInt())
     }
 
+    override fun checkNewEpisodes() = refused {
+        core.checkNewEpisodes().let { check ->
+            EpisodesCheck(
+                check.account,
+                check.gained.map { NewEpisodes(it.seriesTitle, it.body, it.poster?.picture(), it.series, it.season, it.episode) },
+            )
+        }
+    }
+
+    override fun accountKey() = core.accountKey()
+
     override fun play(item: String, version: String?) = RustPlayer(this).play(item, version)
 
     override fun toString() = "RustCore"
@@ -286,6 +297,10 @@ class RefusedCore(private val why: String, private val afresh: () -> BobineCore)
     override fun search(query: String) = signedIn().search(query)
 
     override fun image(picture: Picture, width: Int) = signedIn().image(picture, width)
+
+    override fun checkNewEpisodes() = signedIn().checkNewEpisodes()
+
+    override fun accountKey() = core?.accountKey()
 
     override fun play(item: String, version: String?) = (signedIn() as ServerPlayer).play(item, version)
 

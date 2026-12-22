@@ -211,6 +211,8 @@ class SeriesModel(
     val id: String,
     private val scope: CoroutineScope,
     private val io: CoroutineContext = Dispatchers.IO,
+    /** The season shown first: a notification's, else the next episode's, else the first. */
+    private val opening: String? = null,
 ) {
     var state by mutableStateOf<Load<SeriesPage>>(Load.Loading)
         private set

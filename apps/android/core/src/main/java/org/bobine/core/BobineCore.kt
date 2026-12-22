@@ -58,6 +58,16 @@ interface BobineCore {
      * header: the app never sees an image's address.
      */
     fun image(picture: Picture, width: Int): ByteArray
+
+    /**
+     * What the series the viewer follows gained since the last check of this account, the session
+     * of the last start restored when the app is closed; the first check tells nothing.
+     * [CoreException.signedOut] when no one is signed in, or the server ended the session.
+     */
+    fun checkNewEpisodes(): EpisodesCheck = throw CoreException("no one is signed in", signedOut = true)
+
+    /** The account signed in (`<server id>/<user id>`), as [EpisodesCheck] names it; none signed out. */
+    fun accountKey(): String? = null
 }
 
 /** A server, as it names itself before anyone signs in. */

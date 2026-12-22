@@ -11,6 +11,7 @@ uniffi::setup_scaffolding!();
 
 mod browse;
 mod downloads;
+mod episodes;
 mod labels;
 mod play;
 
@@ -21,6 +22,7 @@ pub use browse::{
 pub use downloads::{
     DownloadRow, DownloadState, DownloadedTitle, Downloader, DownloadsPage, RunEnd, RunStop,
 };
+pub use episodes::{EpisodesCheck, NewEpisodes};
 pub use play::{
     FirstTracks, Marked, NextEpisode, PlayerTick, Playing, ServerSubtitle, Step, Stretch,
     Thumbnails,
@@ -145,6 +147,9 @@ fn account(session: &dyn MediaServer) -> Account {
 #[derive(uniffi::Object)]
 pub struct Core {
     connector: JellyfinConnector,
+    /// The app's private folder: the account file, what the checks of new episodes saw.
+    #[allow(dead_code)]
+    folder: PathBuf,
     session: Mutex<Option<Arc<dyn MediaServer>>>,
 }
 
@@ -171,13 +176,15 @@ impl Core {
         device_name: String,
         vault: Arc<dyn TokenVault>,
     ) -> Result<Arc<Core>, MobileError> {
+        let folder = PathBuf::from(folder);
         let connector = JellyfinConnector::open_on_device(
-            PathBuf::from(folder).join("jellyfin.toml"),
+            folder.join("jellyfin.toml"),
             Arc::new(Vault(vault)),
             device_name,
         )?;
         Ok(Arc::new(Core {
             connector,
+            folder,
             session: Mutex::new(None),
         }))
     }

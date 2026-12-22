@@ -151,7 +151,10 @@ fun DownloadButton(title: Downloadable, modifier: Modifier = Modifier) {
             onClick = {
                 when {
                     model.row != null -> model.tap()
-                    Build.VERSION.SDK_INT >= 33 -> ask.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    Build.VERSION.SDK_INT >= 33 -> {
+                        NotificationQuestion.asked(context)
+                        ask.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
                     else -> model.download()
                 }
             },
