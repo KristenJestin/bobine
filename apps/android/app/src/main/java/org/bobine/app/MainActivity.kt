@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -44,10 +45,10 @@ import org.bobine.core.ServerPlayer
 class MainActivity : ComponentActivity() {
     /**
      * The core, over the app's private folder and the tokens sealed by the Keystore; refused, the
-     * sign-in says why instead of the app crashing at every start. The process's one, which the
-     * download workers share ([Phone]).
+     * sign-in says why instead of the app crashing at every start. Made at each start, the
+     * downloads following it ([Phone]).
      */
-    val core: BobineCore by lazy { Phone.core(this) }
+    val core: BobineCore by lazy { Phone.open(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -88,6 +89,12 @@ fun App(core: BobineCore, downloads: Downloads? = null, start: Uri? = null, play
     var played by remember { mutableIntStateOf(0) }
     var gate by remember { mutableStateOf<Gate>(Gate.Starting) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val signedIn = gate is Gate.SignedIn
+    // A queue left waiting (signed out, its work ended) starts again once signed in.
+    LaunchedEffect(signedIn) {
+        if (signedIn && downloads != null) Downloading.startIfQueued(context, downloads)
+    }
     LaunchedEffect(core) {
         val restored = runCatching { withContext(Dispatchers.IO) { core.restore() } }
         gate = restored.fold(
@@ -166,6 +173,8 @@ private fun Gates(
                         scope.launch {
                             val failure = runCatching { withContext(Dispatchers.IO) { core.signOut() } }.exceptionOrNull()
                             if (failure == null) {
+                                // The download running stops; the queue starts again at the next sign-in.
+                                Downloading.stop(context)
                                 onGate(Gate.SignIn())
                             } else {
                                 // Not saved, the next start would sign back in: still signed in, and why.
@@ -179,6 +188,7 @@ private fun Gates(
                     onSignedOut = { why ->
                         scope.launch {
                             runCatching { withContext(Dispatchers.IO) { core.signOut() } }
+                            Downloading.stop(context)
                             onGate(Gate.SignIn(why))
                         }
                     },
@@ -189,6 +199,8 @@ private fun Gates(
             is Gate.OnDownloads -> if (downloads != null) {
                 val model = remember { DownloadsModel(downloads, scope) { Downloading.start(context) } }
                 val back = { onGate(Gate.SignedIn(now.account)) }
+                // Opened from the Home, Back goes back to it; opened offline, it is the app's first page.
+                BackHandler(enabled = !now.offline) { back() }
                 val retry: () -> Unit = {
                     scope.launch {
                         if (opening(downloads) == StartsOn.HOME) {

@@ -65,14 +65,18 @@ class DownloadButtonModel(
             null -> "Download"
             DownloadState.Queued -> "Queued"
             DownloadState.Downloading -> "${((row?.progress ?: 0f) * 100).toInt()}%"
-            is DownloadState.Paused -> "Paused"
+            is DownloadState.Paused -> "Resume"
             DownloadState.Done -> "Downloaded"
-            is DownloadState.Failed -> "Failed"
+            is DownloadState.Failed -> "Try again"
         }
 
     /** Why it stopped, under the button: paused for lack of room, or what failed. */
     val why: String?
-        get() = null
+        get() = when (val state = row?.state) {
+            is DownloadState.Paused -> state.why
+            is DownloadState.Failed -> state.why
+            else -> null
+        }
 
     /** Whether the download is on its way: the button follows it. */
     val coming: Boolean
@@ -85,7 +89,7 @@ class DownloadButtonModel(
     /** What a tap does once the title has a download: a paused or failed one goes on. */
     fun tap() {
         when (row?.state) {
-            is DownloadState.Done -> scope.launch {
+            is DownloadState.Paused, is DownloadState.Failed -> scope.launch {
                 refusal = null
                 runCatching { withContext(io) { downloads.resume(title.id) } }
                     .onSuccess { startWorker() }

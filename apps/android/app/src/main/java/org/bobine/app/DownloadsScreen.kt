@@ -134,7 +134,7 @@ class DownloadsModel(
         private set
 
     fun askRemove(row: DownloadRow) {
-        remove(row.id)
+        removing = row
     }
 
     fun keep() {

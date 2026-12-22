@@ -3,9 +3,11 @@
 //! behind records the app's screens and workers use. Nothing here is the engine's own logic.
 //!
 //! The app hands the folder (its `getExternalFilesDir`, data the system never clears) once; each
-//! account's downloads live under it as on the desktop. The engine is opened for the session the
-//! core holds, and again when that session changes (a sign-in). No record carries an address or
-//! the token: a row names a poster by its path in the download's folder.
+//! account's downloads live under it as on the desktop. One engine per account for the whole
+//! process, whatever session the core holds now: restored again, signed in again, or a core made
+//! afresh, the engine goes on with the newest session of its account, so two engines never bring
+//! the same file. No record carries an address or the token: a row names a poster by its path in
+//! the download's folder.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,7 +15,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use bobine_core::downloads::{
-    Disk, Download, DownloadError, Downloads, Halt, OfflinePlay, Snapshot, State, Statvfs,
+    Disk, Download, DownloadError, Downloads, Halt, OfflinePlay, Ran, Snapshot, State, Statvfs,
     image_name,
 };
 use bobine_core::images;
@@ -77,13 +79,16 @@ pub struct DownloadsPage {
 pub enum RunEnd {
     /// Nothing is left to download, or what is left waits for the viewer (paused, failed).
     Finished,
-    /// The server could not be reached: what it cut is queued again, for when the network is back.
+    /// The network or a failing server cut a download: it is queued again, its part kept, for
+    /// when they are back.
     Waiting,
-    /// The run was stopped (`RunStop`).
+    /// The run was stopped (`RunStop`): the download it brought is queued again, nothing else
+    /// started.
     Stopped,
 }
 
-/// What stops one run of the queue.
+/// What stops one run of the queue: the worker stops it when the system stops the work (the
+/// Wi-Fi is gone, a time limit), and the transfer ends there, not later over mobile data.
 #[derive(Debug, Default, uniffi::Object)]
 pub struct RunStop(AtomicBool);
 
@@ -99,17 +104,15 @@ impl RunStop {
     }
 }
 
-/// The phone's downloads, over the core's session: one per app.
+/// The phone's downloads, over the core's session: one per process.
 #[derive(uniffi::Object)]
 pub struct Downloader {
     core: Mutex<Arc<Core>>,
     folder: PathBuf,
     disk: Arc<dyn Disk>,
-    opened: Mutex<Opened>,
+    /// The engine of the account signed in.
+    opened: Mutex<Option<Arc<Downloads>>>,
 }
-
-/// The engine, and the session it was opened for.
-type Opened = Option<(Arc<dyn MediaServer>, Arc<Downloads>)>;
 
 fn disk(error: std::io::Error) -> MobileError {
     MobileError::Refused {
@@ -201,33 +204,32 @@ impl Downloader {
         })
     }
 
+    /// The session of the core, restored from the vault (no request) when the core has none yet:
+    /// a worker started with the app closed, or before the app's own restore ended.
     fn session(&self) -> Result<Arc<dyn MediaServer>, MobileError> {
-        lock(&self.core).session().ok_or(MobileError::SignedOut {
+        let core = lock(&self.core).clone();
+        if let Some(session) = core.session() {
+            return Ok(session);
+        }
+        core.restore()?;
+        core.session().ok_or(MobileError::SignedOut {
             why: "no one is signed in".into(),
         })
     }
 
-    /// The engine of the session signed in: the same one while the session is, and while it
-    /// downloads for the same account under another session (the app restored it again while
-    /// the worker ran), so that two engines never bring the same file.
+    /// The engine of the account signed in: one for the process, on the newest session of its
+    /// account. Another account signed in opens its own; the last one's files stay on disk.
     fn engine(&self) -> Result<Arc<Downloads>, MobileError> {
         let session = self.session()?;
         let mut opened = lock(&self.opened);
-        if let Some((server, engine)) = opened.as_ref() {
-            let same_account =
-                server.server().id == session.server().id && server.user_id() == session.user_id();
-            let busy = engine
-                .list()
-                .iter()
-                .any(|download| download.manifest.state == State::Downloading);
-            if Arc::ptr_eq(server, &session) || same_account && busy {
-                return Ok(engine.clone());
-            }
+        if let Some(engine) = opened.as_ref()
+            && engine.serve(session.clone()).is_ok()
+        {
+            return Ok(engine.clone());
         }
-        let engine = Arc::new(
-            Downloads::open(&self.folder, session.clone(), self.disk.clone()).map_err(disk)?,
-        );
-        *opened = Some((session, engine.clone()));
+        let engine =
+            Arc::new(Downloads::open(&self.folder, session, self.disk.clone()).map_err(disk)?);
+        *opened = Some(engine.clone());
         Ok(engine)
     }
 
@@ -248,7 +250,8 @@ impl Downloader {
         Downloader::on_disk(core, PathBuf::from(folder), Arc::new(Statvfs))
     }
 
-    /// Goes on with `core`, made afresh by the app.
+    /// Goes on with `core`, made afresh by the app (its account file was damaged, or the first
+    /// one was refused): the engine stays, on the session `core` holds.
     pub fn attach(&self, core: Arc<Core>) {
         *lock(&self.core) = core;
     }
@@ -309,26 +312,22 @@ impl Downloader {
         Ok(u32::try_from(queued).unwrap_or(u32::MAX))
     }
 
-    /// Does the queued downloads, one at a time, until none is left: what the download worker
-    /// runs. A download the network cut is queued again, and `Waiting` says to try once the
-    /// network is back.
+    /// Does the queued downloads, one at a time, until none is left or `stop` is: what the
+    /// download worker runs. A download the network or a failing server cut is queued again, and
+    /// `Waiting` says to try once they are back; a session the server ended is `SignedOut`, the
+    /// download queued for the next sign-in. A run still ending (stopped a moment ago) is waited
+    /// for: this one never says the queue finished while another holds it.
     pub fn run(&self, stop: Arc<RunStop>) -> Result<RunEnd, MobileError> {
-        let _ = stop;
-        let engine = self.engine()?;
-        engine.run();
-        let failed: Vec<ItemId> = engine
-            .list()
-            .into_iter()
-            .filter(|download| matches!(download.manifest.state, State::Failed(_)))
-            .map(|download| download.item)
-            .collect();
-        if failed.is_empty() || !unreachable(self.session()?.libraries().err()) {
-            return Ok(RunEnd::Finished);
+        loop {
+            match self.engine()?.run_until(&stop.0) {
+                Ran::Finished => return Ok(RunEnd::Finished),
+                Ran::Waiting => return Ok(RunEnd::Waiting),
+                Ran::Halted => return Ok(RunEnd::Stopped),
+                Ran::SignedOut => return Err(ProviderError::SessionExpired.into()),
+                Ran::Busy if stop.0.load(Ordering::SeqCst) => return Ok(RunEnd::Stopped),
+                Ran::Busy => std::thread::sleep(Duration::from_millis(200)),
+            }
         }
-        for item in &failed {
-            engine.resume(item).map_err(disk)?;
-        }
-        Ok(RunEnd::Waiting)
     }
 
     /// Pauses a download, the one running included: its part and its place are kept.
@@ -371,14 +370,17 @@ impl Downloader {
     }
 
     /// Tells the server the plays made offline (its own progress made since wins), then checks
-    /// each download against it: what the sync worker runs. `false` when the server cannot be
-    /// reached: what was not told waits for the next one.
+    /// each download against it: what the sync worker runs. `false` while a play is left to
+    /// tell (the server could not be reached, or refused it for now): the worker tries again.
     pub fn sync(&self) -> Result<bool, MobileError> {
-        match self.engine()?.sync() {
-            Ok(()) => Ok(true),
-            Err(ProviderError::Unreachable(_)) => Ok(false),
-            Err(error) => Err(error.into()),
+        let engine = self.engine()?;
+        match engine.sync() {
+            Ok(()) => {}
+            Err(ProviderError::Unreachable(_)) => return Ok(false),
+            Err(error) => return Err(error.into()),
         }
+        // A journal that cannot be read is set aside by the next play: nothing left to tell.
+        Ok(engine.journal().plays().unwrap_or_default().is_empty())
     }
 
     /// Whether the server answers: the app opens on the downloads when it does not.

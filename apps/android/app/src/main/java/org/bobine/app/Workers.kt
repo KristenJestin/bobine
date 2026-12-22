@@ -57,6 +57,10 @@ object Downloading {
      * a queue whose work ended (signed out, a session not found in time) starts again.
      */
     suspend fun startIfQueued(context: Context, downloads: Downloads, io: CoroutineDispatcher = Dispatchers.IO) {
+        val waiting = runCatching {
+            withContext(io) { downloads.page().rows.any { it.state == DownloadState.Queued || it.state == DownloadState.Downloading } }
+        }
+        if (waiting.getOrDefault(false)) start(context)
     }
 
     /** Stops the queue, signing out: the download running stays queued, its part kept. */
@@ -75,7 +79,7 @@ internal fun WorkManager.startOnce(name: String, request: OneTimeWorkRequest) {
     infos.addListener(
         {
             val running = runCatching { infos.get() }.getOrDefault(emptyList()).any { it.state == WorkInfo.State.RUNNING }
-            enqueueUniqueWork(name, if (running) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+            enqueueUniqueWork(name, if (running) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE, request)
         },
         { it.run() },
     )
@@ -99,12 +103,18 @@ object Syncing {
 
 class DownloadWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result = coroutineScope {
-        val downloads = withContext(Dispatchers.IO) { Phone.restored(applicationContext) }
+        val downloads = withContext(Dispatchers.IO) { Phone.downloads(applicationContext) }
         val notices = DownloadNotices(applicationContext)
         runCatching { setForeground(notices.foreground(null)) }
         val stop = Stop()
         val running = async(Dispatchers.IO) { runCatching { downloads.run(stop) } }
-        follow(downloads, notices, running)
+        try {
+            follow(downloads, notices, running)
+        } finally {
+            // Stopped by the system (Wi-Fi gone, a time limit) or cancelled by a sign-out: the
+            // transfer, a blocking call, ends now, before the work says it stopped.
+            stop.stop()
+        }
     }
 
     private suspend fun follow(
@@ -143,7 +153,7 @@ class DownloadWorker(context: Context, parameters: WorkerParameters) : Coroutine
 
 class SyncWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        val downloads = Phone.restored(applicationContext)
+        val downloads = Phone.downloads(applicationContext)
         val synced = runCatching { downloads.sync() }
         val failure = synced.exceptionOrNull()
         when {
