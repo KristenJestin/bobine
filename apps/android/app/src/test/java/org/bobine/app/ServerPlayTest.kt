@@ -1,0 +1,173 @@
+package org.bobine.app
+
+import org.bobine.core.Marked
+import org.bobine.core.NextEpisode
+import org.bobine.core.PlayStep
+import org.bobine.core.StretchKind
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
+
+/** A film of the server in the player, over a fake mpv and a fake core's playback. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class ServerPlayTest {
+    private val mpv = FakeMpv()
+    private val prefs = MemoryPlayerPrefs()
+    private val playback = Playback(mpv, FakeDocuments(emptyMap()), prefs)
+
+    @Before
+    fun clean() = ShadowLog.clear()
+
+    private fun play(server: FakeServerPlayback, at: Double = 0.0) = ServerPlay(playback, server).also { it.start(at) }
+
+    /** mpv loaded the film and shows it at [position]. */
+    private fun shows(position: Double, duration: Double = 6600.0) {
+        playback.onEvent(MpvEvent.START_FILE)
+        playback.onEvent(MpvEvent.FILE_LOADED)
+        playback.onProperty("video-params/w", 1920L)
+        playback.onProperty("duration", duration)
+        playback.onProperty("time-pos", position)
+    }
+
+    @Test
+    fun playing_a_film_reports_start_progress_and_stop() {
+        val server = FakeServerPlayback()
+        val play = play(server)
+        assertEquals(listOf(0.0), server.begun)
+        assertEquals(listOf("loadfile", STREAM), mpv.commands.first())
+
+        play.update(playback.tick())
+        assertFalse("loaded before mpv said so", server.ticks.last().loaded)
+
+        shows(12.0)
+        playback.onProperty("pause", true)
+        play.update(playback.tick())
+        val seen = server.ticks.last()
+        assertTrue(seen.loaded)
+        assertTrue(seen.paused)
+        assertTrue(seen.picture)
+        assertEquals(12.0, seen.position!!, 0.0)
+
+        playback.seek(30.0)
+        play.update(playback.tick())
+        assertEquals(1L, server.ticks.last().seeks)
+    }
+
+    @Test
+    fun reaching_the_end_marks_the_film_watched() {
+        val server = FakeServerPlayback()
+        val play = play(server)
+        shows(6599.0)
+        playback.onProperty("eof-reached", true)
+        play.update(playback.tick())
+        assertTrue("the core is not told the film ended", server.ticks.last().ended)
+    }
+
+    @Test
+    fun a_film_started_elsewhere_offers_to_resume() {
+        assertEquals(listOf(StartChoice("Resume at 1:12:04", 4324.0), StartChoice("From the start", 0.0)), startChoices(4324.0))
+        assertEquals(emptyList<StartChoice>(), startChoices(null))
+
+        val server = FakeServerPlayback(resumeAt = 4324.0)
+        play(server, at = 4324.0)
+        assertEquals("4324.000", mpv.properties["start"])
+        assertEquals(listOf(4324.0), server.begun)
+        // Before mpv says where it is, the core is told nothing that would wipe the resume point.
+        playback.onEvent(MpvEvent.FILE_LOADED)
+        assertNull(playback.tick().position)
+    }
+
+    @Test
+    fun an_external_subtitle_from_the_server_can_be_chosen() {
+        play(FakeServerPlayback())
+        mpv.track(0, id = 1, type = "video")
+        mpv.track(1, id = 1, type = "sub", lang = "eng", selected = true)
+        playback.onEvent(MpvEvent.FILE_LOADED)
+        playback.addServerSubtitles()
+
+        val added = mpv.commands.single { it.first() == "sub-add" }
+        assertEquals(
+            listOf("sub-add", "https://media.invalid/Videos/f1/s1/Subtitles/5/Stream.srt", "auto", "Spanish - SUBRIP - External", "spa"),
+            added,
+        )
+        val spanish = playback.state.value.subtitleTracks.single { it.title == "Spanish - SUBRIP - External" }
+        playback.selectSubtitle(spanish.id)
+        assertEquals(spanish.id.toString(), mpv.properties["sid"])
+    }
+
+    @Test
+    fun the_stream_url_never_reaches_a_log() {
+        val server = FakeServerPlayback()
+        val play = play(server)
+        shows(12.0)
+        play.update(playback.tick())
+
+        assertEquals(HEADER, mpv.properties["http-header-fields"])
+        val everyCommand = mpv.commands.flatten().joinToString(" ")
+        assertFalse("the token is in what mpv opens", everyCommand.contains(TOKEN))
+        val shown = "${server.stream()} ${playback.state.value} ${playback.tick()}"
+        assertFalse("the stream is in a toString", shown.contains(TOKEN) || shown.contains("media.invalid"))
+        val logged = ShadowLog.getLogs().joinToString("\n") { it.msg ?: "" }
+        assertFalse("the token reached a log", logged.contains(TOKEN))
+        assertFalse("the stream reached a log", logged.contains(STREAM))
+    }
+
+    @Test
+    fun the_intro_can_be_skipped() {
+        val marks = listOf(Marked(StretchKind.Recap, 0.0, 90.0), Marked(StretchKind.Intro, 90.0, 150.0), Marked(StretchKind.Credits, 6400.0, 6600.0))
+        val play = play(FakeServerPlayback(marks = marks))
+        play.loadMarked()
+        shows(100.0)
+
+        assertEquals(Skip("Skip intro", 150.0), play.skip(100.0))
+        play.skipNow()
+        assertEquals(listOf("seek", "150.000", "absolute"), mpv.commands.last())
+        assertNull("the recap is not offered", play.skip(10.0))
+        assertNull(play.skip(300.0))
+        assertEquals(Skip("Skip credits", 6600.0), play.skip(6450.0))
+    }
+
+    @Test
+    fun the_fit_mode_is_kept_for_the_next_film() {
+        play(FakeServerPlayback())
+        playback.cycleFitMode()
+        playback.changeSubtitleSize(2)
+        assertEquals(FitMode.Fill, playback.state.value.fitMode)
+
+        val nextMpv = FakeMpv()
+        val next = Playback(nextMpv, FakeDocuments(emptyMap()), prefs)
+        ServerPlay(next, FakeServerPlayback()).start(0.0)
+        assertEquals(FitMode.Fill, next.state.value.fitMode)
+        assertEquals("1.0", nextMpv.properties["panscan"]?.take(3))
+        assertEquals("1.200", nextMpv.properties["sub-scale"])
+    }
+
+    @Test
+    fun the_next_episode_is_offered_at_the_end() {
+        val following = NextEpisode("e22", "S2 · E2 · Bell Tower")
+        val play = play(FakeServerPlayback(next = following))
+        shows(3000.0, duration = 3120.0)
+        assertNull("offered before the end", play.nextAtTheEnd())
+        playback.onProperty("eof-reached", true)
+        assertEquals(following, play.nextAtTheEnd())
+    }
+
+    @Test
+    fun a_film_the_server_converts_opens_again_from_where_it_was() {
+        val server = FakeServerPlayback()
+        val play = play(server)
+        server.url = "https://media.invalid/videos/f1/master.m3u8?PlaySessionId=t1"
+        play.apply(PlayStep.Reload(42.0))
+        assertEquals(listOf("loadfile", server.url), mpv.commands.last())
+        assertEquals("42.000", mpv.properties["start"])
+        assertFalse(playback.tick().loaded)
+    }
+}

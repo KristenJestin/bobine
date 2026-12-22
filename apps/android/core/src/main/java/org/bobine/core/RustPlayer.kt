@@ -1,0 +1,61 @@
+package org.bobine.core
+
+import org.bobine.core.ffi.MobileException
+import org.bobine.core.ffi.Playing
+import org.bobine.core.ffi.PlayerTick
+import org.bobine.core.ffi.Step
+import org.bobine.core.ffi.Stretch
+
+/** [ServerPlayer] over the Rust core's session: the one [RustCore] signed in. */
+class RustPlayer(private val core: RustCore) : ServerPlayer {
+    override fun play(item: String, version: String?): ServerPlayback =
+        refused { RustPlayback(core.core.play(item, version)) }
+
+    override fun toString() = "RustPlayer"
+
+    private class RustPlayback(private val playing: Playing) : ServerPlayback {
+        override val title: String = playing.title()
+
+        override val resumeAt: Double? = playing.resumeAt()
+
+        override fun stream() = Stream(playing.url(), playing.header())
+
+        override fun subtitles() = playing.subtitles().map { ServerSubtitle(it.index, it.title, it.language) }
+
+        override fun subtitleUrl(index: Int) = playing.subtitleUrl(index)
+
+        override fun marked() = playing.marked().map {
+            val kind = when (it.kind) {
+                Stretch.INTRO -> StretchKind.Intro
+                Stretch.CREDITS -> StretchKind.Credits
+                Stretch.RECAP -> StretchKind.Recap
+                Stretch.PREVIEW -> StretchKind.Preview
+            }
+            Marked(kind, it.start, it.end)
+        }
+
+        override fun begin(at: Double) = playing.begin(at)
+
+        override fun update(tick: Tick): PlayStep = when (val step = playing.update(tick.ffi())) {
+            is Step.Plays -> PlayStep.Plays
+            is Step.Reload -> PlayStep.Reload(step.from)
+            is Step.CannotPlay -> PlayStep.CannotPlay
+        }
+
+        override fun finish(tick: Tick) = playing.finish(tick.ffi())
+
+        override fun nextEpisode() = playing.nextEpisode()?.let { NextEpisode(it.id, it.label) }
+
+        override fun toString() = "RustPlayback"
+
+        private fun Tick.ffi() = PlayerTick(loaded, position, paused, seeks.toULong(), duration, ended, failed, picture)
+    }
+
+    private fun <T> refused(call: () -> T): T = try {
+        call()
+    } catch (error: MobileException.SignedOut) {
+        throw CoreException(error.why, signedOut = true)
+    } catch (error: MobileException.Refused) {
+        throw CoreException(error.why)
+    }
+}

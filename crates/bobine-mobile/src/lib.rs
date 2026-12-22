@@ -8,6 +8,10 @@
 
 uniffi::setup_scaffolding!();
 
+mod play;
+
+pub use play::{Marked, NextEpisode, PlayerTick, Playing, ServerSubtitle, Step, Stretch};
+
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};

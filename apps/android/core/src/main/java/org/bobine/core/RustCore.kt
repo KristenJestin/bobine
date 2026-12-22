@@ -11,7 +11,7 @@ import org.bobine.core.ffi.TokenVault
  * secret), [tokens] the token, sealed. The bindings' exceptions become [CoreException]s.
  */
 class RustCore(context: Context, tokens: SealedTokens) : BobineCore {
-    private val core = refused {
+    internal val core = refused {
         Core(context.filesDir.path, "${Build.MANUFACTURER} ${Build.MODEL}", Vault(tokens))
     }
 

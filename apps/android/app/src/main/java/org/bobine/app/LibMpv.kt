@@ -39,15 +39,18 @@ class LibMpv(context: Context, fontsConf: File) : Mpv {
 
     override fun getBoolean(name: String): Boolean? = if (destroyed) null else lib.getPropertyBoolean(name)
 
-    /** [observedProperties], each in the type mpv gives it, passed to [onProperty]. */
-    fun observe(onProperty: (String, Any?) -> Unit) {
+    /**
+     * [observedProperties], each in the type mpv gives it, passed to [onProperty]; mpv's events
+     * ([MpvEvent]) to [onEvent].
+     */
+    fun observe(onProperty: (String, Any?) -> Unit, onEvent: (Int) -> Unit = {}) {
         lib.addObserver(object : MPVLib.EventObserver {
             override fun eventProperty(property: String) = onProperty(property, null)
             override fun eventProperty(property: String, value: Long) = onProperty(property, value)
             override fun eventProperty(property: String, value: Double) = onProperty(property, value)
             override fun eventProperty(property: String, value: Boolean) = onProperty(property, value)
             override fun eventProperty(property: String, value: String) = onProperty(property, value)
-            override fun event(eventId: Int) {}
+            override fun event(eventId: Int) = onEvent(eventId)
         })
         observedProperties.forEach { lib.observeProperty(it, format(it)) }
     }
@@ -89,7 +92,7 @@ class LibMpv(context: Context, fontsConf: File) : Mpv {
     }
 
     private fun format(property: String): Int = when (property) {
-        "pause" -> MpvFormat.MPV_FORMAT_FLAG
+        "pause", "eof-reached" -> MpvFormat.MPV_FORMAT_FLAG
         "time-pos", "duration" -> MpvFormat.MPV_FORMAT_DOUBLE
         "hwdec-current", "video-format" -> MpvFormat.MPV_FORMAT_STRING
         "track-list" -> MpvFormat.MPV_FORMAT_NONE

@@ -69,8 +69,18 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import android.os.Handler
+import android.os.Looper
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.bobine.core.NextEpisode
+import org.bobine.core.PlayStep
+import org.bobine.core.ServerPlayback
 
 private enum class Menu { None, Audio, Subtitles }
 
@@ -80,32 +90,88 @@ private const val CONTROLS_SHOWN_MS = 4000L
 private val CONTROLS_IN = tween<Float>(200)
 private val CONTROLS_OUT = tween<Float>(400)
 
+/** How often the player tells the core what it sees: the core decides what the server is told. */
+private const val UPDATE_EVERY_MS = 1000L
+
+/** The last report of a film left goes from here: the screen is gone by the time it is sent. */
+private val leaving = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+/** What the player plays: a file picked on the phone, or a film of the server. */
+sealed interface PlayerSource {
+    data class File(val uri: Uri) : PlayerSource
+
+    /** [playback] from [start] seconds; [onNext] plays the next episode, by its id. */
+    class Server(val playback: ServerPlayback, val start: Double, val onNext: (String) -> Unit) : PlayerSource
+}
+
 /** A picked film, full screen, immersive, the screen kept on. Back closes it. */
 @Composable
-fun PlayerScreen(film: Uri, onClose: () -> Unit) {
+fun PlayerScreen(film: Uri, onClose: () -> Unit) = PlayerScreen(PlayerSource.File(film), onClose)
+
+/** A film, full screen, immersive, the screen kept on. Back closes it. */
+@Composable
+fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
     val context = LocalContext.current
     val player = remember {
         val fonts = File(context.filesDir, "fonts.conf")
         fonts.writeText(MpvOptions.fontsConf(File(context.cacheDir, "fontconfig").path))
         LibMpv(context.applicationContext, fonts)
     }
-    val playback = remember { Playback(player, ContentDocuments(context.contentResolver)) }
+    val playback = remember {
+        val prefs = SharedPlayerPrefs(context.getSharedPreferences(SharedPlayerPrefs.NAME, Context.MODE_PRIVATE))
+        Playback(player, ContentDocuments(context.contentResolver), prefs)
+    }
+    val server = remember { (source as? PlayerSource.Server)?.let { ServerPlay(playback, it.playback) } }
     val unreadable = { Toast.makeText(context, "This file cannot be opened", Toast.LENGTH_LONG).show() }
 
+    // The server is told where the viewer stopped once, whichever way they leave.
+    var left by remember { mutableStateOf(false) }
+    val leave = {
+        if (server != null && !left) {
+            left = true
+            val last = playback.tick()
+            leaving.launch { server.server.finish(last) }
+        }
+    }
+    val close = {
+        leave()
+        onClose()
+    }
+
     DisposableEffect(player) {
-        player.observe(playback::onProperty)
+        val main = Handler(Looper.getMainLooper())
+        player.observe(playback::onProperty) { id -> main.post { playback.onEvent(id) } }
         val window = context.findActivity().window
         val bars = WindowCompat.getInsetsController(window, window.decorView)
         bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         bars.hide(WindowInsetsCompat.Type.systemBars())
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose {
+            leave()
             player.destroy()
             bars.show(WindowInsetsCompat.Type.systemBars())
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
     }
-    BackHandler(onBack = onClose)
+    BackHandler(onBack = close)
+
+    if (server != null) {
+        LaunchedEffect(server) {
+            launch { runCatching { withContext(Dispatchers.IO) { server.loadMarked() } } }
+            while (!left) {
+                delay(UPDATE_EVERY_MS)
+                val tick = playback.tick()
+                when (val step = withContext(Dispatchers.IO) { server.update(tick) }) {
+                    PlayStep.CannotPlay -> {
+                        Toast.makeText(context, "This film cannot be played", Toast.LENGTH_LONG).show()
+                        close()
+                        return@LaunchedEffect
+                    }
+                    else -> server.apply(step)
+                }
+            }
+        }
+    }
 
     val surface = remember {
         object : SurfaceHolder.Callback {
@@ -116,10 +182,13 @@ fun PlayerScreen(film: Uri, onClose: () -> Unit) {
                 if (opened) return
                 opened = true
                 try {
-                    playback.open(film)
+                    when (source) {
+                        is PlayerSource.File -> playback.open(source.uri)
+                        is PlayerSource.Server -> server?.start(source.start)
+                    }
                 } catch (e: Exception) {
                     unreadable()
-                    onClose()
+                    close()
                 }
             }
 
@@ -195,10 +264,29 @@ fun PlayerScreen(film: Uri, onClose: () -> Unit) {
                 stats = stats,
                 onStats = { stats = !stats },
                 onAddSubtitle = { subtitlePicker.launch(arrayOf("*/*")) },
-                onClose = onClose,
+                onClose = close,
                 onTouch = { touches++ },
                 onHeight = { controlsHeight = it },
             )
+        }
+        val skip = server?.skip(state.position)
+        if (skip != null) {
+            Offer(skip.label, Modifier.align(Alignment.BottomEnd)) { server?.skipNow() }
+        }
+        if (server != null && source is PlayerSource.Server) {
+            LaunchedEffect(state.loaded) {
+                if (state.loaded) runCatching { withContext(Dispatchers.IO) { playback.addServerSubtitles() } }
+            }
+            var next by remember { mutableStateOf<NextEpisode?>(null) }
+            LaunchedEffect(state.ended) {
+                if (state.ended) next = runCatching { withContext(Dispatchers.IO) { server.nextAtTheEnd() } }.getOrNull()
+            }
+            next?.let { episode ->
+                Offer("Next: ${episode.label}", Modifier.align(Alignment.BottomEnd)) {
+                    leave()
+                    source.onNext(episode.id)
+                }
+            }
         }
         if (stats) {
             Stats(state, Modifier.align(Alignment.CenterStart).windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp))
@@ -332,6 +420,19 @@ private fun Controls(
             Text(clock(state.duration), color = Cream, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
         }
     }
+}
+
+/** A button over the picture, above the controls: Skip intro, the next episode. */
+@Composable
+private fun Offer(label: String, modifier: Modifier, onClick: () -> Unit) {
+    TextButton(
+        onClick = onClick,
+        modifier = modifier
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(end = 24.dp, bottom = 96.dp)
+            .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
+            .testTag("offer"),
+    ) { Text(label, color = Cream, fontSize = 15.sp) }
 }
 
 @Composable
