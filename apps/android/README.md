@@ -39,8 +39,10 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     direct play first and the server's conversion once when the file does not play, and decides
     every report from what the player hands it each second (`ServerPlay`). The token never rides
     in an address: the core takes it out and mpv sends it as an `Authorization` header
-    (`http-header-fields`), since mpv logs the address it opens. The fit mode and the subtitles'
-    size are kept from one film to the next (`PlayerPrefs`).
+    (`http-header-fields`), since mpv logs the address it opens. Over https, mpv checks the
+    server's certificate (`tls-verify`) against the authorities the phone trusts, written for it
+    as a PEM file (`Authorities`). The fit mode and the subtitles' size are kept from one film to
+    the next (`PlayerPrefs`).
 - The debug APK is signed with `app/debug.keystore`, kept in the repository (debug only, public by
   nature, its password `android`): two debug builds of CI install over each other, downloads kept.
   It signs nothing that is released.
