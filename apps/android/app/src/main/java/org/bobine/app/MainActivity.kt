@@ -94,7 +94,7 @@ fun App(core: BobineCore, downloads: Downloads? = null, start: Uri? = null, play
             { account ->
                 when {
                     account == null -> Gate.SignIn()
-                    opening(downloads) == Opening.DOWNLOADS -> Gate.OnDownloads(account, offline = true)
+                    opening(downloads) == StartsOn.DOWNLOADS -> Gate.OnDownloads(account, offline = true)
                     else -> Gate.SignedIn(account)
                 }
             },
@@ -191,7 +191,7 @@ private fun Gates(
                 val back = { onGate(Gate.SignedIn(now.account)) }
                 val retry: () -> Unit = {
                     scope.launch {
-                        if (opening(downloads) == Opening.HOME) {
+                        if (opening(downloads) == StartsOn.HOME) {
                             Syncing.start(context)
                             back()
                         }

@@ -154,13 +154,13 @@ class DownloadsTest {
     @Test
     fun with_no_network_the_app_opens_on_the_downloads() {
         downloads.answers = false
-        assertEquals(Opening.DOWNLOADS, runBlocking { opening(downloads, Dispatchers.Unconfined) })
+        assertEquals(StartsOn.DOWNLOADS, runBlocking { opening(downloads, Dispatchers.Unconfined) })
         // One question to the server, nothing else asked of it.
         assertEquals(listOf("serverAnswers"), downloads.calls)
 
         downloads.answers = true
-        assertEquals(Opening.HOME, runBlocking { opening(downloads, Dispatchers.Unconfined) })
-        assertEquals(Opening.HOME, runBlocking { opening(null, Dispatchers.Unconfined) })
+        assertEquals(StartsOn.HOME, runBlocking { opening(downloads, Dispatchers.Unconfined) })
+        assertEquals(StartsOn.HOME, runBlocking { opening(null, Dispatchers.Unconfined) })
     }
 
     @Test
