@@ -1511,7 +1511,10 @@ mod tests {
         check("offline", cx);
 
         server.state.lock().unwrap().down = false;
-        cx.executor().advance_clock(RETRY);
+        // The retry is due `RETRY` after the switch, the check above having waited part of it:
+        // the clock stops there, not past the cross-fade that starts then.
+        let waited = crate::motion::crossfade() / 2 + crate::motion::crossfade();
+        cx.executor().advance_clock(RETRY - waited);
         cx.run_until_parked();
         window
             .update(cx, |shell, _, _| assert!(!shell.is_offline()))
