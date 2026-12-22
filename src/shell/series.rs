@@ -490,19 +490,28 @@ impl Shell {
         };
         let quality = self.settings.default_quality.for_player();
         let asked = plan.clone();
+        // A downloaded episode plays with what the chips chose, or the languages carried.
+        let picked = home_page::Picked {
+            versions: episode.versions.clone(),
+            choices,
+        };
         let downloads = self.downloads.store.clone();
         let task = cx.background_executor().spawn(async move {
             // A downloaded episode plays from its file, online too.
             let item = episode.item.id.clone();
-            let played =
-                home_page::from_file_or(downloads.as_deref(), &reach, &item, From::Resume, || {
-                    match &reach {
-                        Reach::Online(server) => {
-                            series_page::open_episode(&**server, &episode, &asked, quality)
-                        }
-                        Reach::Offline => (Err(home_page::offline()), None),
+            let played = home_page::from_file_or(
+                downloads.as_deref(),
+                &reach,
+                &item,
+                From::Resume,
+                Some(&picked),
+                || match &reach {
+                    Reach::Online(server) => {
+                        series_page::open_episode(&**server, &episode, &asked, quality)
                     }
-                });
+                    Reach::Offline => (Err(home_page::offline()), None),
+                },
+            );
             match (played, &reach) {
                 (Played::Stream((opened, after)), _) => (Played::Stream(opened), after),
                 (Played::File(file), Reach::Online(server)) => (

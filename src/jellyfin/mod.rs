@@ -452,7 +452,9 @@ impl Jellyfin {
             body["IsPaused"] = json!(report.paused);
             body["CanSeek"] = json!(true);
             body["AudioStreamIndex"] = json!(report.audio_track);
-            body["SubtitleStreamIndex"] = json!(report.subtitle_track);
+            // Jellyfin keeps these for the next play of the item: no index would make it forget
+            // the choice, -1 is "none".
+            body["SubtitleStreamIndex"] = json!(report.subtitle_track.unwrap_or(-1));
         }
         self.http.send(what, path, &[], &body)
     }

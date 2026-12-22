@@ -48,7 +48,8 @@ struct Last {
 }
 
 pub struct Reporting {
-    /// The session, film, version and tracks: the position and pause change with each report.
+    /// The session, film, version and tracks: the position, the pause and the tracks shown change
+    /// with each report.
     base: PlaybackReport,
     sender: Sender<(Kind, PlaybackReport)>,
     worker: JoinHandle<()>,
@@ -177,6 +178,12 @@ impl Reporting {
         } else {
             self.base.position.as_secs_f64()
         }
+    }
+
+    /// The server's indexes of the tracks the player shows now: the next reports say them.
+    pub fn shows(&mut self, audio: Option<i32>, subtitle: Option<i32>) {
+        self.base.audio_track = audio;
+        self.base.subtitle_track = subtitle;
     }
 
     /// Called after each update of the session; `ended` when the film reached its end.

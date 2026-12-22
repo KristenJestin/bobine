@@ -868,6 +868,11 @@ impl Shell {
             return;
         };
         if let Some(reporting) = &mut playback.reporting {
+            // The server keeps the tracks the reports say for the next play of the title.
+            if let Some(fallback) = &playback.fallback {
+                let (audio, subtitle) = fallback.shown(&playback.session);
+                reporting.shows(audio, subtitle);
+            }
             reporting.tick(now, &playback.session, ended);
         }
         if ended {
