@@ -8,8 +8,7 @@
 #   tools/install-build-libraries.sh
 set -eu
 
-sudo apt-get update
-sudo apt-get install -y \
+"$(dirname "$0")/install-packages.sh" \
   libmpv-dev \
   pkg-config \
   libfontconfig-dev \
