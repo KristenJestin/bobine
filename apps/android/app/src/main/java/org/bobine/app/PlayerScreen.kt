@@ -71,7 +71,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -83,9 +82,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -111,7 +108,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import android.graphics.BitmapFactory
 import java.io.File
 import java.time.LocalTime
 import kotlin.math.abs
@@ -810,42 +806,6 @@ private fun Preview(time: String, cut: Thumbnails?, cell: org.bobine.core.Cell?,
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
         )
-    }
-}
-
-/**
- * The tiles of a film's thumbnails, fetched by the core as bytes and decoded here: the one under
- * the finger and its neighbours, a few kept. Used on the main thread.
- */
-private class Thumbs(private val playback: ServerPlayback) {
-    var layout by mutableStateOf<Thumbnails?>(null)
-        private set
-    private val tiles = mutableStateMapOf<Int, ImageBitmap>()
-    private val asked = mutableSetOf<Int>()
-
-    /** How the film is cut, asked of the server once. */
-    suspend fun load() {
-        layout = withContext(Dispatchers.IO) { runCatching { playback.thumbnails() }.getOrNull() }
-    }
-
-    fun tile(n: Int): ImageBitmap? = tiles[n]
-
-    /** Tile [n] first, then the ones beside it; those farther away go. */
-    suspend fun fetchAround(n: Int) {
-        val cut = layout ?: return
-        val count = (cut.count + cut.columns * cut.rows - 1) / (cut.columns * cut.rows)
-        tiles.keys.filter { abs(it - n) > 2 }.forEach { tiles.remove(it) }
-        asked.retainAll { abs(it - n) <= 2 }
-        for (tile in listOf(n, n + 1, n - 1)) {
-            if (tile < 0 || tile >= count || tile in asked) continue
-            asked += tile
-            val bytes = withContext(Dispatchers.IO) { runCatching { playback.tile(tile) }.getOrNull() }
-            val picture = withContext(Dispatchers.Default) {
-                bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }?.asImageBitmap()
-            }
-            // A tile that did not come is asked again the next time the finger reaches it.
-            if (picture == null) asked -= tile else tiles[tile] = picture
-        }
     }
 }
 
