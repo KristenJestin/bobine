@@ -1,0 +1,109 @@
+package org.bobine.app
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationManager
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/**
+ * The film and the phone around it (#235), with the real app and libmpv: leaving the app while
+ * the film plays keeps it in the small window, paused it does not, and the system's media session
+ * says what plays, never where from.
+ */
+class MediaControlsOnTheEmulatorTest : EmulatorTest() {
+    private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
+
+    @Test
+    fun leaving_the_app_while_a_film_plays_keeps_it_in_the_small_window() {
+        openFilm(FILM_4X3)
+        waitForSubtitle(SubtitleInk.Yellow, "playing")
+        showControls()
+        home()
+        waitFor("the film did not go into the small window when the app was left", 15_000) { inSmallWindow() }
+        settle()
+        assertFalse("the controls are drawn in the small window", controlsShown())
+        val shot = waitForSubtitle(SubtitleInk.Yellow, "small-window")
+        assertSubtitleInside(shot, SubtitleInk.Yellow, "the small window")
+        // It plays on there: the session says so.
+        assertEquals(PlaybackState.STATE_PLAYING, session().playbackState?.state)
+    }
+
+    @Test
+    fun leaving_the_app_while_it_is_paused_does_not_open_the_small_window() {
+        openFilm(FILM_4X3)
+        waitForSubtitle(SubtitleInk.Yellow, "playing")
+        pause()
+        home()
+        SystemClock.sleep(3_000)
+        assertFalse("a paused film went into the small window", inSmallWindow())
+        screenshot("left")
+    }
+
+    @Test
+    fun the_session_says_the_title_the_position_and_the_length_and_no_address() {
+        openFilm(FILM_4X3)
+        waitForSubtitle(SubtitleInk.Yellow, "playing")
+        waitFor("the session does not say the film's length", 10_000) {
+            (session().metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L) > 0L
+        }
+        val controller = session()
+        val metadata = controller.metadata!!
+        assertEquals(FILM_4X3, metadata.getString(MediaMetadata.METADATA_KEY_TITLE))
+        assertTrue("the session says no position", (controller.playbackState?.position ?: 0L) > 0L)
+        val dump = shell("dumpsys media_session")
+        assertTrue("the system does not know the session:\n$dump", FILM_4X3 in dump)
+        for (address in listOf("fdclose", instrumentation.targetContext.cacheDir.path)) {
+            assertFalse("the system's sessions hold an address ($address)", address in dump)
+        }
+        screenshot("playing")
+    }
+
+    /** The player's session, as the notification that carries it gives it to the system. */
+    private fun session(): MediaController {
+        val context = instrumentation.targetContext
+        val shown = context.getSystemService(NotificationManager::class.java).activeNotifications
+        val token = shown.firstNotNullOfOrNull {
+            @Suppress("DEPRECATION")
+            it.notification.extras.getParcelable<MediaSession.Token>(Notification.EXTRA_MEDIA_SESSION)
+        } ?: throw AssertionError("no notification carries the player's session")
+        return MediaController(context, token)
+    }
+
+    /** The phone's Home button: the app is left as a viewer leaves it. */
+    private fun home() {
+        shell("input keyevent KEYCODE_HOME")
+    }
+
+    private fun inSmallWindow(): Boolean {
+        var shown = false
+        rule.runOnUiThread { shown = rule.activity.isInPictureInPictureMode }
+        return shown
+    }
+
+    private fun shell(command: String): String =
+        ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).bufferedReader().use { it.readText() }
+
+    /** Allowed, as a phone asked once allows it: the tests are of the session, not of the permission. */
+    @Before
+    fun allowNotifications() {
+        instrumentation.uiAutomation.grantRuntimePermission(
+            instrumentation.targetContext.packageName,
+            Manifest.permission.POST_NOTIFICATIONS,
+        )
+    }
+
+    private companion object {
+        const val FILM_4X3 = "film-4x3-h264.mkv"
+    }
+}

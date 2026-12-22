@@ -387,6 +387,13 @@ impl Playing {
             .trickplay_tile(&film, &self.source.id, &trickplay, tile)?)
     }
 
+    /// Blocks: the poster, a JPEG, for the phone's media controls (the lock screen, the
+    /// notification shade): the server's, fetched with the token in a header, or a download's,
+    /// kept in its folder. None when there is none or it cannot be had.
+    pub fn poster(&self) -> Option<Vec<u8>> {
+        None
+    }
+
     /// Where the viewer stopped last time, on any device, in seconds: what Resume offers.
     pub fn resume_at(&self) -> Option<f64> {
         self.resume
@@ -1124,6 +1131,18 @@ mod tests {
         assert!(waited < Duration::from_millis(4_500), "waited {waited:?}");
         assert_eq!(next.map(|next| next.id).as_deref(), Some("series-0-s1-e2"));
         silence.join().unwrap();
+    }
+
+    #[test]
+    fn a_download_shows_the_poster_kept_with_it_offline() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = FakeServer::new(1, true);
+        let downloads = downloaded(dir.path(), &server, &["series-0-s1-e1"]);
+        let asked = server.asked().len();
+        let playing = play_download(&server, &downloads, "series-0-s1-e1", false);
+        let poster = playing.poster().expect("the download has no poster");
+        assert!(!poster.is_empty());
+        assert_eq!(server.asked().len(), asked, "the server was asked");
     }
 
     #[test]

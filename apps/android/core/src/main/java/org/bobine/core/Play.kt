@@ -40,6 +40,13 @@ interface ServerPlayback {
      */
     fun tile(tile: Int): ByteArray
 
+    /**
+     * The poster, a JPEG, for the phone's media controls (the lock screen, the notification
+     * shade): fetched by the core, or read from a download's folder, so no address reaches the
+     * app; none when there is none. Asks the server.
+     */
+    fun poster(): ByteArray? = null
+
     /** Where the viewer stopped last time, on any device, in seconds: what Resume offers. */
     val resumeAt: Double?
 

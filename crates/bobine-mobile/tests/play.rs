@@ -5,7 +5,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use bobine_core::jellyfin::fake::{
-    EPISODE, FILM, FakeServer, LATER_SEASON_EPISODE, PASSWORD, SOURCE, Seen, TILE, TOKEN, USER,
+    EPISODE, FILM, FakeServer, IMAGE, LATER_SEASON_EPISODE, PASSWORD, SOURCE, Seen, TILE, TOKEN,
+    USER,
 };
 use bobine_mobile::{
     Core, FirstTracks, Marked, MobileError, NextEpisode, PlayerTick, Playing, Step, Stretch,
@@ -452,6 +453,20 @@ fn the_thumbnails_come_from_the_core_as_bytes() {
             .authorization
             .is_some_and(|header| header.contains(TOKEN)),
         "a tile was asked without the token in its header"
+    );
+}
+
+#[test]
+fn the_poster_comes_from_the_core_as_bytes() {
+    let phone = Phone::new();
+    let playing = phone.play(FILM);
+    assert_eq!(playing.poster().as_deref(), Some(IMAGE));
+    let asked = phone
+        .fake
+        .last("GET", &format!("/Items/{FILM}/Images/Primary"));
+    assert!(
+        asked.query.iter().all(|(_, value)| !value.contains(TOKEN)),
+        "the token is in the poster's address"
     );
 }
 
