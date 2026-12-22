@@ -25,6 +25,15 @@ class FitModeTest {
     }
 
     @Test
+    fun a_fit_mode_is_chosen_from_the_settings() {
+        playback.zoomBy(2f)
+        playback.setFitMode(FitMode.Stretch)
+        assertEquals(FitMode.Stretch, playback.state.value.fitMode)
+        assertEquals("no", mpv.properties["keepaspect"])
+        assertEquals(1f, playback.state.value.zoom)
+    }
+
+    @Test
     fun a_new_fit_mode_starts_unzoomed() {
         playback.zoomBy(2f)
         assertEquals("1.000", mpv.properties["video-zoom"])

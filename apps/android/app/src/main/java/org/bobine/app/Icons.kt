@@ -34,5 +34,29 @@ object Icons {
         "M12 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4z",
     )
     val Check = icon("check", "M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20zm-1.4 13.6l-4-4 1.4-1.4 2.6 2.6 5.4-5.4 1.4 1.4z")
+    val Play = icon("play", "M8 4.5v15l12-7.5z")
+    val Pause = icon("pause", "M6 4.5h4.5v15H6zM13.5 4.5H18v15h-4.5z")
+
+    /** Audio and subtitles: a caption box. */
+    val Subtitles = icon(
+        "subtitles",
+        "M4 4.5h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2z" +
+            "M5 11.5h4v2H5zM11 11.5h8v2h-8zM5 15h9v2H5zM16 15h3v2h-3z",
+    )
+    val Settings = icon(
+        "settings",
+        "M10.3 2h3.4l.6 2.7 1.6.9 2.6-.9 1.7 2.9-2 1.9v5l2 1.9-1.7 2.9-2.6-.9-1.6.9-.6 2.7h-3.4l-.6-2.7-1.6-.9-2.6.9-1.7-2.9 2-1.9 0-5-2-1.9 1.7-2.9 2.6.9 1.6-.9z" +
+            "M12 8.6a3.4 3.4 0 1 0 0 6.8a3.4 3.4 0 1 0 0-6.8z",
+    )
+    val Brightness = icon(
+        "brightness",
+        "M12 7a5 5 0 1 0 0 10a5 5 0 1 0 0-10z",
+        "M11 1h2v3.5h-2zM11 19.5h2V23h-2zM1 11h3.5v2H1zM19.5 11H23v2h-3.5z",
+    )
+    val Volume = icon(
+        "volume",
+        "M3 9h4l5-4.5v15L7 15H3z",
+        "M14.5 8.5h2v7h-2zM18.5 6h2v12h-2z",
+    )
     val Clear = icon("clear", "M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20zm3.5 5.1l1.4 1.4-3.5 3.5 3.5 3.5-1.4 1.4-3.5-3.5-3.5 3.5-1.4-1.4 3.5-3.5-3.5-3.5 1.4-1.4 3.5 3.5z")
 }

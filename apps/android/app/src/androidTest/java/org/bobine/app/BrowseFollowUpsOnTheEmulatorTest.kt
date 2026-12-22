@@ -4,7 +4,6 @@ import android.app.UiAutomation
 import android.graphics.Rect
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
@@ -47,8 +46,6 @@ class BrowseFollowUpsOnTheEmulatorTest : EmulatorTest() {
     private val images get() = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "images")
 
     private fun shown(text: String) = rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
-
-    private fun tagged(tag: String) = rule.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
 
     /** Waits for [text], and says whether it came: the assertion that follows says what is missing. */
     private fun waitFor(text: String, timeoutMs: Long = 20_000): Boolean {

@@ -37,8 +37,12 @@ data class PlayerState(
     val failed: Boolean = false,
     /** A picture showed. */
     val picture: Boolean = false,
+    /** mpv started playing, after the file loaded or a seek (`playback-restart`): its first picture is drawn. */
+    val restarted: Boolean = false,
     /** How many seeks the viewer asked for. */
     val seeks: Long = 0,
+    /** The playback speed, 1 for the film's own. */
+    val speed: Double = 1.0,
 )
 
 /** mpv's events, as `mpv_event_id` numbers them (client.h). */
@@ -46,6 +50,7 @@ object MpvEvent {
     const val START_FILE = 6
     const val END_FILE = 7
     const val FILE_LOADED = 8
+    const val PLAYBACK_RESTART = 21
 }
 
 /** The properties [Playback.onProperty] follows. */
@@ -74,6 +79,12 @@ class Playback(private val mpv: Mpv, private val documents: Documents, private v
 
     /** The file asked for has started: an end before it loads is a failure. */
     private var starting = false
+
+    /** Where the last seek goes, until mpv plays from there and says where it is. */
+    private var seekingTo: Double? = null
+
+    /** mpv played again since the last seek: the next position it gives is after the seek. */
+    private var restartedSince = false
 
     /** The film plays from its descriptor, which mpv closes when it is done with it. */
     fun open(uri: Uri) {
@@ -104,7 +115,7 @@ class Playback(private val mpv: Mpv, private val documents: Documents, private v
         )
         starting = false
         current.update {
-            it.copy(loaded = false, positionKnown = false, ended = false, failed = false, picture = false, position = start)
+            it.copy(loaded = false, positionKnown = false, ended = false, failed = false, picture = false, restarted = false, position = start)
         }
         mpv.setProperty("start", MpvOptions.number(start))
         mpv.command("loadfile", stream.url)
@@ -136,6 +147,10 @@ class Playback(private val mpv: Mpv, private val documents: Documents, private v
         when (id) {
             MpvEvent.START_FILE -> starting = true
             MpvEvent.FILE_LOADED -> current.update { it.copy(loaded = true) }
+            MpvEvent.PLAYBACK_RESTART -> {
+                restartedSince = true
+                current.update { it.copy(restarted = true) }
+            }
             MpvEvent.END_FILE -> if (starting && !current.value.loaded) current.update { it.copy(failed = true) }
         }
     }
@@ -171,7 +186,26 @@ class Playback(private val mpv: Mpv, private val documents: Documents, private v
 
     fun seek(seconds: Double) {
         current.update { it.copy(seeks = it.seeks + 1) }
+        seekingTo = seconds
+        restartedSince = false
         mpv.command("seek", MpvOptions.number(seconds), "absolute")
+    }
+
+    /**
+     * [seconds] forward, or back when negative, from where the film is, or from where the last seek
+     * goes while mpv has not yet played from there: two quick taps move twice. A skip stops a second
+     * before the end, so it never ends the film by surprise.
+     */
+    fun skipBy(seconds: Double) {
+        val now = current.value
+        val from = seekingTo ?: now.position
+        val last = if (now.duration > 1) maxOf(from, now.duration - 1) else Double.MAX_VALUE
+        seek((from + seconds).coerceIn(0.0, last))
+    }
+
+    fun setSpeed(speed: Double) {
+        mpv.setProperty("speed", MpvOptions.number(speed))
+        current.update { it.copy(speed = speed) }
     }
 
     fun selectAudio(id: Int) = mpv.setProperty("aid", id.toString())
@@ -179,12 +213,14 @@ class Playback(private val mpv: Mpv, private val documents: Documents, private v
     /** A subtitle track, or none. */
     fun selectSubtitle(id: Int?) = mpv.setProperty("sid", id?.toString() ?: "no")
 
-    /** The next fit mode, from an unzoomed picture. */
-    fun cycleFitMode() {
-        val mode = current.value.fitMode.next()
+    /** A fit mode, from an unzoomed picture. */
+    fun setFitMode(mode: FitMode) {
         applyView(mode, 1f)
         prefs.fitMode = mode
     }
+
+    /** The next fit mode, from an unzoomed picture. */
+    fun cycleFitMode() = setFitMode(current.value.fitMode.next())
 
     fun zoomBy(factor: Float) = applyView(current.value.fitMode, (current.value.zoom * factor).coerceIn(1f, MAX_ZOOM))
 
@@ -221,7 +257,10 @@ class Playback(private val mpv: Mpv, private val documents: Documents, private v
         when (name) {
             "track-list" -> refreshTracks()
             "pause" -> current.update { it.copy(paused = value as? Boolean ?: it.paused) }
-            "time-pos" -> (value as? Double)?.let { at -> current.update { it.copy(position = at, positionKnown = true) } }
+            "time-pos" -> (value as? Double)?.let { at ->
+                if (restartedSince) seekingTo = null
+                current.update { it.copy(position = at, positionKnown = true) }
+            }
             "eof-reached" -> current.update { it.copy(ended = value as? Boolean ?: it.ended) }
             "duration" -> current.update { it.copy(duration = (value as? Double) ?: it.duration) }
             "hwdec-current" -> current.update { it.copy(decoder = value as? String ?: "") }
