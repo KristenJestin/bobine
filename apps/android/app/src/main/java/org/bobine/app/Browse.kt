@@ -144,7 +144,10 @@ fun Browser(core: BobineCore, account: Account, onOpenFile: () -> Unit, onSignOu
     val context = LocalContext.current
     val images = remember(core) { Images(core, context.cacheDir) }
     val pages = remember { BackStack(Entry(Page.Home, model(Page.Home, core, scope))) }
-    val open: (Page) -> Unit = { page -> pages.push(Entry(page, model(page, core, scope))) }
+    val open: (Page) -> Unit = { page ->
+        // A double tap on a poster opens its page once.
+        if (pages.entries.last().page != page) pages.push(Entry(page, model(page, core, scope)))
+    }
     BackHandler(enabled = pages.entries.size > 1) { pages.back() }
     CompositionLocalProvider(LocalImages provides images, LocalSignedOut provides onSignedOut) {
         AnimatedContent(
@@ -163,7 +166,7 @@ fun Browser(core: BobineCore, account: Account, onOpenFile: () -> Unit, onSignOu
             modifier = Modifier.fillMaxSize().background(Ink),
         ) { now ->
             val entry = now.last()
-            val back = { pages.back() }
+            val back = { pages.back(from = entry) }
             when (val page = entry.page) {
                 Page.Home -> HomeScreen(entry.model as HomeModel, entry.list, account, open, onOpenFile, onSignOut)
                 is Page.Shelf -> LibraryScreen(entry.model as LibraryModel, entry.grid, open, back)

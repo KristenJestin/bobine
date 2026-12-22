@@ -204,7 +204,13 @@ class BackStack<T>(first: T) {
         entries = entries + entry
     }
 
-    fun back() {
+    /**
+     * Takes the top page off, never the Home: a page sliding away still takes a tap, so two
+     * quick Backs come here twice. [from], the page whose Back it is, when it is no longer on
+     * top, goes back no further.
+     */
+    fun back(from: T? = null) {
+        if (entries.size <= 1 || (from != null && entries.last() !== from)) return
         entries = entries.dropLast(1)
     }
 }
