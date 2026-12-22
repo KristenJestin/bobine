@@ -104,7 +104,9 @@ A test extends `EmulatorTest` (`app/src/androidTest`), which holds the real `Mai
 - `openFilm("<asset>")` opens a film of `app/build/emulator-media` as a picked one is, without the
   system picker; a new film is one more ffmpeg line in `emulator.sh`.
 - `screenshot("<step>")` keeps the whole screen (mpv's `SurfaceView` included) as
-  `screens/<test>-<step>.png`. A test takes one at each moment a reviewer should see.
+  `screens/<test>-<step>.png`. A test takes one at each moment a reviewer should see. Every
+  capture with the player on it fails when the picture is drawn under a black grid (`gridLines`,
+  #226).
 - `waitForSubtitle` and `assertSubtitleInside` find a subtitle by its colour (yellow SRT, magenta
   ASS, colours the films' pictures never use) and fail when it leaves the picture's area.
 - `FakeServer(routes)` is a media server inside the test (JSON or a PNG per path, a route able to
