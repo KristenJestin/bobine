@@ -179,6 +179,43 @@ impl Core {
             why: "no one is signed in".into(),
         })
     }
+
+    /// One page of a library's films or series, in the order given.
+    fn posters(
+        &self,
+        library: String,
+        kind: LibraryKind,
+        (sort, descending): (FilmSort, bool),
+        start: u32,
+        limit: u32,
+    ) -> Result<Posters, MobileError> {
+        let session = self.signed_in()?;
+        let query = FilmQuery {
+            sort,
+            descending,
+            filters: Filters::default(),
+            before: None,
+            start,
+            limit,
+        };
+        let library = ItemId(library);
+        Ok(match kind {
+            LibraryKind::Films => {
+                let page = session.films(&library, &query)?;
+                Posters {
+                    cards: page.items.iter().map(card_of_film).collect(),
+                    total: page.total,
+                }
+            }
+            LibraryKind::Series => {
+                let page = session.series(&library, &query)?;
+                Posters {
+                    cards: page.items.iter().map(card_of_series).collect(),
+                    total: page.total,
+                }
+            }
+        })
+    }
 }
 
 #[uniffi::export]
@@ -191,16 +228,7 @@ impl Core {
             .iter()
             .map(card_of_title)
             .collect();
-        let next_up = session
-            .next_episodes(HOME_ROW)?
-            .iter()
-            .filter(|episode| {
-                !continue_watching
-                    .iter()
-                    .any(|card| card.key == episode.item.id.0)
-            })
-            .map(card_of_episode)
-            .collect();
+        let next_up = next_cards(session.as_ref(), &continue_watching, HOME_ROW)?;
         let libraries: Vec<MediaLibrary> = session
             .libraries()?
             .into_iter()
@@ -239,6 +267,24 @@ impl Core {
         })
     }
 
+    /// Continue watching, whole: what its See all opens.
+    pub fn continue_watching(&self) -> Result<Vec<Card>, MobileError> {
+        let titles = self.signed_in()?.continue_watching()?;
+        Ok(titles.iter().map(card_of_title).collect())
+    }
+
+    /// Next up, whole, not only the Home's row: what its See all opens. Those in Continue
+    /// watching are left out, as in the row.
+    pub fn next_up(&self) -> Result<Vec<Card>, MobileError> {
+        let session = self.signed_in()?;
+        let watching: Vec<Card> = session
+            .continue_watching()?
+            .iter()
+            .map(card_of_title)
+            .collect();
+        Ok(next_cards(session.as_ref(), &watching, NEXT_UP_ALL)?)
+    }
+
     /// `limit` posters of a library from `start`, by title.
     pub fn library(
         &self,
@@ -247,34 +293,25 @@ impl Core {
         start: u32,
         limit: u32,
     ) -> Result<Posters, MobileError> {
-        let session = self.signed_in()?;
-        let query = FilmQuery {
-            sort: FilmSort::Title,
-            descending: false,
-            filters: Filters::default(),
-            before: None,
-            start,
-            limit,
-        };
-        let library = ItemId(library);
-        Ok(match kind {
-            LibraryKind::Films => {
-                let page = session.films(&library, &query)?;
-                Posters {
-                    cards: page.items.iter().map(card_of_film).collect(),
-                    total: page.total,
-                }
-            }
-            LibraryKind::Series => {
-                let page = session.series(&library, &query)?;
-                Posters {
-                    cards: page.items.iter().map(card_of_series).collect(),
-                    total: page.total,
-                }
-            }
-        })
+        self.posters(library, kind, (FilmSort::Title, false), start, limit)
     }
 
+    /// `limit` posters of a library from `start`, the newest first: what Recently added's See
+    /// all opens. A film by the day it was added, a series by its newest episode, as the
+    /// desktop's Home sorts them.
+    pub fn recently_added(
+        &self,
+        library: String,
+        kind: LibraryKind,
+        start: u32,
+        limit: u32,
+    ) -> Result<Posters, MobileError> {
+        let sort = match kind {
+            LibraryKind::Films => FilmSort::DateAdded,
+            LibraryKind::Series => FilmSort::LastAdded,
+        };
+        self.posters(library, kind, (sort, true), start, limit)
+    }
     pub fn film(&self, id: String) -> Result<FilmPage, MobileError> {
         let detail = self.signed_in()?.film(&ItemId(id))?;
         let film = &detail.film;
@@ -370,6 +407,24 @@ impl Core {
 
 /// How many titles a row of the Home holds.
 const HOME_ROW: u32 = 20;
+/// How many next episodes See all of Next up shows at most: one per series in progress, so in
+/// practice all of them.
+const NEXT_UP_ALL: u32 = 200;
+
+/// The next episode of each series in progress, `limit` of them at most, those in `watching`
+/// (Continue watching) left out.
+fn next_cards(
+    session: &dyn MediaServer,
+    watching: &[Card],
+    limit: u32,
+) -> Result<Vec<Card>, provider::ProviderError> {
+    Ok(session
+        .next_episodes(limit)?
+        .iter()
+        .filter(|episode| !watching.iter().any(|card| card.key == episode.item.id.0))
+        .map(card_of_episode)
+        .collect())
+}
 /// How many films, and how many series, the search shows at most.
 const SEARCH_GROUP: u32 = 30;
 

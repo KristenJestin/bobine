@@ -172,6 +172,42 @@ class BrowseTest {
         assertEquals(listOf("The Quiet Harbour", "Harbour Lights"), ready(model.results).map { it.title })
     }
 
+    @Test
+    fun recently_added_opens_by_date_added() {
+        val model = HomeModel(core, scope, io)
+        model.load()
+        val recent = homeRows(ready(model.state)).single { it.library == FakeCore.FILMS }
+        assertEquals("See all of Recently added opens the library by date added", Page.Shelf(FakeCore.FILMS, newest = true), recent.seeAll)
+        val page = recent.seeAll as Page.Shelf
+        core.asked.clear()
+        val library = LibraryModel(core, page.library, scope, io, newest = page.newest)
+        library.more()
+        assertEquals("the library is not asked newest first", listOf("recently added 0"), core.asked)
+        assertEquals("the film added last comes first", FakeCore.FILM_CARDS.last().title, library.cards.first().title)
+    }
+
+    @Test
+    fun see_all_of_next_up_shows_every_next_episode() {
+        val model = HomeModel(core, scope, io)
+        model.load()
+        val next = homeRows(ready(model.state)).single { it.heading == "Next up" }
+        assertEquals(Page.All(Row.NextUp), next.seeAll)
+        val all = RowModel(core, Row.NextUp, scope, io)
+        all.load()
+        assertEquals("See all shows only the Home's row", FakeCore.NEXT_UP.map { it.key }, ready(all.state).map { it.key })
+    }
+
+    @Test
+    fun a_new_search_starts_at_the_top() {
+        val model = SearchModel(core, scope, io, pause = 0)
+        model.type("invented")
+        assertEquals(127, ready(model.results).size)
+        model.grid.requestScrollToItem(60)
+        model.type("invented film 12")
+        ready(model.results)
+        assertEquals("a new search keeps the last one's scroll", 0, model.grid.firstVisibleItemIndex)
+    }
+
     private fun waitFor(condition: () -> Boolean) {
         val until = System.currentTimeMillis() + 5_000
         while (!condition() && System.currentTimeMillis() < until) Thread.sleep(20)

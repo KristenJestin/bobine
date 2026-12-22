@@ -1,5 +1,6 @@
 package org.bobine.app
 
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -45,15 +46,49 @@ suspend fun <T> loaded(io: CoroutineContext, call: () -> T): Load<T> = try {
     Load.Failed("The server could not be asked.")
 }
 
-/** A row of the Home as the screen shows it: its heading, its cards, and what See all opens. */
-data class HomeRow(val heading: String, val cards: List<Card>, val library: Library? = null)
+/** A list of the Home that is not a library: its See all shows it whole. */
+enum class Row(val heading: String) {
+    ContinueWatching("Continue watching"),
+    NextUp("Next up"),
+}
+
+/**
+ * A row of the Home as the screen shows it: its heading, its cards, and what See all opens: the
+ * [library] its titles were added to, or the [row] whole.
+ */
+data class HomeRow(val heading: String, val cards: List<Card>, val library: Library? = null, val row: Row? = null) {
+    val seeAll: Page get() = library?.let { Page.Shelf(it, newest = true) } ?: Page.All(row ?: Row.ContinueWatching)
+}
 
 /** The Home's rows, in order: the empty ones left out. */
 fun homeRows(home: Home): List<HomeRow> = buildList {
-    if (home.continueWatching.isNotEmpty()) add(HomeRow("Continue watching", home.continueWatching))
-    if (home.nextUp.isNotEmpty()) add(HomeRow("Next up", home.nextUp))
+    if (home.continueWatching.isNotEmpty()) add(HomeRow(Row.ContinueWatching.heading, home.continueWatching, row = Row.ContinueWatching))
+    if (home.nextUp.isNotEmpty()) add(HomeRow(Row.NextUp.heading, home.nextUp, row = Row.NextUp))
     home.recentlyAdded.filter { it.cards.isNotEmpty() }.forEach { shelf ->
         add(HomeRow("Recently added in ${shelf.library.name}", shelf.cards, shelf.library))
+    }
+}
+
+/** A row of the Home, whole: See all of Continue watching or Next up. */
+class RowModel(
+    private val core: BobineCore,
+    val row: Row,
+    private val scope: CoroutineScope,
+    private val io: CoroutineContext = Dispatchers.IO,
+) {
+    var state by mutableStateOf<Load<List<Card>>>(Load.Loading)
+        private set
+
+    fun load() {
+        state = Load.Loading
+        scope.launch {
+            state = loaded(io) {
+                when (row) {
+                    Row.ContinueWatching -> core.continueWatching()
+                    Row.NextUp -> core.nextUp()
+                }
+            }
+        }
     }
 }
 
@@ -65,18 +100,42 @@ class HomeModel(
     var state by mutableStateOf<Load<Home>>(Load.Loading)
         private set
 
+    /** Pulled down: the Home is asked again, and the indicator shows until it answers. */
+    var pulled by mutableStateOf(false)
+        private set
+    private var refreshing: Job? = null
+
     fun load() {
         state = Load.Loading
         scope.launch { state = loaded(io) { core.home() } }
     }
+
+    /**
+     * Asks the Home again while it stays shown: on the way back to it, when the app comes back, or
+     * [pull]ed down. A failure keeps what is shown, unless the server ended the session. Nothing to
+     * do while it first loads, or failed (Try again is there).
+     */
+    fun refresh(pull: Boolean = false) {
+        if (state !is Load.Ready || refreshing?.isActive == true) return
+        pulled = pull
+        refreshing = scope.launch {
+            val now = loaded(io) { core.home() }
+            if (now is Load.Ready || (now is Load.Failed && now.signedOut)) state = now
+            pulled = false
+        }
+    }
 }
 
-/** A library's grid: a page of posters at first, the next one as the grid nears its end. */
+/**
+ * A library's grid: a page of posters at first, the next one as the grid nears its end; by title,
+ * or the [newest] first (Recently added's See all).
+ */
 class LibraryModel(
     private val core: BobineCore,
     val library: Library,
     private val scope: CoroutineScope,
     private val io: CoroutineContext = Dispatchers.IO,
+    val newest: Boolean = false,
 ) {
     val cards = mutableStateListOf<Card>()
     var total by mutableStateOf<Int?>(null)
@@ -101,7 +160,8 @@ class LibraryModel(
         asking = true
         failure = null
         scope.launch {
-            when (val page = loaded(io) { core.library(library, received, PAGE) }) {
+            val asked = loaded(io) { if (newest) core.recentlyAdded(library, received, PAGE) else core.library(library, received, PAGE) }
+            when (val page = asked) {
                 is Load.Ready -> {
                     received += page.value.cards.size
                     ended = page.value.cards.isEmpty()
@@ -206,6 +266,12 @@ class SearchModel(
         private set
     private var asking: Job? = null
 
+    /** Where the results are scrolled: kept while a title opened from them is on top. */
+    val grid = LazyGridState()
+
+    /** The keyboard opens with the search, once: not again on the way back from a title. */
+    var keyboardAsked = false
+
     fun type(text: String) {
         query = text
         asking?.cancel()
@@ -218,7 +284,11 @@ class SearchModel(
             delay(pause)
             results = Load.Loading
             val found = loaded(io) { core.search(typed) }
-            if (query.trim() == typed) results = found
+            if (query.trim() == typed) {
+                results = found
+                // New results start at the top, not where the last ones were left.
+                grid.requestScrollToItem(0)
+            }
         }
     }
 }

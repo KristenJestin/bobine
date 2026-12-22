@@ -17,6 +17,9 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -102,6 +105,7 @@ class BrowseOnTheEmulatorTest : EmulatorTest() {
             rule.waitForIdle()
             assertTrue("a tap beside Resume went through to the film's page", shown("4K HDR10") && shown("From the start"))
             if (asks) tap("From the start")
+            val homeAsked = server.requests.count { it.startsWith("GET /UserItems/Resume") }
             waitForSubtitle(SubtitleInk.Yellow, "film-playing")
             runCatching { rule.waitUntil(20_000) { server.reports.any { it.first == "/Sessions/Playing" } } }
             assertTrue("the server was not told the film plays", server.reports.any { it.first == "/Sessions/Playing" })
@@ -109,6 +113,19 @@ class BrowseOnTheEmulatorTest : EmulatorTest() {
             val again = waitFor("4K HDR10")
             screenshot("film-after-playing")
             assertTrue("closing the player did not come back to the film's page", again)
+            // The player hid the bars; closed, they are back, light on the dark ground.
+            var bars = false
+            var light = true
+            val look = {
+                rule.runOnUiThread {
+                    val window = rule.activity.window
+                    bars = ViewCompat.getRootWindowInsets(window.decorView)?.isVisible(WindowInsetsCompat.Type.statusBars()) == true
+                    light = WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars
+                }
+            }
+            runCatching { rule.waitUntil(5_000) { look(); bars } }
+            assertTrue("the status bar is not given back once the player closes", bars)
+            assertFalse("the status bar's icons are dark again after the player", light)
             runCatching { rule.waitUntil(10_000) { server.reports.any { it.first == "/Sessions/Playing/Stopped" } } }
             assertTrue("the server was not told the film stopped", server.reports.any { it.first == "/Sessions/Playing/Stopped" })
             // The page stayed, and is asked again for what the player changed (its progress).
@@ -120,7 +137,14 @@ class BrowseOnTheEmulatorTest : EmulatorTest() {
 
             back()
             back()
-            if (waitFor("Continue watching")) tap("Tidewater")
+            val onHome = waitFor("Continue watching")
+            // Back on the Home, it is asked again: the film's new progress shows.
+            runCatching { rule.waitUntil(10_000) { server.requests.count { it.startsWith("GET /UserItems/Resume") } > homeAsked } }
+            assertTrue(
+                "the Home is not asked again after a film was played from it",
+                server.requests.count { it.startsWith("GET /UserItems/Resume") } > homeAsked,
+            )
+            if (onHome) tap("Tidewater")
             waitFor("Tidewater")
             val series = scrolledTo("series", "Season 2")
             val seriesShot = screenshotAfter("series", filmShot)
@@ -142,7 +166,7 @@ class BrowseOnTheEmulatorTest : EmulatorTest() {
         }
     }
 
-    private companion object {
+    companion object {
         const val USER = "zoe"
         const val PASSWORD = "correct horse battery staple"
         const val TOKEN = "fa4e70ce0b5e4f2c9d1a7b3e8c6d2f10"

@@ -1,0 +1,329 @@
+package org.bobine.app
+
+import android.app.UiAutomation
+import android.graphics.Rect
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.Lifecycle
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import org.bobine.app.BrowseOnTheEmulatorTest.Companion.FILMS
+import org.bobine.app.BrowseOnTheEmulatorTest.Companion.HARBOUR
+import org.bobine.app.BrowseOnTheEmulatorTest.Companion.LOW_WATER
+import org.bobine.app.BrowseOnTheEmulatorTest.Companion.PASSWORD
+import org.bobine.app.BrowseOnTheEmulatorTest.Companion.ROUTES
+import org.bobine.app.BrowseOnTheEmulatorTest.Companion.USER
+import org.bobine.app.BrowseOnTheEmulatorTest.Companion.film
+import org.bobine.app.BrowseOnTheEmulatorTest.Companion.items
+import org.junit.After
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * What the review of the browsing (#196) found, on the real app and the real Rust core over the
+ * fake server (#203): the sign-out under way, the Home refreshed, the status bar, the search and
+ * its keyboard, the image cache, the pages kept when the system closes the app, and the screens'
+ * failures. A screenshot at each moment a reviewer should see.
+ */
+class BrowseFollowUpsOnTheEmulatorTest : EmulatorTest() {
+    private val automation get() = InstrumentationRegistry.getInstrumentation().uiAutomation
+    private val images get() = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "images")
+
+    private fun shown(text: String) = rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
+
+    private fun tagged(tag: String) = rule.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
+
+    /** Waits for [text], and says whether it came: the assertion that follows says what is missing. */
+    private fun waitFor(text: String, timeoutMs: Long = 20_000): Boolean {
+        runCatching { rule.waitUntil(timeoutMs) { shown(text) } }
+        return shown(text)
+    }
+
+    private fun waitUntil(timeoutMs: Long = 20_000, condition: () -> Boolean): Boolean {
+        runCatching { rule.waitUntil(timeoutMs, condition) }
+        return condition()
+    }
+
+    private fun tap(text: String) = rule.onAllNodes(hasText(text)).onFirst().performClick()
+
+    private fun back() {
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+    }
+
+    /** Signs in to [server]. */
+    private fun send(server: FakeServer) {
+        rule.waitUntil(20_000) { tagged("address") }
+        rule.onNodeWithTag("address").performTextClearance()
+        rule.onNodeWithTag("address").performTextInput(server.address)
+        rule.onNodeWithTag("user").performTextInput(USER)
+        rule.onNodeWithTag("password").performTextInput(PASSWORD)
+        rule.onNodeWithTag("password").performImeAction()
+    }
+
+    /** Signs in to [server], and says whether the Home came. */
+    private fun signIn(server: FakeServer): Boolean {
+        send(server)
+        return waitFor("Continue watching")
+    }
+
+    private fun signOutFromMenu() {
+        rule.onNodeWithTag("menu").performClick()
+        rule.onNodeWithTag("sign-out").performClick()
+    }
+
+    /** The window, and how much of its edges the bars of [types] take. */
+    private fun insets(types: Int): Pair<Rect, Insets?> {
+        var window = Rect()
+        var insets: Insets? = null
+        rule.runOnUiThread {
+            val decor = rule.activity.window.decorView
+            window = Rect(0, 0, decor.width, decor.height)
+            insets = ViewCompat.getRootWindowInsets(decor)?.getInsets(types)
+        }
+        return window to insets
+    }
+
+    private fun keyboardShown(): Boolean {
+        var shown = false
+        rule.runOnUiThread {
+            shown = ViewCompat.getRootWindowInsets(rule.activity.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        }
+        return shown
+    }
+
+    private fun shell(command: String): String =
+        ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command)).bufferedReader().use { it.readText() }
+
+    /** The next test starts with the screen free to turn again ([EmulatorTest] forgets the token). */
+    @After
+    fun unfreeze() {
+        automation.setRotation(UiAutomation.ROTATION_UNFREEZE)
+    }
+
+    @Test
+    fun a_sign_out_under_way_is_shown() {
+        val answer = CountDownLatch(1)
+        // The server takes its time to end the session.
+        val slow = ROUTES + ("/Sessions/Logout" to { answer.await(15, TimeUnit.SECONDS); "" })
+        FakeServer(slow).use { server ->
+            assertTrue("the Home never came", signIn(server))
+            signOutFromMenu()
+            val said = waitFor("Signing out", timeoutMs = 5_000)
+            val left = waitUntil(5_000) { !tagged("home") }
+            screenshot("signing-out")
+            val early = tagged("address")
+            answer.countDown()
+            assertTrue("nothing says a sign-out is under way", said)
+            assertTrue("the Home stays open, and its titles can be opened, while signing out", left)
+            assertFalse("the sign-in is shown before the server ended the session", early)
+            assertTrue("the sign-in never came once the server answered", waitUntil { tagged("address") })
+            screenshot("signed-out")
+        }
+    }
+
+    @Test
+    fun the_image_cache_is_cleared_on_sign_out() {
+        FakeServer(ROUTES).use { server ->
+            assertTrue("the Home never came", signIn(server))
+            assertTrue("no poster was kept", waitUntil { images.listFiles().orEmpty().isNotEmpty() })
+            signOutFromMenu()
+            assertTrue("the sign-in never came", waitUntil { tagged("address") })
+            val left = images.listFiles().orEmpty().map { it.name }
+            assertTrue("the last account's posters stay on the phone: ${left.size} files", left.isEmpty())
+        }
+    }
+
+    @Test
+    fun the_home_refreshes_on_return() {
+        var resume = items(film(HARBOUR, "The Quiet Harbour", 1998, STARTED), LOW_WATER)
+        FakeServer(ROUTES + ("/UserItems/Resume" to { resume })).use { server ->
+            assertTrue("the Home never came", signIn(server))
+            // Started on another device while a library is open here.
+            tap("Films")
+            assertTrue("the library never came", waitFor("Copper Sky"))
+            resume = items(film(LAMP, "The Northern Lamp", 2019, STARTED), film(HARBOUR, "The Quiet Harbour", 1998, STARTED), LOW_WATER)
+            back()
+            val fromPage = waitFor("The Northern Lamp")
+            screenshot("back-from-a-page")
+            assertTrue("the Home is not asked again on the way back from a page", fromPage)
+
+            // The app left for another, and back.
+            resume = items(film(MARSH, "Marsh Hours", 2004, STARTED), LOW_WATER)
+            rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+            rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+            val fromAway = waitFor("Marsh Hours")
+            screenshot("back-to-the-app")
+            assertTrue("the Home is not asked again when the app comes back", fromAway)
+        }
+    }
+
+    @Test
+    fun pulling_the_home_down_refreshes_it() {
+        var resume = items(film(HARBOUR, "The Quiet Harbour", 1998, STARTED), LOW_WATER)
+        FakeServer(ROUTES + ("/UserItems/Resume" to { resume })).use { server ->
+            assertTrue("the Home never came", signIn(server))
+            resume = items(film(LAMP, "The Northern Lamp", 2019, STARTED), LOW_WATER)
+            rule.onNodeWithTag("home").performTouchInput { swipeDown() }
+            val pulled = waitFor("The Northern Lamp")
+            screenshot("pulled")
+            assertTrue("pulling the Home down does not ask it again", pulled)
+        }
+    }
+
+    @Test
+    fun the_status_bar_is_light_on_the_dark_ground() {
+        FakeServer(ROUTES).use { server ->
+            assertTrue("the Home never came", signIn(server))
+            screenshot("home")
+            var dark = true
+            rule.runOnUiThread {
+                dark = WindowCompat.getInsetsController(rule.activity.window, rule.activity.window.decorView).isAppearanceLightStatusBars
+            }
+            assertFalse("the status bar's clock and icons are dark on the dark ground", dark)
+        }
+    }
+
+    @Test
+    fun the_more_menu_stays_clear_of_the_navigation_bar_in_landscape() {
+        // Three buttons, the bar on a side in landscape; the phone's own mode is put back after.
+        val before = shell("cmd overlay list").lines().firstOrNull { it.contains("[x]") && it.contains("navbar") }
+            ?.substringAfter("]")?.trim()
+        shell("cmd overlay enable-exclusive --category $THREE_BUTTONS")
+        try {
+            automation.setRotation(UiAutomation.ROTATION_FREEZE_90)
+            FakeServer(ROUTES).use { server ->
+                assertTrue("the Home never came", signIn(server))
+                waitUntil(10_000) { insets(0).first.let { it.width() > it.height() } }
+                SystemClock.sleep(1_000)
+                screenshot("landscape")
+                val menu = rule.onNodeWithTag("menu").fetchSemanticsNode().boundsInWindow
+                val (window, bars) = insets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+                val right = window.right - (bars?.right ?: 0)
+                val left = bars?.left ?: 0
+                assertTrue(
+                    "the More menu (${menu.left}..${menu.right}) is under a bar: the screen is clear from $left to $right",
+                    menu.left >= left && menu.right <= right,
+                )
+            }
+        } finally {
+            if (before != null) shell("cmd overlay enable-exclusive --category $before") else shell("cmd overlay disable $THREE_BUTTONS")
+        }
+    }
+
+    @Test
+    fun the_search_keeps_its_results_above_the_keyboard() {
+        FakeServer(ROUTES).use { server ->
+            assertTrue("the Home never came", signIn(server))
+            rule.onNodeWithTag("search").performClick()
+            rule.onNodeWithTag("search-field").performTextInput("harb")
+            assertTrue("the search finds nothing", waitFor("Harbour Lights"))
+            val keyboard = waitUntil(10_000) { keyboardShown() }
+            SystemClock.sleep(800)
+            screenshot("keyboard")
+            assertTrue("the keyboard did not open for the search", keyboard)
+            val grid = rule.onNodeWithTag("grid").fetchSemanticsNode().boundsInWindow
+            val (window, ime) = insets(WindowInsetsCompat.Type.ime())
+            val top = window.bottom - (ime?.bottom ?: 0)
+            assertTrue("the keyboard (from $top) covers the results (to ${grid.bottom})", grid.bottom <= top + 1)
+
+            // A title opened from the results, and back: the keyboard stays closed.
+            tap("The Quiet Harbour")
+            assertTrue("the film's page never came", waitFor("4K HDR10"))
+            back()
+            waitFor("Harbour Lights")
+            SystemClock.sleep(1_500)
+            screenshot("back-from-a-title")
+            assertFalse("the keyboard opens again on the way back from a title", keyboardShown())
+        }
+    }
+
+    @Test
+    fun the_pages_survive_the_app_being_closed_by_the_system() {
+        FakeServer(ROUTES).use { server ->
+            assertTrue("the Home never came", signIn(server))
+            tap("Films")
+            assertTrue("the library never came", waitFor("Copper Sky"))
+            tap("The Quiet Harbour")
+            assertTrue("the film's page never came", waitFor("4K HDR10"))
+            // As after the system closed it, or a change of font size or language: the activity
+            // is made again from its saved state.
+            rule.activityRule.scenario.recreate()
+            val film = waitFor("4K HDR10")
+            screenshot("film-again")
+            assertTrue("the app opens on the Home again, not on the film's page", film)
+            back()
+            assertTrue("Back from the film does not go to its library", waitFor("Copper Sky"))
+            back()
+            assertTrue("Back from the library does not go to the Home", waitFor("Continue watching"))
+        }
+    }
+
+    @Test
+    fun a_failed_load_shows_why_and_try_again_loads_it() {
+        var down = true
+        val resume = ROUTES.getValue("/UserItems/Resume")
+        FakeServer(ROUTES + ("/UserItems/Resume" to { if (down) Status(500) else resume })).use { server ->
+            send(server)
+            val failed = waitFor("Try again")
+            screenshot("failed")
+            assertTrue("a Home that failed shows no Try again", failed)
+            down = false
+            tap("Try again")
+            val home = waitFor("Continue watching")
+            screenshot("tried-again")
+            assertTrue("Try again does not load the Home", home)
+        }
+    }
+
+    @Test
+    fun an_empty_library_says_so() {
+        FakeServer(ROUTES + ("/Items?ParentId=$FILMS" to items())).use { server ->
+            assertTrue("the Home never came", signIn(server))
+            tap("Films")
+            val empty = waitFor("This library is empty.")
+            screenshot("empty")
+            assertTrue("an empty library does not say so", empty)
+        }
+    }
+
+    @Test
+    fun a_revoked_token_goes_back_to_the_sign_in() {
+        var revoked = false
+        val films = ROUTES.getValue("/Items?ParentId=$FILMS")
+        FakeServer(ROUTES + ("/Items?ParentId=$FILMS" to { if (revoked) Status(401) else films })).use { server ->
+            assertTrue("the Home never came", signIn(server))
+            // The token is revoked on the server while the app is open.
+            revoked = true
+            tap("Films")
+            val signIn = waitUntil { tagged("address") }
+            screenshot("signed-out")
+            assertTrue("a revoked token does not go back to the sign-in", signIn)
+        }
+    }
+
+    private companion object {
+        const val THREE_BUTTONS = "com.android.internal.systemui.navbar.threebutton"
+        const val LAMP = "f0000000000000000000000000000004"
+        const val MARSH = "f0000000000000000000000000000005"
+        /** Started elsewhere: what puts a film in Continue watching. */
+        const val STARTED = ""","UserData":{"PlaybackPositionTicks":12000000000,"Played":false}"""
+    }
+}
