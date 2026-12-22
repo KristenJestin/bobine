@@ -26,8 +26,9 @@ permissions:
 jobs:
   screens:
     runs-on: ubuntu-24.04
-    # About 14 minutes, a few more when the build's cache is cold.
-    timeout-minutes: 30
+    # About 14 minutes, ten more when the build's cache is cold, and a slow package mirror up to 13
+    # (tools/install-packages.sh: the installs after the first are already off it).
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
