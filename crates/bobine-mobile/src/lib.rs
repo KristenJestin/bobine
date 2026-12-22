@@ -11,10 +11,14 @@ uniffi::setup_scaffolding!();
 
 mod browse;
 mod labels;
+mod play;
 
 pub use browse::{
     Card, EpisodeRow, FilmPage, Home, LibraryKind, MediaLibrary, Opens, Person, Picture,
     PictureKind, Posters, SeasonRow, SeriesPage, Shelf, Version,
+};
+pub use play::{
+    FirstTracks, Marked, NextEpisode, PlayerTick, Playing, ServerSubtitle, Step, Stretch,
 };
 
 use std::fmt;

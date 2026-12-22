@@ -1,5 +1,6 @@
 package org.bobine.app
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
@@ -18,7 +19,10 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.io.FileNotFoundException
+import kotlin.concurrent.thread
+import org.junit.After
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.rules.TestName
@@ -38,6 +42,20 @@ abstract class EmulatorTest {
 
     @get:Rule
     val test = TestName()
+
+    /** Each test starts with the player's defaults: the app keeps the fit mode a test leaves. */
+    @Before
+    fun forgetThePlayerSettings() {
+        InstrumentationRegistry.getInstrumentation().targetContext
+            .getSharedPreferences(SharedPlayerPrefs.NAME, Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
+    /** The next test starts signed out, as a phone just installed: the token is forgotten. */
+    @After
+    fun signOut() {
+        val core = rule.activity.core
+        thread { runCatching { core.signOut() } }.join()
+    }
 
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
 

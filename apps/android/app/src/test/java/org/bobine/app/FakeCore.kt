@@ -41,6 +41,10 @@ private const val ACCOUNT = "jellyfin:lighthouse:zoe"
 class FakeCore(private val tokens: SealedTokens) : BobineCore {
     private val zoe = Account("Lighthouse", USER)
 
+    /** Where the viewer is in the film, as its page says it: the player changes it. */
+    var filmProgress: Float? = 0.18f
+    var filmWatched = false
+
     override fun probe(address: String) = Server("Lighthouse", "10.10.7")
 
     override fun signIn(address: String, user: String, password: String): Account {
@@ -112,8 +116,8 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
             overview = "A lighthouse keeper finds a boat with no crew.",
             poster = Picture(id, PictureKind.Primary, "poster-qh"),
             backdrop = Picture(id, PictureKind.Backdrop, "backdrop-qh"),
-            progress = 0.18f,
-            watched = false,
+            progress = filmProgress,
+            watched = filmWatched,
             versions = listOf(
                 Version("v4k", "4K HDR10", listOf("English · TrueHD 7.1", "French · AC-3 5.1"), listOf("English · SRT", "French · PGS · forced")),
                 Version("v1080", "1080p", listOf("English · AAC 2.0"), emptyList()),

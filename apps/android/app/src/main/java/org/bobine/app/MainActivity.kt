@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -29,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -37,6 +39,7 @@ import org.bobine.core.BobineCore
 import org.bobine.core.CoreException
 import org.bobine.core.KeystoreSealer
 import org.bobine.core.RustCore
+import org.bobine.core.ServerPlayer
 import org.bobine.core.SealedTokens
 
 class MainActivity : ComponentActivity() {
@@ -75,11 +78,12 @@ private sealed interface Gate {
  * with the server. `start` is a film already open: the emulator's tests pass one.
  */
 @Composable
-fun App(core: BobineCore, start: Uri? = null) {
+fun App(core: BobineCore, start: Uri? = null, player: ServerPlayer? = core as? ServerPlayer) {
     var playing by rememberSaveable { mutableStateOf(start) }
+    var fromServer by remember { mutableStateOf<PlayRequest?>(null) }
+    var played by remember { mutableIntStateOf(0) }
     var gate by remember { mutableStateOf<Gate>(Gate.Starting) }
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
     LaunchedEffect(core) {
         val restored = runCatching { withContext(Dispatchers.IO) { core.restore() } }
         gate = restored.fold(
@@ -90,11 +94,43 @@ fun App(core: BobineCore, start: Uri? = null) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) playing = uri
     }
-    val film = playing
-    if (film != null) {
-        key(film) { PlayerScreen(film, onClose = { playing = null }) }
-        return
+    // The player opens over the pages, which stay composed under it: closing it comes back to the
+    // page it was started from, as it was.
+    Box(Modifier.fillMaxSize()) {
+        val film = playing
+        // A file opened before anyone signed in plays alone: the sign-in's field would take the keyboard.
+        if (film == null || gate is Gate.SignedIn) {
+            Gates(core, gate, { gate = it }, scope, onOpenFile = { picker.launch(arrayOf("video/*")) }, onPlay = { fromServer = it }, played = played)
+        }
+        val request = fromServer
+        if (film != null) {
+            key(film) { PlayerScreen(film, onClose = { playing = null }) }
+        } else if (request != null && player != null) {
+            key(request) {
+                PlayFromServer(
+                    player,
+                    request,
+                    onClose = {
+                        fromServer = null
+                        played++
+                    },
+                )
+            }
+        }
     }
+}
+
+@Composable
+private fun Gates(
+    core: BobineCore,
+    gate: Gate,
+    onGate: (Gate) -> Unit,
+    scope: CoroutineScope,
+    onOpenFile: () -> Unit,
+    onPlay: (PlayRequest) -> Unit,
+    played: Int,
+) {
+    val context = LocalContext.current
     AnimatedContent(
         targetState = gate,
         transitionSpec = { (fadeIn() + scaleIn(initialScale = 0.96f)) togetherWith fadeOut() },
@@ -105,17 +141,17 @@ fun App(core: BobineCore, start: Uri? = null) {
             Gate.Starting -> Box(Modifier.fillMaxSize().background(Ink))
             is Gate.SignIn -> {
                 val model = remember { SignInModel(core, scope).apply { error = now.notice; start() } }
-                SignInScreen(model, onSignedIn = { gate = Gate.SignedIn(it) })
+                SignInScreen(model, onSignedIn = { onGate(Gate.SignedIn(it)) })
             }
             is Gate.SignedIn -> Browser(
                 core,
                 now.account,
-                onOpenFile = { picker.launch(arrayOf("video/*")) },
+                onOpenFile = onOpenFile,
                 onSignOut = {
                     scope.launch {
                         val failure = runCatching { withContext(Dispatchers.IO) { core.signOut() } }.exceptionOrNull()
                         if (failure == null) {
-                            gate = Gate.SignIn()
+                            onGate(Gate.SignIn())
                         } else {
                             // Not saved, the next start would sign back in: still signed in, and why.
                             Log.i("Bobine", "signing out failed")
@@ -128,9 +164,11 @@ fun App(core: BobineCore, start: Uri? = null) {
                 onSignedOut = { why ->
                     scope.launch {
                         runCatching { withContext(Dispatchers.IO) { core.signOut() } }
-                        gate = Gate.SignIn(why)
+                        onGate(Gate.SignIn(why))
                     }
                 },
+                onPlay = onPlay,
+                played = played,
             )
         }
     }

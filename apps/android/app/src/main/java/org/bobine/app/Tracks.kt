@@ -1,7 +1,16 @@
 package org.bobine.app
 
 /** An audio or subtitle track, as mpv's `track-list` says it. */
-data class Track(val id: Int, val type: String, val title: String?, val lang: String?, val selected: Boolean) {
+data class Track(
+    val id: Int,
+    val type: String,
+    val title: String?,
+    val lang: String?,
+    val selected: Boolean,
+    /** Added beside the film (`sub-add`), from [externalFilename]. */
+    val external: Boolean = false,
+    val externalFilename: String? = null,
+) {
     val label: String
         get() = listOfNotNull(lang, title).joinToString(" · ").ifEmpty { "Track $id" }
 }
@@ -15,5 +24,7 @@ fun readTracks(mpv: Mpv): List<Track> = (0 until (mpv.getInt("track-list/count")
         title = mpv.getString("$at/title"),
         lang = mpv.getString("$at/lang"),
         selected = mpv.getBoolean("$at/selected") == true,
+        external = mpv.getBoolean("$at/external") == true,
+        externalFilename = mpv.getString("$at/external-filename"),
     )
 }
