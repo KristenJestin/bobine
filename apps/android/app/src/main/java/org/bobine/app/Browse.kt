@@ -151,6 +151,8 @@ fun Browser(
     onSignOut: () -> Unit,
     onSignedOut: (String) -> Unit,
     onPlay: (PlayRequest) -> Unit = {},
+    /** How many times the player closed: the page shown is asked again after each. */
+    played: Int = 0,
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -161,6 +163,15 @@ fun Browser(
         if (pages.entries.last().page != page) pages.push(Entry(page, model(page, core, scope)))
     }
     BackHandler(enabled = pages.entries.size > 1) { pages.back() }
+    // Back from the player: the progress and the watched mark are the server's again.
+    LaunchedEffect(played) {
+        if (played > 0) {
+            when (val model = pages.entries.last().model) {
+                is FilmModel -> model.refresh()
+                is SeriesModel -> model.refresh()
+            }
+        }
+    }
     CompositionLocalProvider(LocalImages provides images, LocalSignedOut provides onSignedOut, LocalPlay provides onPlay) {
         AnimatedContent(
             targetState = pages.entries,

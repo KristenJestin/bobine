@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -80,6 +81,7 @@ private sealed interface Gate {
 fun App(core: BobineCore, start: Uri? = null, player: ServerPlayer? = core as? ServerPlayer) {
     var playing by rememberSaveable { mutableStateOf(start) }
     var fromServer by remember { mutableStateOf<PlayRequest?>(null) }
+    var played by remember { mutableIntStateOf(0) }
     var gate by remember { mutableStateOf<Gate>(Gate.Starting) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(core) {
@@ -98,13 +100,22 @@ fun App(core: BobineCore, start: Uri? = null, player: ServerPlayer? = core as? S
         val film = playing
         // A file opened before anyone signed in plays alone: the sign-in's field would take the keyboard.
         if (film == null || gate is Gate.SignedIn) {
-            Gates(core, gate, { gate = it }, scope, onOpenFile = { picker.launch(arrayOf("video/*")) }, onPlay = { fromServer = it })
+            Gates(core, gate, { gate = it }, scope, onOpenFile = { picker.launch(arrayOf("video/*")) }, onPlay = { fromServer = it }, played = played)
         }
         val request = fromServer
         if (film != null) {
             key(film) { PlayerScreen(film, onClose = { playing = null }) }
         } else if (request != null && player != null) {
-            key(request) { PlayFromServer(player, request, onClose = { fromServer = null }) }
+            key(request) {
+                PlayFromServer(
+                    player,
+                    request,
+                    onClose = {
+                        fromServer = null
+                        played++
+                    },
+                )
+            }
         }
     }
 }
@@ -117,6 +128,7 @@ private fun Gates(
     scope: CoroutineScope,
     onOpenFile: () -> Unit,
     onPlay: (PlayRequest) -> Unit,
+    played: Int,
 ) {
     val context = LocalContext.current
     AnimatedContent(
@@ -156,6 +168,7 @@ private fun Gates(
                     }
                 },
                 onPlay = onPlay,
+                played = played,
             )
         }
     }
