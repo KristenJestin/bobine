@@ -3,6 +3,7 @@ package org.bobine.app
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import java.util.concurrent.CountDownLatch
 import org.bobine.core.Opens
 import org.bobine.core.SealedTokens
 import org.junit.Assert.assertEquals
@@ -119,5 +120,46 @@ class BrowseTest {
         model.load()
         val failed = model.state
         assertTrue("$failed", failed is Load.Failed && failed.signedOut)
+    }
+
+    @Test
+    fun try_again_loads_a_season_that_failed() {
+        core.failEpisodesOnce = true
+        val model = SeriesModel(core, "s1", scope, io)
+        model.load()
+        assertTrue("the season did not fail: ${model.episodes}", model.episodes is Load.Failed)
+        // What Try again does.
+        model.choose(model.season!!)
+        assertEquals(listOf("Low Water", "Bell Tower"), ready(model.episodes).map { it.title })
+    }
+
+    @Test
+    fun a_title_added_while_a_library_is_read_shows_once() {
+        core.addedAfterFirstPage = true
+        val model = LibraryModel(core, FakeCore.FILMS, scope, io)
+        repeat(5) { model.more() }
+        val keys = model.cards.map { it.key }
+        assertEquals("a poster is shown twice: ${keys.groupBy { it }.filter { it.value.size > 1 }.keys}", keys.toSet().size, keys.size)
+        assertEquals("pages follow what the server gave", listOf("library 0", "library 60", "library 120"), core.asked)
+    }
+
+    @Test
+    fun more_typing_never_turns_good_results_into_an_error() {
+        val threads = CoroutineScope(Dispatchers.Default)
+        val model = SearchModel(core, threads, Dispatchers.IO, pause = 0)
+        core.searchGate = CountDownLatch(1)
+        model.type("harbour")
+        waitFor { core.asked.contains("search harbour") }
+        // A space, as a keyboard's suggestion adds: the first search is cancelled.
+        model.type("harbour ")
+        waitFor { model.results is Load.Ready }
+        // The first, cancelled search answers last.
+        Thread.sleep(500)
+        assertEquals(listOf("The Quiet Harbour", "Harbour Lights"), ready(model.results).map { it.title })
+    }
+
+    private fun waitFor(condition: () -> Boolean) {
+        val until = System.currentTimeMillis() + 5_000
+        while (!condition() && System.currentTimeMillis() < until) Thread.sleep(20)
     }
 }

@@ -1,5 +1,10 @@
 package org.bobine.app
 
+import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+
 import org.bobine.core.Account
 import org.bobine.core.BobineCore
 import org.bobine.core.Card
@@ -57,7 +62,17 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
     override fun lastAddress(): String? = null
 
     /** What the screens asked, in order: `home`, `library 0`, `search harbour`… */
-    val asked = mutableListOf<String>()
+    val asked: MutableList<String> = Collections.synchronizedList(mutableListOf())
+
+    /** The next `episodes` fails, as a network that drops for a moment. */
+    var failEpisodesOnce = false
+
+    /** A film sorting first is added once the first page of a library has been read. */
+    var addedAfterFirstPage = false
+
+    /** When set, the first search waits until the second has answered. */
+    var searchGate: CountDownLatch? = null
+    private val searches = AtomicInteger()
 
     override fun home(): Home {
         asked += "home"
@@ -74,6 +89,11 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
         asked += "library $start"
         signedIn()
         val all = if (library.kind == LibraryKind.Films) FILM_CARDS else SERIES_CARDS
+        if (addedAfterFirstPage && start > 0) {
+            // Every title moved one place down: the last of the first page comes again.
+            val now = listOf(film(0, "An Added Film", 2025)) + all
+            return Posters(now.drop(start).take(limit), now.size)
+        }
         return Posters(all.drop(start).take(limit), all.size)
     }
 
@@ -125,13 +145,22 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
     override fun episodes(series: String, season: String): List<EpisodeRow> {
         asked += "episodes $season"
         signedIn()
+        if (failEpisodesOnce) {
+            failEpisodesOnce = false
+            throw CoreException("the server cannot be reached: timed out")
+        }
         return EPISODES[season].orEmpty()
     }
 
     override fun search(query: String): List<Card> {
         asked += "search $query"
         signedIn()
-        return (FILM_CARDS + SERIES_CARDS).filter { it.title.contains(query, ignoreCase = true) }
+        val gate = searchGate
+        val order = searches.getAndIncrement()
+        if (gate != null && order == 0) gate.await(5, TimeUnit.SECONDS)
+        val found = (FILM_CARDS + SERIES_CARDS).filter { it.title.contains(query.trim(), ignoreCase = true) }
+        if (order > 0) gate?.countDown()
+        return found
     }
 
     override fun image(picture: Picture, width: Int): ByteArray {
@@ -151,7 +180,7 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
         const val SEASON_1 = "5e000000000000000000000000000001"
         const val SEASON_2 = "5e000000000000000000000000000002"
 
-        private fun film(n: Int, title: String, year: Int) =
+        fun film(n: Int, title: String, year: Int) =
             Card("f$n", Opens.Film, "f$n", title, "$year", Picture("f$n", PictureKind.Primary, "poster-$n"), null)
 
         private fun series(n: Int, title: String, years: String) =
