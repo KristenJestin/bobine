@@ -248,7 +248,7 @@ pub fn next_downloaded(listed: &[Download], episode: &Episode) -> Option<Episode
     finished(listed)
         .filter_map(|download| match &download.manifest.title {
             Snapshot::Episode(after, _)
-                if after.series == episode.series && order(&**after) > order(episode) =>
+                if after.series == episode.series && order(after) > order(episode) =>
             {
                 Some((**after).clone())
             }
