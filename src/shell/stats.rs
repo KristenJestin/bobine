@@ -177,15 +177,18 @@ mod tests {
             .update(cx, |shell, _, cx| shell.open_stats(cx))
             .unwrap();
         let mut visual = drawn(&window, cx);
-        let row = visual
-            .debug_bounds("stats-movies")
-            .expect("the most watched movies");
+        let rows = ["stats-movies", "stats-series"].map(|row| {
+            visual
+                .debug_bounds(row)
+                .unwrap_or_else(|| panic!("{row} was not drawn"))
+        });
         let caption = visual
             .debug_bounds("card-caption")
             .expect("a caption under a poster");
         assert!(
-            caption.top() > row.top() && caption.bottom() <= row.bottom(),
-            "the caption {caption:?} is not under a poster of the row {row:?}"
+            rows.iter()
+                .any(|row| caption.top() > row.top() && caption.bottom() <= row.bottom()),
+            "the caption {caption:?} is not under a poster of the rows {rows:?}"
         );
     }
 
