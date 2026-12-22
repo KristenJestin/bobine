@@ -429,7 +429,7 @@ const REACH_WITHIN: f64 = 30.;
 fn page_of(screen: &str) -> Option<Screen> {
     Some(match screen {
         "login" => Screen::Login,
-        "home" | "home-rows" => Screen::Home,
+        "home" | "home-rows" | "home-offline" => Screen::Home,
         "home-list-resume" | "home-list-next" | "home-list-latest" | "home-list-empty" => {
             Screen::HomeList
         }
