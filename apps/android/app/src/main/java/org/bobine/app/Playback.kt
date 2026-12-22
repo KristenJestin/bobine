@@ -74,6 +74,12 @@ class Playback(private val mpv: Mpv, private val documents: Documents, private v
     /** The server's subtitle file to select once added, by its index. */
     @Volatile private var firstExternal: Int? = null
 
+    /**
+     * The server's subtitle file to select, by its index, while mpv is still downloading it: until
+     * it is added or has failed, it is the one shown as far as the server is told, not none.
+     */
+    @Volatile private var fetching: Int? = null
+
     /** The server's index of each of its subtitle files, by the address mpv was given. */
     @Volatile private var serverIndexes: Map<String, Int> = emptyMap()
 
@@ -102,6 +108,7 @@ class Playback(private val mpv: Mpv, private val documents: Documents, private v
         serverSubtitles = subtitles
         serverIndexes = subtitles.associate { (url, subtitle) -> url to subtitle.index }
         firstExternal = first.external
+        fetching = first.external?.takeIf { index -> subtitles.any { it.second.index == index } }
         // The server's choice of tracks, as the desktop starts with it; a file of the server is
         // selected once added.
         mpv.setProperty("aid", first.audio?.toString() ?: "auto")
@@ -138,7 +145,7 @@ class Playback(private val mpv: Mpv, private val documents: Documents, private v
             tracksKnown = it.audioTracks.isNotEmpty() || it.subtitleTracks.isNotEmpty(),
             audio = audio,
             subtitle = subtitle,
-            externalSubtitle = external,
+            externalSubtitle = external ?: fetching?.takeIf { subtitle == null },
         )
     }
 
@@ -162,11 +169,15 @@ class Playback(private val mpv: Mpv, private val documents: Documents, private v
     fun addServerSubtitles() {
         val adding = serverSubtitles
         serverSubtitles = emptyList()
-        adding.forEach { (url, subtitle) ->
-            val flag = if (subtitle.index == firstExternal) "select" else "auto"
-            mpv.command("sub-add", url, flag, subtitle.title, subtitle.language ?: "")
+        try {
+            adding.forEach { (url, subtitle) ->
+                val flag = if (subtitle.index == firstExternal) "select" else "auto"
+                mpv.command("sub-add", url, flag, subtitle.title, subtitle.language ?: "")
+            }
+            if (adding.isNotEmpty()) refreshTracks()
+        } finally {
+            fetching = null
         }
-        if (adding.isNotEmpty()) refreshTracks()
     }
 
     /** The fit mode and the subtitles' size of the last film. */

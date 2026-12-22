@@ -55,6 +55,8 @@ class RustPlayer(private val core: RustCore) : ServerPlayer {
             is Step.Plays -> PlayStep.Plays
             is Step.Reload -> PlayStep.Reload(step.from)
             is Step.CannotPlay -> PlayStep.CannotPlay
+            is Step.Unreachable -> PlayStep.Unreachable
+            is Step.SignedOut -> PlayStep.SignedOut
         }
 
         override fun finish(tick: Tick) = playing.finish(tick.ffi())
@@ -76,5 +78,7 @@ class RustPlayer(private val core: RustCore) : ServerPlayer {
         throw CoreException(error.why, signedOut = true)
     } catch (error: MobileException.Refused) {
         throw CoreException(error.why)
+    } catch (error: MobileException.Unreachable) {
+        throw CoreException(error.why, unreachable = true)
     }
 }

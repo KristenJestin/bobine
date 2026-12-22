@@ -136,6 +136,36 @@ class PlayFromServerOnTheEmulatorTest : EmulatorTest() {
     }
 
     @Test
+    fun a_server_out_of_reach_says_so_and_tries_again() {
+        val film = film()
+        val files = mapOf("/Videos/$FILM/stream" to film)
+        val first = FakeServer(ROUTES, files = files, token = TOKEN)
+        val port = first.port
+        try {
+            val core = rule.activity.core as RustCore
+            core.signIn(first.address, USER, PASSWORD)
+            rule.runOnUiThread {
+                rule.activity.setContent { BobineTheme { PlayFromServer(RustPlayer(core), PlayRequest(FILM), onClose = {}) } }
+            }
+            waitFor("no Resume at 0:00:05", 20_000) { shown("Resume at 0:00:05") }
+        } finally {
+            // The server goes away before the film is read.
+            first.close()
+        }
+        rule.onNodeWithText("Resume at 0:00:05").performClick()
+        waitFor("the player does not say the server cannot be reached", 120_000) { shown("The server cannot be reached", substring = true) }
+        assertFalse("a server out of reach is said to be a film that cannot play", shown("This film cannot be played", substring = true))
+        settle()
+        screenshot("out-of-reach")
+
+        FakeServer(ROUTES, files = files, token = TOKEN, port = port).use {
+            rule.onNodeWithTag("error-retry").performClick()
+            waitFor("Try again did not ask the server again", 20_000) { shown("Resume at 0:00:05") }
+            screenshot("tried-again")
+        }
+    }
+
+    @Test
     fun an_episode_shows_its_series_and_its_number() {
         val routes = ROUTES + mapOf(
             "/Items/$EPISODE" to """{"Id":"$EPISODE","Name":"Low Water","Type":"Episode","SeriesName":"Invented Tides",

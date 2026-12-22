@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use bobine_core::downloads::{Journal, Local, Snapshot};
 use bobine_core::provider::{
     Episode, ItemId, MediaServer, MediaSource, PlayMethod, PlaySessionId, Playback, PlaybackReport,
-    SegmentKind, StreamUrl, Title, TranscodeRequest, Trickplay,
+    ProviderError, SegmentKind, StreamUrl, Title, TranscodeRequest, Trickplay, following,
 };
 use bobine_core::reports::{Playhead, Reporting, To, reached_the_end, wait};
 
@@ -106,6 +106,10 @@ pub enum Step {
     Reload { from: f64 },
     /// Neither the file nor its conversion plays.
     CannotPlay,
+    /// The server cannot be reached: the film may play once it answers again.
+    Unreachable,
+    /// The server no longer accepts the token: the user signs in again.
+    SignedOut,
 }
 
 /// What a marked stretch of the film is, as the player offers to skip it.
@@ -221,9 +225,9 @@ impl Core {
     pub fn play(&self, item: String, version: Option<String>) -> Result<Arc<Playing>, MobileError> {
         let server = self.signed_in()?;
         let id = ItemId(item);
-        let (title, resume, versions, episode, year) = match server.title(&id)? {
+        let (title, resume, versions, episode, year) = match server.title(&id).map_err(opening)? {
             Title::Film(_) => {
-                let detail = server.film(&id)?;
+                let detail = server.film(&id).map_err(opening)?;
                 let film = detail.film;
                 (film.title, film.resume, detail.versions, None, film.year)
             }
@@ -248,7 +252,7 @@ impl Core {
             why: "the server has no such version to play".into(),
         })?;
         let (heading, line) = heading(&title, year, episode.as_ref(), &source);
-        let playback = server.play(&id, &source.id)?;
+        let playback = server.play(&id, &source.id).map_err(opening)?;
         let shown = (source.default_audio, source.default_subtitle.flatten());
         Ok(Arc::new(Playing {
             server,
@@ -407,7 +411,8 @@ impl Playing {
     }
 
     /// The tracks to start with: the server's choice for the viewer, which is what it remembers
-    /// of their last playback. A conversion holds only the audio asked, and the subtitle files.
+    /// of their last playback. A conversion holds only the audio asked, and the subtitle files,
+    /// the one the server extracted of the embedded subtitle shown included.
     pub fn first_tracks(&self) -> FirstTracks {
         let state = self.state();
         let (audio, subtitle) = state.shown;
@@ -418,6 +423,15 @@ impl Playing {
                 .any(|t| t.index == *index && t.external)
         });
         if state.method == PlayMethod::Transcode {
+            // An embedded subtitle asked of the conversion comes as the file the server
+            // extracted; one it draws into the picture needs nothing of the player.
+            let external = subtitle.filter(|index| {
+                state
+                    .playback
+                    .external_subtitles
+                    .iter()
+                    .any(|e| e.index == *index && has_token(&e.url))
+            });
             return FirstTracks {
                 audio: None,
                 subtitle: None,
@@ -539,7 +553,12 @@ impl Playing {
             source: state.playback.source.clone(),
             start: from,
             audio_track: state.shown.0,
-            subtitle_track: None,
+            // The embedded subtitle shown, which the server extracts or draws, as the desktop
+            // asks it (`transcode_request`); a subtitle file stays beside the conversion.
+            subtitle_track: state
+                .shown
+                .1
+                .filter(|index| self.embedded_subtitles().any(|e| e == *index)),
             max_bitrate: None,
         };
         match self.server.transcode(&request) {
@@ -559,7 +578,12 @@ impl Playing {
             Err(error) => {
                 eprintln!("bobine: the server does not convert the film: {error}");
                 state.cannot = true;
-                Step::CannotPlay
+                // The file may well play: the server is what failed.
+                match error {
+                    ProviderError::Unreachable(_) => Step::Unreachable,
+                    ProviderError::SessionExpired => Step::SignedOut,
+                    _ => Step::CannotPlay,
+                }
             }
         }
     }
@@ -580,8 +604,8 @@ impl Playing {
         sent
     }
 
-    /// The episode after this one, in its season, else the series' next up: what the end of an
-    /// episode offers, when the player stopped at `position` of `duration` seconds. None for a
+    /// The episode after this one, in its season, else the first of the next season, as the
+    /// desktop's series page has it: what the end of an episode offers, when the player stopped at `position` of `duration` seconds. None for a
     /// film, the last episode, or a stream cut short before the end.
     pub fn next_episode(&self, position: f64, duration: f64) -> Option<NextEpisode> {
         if !reached_the_end(position, duration) {
@@ -592,18 +616,11 @@ impl Playing {
             return None;
         }
         let episode = self.episode.as_ref()?;
-        let next = match self.server.episodes(&episode.series, &episode.season) {
-            Ok(episodes) => episodes
-                .iter()
-                .position(|e| e.item.id == episode.item.id)
-                .and_then(|at| episodes.get(at + 1).cloned()),
-            Err(_) => None,
-        };
-        let next = match next {
-            Some(next) => Some(next),
-            None => self.server.next_up(&episode.series).ok().flatten(),
-        }
-        .filter(|next| next.item.id != episode.item.id)?;
+        // Not Next Up, which the server may not have updated yet, the stop being reported now.
+        let next = following(&*self.server, episode)
+            .ok()
+            .flatten()
+            .filter(|next| next.item.id != episode.item.id)?;
         Some(NextEpisode {
             id: next.item.id.0.clone(),
             label: episode_label(&next),
@@ -780,6 +797,17 @@ fn heading(
     };
     line.push(labels::version(source));
     (heading, line)
+}
+
+/// Why a playback did not open: a server out of reach said apart from a refusal, since trying
+/// again may do.
+fn opening(error: ProviderError) -> MobileError {
+    match error {
+        ProviderError::Unreachable(_) => MobileError::Unreachable {
+            why: error.to_string(),
+        },
+        error => error.into(),
+    }
 }
 
 /// `S2 · E2 · Bell Tower`.

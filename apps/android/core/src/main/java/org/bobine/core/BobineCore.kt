@@ -66,5 +66,8 @@ data class Server(val name: String, val version: String)
 /** Who is signed in, and where. Nothing secret: the token stays sealed in the vault. */
 data class Account(val serverName: String, val userName: String)
 
-/** Why the core refused, in a sentence for the user. [signedOut]: the server no longer accepts the token. */
-class CoreException(message: String, val signedOut: Boolean = false) : Exception(message)
+/**
+ * Why the core refused, in a sentence for the user. [signedOut]: the server no longer accepts the
+ * token. [unreachable]: the server could not be reached, and trying again may do.
+ */
+class CoreException(message: String, val signedOut: Boolean = false, val unreachable: Boolean = false) : Exception(message)

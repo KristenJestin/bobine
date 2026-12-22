@@ -4,7 +4,9 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use bobine_core::jellyfin::fake::{EPISODE, FILM, FakeServer, PASSWORD, Seen, TILE, TOKEN, USER};
+use bobine_core::jellyfin::fake::{
+    EPISODE, FILM, FakeServer, LATER_SEASON_EPISODE, PASSWORD, Seen, TILE, TOKEN, USER,
+};
 use bobine_mobile::{
     Core, FirstTracks, Marked, MobileError, NextEpisode, PlayerTick, Playing, Step, Stretch,
     Thumbnails, TokenVault,
@@ -458,4 +460,124 @@ fn a_film_without_thumbnails_has_none() {
     let phone = Phone::new();
     phone.fake.state.lock().unwrap().no_trickplay = true;
     assert_eq!(phone.play(FILM).thumbnails(), None);
+}
+
+#[test]
+fn a_converted_film_keeps_its_embedded_subtitle() {
+    let phone = Phone::new();
+    let playing = phone.play(FILM);
+    playing.begin(0.);
+    // The viewer shows the English subtitle of the file (its first own, the server's index 3).
+    let shown = PlayerTick {
+        tracks_known: true,
+        subtitle: Some(0),
+        ..at(1.)
+    };
+    playing.update(shown.clone());
+    let step = playing.update(PlayerTick {
+        picture: false,
+        failed: true,
+        loaded: false,
+        ..shown
+    });
+    assert_eq!(step, Step::Reload { from: 1. });
+
+    let asked = phone
+        .fake
+        .seen()
+        .into_iter()
+        .rfind(|seen| seen.path == format!("/Items/{FILM}/PlaybackInfo"))
+        .unwrap();
+    assert_eq!(
+        asked.json()["SubtitleStreamIndex"],
+        3,
+        "the conversion was asked without the subtitle shown"
+    );
+    assert!(
+        playing.subtitles().iter().any(|s| s.index == 3),
+        "the subtitle the server extracted is not offered"
+    );
+    assert_eq!(
+        playing.first_tracks(),
+        FirstTracks {
+            audio: None,
+            subtitle: None,
+            external: Some(3),
+            none: false,
+        },
+        "the converted film does not start with its subtitle"
+    );
+}
+
+#[test]
+fn the_last_episode_of_a_season_offers_the_next_season() {
+    let phone = Phone::new();
+    phone.fake.state.lock().unwrap().later_season = true;
+    let playing = phone.play(EPISODE);
+    assert_eq!(
+        playing.next_episode(2875., 2880.),
+        Some(NextEpisode {
+            id: LATER_SEASON_EPISODE.into(),
+            label: "S3 · E1 · Slack Tide".into(),
+        }),
+        "the last episode of season 2 does not offer the first of season 3"
+    );
+}
+
+/// mpv could not open the file: it ended before it loaded.
+fn failed() -> PlayerTick {
+    PlayerTick {
+        loaded: false,
+        position: None,
+        picture: false,
+        failed: true,
+        ..at(0.)
+    }
+}
+
+#[test]
+fn a_server_out_of_reach_is_not_a_film_that_cannot_play() {
+    let Phone {
+        fake,
+        _folder,
+        core,
+    } = Phone::new();
+    let playing = core.play(FILM.into(), None).unwrap();
+    playing.begin(0.);
+    // The server goes away before mpv reads the film.
+    drop(fake);
+    assert_eq!(
+        playing.update(failed()),
+        Step::Unreachable,
+        "a server out of reach is said to be a film that cannot play"
+    );
+}
+
+#[test]
+fn an_expired_session_leads_to_the_sign_in() {
+    let phone = Phone::new();
+    let playing = phone.play(FILM);
+    playing.begin(0.);
+    phone.fake.state.lock().unwrap().revoked = true;
+    assert_eq!(
+        playing.update(failed()),
+        Step::SignedOut,
+        "a session the server ended is said to be a film that cannot play"
+    );
+}
+
+#[test]
+fn a_server_out_of_reach_at_the_opening_says_so() {
+    let Phone {
+        fake,
+        _folder,
+        core,
+    } = Phone::new();
+    drop(fake);
+    let opened = core.play(FILM.into(), None);
+    assert!(
+        matches!(opened, Err(MobileError::Unreachable { .. })),
+        "a server out of reach is said as a refusal: {:?}",
+        opened.err()
+    );
 }

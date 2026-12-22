@@ -117,6 +117,12 @@ sealed interface PlayStep {
     data class Reload(val from: Double) : PlayStep
 
     data object CannotPlay : PlayStep
+
+    /** The server cannot be reached: the film may play once it answers again. */
+    data object Unreachable : PlayStep
+
+    /** The server no longer accepts the token: the user signs in again. */
+    data object SignedOut : PlayStep
 }
 
 enum class StretchKind { Intro, Credits, Recap, Preview }

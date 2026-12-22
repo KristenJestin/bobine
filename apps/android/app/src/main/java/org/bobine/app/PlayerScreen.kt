@@ -149,6 +149,12 @@ private const val UPDATE_EVERY_MS = 1000L
 /** What a film of the server that neither plays nor converts says. */
 private const val CANNOT_PLAY = "This film cannot be played: neither its file nor the server's conversion of it plays on this phone."
 
+/** What a title of the server says when the server cannot be reached: it may well play once it answers. */
+const val UNREACHABLE = "The server cannot be reached. Check the phone's connection, then try again."
+
+/** What a title of the server says when the phone does not trust its certificate. */
+const val UNTRUSTED = "The phone does not trust this server's certificate. Check the network the phone is on, then try again."
+
 /** What a download that does not play says: it is never converted. */
 private const val CANNOT_PLAY_DOWNLOAD = "This download cannot be played."
 
@@ -168,6 +174,10 @@ sealed interface PlayerSource {
         val onRemove: (() -> Unit)? = null,
         /** What mpv checks an https server's certificate against ([Authorities.forStream]). */
         val authorities: java.io.File? = null,
+        /** Opens the title again, once the server could not be reached. */
+        val onRetry: (() -> Unit)? = null,
+        /** The server no longer accepts the token. */
+        val onSignedOut: () -> Unit = {},
     ) : PlayerSource
 }
 
@@ -257,6 +267,14 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
                 when (val step = withContext(Dispatchers.IO) { server.update(tick) }) {
                     PlayStep.CannotPlay -> {
                         failure = if (source is PlayerSource.Server && source.playback.downloaded) CANNOT_PLAY_DOWNLOAD else CANNOT_PLAY
+                        return@LaunchedEffect
+                    }
+                    PlayStep.Unreachable -> {
+                        failure = UNREACHABLE
+                        return@LaunchedEffect
+                    }
+                    PlayStep.SignedOut -> {
+                        (source as? PlayerSource.Server)?.onSignedOut?.invoke()
                         return@LaunchedEffect
                     }
                     else -> {
@@ -527,7 +545,14 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
         }
         AnimatedVisibility(failure != null, enter = fadeIn(tween(250)), exit = fadeOut(tween(0))) {
             val remove = (source as? PlayerSource.Server)?.onRemove?.takeIf { failure == CANNOT_PLAY_DOWNLOAD }
-            PlayerError(failure.orEmpty(), onBack = close, onRemove = remove?.let { { it(); close() } })
+            val retry = (source as? PlayerSource.Server)?.onRetry?.takeIf { failure == UNREACHABLE }
+            PlayerError(
+                failure.orEmpty(),
+                onBack = close,
+                onRemove = remove?.let { { it(); close() } },
+                // The film left is told to the server, which the next try resumes from.
+                onRetry = retry?.let { { leave(); it() } },
+            )
         }
     }
 }
@@ -567,7 +592,7 @@ fun PlayerLoading(title: String?, onBack: () -> Unit) {
 
 /** A film that does not play: why, and the way back; a download, the way to remove it too. */
 @Composable
-fun PlayerError(why: String, onBack: () -> Unit, onRemove: (() -> Unit)? = null) {
+fun PlayerError(why: String, onBack: () -> Unit, onRemove: (() -> Unit)? = null, onRetry: (() -> Unit)? = null) {
     Box(
         Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) { detectTapGestures {} },
         contentAlignment = Alignment.Center,
@@ -586,6 +611,18 @@ fun PlayerError(why: String, onBack: () -> Unit, onRemove: (() -> Unit)? = null)
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             Text(why, color = Cream, fontSize = 16.sp, textAlign = TextAlign.Center)
+            if (onRetry != null) {
+                Box(
+                    Modifier
+                        .height(48.dp)
+                        .clip(CircleShape)
+                        .background(Cream)
+                        .clickable(onClick = onRetry)
+                        .padding(horizontal = 28.dp)
+                        .testTag("error-retry"),
+                    contentAlignment = Alignment.Center,
+                ) { Text("Try again", color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+            }
             Box(
                 Modifier
                     .height(48.dp)
