@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 11 and earlier: the same files as data_extraction_rules.xml stay on the phone. -->
+<!-- Android 11 and earlier: the same files as data_extraction_rules.xml stay on the phone, the
+     downloads among them. -->
 <full-backup-content>
     <exclude domain="sharedpref" path="tokens.xml" />
     <exclude domain="file" path="jellyfin.toml" />
+    <exclude domain="external" path="downloads/" />
 </full-backup-content>
