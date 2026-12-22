@@ -198,15 +198,14 @@ private fun Gates(
                 LocalOpenDownloads provides downloads?.let { { onGate(Gate.OnDownloads(now.account, offline = false)) } },
             ) {
                 var leaving by remember { mutableStateOf(false) }
-                Browser(
-                    core,
-                    now.account,
-                    onOpenFile = onOpenFile,
-                    onSignOut = {
+                val signingOut = remember(now) {
+                    SignOutModel(downloads, scope) { remove ->
                         onGate(Gate.SigningOut(now.account))
                         // The download running stops; the queue starts again at the next sign-in.
                         Downloading.stop(context)
                         scope.launch {
+                            // Removed while the session holds: the files go with the account.
+                            if (remove && downloads != null) removeAll(downloads)
                             val failure = runCatching { withContext(Dispatchers.IO) { core.signOut() } }.exceptionOrNull()
                             if (failure == null) {
                                 withContext(Dispatchers.IO) { Images.forget(context.cacheDir) }
@@ -219,7 +218,14 @@ private fun Gates(
                                 onGate(Gate.SignedIn(now.account))
                             }
                         }
-                    },
+                    }
+                }
+                SignOutQuestion(signingOut)
+                Browser(
+                    core,
+                    now.account,
+                    onOpenFile = onOpenFile,
+                    onSignOut = signingOut::ask,
                     // The server no longer accepts the token: it is forgotten, and the sign-in says why.
                     onSignedOut = { why ->
                         // Several pages may say it at once, before the gate has changed: once is enough.
