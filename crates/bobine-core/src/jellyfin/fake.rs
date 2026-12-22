@@ -219,6 +219,9 @@ pub struct State {
     /// The series has a third season, `LATER_SEASON`, whose first episode is
     /// `LATER_SEASON_EPISODE`, and `EPISODE` is the last of its own.
     pub later_season: bool,
+    /// `EPISODE` and the episode after it are each kept in the versions these name, in order:
+    /// a version `(name, width, height)`. Empty: as the fixture has them.
+    pub episode_versions: Vec<(&'static str, u32, u32)>,
     /// Paths a proxy in front of the server moved: a request for the first, any method, with or
     /// without the token, answers a redirect to the second.
     pub moved: Vec<(String, String)>,
@@ -890,7 +893,7 @@ fn answer(state: &State, seen: &Seen) -> Answer {
         }
         ("DELETE", "/Videos/ActiveEncodings") => Answer::Empty(204),
         ("POST", path) if path == format!("/Items/{EPISODE}/PlaybackInfo") => {
-            let episode = &fixture("episodes")["Items"][0];
+            let episode = &episodes(state)["Items"][0];
             Answer::Json(
                 200,
                 json!({ "MediaSources": episode["MediaSources"], "PlaySessionId": PLAY_SESSION }),
@@ -902,7 +905,7 @@ fn answer(state: &State, seen: &Seen) -> Answer {
         ) => Answer::Empty(204),
         ("GET", path) if path == format!("/Items/{EPISODE}") => Answer::Json(
             200,
-            downloadable(state, fixture("episodes")["Items"][0].clone()),
+            downloadable(state, episodes(state)["Items"][0].clone()),
         ),
         ("GET", path) if path == format!("/Items/{SERIES}") => Answer::Json(
             200,
@@ -941,7 +944,7 @@ fn answer(state: &State, seen: &Seen) -> Answer {
                     Answer::Json(200, json!({ "Items": [episode], "TotalRecordCount": 1 }))
                 }
                 Some(SEASON) => {
-                    let mut episodes = fixture("episodes");
+                    let mut episodes = episodes(state);
                     if state.later_season {
                         episodes["Items"].as_array_mut().unwrap().truncate(1);
                         episodes["TotalRecordCount"] = json!(1);
@@ -1031,6 +1034,34 @@ fn answer(state: &State, seen: &Seen) -> Answer {
         ("DELETE", path) if path == format!("/Playlists/{PLAYLIST}/Items") => Answer::Empty(204),
         _ => Answer::Empty(404),
     }
+}
+
+/// The episodes of `SEASON`, in the versions `State::episode_versions` names: each version's id
+/// is made of its episode's and its rank.
+fn episodes(state: &State) -> Value {
+    let mut episodes = fixture("episodes");
+    if state.episode_versions.is_empty() {
+        return episodes;
+    }
+    let first = fixture("episodes")["Items"][0]["MediaSources"][0].clone();
+    for item in episodes["Items"].as_array_mut().unwrap() {
+        let id = item["Id"].as_str().unwrap().to_owned();
+        let sources: Vec<Value> = state
+            .episode_versions
+            .iter()
+            .enumerate()
+            .map(|(rank, (name, width, height))| {
+                let mut source = first.clone();
+                source["Id"] = json!(format!("5a{}{}{rank:02}", &id[2..28], &id[30..]));
+                source["Name"] = json!(name);
+                source["MediaStreams"][0]["Width"] = json!(width);
+                source["MediaStreams"][0]["Height"] = json!(height);
+                source
+            })
+            .collect();
+        item["MediaSources"] = json!(sources);
+    }
+    episodes
 }
 
 /// The film's playback info: direct play, unless it is turned off by the request or the
