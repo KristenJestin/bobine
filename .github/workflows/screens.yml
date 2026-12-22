@@ -10,6 +10,7 @@ on:
       - "assets/**"
       - ".github/workflows/screens.yml"
       - "tools/screens.sh"
+      - "tools/a11y-probe.sh"
   workflow_dispatch:
 
 concurrency:
@@ -42,6 +43,19 @@ jobs:
           save-if: ${{ github.event_name != 'pull_request' }}
       - run: cargo build --locked --features harness
       - run: tools/screens.sh target/debug/bobine "$RUNNER_TEMP/screens"
+      # What the accessibility bus sees of the window (docs/screens.md). Never fails the job.
+      - name: Probe the window through AT-SPI
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          AGENT_DESKTOP_VERSION: 1.4.1
+        run: |
+          sudo apt-get install -y --no-install-recommends at-spi2-core libglib2.0-bin dbus
+          dpkg-query -W at-spi2-core
+          npm install --no-save --prefix "$RUNNER_TEMP/agent-desktop" "agent-desktop@$AGENT_DESKTOP_VERSION" ||
+            echo "agent-desktop could not be installed"
+          AGENT_DESKTOP=$(find "$RUNNER_TEMP/agent-desktop/node_modules/.bin" -name agent-desktop 2> /dev/null) \
+            tools/a11y-probe.sh target/debug/bobine "$RUNNER_TEMP/screens"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
