@@ -732,6 +732,29 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn a_start_with_no_server_asks_nothing_before_the_switch(cx: &mut TestAppContext) {
+        let server = FakeServer::new(6, true);
+        let dir = tempfile::tempdir().unwrap();
+        downloaded(&server, dir.path());
+        // One more episode waits in the queue.
+        let Title::Episode(queued) = server.title(&item("series-0-s2-e6")).unwrap() else {
+            panic!("an episode");
+        };
+        downloads_in(&server, dir.path())
+            .queue_episode(&queued, &queued.versions[0].id)
+            .unwrap();
+        down(&server);
+        let window = window_on(&server, dir.path(), cx);
+        window
+            .update(cx, |shell, _, _| assert!(shell.is_offline()))
+            .unwrap();
+        let asked = server.asked();
+        for call in ["watch_history", "download_plan", "fetch"] {
+            assert!(!asked.contains(&call), "{call} asked: {asked:?}");
+        }
+    }
+
+    #[gpui_kit::test]
     fn the_offline_home_shows_only_downloaded_titles(cx: &mut TestAppContext) {
         let server = FakeServer::new(6, true);
         let dir = tempfile::tempdir().unwrap();
