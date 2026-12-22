@@ -8,7 +8,17 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -20,9 +30,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -142,16 +155,45 @@ fun DownloadButton(title: Downloadable, modifier: Modifier = Modifier) {
                     else -> model.download()
                 }
             },
-            modifier = Modifier.testTag("download"),
+            modifier = Modifier.height(48.dp).testTag("download"),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = Cream),
+            border = BorderStroke(1.dp, Line),
+            contentPadding = PaddingValues(start = 16.dp, end = 20.dp),
         ) {
-            Crossfade(model.label, label = "download") { Text(it) }
+            DownloadMark(model.row)
+            Spacer(Modifier.width(8.dp))
+            Crossfade(model.label, label = "download") { Text(it, fontWeight = FontWeight.Medium) }
         }
         AnimatedVisibility(model.refusal != null, enter = fadeIn(), exit = fadeOut()) {
             Text(model.refusal.orEmpty(), color = Danger, fontSize = 12.sp, modifier = Modifier.testTag("download-refused"))
         }
         AnimatedVisibility(model.refusal == null && model.why != null, enter = fadeIn(), exit = fadeOut()) {
             Text(model.why.orEmpty(), color = Muted, fontSize = 12.sp)
+        }
+    }
+}
+
+/**
+ * What the Download button shows before its word: the download icon, then a ring that fills as the
+ * file comes, then a check once it is on the phone.
+ */
+@Composable
+private fun DownloadMark(row: DownloadRow?) {
+    val progress by animateFloatAsState(row?.progress ?: 0f, label = "download-progress")
+    Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+        Crossfade(row?.state?.let { it::class }, label = "download-mark") { state ->
+            when (state) {
+                DownloadState.Done::class -> Icon(Icons.Check, contentDescription = null, tint = Cream, modifier = Modifier.size(20.dp))
+                DownloadState.Queued::class, DownloadState.Downloading::class -> CircularProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.size(18.dp),
+                    color = Cream,
+                    trackColor = Line,
+                    strokeWidth = 2.5.dp,
+                    gapSize = 0.dp,
+                )
+                else -> Icon(Icons.Download, contentDescription = null, tint = Cream, modifier = Modifier.size(20.dp))
+            }
         }
     }
 }

@@ -21,6 +21,7 @@ use bobine_core::downloads::{
 use bobine_core::images;
 use bobine_core::provider::{ImageRef, ItemId, MediaServer, MediaSourceId, ProviderError, Title};
 
+use crate::labels;
 use crate::play::Opened;
 use crate::{Core, MobileError, Playing};
 
@@ -66,6 +67,8 @@ pub struct DownloadRow {
     pub update: bool,
     /// The version downloaded.
     pub version: String,
+    /// The version downloaded as the pages name it: `4K HDR10`, `1080p`.
+    pub version_name: Option<String>,
     /// Its file is whole on the phone, and plays: also when what comes after it (subtitles,
     /// thumbnails, images) failed, or was cut, and while an update comes.
     pub playable: bool,
@@ -172,10 +175,18 @@ fn state(state: &State) -> DownloadState {
 /// A download as its row shows it, its poster looked for in `folder`.
 fn row(download: &Download, folder: &Path, playable: bool) -> DownloadRow {
     let manifest = &download.manifest;
-    let (film, poster) = match &manifest.title {
-        Snapshot::Film(film) => (&film.film, film.film.poster.clone()),
-        Snapshot::Episode(episode, series) => (&episode.item, series.series.poster.clone()),
+    let (film, poster, versions) = match &manifest.title {
+        Snapshot::Film(film) => (&film.film, film.film.poster.clone(), &film.versions),
+        Snapshot::Episode(episode, series) => (
+            &episode.item,
+            series.series.poster.clone(),
+            &episode.versions,
+        ),
     };
+    let version_name = versions
+        .iter()
+        .find(|version| version.id == manifest.source)
+        .map(labels::version);
     let poster = poster
         .map(|poster| folder.join(image_name(&poster, images::POSTER)))
         .filter(|path| path.is_file())
@@ -196,6 +207,7 @@ fn row(download: &Download, folder: &Path, playable: bool) -> DownloadRow {
         gone: manifest.gone,
         update: manifest.update,
         version: manifest.source.0.clone(),
+        version_name,
         playable,
     };
     if let Snapshot::Episode(episode, _) = &manifest.title {
@@ -414,6 +426,12 @@ impl Downloader {
     /// Queues a paused or failed download again, at its place.
     pub fn resume(&self, id: String) -> Result<(), MobileError> {
         self.engine()?.resume(&ItemId(id)).map_err(disk)
+    }
+
+    /// Downloads the server's new file of a download marked `update`, beside the kept one, which
+    /// plays on until the new one is whole: queued like a new download, when the disk has room.
+    pub fn start_update(&self, id: String) -> Result<(), MobileError> {
+        Ok(self.engine()?.start_update(&ItemId(id))?)
     }
 
     /// Stops a download if it runs and deletes its folder.

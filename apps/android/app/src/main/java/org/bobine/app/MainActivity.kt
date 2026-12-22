@@ -41,7 +41,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -81,7 +83,7 @@ class MainActivity : ComponentActivity() {
 }
 
 /** Where the app is: finding the last session, signing in, or signed in. */
-private sealed interface Gate {
+internal sealed interface Gate {
     data object Starting : Gate
 
     data class SignIn(val notice: String? = null) : Gate
@@ -94,8 +96,11 @@ private sealed interface Gate {
      */
     data class SigningOut(val account: Account) : Gate
 
-    /** The Downloads page; [offline] when the server could not be reached. */
-    data class OnDownloads(val account: Account, val offline: Boolean) : Gate
+    /**
+     * The Downloads page; [offline] when the server could not be reached, [asking] while the start
+     * still waits for its answer.
+     */
+    data class OnDownloads(val account: Account, val offline: Boolean, val asking: Boolean = false) : Gate
 }
 
 /**
@@ -123,16 +128,12 @@ fun App(core: BobineCore, downloads: Downloads? = null, start: Uri? = null, play
     }
     LaunchedEffect(core) {
         val restored = runCatching { withContext(Dispatchers.IO) { core.restore() } }
-        gate = restored.fold(
-            { account ->
-                when {
-                    account == null -> Gate.SignIn()
-                    opening(downloads) == StartsOn.DOWNLOADS -> Gate.OnDownloads(account, offline = true)
-                    else -> Gate.SignedIn(account)
-                }
-            },
-            { failure -> Gate.SignIn((failure as? CoreException)?.message) },
-        )
+        val account = restored.getOrNull()
+        gate = when {
+            restored.isFailure -> Gate.SignIn((restored.exceptionOrNull() as? CoreException)?.message)
+            account == null -> Gate.SignIn()
+            else -> landing(account, downloads) { gate = it }
+        }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) playing = uri
@@ -213,15 +214,14 @@ private fun Gates(
                 LocalOpenDownloads provides downloads?.let { { onGate(Gate.OnDownloads(now.account, offline = false)) } },
             ) {
                 var leaving by remember { mutableStateOf(false) }
-                Browser(
-                    core,
-                    now.account,
-                    onOpenFile = onOpenFile,
-                    onSignOut = {
+                val signingOut = remember(now) {
+                    SignOutModel(downloads, scope) { remove ->
                         onGate(Gate.SigningOut(now.account))
                         // The download running stops; the queue starts again at the next sign-in.
                         Downloading.stop(context)
                         scope.launch {
+                            // Removed while the session holds: the files go with the account.
+                            if (remove && downloads != null) removeAll(downloads)
                             val failure = runCatching { withContext(Dispatchers.IO) { core.signOut() } }.exceptionOrNull()
                             if (failure == null) {
                                 withContext(Dispatchers.IO) { Images.forget(context.cacheDir) }
@@ -234,7 +234,14 @@ private fun Gates(
                                 onGate(Gate.SignedIn(now.account))
                             }
                         }
-                    },
+                    }
+                }
+                SignOutQuestion(signingOut)
+                Browser(
+                    core,
+                    now.account,
+                    onOpenFile = onOpenFile,
+                    onSignOut = signingOut::ask,
                     // The server no longer accepts the token: it is forgotten, and the sign-in says why.
                     onSignedOut = { why ->
                         // Several pages may say it at once, before the gate has changed: once is enough.
@@ -261,7 +268,7 @@ private fun Gates(
                         }
                     }
                 }
-                if (now.offline) {
+                if (now.offline && !now.asking) {
                     LaunchedEffect(now) {
                         while (true) {
                             delay(RETRY_EVERY_MS)
@@ -272,14 +279,35 @@ private fun Gates(
                 DownloadsScreen(
                     model,
                     offline = now.offline,
+                    asking = now.asking,
                     onBack = back.takeUnless { now.offline },
-                    onRetry = retry,
+                    onRetry = retry.takeUnless { now.asking },
                     onPlay = { onPlay(PlayRequest(it)) },
                 )
             }
         }
     }
 }
+
+/**
+ * Where a start signed in as [account] lands: the Home when the server answers, else the
+ * downloads. A server that does not answer can take 15 s: past a moment, the downloads [show]
+ * meanwhile, so the phone shows what it can play instead of a black screen.
+ */
+internal suspend fun landing(account: Account, downloads: Downloads?, io: CoroutineDispatcher = Dispatchers.IO, show: (Gate) -> Unit): Gate =
+    coroutineScope {
+        // A server that answers at once goes straight to the Home, with no glimpse of the downloads.
+        val meanwhile = if (downloads == null) null else launch {
+            delay(ASKING_SHOWS_AFTER_MS)
+            show(Gate.OnDownloads(account, offline = true, asking = true))
+        }
+        val where = opening(downloads, io)
+        meanwhile?.cancel()
+        if (where == StartsOn.DOWNLOADS) Gate.OnDownloads(account, offline = true) else Gate.SignedIn(account)
+    }
+
+/** How long a start waits for the server before it shows the downloads meanwhile. */
+const val ASKING_SHOWS_AFTER_MS = 600L
 
 /** Says the sign-out is under way, over the dark ground: nothing to tap meanwhile. */
 @Composable

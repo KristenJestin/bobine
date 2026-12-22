@@ -47,8 +47,13 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     the work (Wi-Fi gone, a time limit) or the user signs out, the transfer stops with it and the
     download stays queued; a cut or a failing server (5xx) queues it again, and the queue starts
     again at each signed-in start. `DownloadsScreen`: the
-    Downloads page; `DownloadButton`: Download, then its progress, then Downloaded. A start whose
-    server does not answer opens on the Downloads page (`Offline`).
+    Downloads page (each download's version and size, Play when it is whole, its progress while
+    it comes, an update available started from it) and a downloaded title's page, with a film
+    page's look; `DownloadButton`: Download beside Play, then its progress, then Downloaded. A
+    start whose server does not answer opens on the Downloads page (`Offline`), shown while the
+    server is asked. With the phone's storage missing nothing downloads and the page says so
+    (`NoStorage`): never the app's internal folder, where the downloads would look gone. Signing
+    out says the downloads stay on the phone and offers to remove them with it (`SignOutModel`).
   - `PlayFromServer(player, PlayRequest(id, version))`: a film or an episode of the server, what a
     page's Play calls. It offers **Resume at 1:12:04** / **From the start**, then plays in
     `PlayerScreen`. The core (`RustPlayer`, `crates/bobine-mobile/src/play.rs`) opens the stream,

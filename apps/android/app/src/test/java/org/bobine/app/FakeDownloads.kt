@@ -55,6 +55,8 @@ class FakeDownloads : Downloads {
     /** What a new download needs: refused beyond [free]. */
     var needed = 0L
     var answers = true
+    /** The server's answer waits for it, as a server that does not answer for a while. */
+    var answering: CountDownLatch? = null
     var runEnd = RunEnd.FINISHED
     var synced = true
     /** A run goes on until it is stopped, as a long transfer: at most 5 s here. */
@@ -99,6 +101,12 @@ class FakeDownloads : Downloads {
         set(id, DownloadState.Queued)
     }
 
+    override fun startUpdate(id: String) {
+        calls += "update $id"
+        val at = rows.indexOfFirst { it.id == id }
+        rows[at] = rows[at].copy(state = DownloadState.Queued, received = 0)
+    }
+
     override fun remove(id: String) {
         calls += "remove $id"
         rows.removeAll { it.id == id }
@@ -110,7 +118,11 @@ class FakeDownloads : Downloads {
 
     override fun sync() = synced.also { calls += "sync" }
 
-    override fun serverAnswers() = answers.also { calls += "serverAnswers" }
+    override fun serverAnswers(): Boolean {
+        answering?.await(10, TimeUnit.SECONDS)
+        calls += "serverAnswers"
+        return answers
+    }
 
     override fun play(id: String, offline: Boolean): ServerPlayback {
         calls += "play $id ${if (offline) "offline" else "online"}"

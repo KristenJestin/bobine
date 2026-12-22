@@ -429,7 +429,7 @@ private fun PosterCard(card: Card, modifier: Modifier = Modifier, onOpen: () -> 
 
 /** The title's first letter, where a poster has no picture. */
 @Composable
-private fun Initial(title: String) {
+internal fun Initial(title: String) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Text(title.firstOrNull()?.uppercase().orEmpty(), color = Muted, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
     }
@@ -523,7 +523,7 @@ private fun Bar(title: String, back: () -> Unit, trailing: @Composable () -> Uni
 }
 
 @Composable
-private fun BackButton(back: () -> Unit, modifier: Modifier = Modifier) {
+internal fun BackButton(back: () -> Unit, modifier: Modifier = Modifier) {
     IconButton(onClick = back, modifier = modifier.testTag("back")) {
         Icon(Icons.Back, contentDescription = "Back", tint = Cream)
     }
@@ -666,9 +666,35 @@ private fun Header(
     rating: Float?,
     back: () -> Unit,
 ) {
+    TitleHeader(
+        title,
+        facts,
+        rating,
+        back,
+        backdrop = { ServerImage(backdrop ?: poster, Images.BACKDROP, it) },
+        poster = {
+            ServerImage(poster, Images.POSTER, it)
+            if (poster == null) Initial(title)
+        },
+    )
+}
+
+/**
+ * The top of a title's page, whatever holds its images (the server, or a download): the [backdrop]
+ * fading into the ground, back over it, the [poster] and the title.
+ */
+@Composable
+internal fun TitleHeader(
+    title: String,
+    facts: String,
+    rating: Float?,
+    back: () -> Unit,
+    backdrop: @Composable (Modifier) -> Unit,
+    poster: @Composable (Modifier) -> Unit,
+) {
     Box(Modifier.fillMaxWidth()) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 10f)) {
-            ServerImage(backdrop ?: poster, Images.BACKDROP, Modifier.fillMaxSize())
+            backdrop(Modifier.fillMaxSize())
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Ink.copy(alpha = 0.35f), Color.Transparent, Ink))))
         }
         BackButton(back, Modifier.statusBarsPadding().padding(4.dp).clip(CircleShape).background(Ink.copy(alpha = 0.5f)))
@@ -678,8 +704,7 @@ private fun Header(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Box(Modifier.width(96.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp)).border(1.dp, Line, RoundedCornerShape(10.dp))) {
-                ServerImage(poster, Images.POSTER, Modifier.fillMaxSize())
-                if (poster == null) Initial(title)
+                poster(Modifier.fillMaxSize())
             }
             Column(Modifier.weight(1f).padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(title, color = Cream, fontSize = 24.sp, fontWeight = FontWeight.Bold, lineHeight = 28.sp)
@@ -737,16 +762,17 @@ private fun FilmBody(film: FilmPage, model: FilmModel, scroll: ScrollState, back
                 }
             }
             if (film.watched) Watched(Modifier.padding(horizontal = 16.dp))
-            if (film.downloadable) DownloadButton(Downloadable(film.id, version = film.versions.getOrNull(model.version)?.id), Modifier.padding(horizontal = 16.dp))
-            if (film.versions.isNotEmpty()) {
-                val play = LocalPlay.current
-                val version = film.versions[model.version.coerceIn(film.versions.indices)]
-                // Resume or From the start is asked once the server said where the viewer stopped.
-                Button(
-                    onClick = { play(PlayRequest(film.id, version.id)) },
-                    modifier = Modifier.padding(horizontal = 16.dp).testTag("play"),
-                    colors = ButtonDefaults.buttonColors(containerColor = Cream, contentColor = Ink),
-                ) { Text(if (film.progress != null) "Resume" else "Play", fontWeight = FontWeight.SemiBold) }
+            // Play first, the main action; Download beside it, as on the desktop.
+            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (film.versions.isNotEmpty()) {
+                    val play = LocalPlay.current
+                    val version = film.versions[model.version.coerceIn(film.versions.indices)]
+                    // Resume or From the start is asked once the server said where the viewer stopped.
+                    PlayButton(if (film.progress != null) "Resume" else "Play", Modifier.testTag("play")) {
+                        play(PlayRequest(film.id, version.id))
+                    }
+                }
+                if (film.downloadable) DownloadButton(Downloadable(film.id, version = film.versions.getOrNull(model.version)?.id))
             }
             film.overview?.let { Paragraph(it) }
             if (film.directors.isNotEmpty()) {
@@ -777,6 +803,21 @@ private fun FilmBody(film: FilmPage, model: FilmModel, scroll: ScrollState, back
     }
 }
 
+/** The page's main action: Play or Resume, the accent's ground, a thumb's height. */
+@Composable
+internal fun PlayButton(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        modifier = modifier.height(48.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = Cream, contentColor = Ink),
+        contentPadding = PaddingValues(start = 18.dp, end = 22.dp),
+    ) {
+        Icon(Icons.Play, contentDescription = null, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(label, fontWeight = FontWeight.SemiBold)
+    }
+}
+
 @Composable
 private fun Tracks(heading: String, tracks: List<String>) {
     Section(heading) {
@@ -787,7 +828,7 @@ private fun Tracks(heading: String, tracks: List<String>) {
 }
 
 @Composable
-private fun Watched(modifier: Modifier = Modifier) {
+internal fun Watched(modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Icon(Icons.Check, contentDescription = null, tint = Cream, modifier = Modifier.size(16.dp))
         Text("Watched", color = Cream, fontSize = 13.sp)

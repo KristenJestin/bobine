@@ -1,9 +1,17 @@
 package org.bobine.app
 
 import android.content.Context
+import android.os.Environment
 import java.io.File
 import org.bobine.core.BobineCore
+import org.bobine.core.CoreException
+import org.bobine.core.DownloadRow
+import org.bobine.core.DownloadedTitle
 import org.bobine.core.Downloads
+import org.bobine.core.DownloadsPage
+import org.bobine.core.RunEnd
+import org.bobine.core.ServerPlayback
+import org.bobine.core.Stop
 import org.bobine.core.KeystoreSealer
 import org.bobine.core.RefusedCore
 import org.bobine.core.RustCore
@@ -44,9 +52,9 @@ object Phone {
         fake?.let { return it }
         downloads?.let { return it }
         val app = context.applicationContext
-        // The app's own storage, as data: the system never clears it as it clears a cache.
-        val root = app.getExternalFilesDir(null) ?: app.filesDir
-        return RustDownloads({ rust(core(app)) }, File(root, "downloads")).also { downloads = it }
+        // Not kept: the storage may come back.
+        val folder = downloadsFolder(app.getExternalFilesDir(null)) ?: return NoStorage
+        return RustDownloads({ rust(core(app)) }, folder).also { downloads = it }
     }
 
     /** The Rust core under [core]: a refused core's own once its sign-in made it afresh. */
@@ -55,4 +63,56 @@ object Phone {
         is RefusedCore -> core.madeAfresh as? RustCore
         else -> null
     }
+}
+
+/**
+ * Where the downloads live: the app's own folder on the phone's storage, as data the system never
+ * clears as it clears a cache. None while that storage is missing ([state] says it is not mounted).
+ */
+fun downloadsFolder(external: File?, state: (File) -> String = Environment::getExternalStorageState): File? =
+    external?.takeIf { state(it) == Environment.MEDIA_MOUNTED }?.let { File(it, "downloads") }
+
+/** Why nothing downloads while the storage that holds the downloads is missing. */
+const val NO_STORAGE = "The phone's storage is unavailable: the downloads come back with it."
+
+/**
+ * The downloads while their storage is missing: none, and every new one refused with [NO_STORAGE],
+ * rather than the app's internal folder, where the downloads would look gone and new ones would
+ * go to a second place.
+ */
+object NoStorage : Downloads {
+    private fun refused(): Nothing = throw CoreException(NO_STORAGE)
+
+    override fun page(): DownloadsPage = refused()
+
+    override fun status(id: String): DownloadRow? = null
+
+    override fun downloadFilm(id: String, version: String?) = refused()
+
+    override fun downloadEpisode(id: String, version: String?) = refused()
+
+    override fun downloadSeason(series: String, season: String): Int = refused()
+
+    /** Nothing to bring. */
+    override fun run(stop: Stop) = RunEnd.FINISHED
+
+    override fun pause(id: String) = refused()
+
+    override fun resume(id: String) = refused()
+
+    override fun startUpdate(id: String) = refused()
+
+    override fun remove(id: String) = refused()
+
+    override fun recordPlay(id: String, positionMs: Long, ended: Boolean) = refused()
+
+    /** The journal lives on the storage too: nothing to tell. */
+    override fun sync() = true
+
+    /** The start goes to the Home, which says whether the server answers. */
+    override fun serverAnswers() = true
+
+    override fun play(id: String, offline: Boolean): ServerPlayback = refused()
+
+    override fun title(id: String): DownloadedTitle? = null
 }
