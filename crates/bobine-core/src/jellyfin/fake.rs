@@ -212,6 +212,9 @@ pub struct State {
     /// The series has a third season, `LATER_SEASON`, whose first episode is
     /// `LATER_SEASON_EPISODE`, and `EPISODE` is the last of its own.
     pub later_season: bool,
+    /// Paths a proxy in front of the server moved: a request for the first, any method, with or
+    /// without the token, answers a redirect to the second.
+    pub moved: Vec<(String, String)>,
 }
 
 /// How long a stalled body sends nothing.
@@ -665,6 +668,9 @@ fn answer(state: &State, seen: &Seen) -> Answer {
             };
         }
         _ => {}
+    }
+    if let Some((_, to)) = state.moved.iter().find(|(path, _)| *path == seen.path) {
+        return Answer::Redirect(to.clone());
     }
     let token = format!("Token=\"{TOKEN}\"");
     let signed_in = seen

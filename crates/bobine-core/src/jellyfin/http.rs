@@ -201,6 +201,11 @@ impl Http {
         &self.base
     }
 
+    /// See [`crate::provider::MediaServer::landing`].
+    pub fn landing(&self, address: &str) -> String {
+        address.to_owned()
+    }
+
     pub fn device(&self) -> &Device {
         &self.device
     }
@@ -417,9 +422,45 @@ impl Http {
     }
 }
 
+/// `location`, a redirect's from `from`, as an address, when it stays on `from`'s host.
+#[allow(dead_code)]
+fn within(_from: &str, _location: &str) -> Option<String> {
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_redirect_within_the_server_s_host_is_followed() {
+        let at = "http://media.invalid:8096/Videos/1/stream?static=true";
+        assert_eq!(
+            within(at, "/proxied/stream?static=true").as_deref(),
+            Some("http://media.invalid:8096/proxied/stream?static=true")
+        );
+        assert_eq!(
+            within(at, "http://MEDIA.invalid:8096/landed").as_deref(),
+            Some("http://MEDIA.invalid:8096/landed")
+        );
+        // Up to https on its own port, as a proxy sends every visitor.
+        assert_eq!(
+            within("http://media.invalid/a", "https://media.invalid/a").as_deref(),
+            Some("https://media.invalid/a")
+        );
+        assert_eq!(
+            within("https://media.invalid/a", "http://media.invalid/a"),
+            None
+        );
+        assert_eq!(within(at, "http://media.invalid:9000/a"), None);
+        assert_eq!(within(at, "http://elsewhere.invalid:8096/a"), None);
+        assert_eq!(within(at, "//elsewhere.invalid/a"), None);
+        assert_eq!(
+            within(at, "http://media.invalid:8096@elsewhere.invalid/a"),
+            None
+        );
+        assert_eq!(within(at, "stream2"), None);
+    }
 
     #[test]
     fn a_slow_image_still_arrives_after_the_api_timeout() {

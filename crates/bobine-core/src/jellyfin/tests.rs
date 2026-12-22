@@ -4777,3 +4777,44 @@ fn the_server_clock_is_not_read_from_an_image() {
     server.image(&poster, 300).unwrap();
     assert_eq!(server.clock_offset(), before);
 }
+
+#[test]
+fn a_redirect_within_the_server_is_followed_without_the_token() {
+    let s = Setup::new();
+    let server = s.signed_in();
+    let landed = format!("{}/landed/stream?static=true", s.fake.url);
+    s.fake.state.lock().unwrap().moved = vec![
+        (
+            format!("/Videos/{FILM}/stream"),
+            "/proxied/stream?static=true".into(),
+        ),
+        ("/proxied/stream".into(), landed.clone()),
+    ];
+    let stream = format!("{}/Videos/{FILM}/stream?static=true", s.fake.url);
+    assert_eq!(server.landing(&stream), landed);
+    let asked: Vec<Seen> = s
+        .fake
+        .seen()
+        .into_iter()
+        .filter(|seen| seen.method == "HEAD")
+        .collect();
+    assert_eq!(asked.len(), 3, "{asked:?}");
+    assert!(
+        asked.iter().all(|seen| seen.authorization.is_none()),
+        "the token went with a request a proxy may send elsewhere"
+    );
+}
+
+#[test]
+fn a_redirect_to_another_host_is_not_followed() {
+    let s = Setup::new();
+    let elsewhere = FakeServer::start();
+    let server = s.signed_in();
+    s.fake.state.lock().unwrap().moved = vec![(
+        format!("/Videos/{FILM}/stream"),
+        format!("{}/elsewhere", elsewhere.url),
+    )];
+    let stream = format!("{}/Videos/{FILM}/stream?static=true", s.fake.url);
+    assert_eq!(server.landing(&stream), stream);
+    assert!(elsewhere.seen().is_empty(), "another host was asked");
+}

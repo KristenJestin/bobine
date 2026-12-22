@@ -1535,6 +1535,10 @@ impl MediaServer for Jellyfin {
     fn clock_offset(&self) -> Option<ClockOffset> {
         self.http.clock_offset()
     }
+
+    fn landing(&self, address: &str) -> String {
+        self.http.landing(address)
+    }
 }
 
 impl Jellyfin {

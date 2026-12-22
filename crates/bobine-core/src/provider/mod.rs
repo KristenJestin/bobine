@@ -209,6 +209,15 @@ pub trait MediaServer: Send + Sync {
     fn clock_offset(&self) -> Option<ClockOffset> {
         None
     }
+
+    /// Where `address`, one of the server's without its token, lands once the redirects that
+    /// stay on the server's own host are followed: the player follows none, since it would send
+    /// the token in its header to whatever host a redirect names. Asked without the token. The
+    /// address itself when nothing moves it, when a redirect leaves the host, or when the server
+    /// does not answer: the player then meets the same and stops there.
+    fn landing(&self, address: &str) -> String {
+        address.to_owned()
+    }
 }
 
 /// The server's clock minus the machine's, in seconds: positive when the machine's runs slow.
