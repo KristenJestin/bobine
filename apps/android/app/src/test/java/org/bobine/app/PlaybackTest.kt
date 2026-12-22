@@ -2,6 +2,8 @@ package org.bobine.app
 
 import android.net.Uri
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -91,5 +93,69 @@ class PlaybackTest {
         playback.setSpeed(1.5)
         assertEquals("1.500", mpv.properties["speed"])
         assertEquals(1.5, playback.state.value.speed, 0.0)
+    }
+
+    /** mpv drew at [width]×[height]: it sets `osd-width` and `osd-height` as it draws. */
+    private fun drawnAt(width: Long, height: Long) {
+        playback.onProperty("osd-width", width)
+        playback.onProperty("osd-height", height)
+    }
+
+    /** mpv plays (`playback-restart`) and its first picture came. */
+    private fun plays() {
+        playback.onProperty("video-params/w", 640L)
+        playback.onProperty("video-params/h", 480L)
+        playback.onEvent(MpvEvent.PLAYBACK_RESTART)
+    }
+
+    private fun shown(revealed: Boolean = false): Cover = playback.state.value.let { state ->
+        cover(state.picture && state.restarted, state.drawnAtSurfaceSize, revealed)
+    }
+
+    @Test
+    fun mpv_is_told_the_surfaces_size() {
+        playback.resize(2400, 1080)
+        assertEquals("2400x1080", mpv.properties["android-surface-size"])
+        assertEquals(2400L to 1080L, playback.state.value.let { it.surfaceWidth to it.surfaceHeight })
+    }
+
+    @Test
+    fun a_film_opened_upright_never_shows_a_picture_drawn_for_another_size() {
+        // The phone upright: mpv plays and draws for the upright surface.
+        playback.resize(1080, 2400)
+        plays()
+        drawnAt(1080, 2400)
+        // The screen turns before mpv draws again: what it drew would be stretched over it.
+        playback.resize(2400, 1080)
+        assertFalse(playback.state.value.drawnAtSurfaceSize)
+        assertEquals(Cover.Opening, shown())
+    }
+
+    @Test
+    fun the_cover_stays_until_the_picture_is_drawn_at_the_surfaces_size() {
+        playback.resize(2400, 1080)
+        plays()
+        // A picture is there, mpv plays, but nothing was drawn at this size yet.
+        assertEquals(Cover.Opening, shown())
+        drawnAt(2400, 1000)
+        assertEquals(Cover.Opening, shown())
+        drawnAt(2400, 1080)
+        assertTrue(playback.state.value.drawnAtSurfaceSize)
+        assertEquals(Cover.None, shown())
+        // Drawn at its size, but not playing yet: still the cover.
+        assertEquals(Cover.Opening, cover(ready = false, atSize = true, revealed = false))
+    }
+
+    @Test
+    fun a_change_of_size_while_a_film_plays_shows_black_not_a_stretched_picture() {
+        playback.resize(2400, 1080)
+        plays()
+        drawnAt(2400, 1080)
+        assertEquals(Cover.None, shown(revealed = true))
+        // The small window, or the phone turned over: black until mpv draws at the new size.
+        playback.resize(960, 432)
+        assertEquals(Cover.Black, shown(revealed = true))
+        drawnAt(960, 432)
+        assertEquals(Cover.None, shown(revealed = true))
     }
 }

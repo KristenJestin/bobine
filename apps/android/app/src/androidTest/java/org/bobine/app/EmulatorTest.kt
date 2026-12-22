@@ -23,6 +23,8 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.io.FileNotFoundException
+import java.util.Locale
+import kotlin.math.abs
 import kotlin.concurrent.thread
 import org.junit.After
 import org.junit.Assert.assertTrue
@@ -154,7 +156,10 @@ abstract class EmulatorTest {
     }
 
     /** How many pixels of [paint] the screenshot has, and the box around them. */
-    fun inked(shot: Bitmap, paint: SubtitleInk): Inked {
+    fun inked(shot: Bitmap, paint: SubtitleInk): Inked = inked(shot, paint.matches)
+
+    /** How many pixels the screenshot has that [matches] takes, and the box around them. */
+    fun inked(shot: Bitmap, matches: (Int, Int, Int) -> Boolean): Inked {
         val pixels = IntArray(shot.width * shot.height)
         shot.copy(Bitmap.Config.ARGB_8888, false).getPixels(pixels, 0, shot.width, 0, 0, shot.width, shot.height)
         var count = 0
@@ -164,7 +169,7 @@ abstract class EmulatorTest {
         var bottom = -1
         for (i in pixels.indices) {
             val p = pixels[i]
-            if (!paint.matches(Color.red(p), Color.green(p), Color.blue(p))) continue
+            if (!matches(Color.red(p), Color.green(p), Color.blue(p))) continue
             count++
             val x = i % shot.width
             val y = i / shot.width
@@ -294,12 +299,32 @@ abstract class EmulatorTest {
 
     /** Kept, and when the player is on the screen, its picture is not drawn under a grid (#226). */
     private fun keep(shot: Bitmap, step: String) {
+        save(shot, step)
+        val lines = gridLines(shot)
+        // A picture stretched by the system (#253) has lines too: what was seen is said.
+        assertTrue("$step: the picture is drawn under a black grid ($lines lines), ${filmGroundSays(shot)}", lines < GRID)
+    }
+
+    /** Kept as `screens/<test>-<step>.png`, checked for nothing. */
+    fun save(shot: Bitmap, step: String) {
         val dir = File(instrumentation.targetContext.getExternalFilesDir(null), "screens")
         dir.mkdirs()
         File(dir, "${test.methodName}-$step.png").outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        val lines = gridLines(shot)
-        assertTrue("$step: the picture is drawn under a black grid ($lines lines)", lines < GRID)
     }
+
+    /**
+     * The box around the generated films' ground (`0x1f3b5c`, `emulator.sh`) on [shot]: where the
+     * picture is drawn, whatever covers part of it. Null when too little of it shows.
+     */
+    fun filmGround(shot: Bitmap): Rect? {
+        val ground = inked(shot) { r, g, b -> abs(r - 0x1f) <= 24 && abs(g - 0x3b) <= 24 && abs(b - 0x5c) <= 24 }
+        return ground.box.takeIf { ground.pixels >= MIN_GROUND }
+    }
+
+    /** Where the film's ground is and its ratio, said for a failure's message. */
+    fun filmGroundSays(shot: Bitmap): String = filmGround(shot)?.let {
+        "the film's ground at $it, ratio ${String.format(Locale.ROOT, "%.2f", it.width().toDouble() / it.height())}"
+    } ?: "no film's ground on the screen"
 
     /** Where the `SurfaceView` mpv draws into is on the screen. */
     private fun pictureArea(): Rect = findPictureArea() ?: error("no SurfaceView on the screen: is the player open?")
@@ -325,6 +350,9 @@ abstract class EmulatorTest {
     companion object {
         /** Fewer pixels than this is no subtitle: anti-aliasing, a stray pixel. */
         const val MIN_INK = 200
+
+        /** Fewer pixels of the films' ground than this is no picture. */
+        const val MIN_GROUND = 10_000
 
         /** How close to an edge a subtitle's ink may come before it counts as cut. */
         const val EDGE = 1

@@ -306,7 +306,7 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
             }
 
             override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) =
-                player.resize(width, height)
+                playback.resize(width, height)
 
             override fun surfaceDestroyed(holder: SurfaceHolder) {
                 player.setProperty("pause", "yes")
@@ -528,9 +528,11 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
             SettingsSheet(state = state, playback = playback, stats = stats, onStats = { stats = !stats })
         }
 
-        // Until the first picture is drawn, the title over black: nothing mpv draws before it (a
-        // subtitle stretched while the phone turns) is seen. `playback-restart` says mpv plays; a
-        // picture that came without it still shows after a few seconds.
+        // Until the first picture is drawn at the surface's size, the title over black: nothing mpv
+        // draws before it (a picture drawn upright, stretched while the phone turns, #253) is seen.
+        // `playback-restart` says mpv plays; a picture that came without it still shows after a few
+        // seconds. Once the film showed, a change of the surface's size shows black, not a stretched
+        // picture, until mpv draws at the new size.
         var waited by remember { mutableStateOf(false) }
         LaunchedEffect(state.picture) {
             waited = false
@@ -539,8 +541,13 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
                 waited = true
             }
         }
-        val drawn = state.picture && (state.restarted || waited)
-        AnimatedVisibility(!drawn && failure == null, enter = fadeIn(tween(0)), exit = fadeOut(tween(300))) {
+        var revealed by remember { mutableStateOf(false) }
+        val hidden = cover(state.picture && (state.restarted || waited), state.drawnAtSurfaceSize, revealed)
+        LaunchedEffect(hidden) { if (hidden == Cover.None) revealed = true }
+        AnimatedVisibility(hidden == Cover.Black && failure == null, enter = fadeIn(tween(0)), exit = fadeOut(tween(150))) {
+            Box(Modifier.fillMaxSize().background(Color.Black))
+        }
+        AnimatedVisibility(hidden == Cover.Opening && failure == null, enter = fadeIn(tween(0)), exit = fadeOut(tween(300))) {
             PlayerLoading(title, onBack = close)
         }
         AnimatedVisibility(failure != null, enter = fadeIn(tween(250)), exit = fadeOut(tween(0))) {

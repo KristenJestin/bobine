@@ -9,6 +9,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
 
 /**
  * The app follows the phone, portrait or landscape; only the player turns to landscape while a
@@ -63,5 +64,44 @@ class OrientationOnTheEmulatorTest : EmulatorTest() {
             ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED,
             rule.activity.requestedOrientation,
         )
+    }
+
+    /**
+     * Opened with the phone upright, a film shows first at its own ratio: never a picture mpv drew
+     * for the upright screen, stretched by the system over the screen lying down (#253). Each
+     * opening is captured at the moment the cover has left.
+     */
+    @Test
+    fun a_film_opened_upright_never_shows_a_picture_drawn_for_another_size() {
+        automation.setRotation(UiAutomation.ROTATION_FREEZE_0)
+        val wrong = mutableListOf<String>()
+        for (opening in 1..OPENINGS) {
+            waitFor("opening $opening: the phone is not upright before the film opens", 10_000) { portrait() }
+            openFilm(FILM_4X3)
+            waitFor("opening $opening: the film's cover did not show", 10_000) { tagged("player-loading") }
+            waitFor("opening $opening: the film's cover never left", 60_000) { !tagged("player-loading") }
+            val shot = automation.takeScreenshot() ?: error("no screenshot of opening $opening")
+            save(shot, "opening-$opening")
+            val ground = filmGround(shot)
+            val ratio = ground?.let { it.width().toDouble() / it.height() }
+            if (ratio == null || abs(ratio - 4.0 / 3) > 4.0 / 3 * RATIO_TOLERANCE) {
+                wrong += "opening $opening: ${filmGroundSays(shot)}, not the film's 1.33: stretched"
+            }
+            rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+            waitFor("opening $opening: the player did not close", 10_000) {
+                rule.activity.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+        }
+        assertTrue("${wrong.size} of $OPENINGS openings showed a picture drawn for another size:\n${wrong.joinToString("\n")}", wrong.isEmpty())
+    }
+
+    companion object {
+        const val FILM_4X3 = "film-4x3-h264.mkv"
+
+        /** How many times the film opens from upright. */
+        const val OPENINGS = 5
+
+        /** How far from the film's ratio its picture may be, the white frame and rounding counted. */
+        const val RATIO_TOLERANCE = 0.08
     }
 }
