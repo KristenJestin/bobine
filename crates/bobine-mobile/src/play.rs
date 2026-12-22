@@ -411,7 +411,8 @@ impl Playing {
     }
 
     /// The tracks to start with: the server's choice for the viewer, which is what it remembers
-    /// of their last playback. A conversion holds only the audio asked, and the subtitle files.
+    /// of their last playback. A conversion holds only the audio asked, and the subtitle files,
+    /// the one the server extracted of the embedded subtitle shown included.
     pub fn first_tracks(&self) -> FirstTracks {
         let state = self.state();
         let (audio, subtitle) = state.shown;
@@ -422,6 +423,15 @@ impl Playing {
                 .any(|t| t.index == *index && t.external)
         });
         if state.method == PlayMethod::Transcode {
+            // An embedded subtitle asked of the conversion comes as the file the server
+            // extracted; one it draws into the picture needs nothing of the player.
+            let external = subtitle.filter(|index| {
+                state
+                    .playback
+                    .external_subtitles
+                    .iter()
+                    .any(|e| e.index == *index && has_token(&e.url))
+            });
             return FirstTracks {
                 audio: None,
                 subtitle: None,
@@ -543,7 +553,12 @@ impl Playing {
             source: state.playback.source.clone(),
             start: from,
             audio_track: state.shown.0,
-            subtitle_track: None,
+            // The embedded subtitle shown, which the server extracts or draws, as the desktop
+            // asks it (`transcode_request`); a subtitle file stays beside the conversion.
+            subtitle_track: state
+                .shown
+                .1
+                .filter(|index| self.embedded_subtitles().any(|e| e == *index)),
             max_bitrate: None,
         };
         match self.server.transcode(&request) {
