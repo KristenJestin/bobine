@@ -165,28 +165,45 @@ jobs:
       # The rollback to plain GPUI must keep building (see `fast` in Cargo.toml).
       - run: cargo check --no-default-features --locked
 
-  # The Android app (`apps/android/`): the Rust core it shares with the desktop, built for the
-  # phone, then its unit tests and the debug APK, kept as the run's artifact `bobine-android.apk`
-  # to install on a phone. Gradle's downloads are cached; only `dev` writes the cache, a pull
-  # request reads it.
+  # The Android app (`apps/android/`): the Rust core built for the phone and the emulator
+  # (`crates/bobine-mobile`, cargo-ndk pinned, API 29), its unit tests, the debug APK kept as the
+  # run's artifact `bobine-android.apk` to try on a phone, and the release APK, unsigned, that
+  # `android-sign` signs on a push. The APK's version is `tools/version.sh`'s (docs/releases.md,
+  # "The Android app"). Gradle's downloads are cached; only `dev` writes the cache, a pull request
+  # reads it. This job runs the branch's code and holds no secret.
   android:
     needs: [changes]
     if: ${{ !cancelled() && needs.changes.outputs.android != 'false' }}
     runs-on: ubuntu-latest
+    outputs:
+      libmpv: ${{ steps.version.outputs.libmpv }}
     steps:
+      # The whole history, with its tags: the APK's version is computed from it.
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.event_name != 'pull_request' }}
-      # `bobine-core` builds for a phone (#146): a change that breaks Android is red here. With the
-      # runner's NDK; no window, D-Bus or player crate in it (`the_core_depends_on_no_window_crate`).
-      - name: The core for aarch64-linux-android
+      - name: The version
+        id: version
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          rustup target add aarch64-linux-android
-          cargo install cargo-ndk --locked
-          cargo ndk --target arm64-v8a build --package bobine-core --release --locked
+          branch=${HEAD_REF:-$GITHUB_REF_NAME} sha=${HEAD_SHA:-$GITHUB_SHA}
+          case "$branch" in main) channel=stable ;; dev) channel=beta ;; *) channel=alpha ;; esac
+          status=0
+          version=$(tools/version.sh "$channel" --branch "$branch" --at "$sha") || status=$?
+          if [ "$status" -ne 0 ]; then
+            echo "::notice::no version for this build (tools/version.sh exited $status): the APK says 0.0.0-local."
+            version=
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          # The libmpv the APK carries: a release's notes link to the release of its sources.
+          libmpv=$(grep -oE 'dev\.jdtech\.mpv:libmpv:[0-9.]+' apps/android/app/build.gradle.kts | cut -d: -f3)
+          echo "libmpv=$libmpv" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@v4
         with:
           path: |
@@ -197,6 +214,7 @@ jobs:
       - run: apps/android/ci.sh
         env:
           APK_OUT: ${{ runner.temp }}/apk
+          BOBINE_VERSION: ${{ steps.version.outputs.version }}
       - uses: actions/cache/save@v4
         if: github.ref == 'refs/heads/dev'
         continue-on-error: true
@@ -210,6 +228,72 @@ jobs:
           name: bobine-android.apk
           path: ${{ runner.temp }}/apk/bobine-android.apk
           retention-days: 14
+      # What `android-sign` signs: the release build, unsigned, of a run that may be signed.
+      - name: Keep the unsigned APK
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-unsigned
+          path: ${{ runner.temp }}/apk/unsigned
+          retention-days: 1
+
+  # The release key signs the APK here and nowhere else (docs/releases.md, "The Android app"): on a
+  # push to dev or main, and on main's release build (the `Release` workflow starts this workflow
+  # on main by workflow_dispatch), in the protected environment `android-sign`, whose deployment
+  # branches are the maintainer's to set. It runs no third-party action and no script of the
+  # repository: it takes the unsigned APK of `android`, signs it with the runner's own
+  # `apksigner` in one step, the only one that sees the secrets, and keeps it for `publish`.
+  # Without the secrets it signs nothing and says so.
+  android-sign:
+    needs: [android]
+    if: >-
+      ${{ !cancelled() && needs.android.result == 'success'
+      && ((github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main'))
+        || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
+    runs-on: ubuntu-24.04
+    environment: android-sign
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: android-unsigned
+          path: unsigned
+      - name: Sign the APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          shopt -s nullglob
+          apks=(unsigned/bobine-*-unsigned.apk)
+          if [ "${#apks[@]}" -eq 0 ]; then echo "::notice::no APK was built: nothing to sign."; exit 0; fi
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::notice::the release key is not in the environment android-sign: no signed APK (docs/releases.md, \"The Android app\")."
+            exit 0
+          fi
+          umask 077
+          ks=$(mktemp)
+          trap 'rm -f "$ks"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$ks"
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+          mkdir signed
+          for unsigned in "${apks[@]}"; do
+            name=${unsigned##*/}
+            signed=signed/${name%-unsigned.apk}.apk
+            "$apksigner" sign --v4-signing-enabled false --ks "$ks" --ks-key-alias "$KEY_ALIAS" \
+              --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD --out "$signed" "$unsigned"
+            "$apksigner" verify "$signed"
+          done
+          echo "::notice::signed with the release key."
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-signed
+          path: signed
+          if-no-files-found: ignore
+          retention-days: 1
 
   # The packages (docs/releases.md): main is stable, dev beta, a feature branch's pull request its
   # alpha. `build` runs the branch's code with a token that can only read; `publish`, once
@@ -316,7 +400,7 @@ jobs:
           retention-days: 1
 
   publish:
-    needs: [verified-on-dev, changes, verify, build]
+    needs: [verified-on-dev, changes, verify, build, android, android-sign]
     # `verify` passed here, or was skipped because this commit passed it on dev: never on a commit
     # no `verify` passed on. A failed or skipped `build` publishes nothing.
     if: >-
@@ -324,6 +408,8 @@ jobs:
       && (github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         || needs.changes.outputs.alpha == 'true')
       && needs.build.result == 'success' && needs.build.outputs.skip != 'true'
+      && (needs.android.result == 'success' || needs.android.result == 'skipped')
+      && (needs.android-sign.result == 'success' || needs.android-sign.result == 'skipped')
       && (needs.verify.result == 'success'
         || (needs.verify.result == 'skipped' && needs.verified-on-dev.outputs.verified == 'true'))
     runs-on: ubuntu-latest
@@ -364,6 +450,16 @@ jobs:
         with:
           name: release
           path: release
+      # The Android app's APK: the one `android-sign` signed with the release key, which only a
+      # push run and main's release build have. A pull request's run, or one without the key,
+      # attaches none: a debug-signed APK would block every later update on the phone.
+      - name: The signed APK
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: android-signed
+          path: android
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -371,6 +467,7 @@ jobs:
           CHANNEL: ${{ needs.build.outputs.channel }}
           VERSION: ${{ needs.build.outputs.version }}
           TAG: ${{ needs.build.outputs.tag }}
+          LIBMPV: ${{ needs.android.outputs.libmpv }}
         run: |
           # Read right before publishing: a push over this commit publishes itself, after it, and
           # a deleted branch publishes nothing.
@@ -387,10 +484,23 @@ jobs:
           if draft=$(gh release view "$TAG" --json isDraft --jq .isDraft 2> /dev/null); then
             if [ "$draft" = true ]; then gh release delete "$TAG" --yes; else echo "::notice::$TAG is already published."; exit 0; fi
           fi
+          # The Android app: its signed APK beside the archive, or a line that says why there is none.
+          shopt -s nullglob
+          apks=(android/bobine-*.apk)
+          notes=$RUNNER_TEMP/notes.md
+          {
+            if [ "${#apks[@]}" -gt 0 ]; then
+              echo "Android: \`${apks[0]##*/}\`, signed with the release key: it installs over the previous one. The sources of the libmpv and FFmpeg it carries: https://github.com/$GH_REPO/releases/tag/sources-libmpv-$LIBMPV (THIRD-PARTY-NOTICES.md)."
+            elif [ "$CHANNEL" != alpha ]; then
+              echo "Android: no APK in this release, the release key did not sign one (docs/releases.md, \"The Android app\")."
+            fi
+            echo
+            cat release/notes.md
+          } > "$notes"
           # The files go with the release in this one call: an immutable release takes none after.
           if [ "$CHANNEL" = stable ]; then
             # On the commit released, the same on main and on dev: the next betas count from it.
-            gh release create "$TAG" release/assets/* --target "$sha" --title "$TAG" --notes-file release/notes.md --latest
+            gh release create "$TAG" release/assets/* "${apks[@]}" --target "$sha" --title "$TAG" --notes-file "$notes" --latest
           else
-            gh release create "$TAG" release/assets/* --target "$sha" --title "$TAG" --notes-file release/notes.md --prerelease --latest=false
+            gh release create "$TAG" release/assets/* "${apks[@]}" --target "$sha" --title "$TAG" --notes-file "$notes" --prerelease --latest=false
           fi

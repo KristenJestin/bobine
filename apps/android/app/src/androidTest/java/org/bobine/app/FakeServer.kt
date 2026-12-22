@@ -8,9 +8,9 @@ import kotlin.concurrent.thread
 
 /**
  * A fake media server inside the emulator test, for the tests of the server's screens (#147 to
- * #149): it answers each `GET` with the JSON given for its path, `404` otherwise, and keeps the
- * request lines it was sent. Invented titles only, never a real server. The app reaches it at
- * [address].
+ * #149): it answers each request with the JSON given for its path, `404` otherwise, and keeps the
+ * request lines it was sent (never a body: a sign-in's holds the password). Invented titles only,
+ * never a real server. The app reaches it at [address].
  *
  * ```
  * FakeServer(mapOf("/System/Info/Public" to """{"ServerName":"Invented"}""")).use { server -> … }
@@ -31,8 +31,20 @@ class FakeServer(private val routes: Map<String, String>) : AutoCloseable {
                 }
                 thread(isDaemon = true) {
                     client.use {
-                        val head = it.getInputStream().bufferedReader().let { reader ->
-                            generateSequence { reader.readLine() }.takeWhile { line -> line.isNotEmpty() }.toList()
+                        val reader = it.getInputStream().bufferedReader()
+                        val head = generateSequence { reader.readLine() }.takeWhile { line -> line.isNotEmpty() }.toList()
+                        // A request's body (a sign-in's, with its password) is read to its end and
+                        // kept nowhere: a socket closed on unread bytes resets the connection.
+                        val length = head.firstNotNullOfOrNull { header ->
+                            header.takeIf { h -> h.startsWith("Content-Length:", ignoreCase = true) }
+                                ?.substringAfter(':')?.trim()?.toIntOrNull()
+                        } ?: 0
+                        var left = length
+                        val sink = CharArray(1024)
+                        while (left > 0) {
+                            val read = reader.read(sink, 0, minOf(left, sink.size))
+                            if (read < 0) break
+                            left -= read
                         }
                         val line = head.firstOrNull() ?: return@use
                         requests += line

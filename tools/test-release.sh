@@ -2,8 +2,9 @@
 # Tests the release scripts (docs/releases.md) on throwaway git repositories: the version a build
 # gets (tools/version.sh), the release notes (tools/changelog.sh, with a `gh` standing for
 # GitHub's API), the shape check's reminder of a `Note:` line (.github/scripts/pr-note.sh), and
-# the root install.sh against releases served from files. Nothing here reaches GitHub, builds or
-# installs anything outside temporary folders.
+# the root install.sh against releases served from files, and the Android app's versionCode
+# (apps/android/version-code.sh). Nothing here reaches GitHub, builds or installs anything outside
+# temporary folders.
 #
 #   tools/test-release.sh            every scenario
 #   tools/test-release.sh <name>...  those scenarios only
@@ -681,6 +682,26 @@ install_sh_refuses_a_wrong_sum_and_a_missing_version() {
   expect_in "it says so" "no alpha release for feat/none" "$out"
 }
 
+# The Android app's versionCode (apps/android/version-code.sh): every build of a version installs
+# over the one before it, an alpha under its beta, a beta under its release, and the next version
+# above them all; what does not fit a code is refused.
+the_android_version_code_rises_with_every_build() {
+  local code=$root/apps/android/version-code.sh
+  expect "a beta" 4013012 "$("$code" 0.4.1-beta.12)"
+  expect "a release" 4019999 "$("$code" 0.4.1)"
+  expect "an alpha names its branch" 4010003 "$("$code" 0.4.1-alpha.feat-147-android-sign-in.3)"
+  local previous=0 version now
+  for version in 0.4.1-alpha.feat-x.9 0.4.1-beta.1 0.4.1-beta.2 0.4.1-rc.1 0.4.1 0.5.0-alpha.fix-y.1 0.5.0-beta.1 1.0.0; do
+    now=$("$code" "$version") || fail "$version has no code"
+    [ "$now" -gt "$previous" ] || fail "$version ($now) does not install over the build before it ($previous)"
+    previous=$now
+  done
+  local refused
+  for refused in 0.100.0 21.0.0 0.4.1-local 0.4; do
+    if "$code" "$refused" >/dev/null 2>&1; then fail "$refused was given a code"; fi
+  done
+}
+
 scenarios=(
   version_counts_feat_and_fix_since_the_last_tag
   a_breaking_change_moves_the_major_from_1_0
@@ -706,6 +727,7 @@ scenarios=(
   install_sh_installs_each_channel_and_an_exact_version
   install_sh_beta_takes_a_newer_stable
   install_sh_refuses_a_wrong_sum_and_a_missing_version
+  the_android_version_code_rises_with_every_build
 )
 if [ $# -gt 0 ]; then scenarios=("$@"); fi
 

@@ -1,16 +1,34 @@
 # Android app
 
-A first Android app (#145): it plays a film picked on the phone with libmpv, full screen, and keeps
-its subtitles whole and readable in every fit mode. No server, no Rust yet.
+The Android app: it signs in to a Jellyfin server through Bobine's Rust core (#147), and plays a
+film picked on the phone with libmpv, full screen, its subtitles whole and readable in every fit
+mode (#145). The browsing screens come next (#147, part B).
 
-- `app/`: the one module, Kotlin and Jetpack Compose. `minSdk` 29, `targetSdk` 35, `compileSdk` 36
-  (the libmpv AAR asks for it). A `core/` module (the Kotlin side of the Rust core) can sit beside
-  it later, included in `settings.gradle.kts`.
+- `core/`: the Kotlin side of the Rust core. Its Gradle build runs `cargo ndk` (pinned by
+  `rust.sh`, API 29, the app's minSdk) to build `crates/bobine-mobile` for `arm64-v8a` and
+  `x86_64`, aligned on 16 KB and stripped, and generates the UniFFI bindings
+  (`org.bobine.core.ffi`) from the host's build of it. The screens never see the bindings: they
+  use `BobineCore` (`RustCore` is the real one, the tests use a fake).
+  - The token crosses from Rust once, as bytes handed to `SealedTokens`, which seals them at once
+    with an AES-GCM key of the Android Keystore (`KeystoreSealer`) and keeps only the sealed form,
+    in the preferences `tokens`. The password is a parameter of the sign-in call; the sign-in field
+    is cleared once the server accepted it. Neither is ever logged, nor in a `toString`.
+  - The requests are the core's (Rust, `ureq`), not Android's: the network security config does
+    not apply to them, so `http://` addresses work as on the desktop, and the emulator's fake
+    server on `127.0.0.1` needs no cleartext exception.
+- `app/`: Kotlin and Jetpack Compose. `minSdk` 29, `targetSdk` 35, `compileSdk` 36 (the libmpv
+  AAR asks for it).
+  - `SignIn`: the sign-in (server address, user, password), the desktop's look. `MainActivity`'s
+    `App`: a user signed in at the last start goes straight past it; the home says who is signed
+    in, proved by a call to the server with the token, and has Sign out.
   - `Mpv` is the player as the logic sees it; `LibMpv` is the real one, over the prebuilt AAR
     `dev.jdtech.mpv:libmpv` (THIRD-PARTY-NOTICES.md). The tests use a fake (`app/src/test`).
   - `MpvOptions`: every option the app sets on mpv, and why: the renderer and the hardware decoder,
     the subtitles kept on the screen, the fit modes, the fonts.
   - `Playback`: what the controls do, and the state they show. `PlayerScreen`: the player's screen.
+- Its version is the repository's (`tools/version.sh`), its `versionCode` from `version-code.sh`,
+  given by CI; the release key signs the APK a beta or a release carries, in CI's `android-sign`
+  job (docs/releases.md, "The Android app").
 - Licences: every library the APK carries is named in `THIRD-PARTY-NOTICES.md` (the check
   `:app:every_bundled_library_is_in_the_notices`, run by `ci.sh`, fails on one it does not name),
   and the sources of the bundled libmpv are the release `sources-libmpv-<version>` of this
@@ -19,8 +37,9 @@ its subtitles whole and readable in every fit mode. No server, no Rust yet.
 - `gradle.sh <tasks…>`: Gradle without a wrapper (downloaded once into `~/.cache/bobine-android`,
   its sum checked), with a JDK 17 or 21 and the Android SDK (`ANDROID_HOME`).
   `apps/android/gradle.sh :app:testDebugUnitTest` runs the unit tests.
-- `ci.sh`: CI's `android` job, from the repository's root: the unit tests (Robolectric, offline),
-  then the debug APK, kept as the run's artifact `bobine-android.apk`.
+- `ci.sh`: CI's `android` job, from the repository's root: the Rust core, the unit tests
+  (Robolectric, offline), the debug APK, kept as the run's artifact `bobine-android.apk`, and the
+  release APK, unsigned, for `android-sign`.
 
 - `emulator.sh`: the workflow `android-emulator.yml`, on every pull request that touches the app.
   It generates the films the tests play with ffmpeg (invented, in `app/build/emulator-media`, the
@@ -41,7 +60,8 @@ A test extends `EmulatorTest` (`app/src/androidTest`), which holds the real `Mai
 - `waitForSubtitle` and `assertSubtitleInside` find a subtitle by its colour (yellow SRT, magenta
   ASS, colours the films' pictures never use) and fail when it leaves the picture's area.
 - `FakeServer(routes)` is a media server inside the test (JSON per path, invented titles): the
-  screens that talk to a server (#147 to #149) point the app at its `address`. The app's requests
-  to it are cleartext HTTP to `127.0.0.1`, which a debug network security config has to allow.
+  screens that talk to a server (#147 to #149) point the app at its `address`
+  (`SignInOnTheEmulatorTest`). The core reaches it in cleartext HTTP from Rust, which Android's
+  network security config does not govern.
 
 Test names say the scenario (`switching_subtitle_tracks_shows_the_new_one`), as everywhere.

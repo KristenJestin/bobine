@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The brand's mark (`marque.svg` of the Bobine brand, on a dark ground): the reel, its viewBox
+     20 20 160 160 kept by moving the drawing up and left by 20. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="44dp"
+    android:height="44dp"
+    android:viewportWidth="160"
+    android:viewportHeight="160">
+    <group
+        android:translateX="-20"
+        android:translateY="-20">
+        <group
+            android:scaleX="0.8434"
+            android:scaleY="0.8434"
+            android:translateX="23.1"
+            android:translateY="15.7">
+            <path
+                android:pathData="M28,100a72,72 0 1,0 144,0a72,72 0 1,0 -144,0"
+                android:strokeColor="#502f16"
+                android:strokeWidth="28" />
+            <path
+                android:pathData="M100,28A72,72 0 1,1 32.3,124.6"
+                android:strokeColor="#f45246"
+                android:strokeLineCap="round"
+                android:strokeLineJoin="round"
+                android:strokeWidth="28" />
+            <path
+                android:fillColor="#ece5d8"
+                android:pathData="M10.3,124.6a22,22 0 1,0 44,0a22,22 0 1,0 -44,0" />
+            <path
+                android:fillColor="#ece5d8"
+                android:pathData="M86,74a14,14 0 1,0 28,0a14,14 0 1,0 -28,0" />
+            <path
+                android:fillColor="#ece5d8"
+                android:pathData="M108.5,113a14,14 0 1,0 28,0a14,14 0 1,0 -28,0" />
+            <path
+                android:fillColor="#ece5d8"
+                android:pathData="M63.5,113a14,14 0 1,0 28,0a14,14 0 1,0 -28,0" />
+        </group>
+    </group>
+</vector>
