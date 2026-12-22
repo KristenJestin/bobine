@@ -2,16 +2,25 @@ package org.bobine.core
 
 import android.content.Context
 import android.os.Build
+import java.io.File
 import org.bobine.core.ffi.Core
 import org.bobine.core.ffi.MobileException
 import org.bobine.core.ffi.TokenVault
+import org.bobine.core.ffi.Card as FfiCard
+import org.bobine.core.ffi.EpisodeRow as FfiEpisode
+import org.bobine.core.ffi.MediaLibrary as FfiLibrary
+import org.bobine.core.ffi.LibraryKind as FfiLibraryKind
+import org.bobine.core.ffi.Opens as FfiOpens
+import org.bobine.core.ffi.Person as FfiPerson
+import org.bobine.core.ffi.Picture as FfiPicture
+import org.bobine.core.ffi.PictureKind as FfiPictureKind
 
 /**
  * The core, over the generated bindings: the app's private folder keeps the account file (nothing
  * secret), [tokens] the token, sealed. The bindings' exceptions become [CoreException]s.
  */
-class RustCore(context: Context, tokens: SealedTokens) : BobineCore {
-    private val core = refused {
+class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlayer {
+    internal val core = refused {
         Core(context.filesDir.path, "${Build.MANUFACTURER} ${Build.MODEL}", Vault(tokens))
     }
 
@@ -28,9 +37,165 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore {
 
     override fun lastAddress() = core.lastAddress()
 
+    override fun home() = refused {
+        core.home().let { home ->
+            Home(
+                continueWatching = home.continueWatching.map { it.card() },
+                nextUp = home.nextUp.map { it.card() },
+                recentlyAdded = home.recentlyAdded.map { shelf -> Shelf(shelf.library.library(), shelf.cards.map { it.card() }) },
+                libraries = home.libraries.map { it.library() },
+            )
+        }
+    }
+
+    override fun continueWatching() = refused { core.continueWatching().map { it.card() } }
+
+    override fun nextUp() = refused { core.nextUp().map { it.card() } }
+
+    override fun library(library: Library, start: Int, limit: Int) = refused {
+        core.library(library.id, library.kind.ffi(), start.toUInt(), limit.toUInt()).let { page ->
+            Posters(page.cards.map { it.card() }, page.total.toInt())
+        }
+    }
+
+    override fun recentlyAdded(library: Library, start: Int, limit: Int) = refused {
+        core.recentlyAdded(library.id, library.kind.ffi(), start.toUInt(), limit.toUInt()).let { page ->
+            Posters(page.cards.map { it.card() }, page.total.toInt())
+        }
+    }
+
+    private fun LibraryKind.ffi() = when (this) {
+        LibraryKind.Films -> FfiLibraryKind.FILMS
+        LibraryKind.Series -> FfiLibraryKind.SERIES
+    }
+
+    override fun film(id: String) = refused {
+        core.film(id).run {
+            FilmPage(
+                id = id,
+                title = title,
+                year = year,
+                rating = rating,
+                minutes = minutes?.toInt(),
+                ageRating = ageRating,
+                genres = genres,
+                directors = directors,
+                overview = overview,
+                poster = poster?.picture(),
+                backdrop = backdrop?.picture(),
+                progress = progress,
+                watched = watched,
+                versions = versions.map { Version(it.id, it.name, it.audio, it.subtitles) },
+                cast = cast.map { it.person() },
+                downloadable = downloadable,
+            )
+        }
+    }
+
+    override fun series(id: String) = refused {
+        core.series(id).run {
+            SeriesPage(
+                id = id,
+                title = title,
+                year = year,
+                endYear = endYear,
+                rating = rating,
+                ageRating = ageRating,
+                genres = genres,
+                overview = overview,
+                poster = poster?.picture(),
+                backdrop = backdrop?.picture(),
+                cast = cast.map { it.person() },
+                seasons = seasons.map { SeasonRow(it.id, it.name, it.unwatched.toInt()) },
+                next = next?.episode(),
+            )
+        }
+    }
+
+    override fun episodes(series: String, season: String) = refused { core.episodes(series, season).map { it.episode() } }
+
+    override fun search(query: String) = refused { core.search(query).map { it.card() } }
+
+    override fun image(picture: Picture, width: Int) = refused {
+        val kind = when (picture.kind) {
+            PictureKind.Primary -> FfiPictureKind.PRIMARY
+            PictureKind.Backdrop -> FfiPictureKind.BACKDROP
+            PictureKind.Logo -> FfiPictureKind.LOGO
+        }
+        core.image(FfiPicture(picture.item, kind, picture.tag), width.toUInt())
+    }
+
+    override fun play(item: String, version: String?) = RustPlayer(this).play(item, version)
+
     override fun toString() = "RustCore"
 
+    /** The bindings' core, for the downloads over its session ([RustDownloads]). */
+    internal val ffi: Core get() = core
+
+    companion object {
+        /** The core's file in the app's private folder: the device id and who is signed in. */
+        const val ACCOUNT_FILE = "jellyfin.toml"
+
+        /**
+         * The app's core; refused, one that says why ([madeOrRefused]), and whose sign-in starts
+         * afresh: without the account file and the sealed tokens the last start left.
+         */
+        fun open(context: Context, tokens: SealedTokens): BobineCore = madeOrRefused({ RustCore(context, tokens) }) {
+            File(context.filesDir, ACCOUNT_FILE).delete()
+            tokens.forgetAll()
+        }
+    }
+
     private fun org.bobine.core.ffi.Account.account() = Account(serverName, userName)
+
+    private fun FfiPicture.picture() = Picture(
+        item,
+        when (kind) {
+            FfiPictureKind.PRIMARY -> PictureKind.Primary
+            FfiPictureKind.BACKDROP -> PictureKind.Backdrop
+            FfiPictureKind.LOGO -> PictureKind.Logo
+        },
+        tag,
+    )
+
+    private fun FfiCard.card() = Card(
+        key = key,
+        opens = when (opens) {
+            FfiOpens.FILM -> Opens.Film
+            FfiOpens.SERIES -> Opens.Series
+        },
+        id = id,
+        title = title,
+        caption = caption,
+        poster = poster?.picture(),
+        progress = progress,
+    )
+
+    private fun FfiLibrary.library() = Library(
+        id,
+        name,
+        when (kind) {
+            FfiLibraryKind.FILMS -> LibraryKind.Films
+            FfiLibraryKind.SERIES -> LibraryKind.Series
+        },
+    )
+
+    private fun FfiPerson.person() = Person(id, name, role, photo?.picture())
+
+    private fun FfiEpisode.episode() = EpisodeRow(
+        id = id,
+        season = season,
+        seasonNumber = seasonNumber?.toInt(),
+        number = number?.toInt(),
+        title = title,
+        overview = overview,
+        still = still?.picture(),
+        minutes = minutes?.toInt(),
+        progress = progress,
+        watched = watched,
+        downloadable = downloadable,
+        versions = versions.map { Version(it.id, it.name, it.audio, it.subtitles) },
+    )
 
     private fun <T> refused(call: () -> T): T = try {
         call()
@@ -54,4 +219,75 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore {
             throw MobileException.Refused("the phone's keystore refused: ${error.javaClass.simpleName}")
         }
     }
+}
+
+/**
+ * The core [make] gives, or, when it is refused (an account file it cannot read, a folder it cannot
+ * write), a [RefusedCore] that says why instead of crashing the app at every start.
+ */
+fun madeOrRefused(make: () -> BobineCore, afresh: () -> Unit): BobineCore = try {
+    make()
+} catch (refused: CoreException) {
+    RefusedCore(refused.message ?: "The app's data cannot be read.") {
+        afresh()
+        make()
+    }
+}
+
+/**
+ * A core that could not be made. The start asks for the last session and is told [why], which the
+ * sign-in shows; probing a server or signing in starts afresh ([afresh] forgets what the last start
+ * left and makes the core again) and goes on with that core.
+ */
+class RefusedCore(private val why: String, private val afresh: () -> BobineCore) : BobineCore, ServerPlayer {
+    @Volatile
+    private var core: BobineCore? = null
+
+    @Synchronized
+    private fun started(): BobineCore = core ?: afresh().also { core = it }
+
+    /** The core its sign-in made afresh, which the downloads go on with; none before. */
+    val madeAfresh: BobineCore?
+        get() = core
+
+    override fun probe(address: String) = started().probe(address)
+
+    override fun signIn(address: String, user: String, password: String) = started().signIn(address, user, password)
+
+    override fun restore(): Account? = (core ?: throw CoreException(why)).restore()
+
+    /** The core made afresh by a sign-in; none yet, no one is signed in. */
+    private fun signedIn() = core ?: throw CoreException("no one is signed in", signedOut = true)
+
+    override fun whoAmI() = signedIn().whoAmI()
+
+    override fun signOut() {
+        core?.signOut()
+    }
+
+    override fun lastAddress() = core?.lastAddress()
+
+    override fun home() = signedIn().home()
+
+    override fun continueWatching() = signedIn().continueWatching()
+
+    override fun nextUp() = signedIn().nextUp()
+
+    override fun library(library: Library, start: Int, limit: Int) = signedIn().library(library, start, limit)
+
+    override fun recentlyAdded(library: Library, start: Int, limit: Int) = signedIn().recentlyAdded(library, start, limit)
+
+    override fun film(id: String) = signedIn().film(id)
+
+    override fun series(id: String) = signedIn().series(id)
+
+    override fun episodes(series: String, season: String) = signedIn().episodes(series, season)
+
+    override fun search(query: String) = signedIn().search(query)
+
+    override fun image(picture: Picture, width: Int) = signedIn().image(picture, width)
+
+    override fun play(item: String, version: String?) = (signedIn() as ServerPlayer).play(item, version)
+
+    override fun toString() = "RefusedCore"
 }

@@ -1,0 +1,681 @@
+//! Playing a film or an episode of the core's fake Jellyfin server from the phone (#148): what the
+//! player opens, and what the server is told, by the core's rules.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use bobine_core::jellyfin::fake::{
+    EPISODE, FILM, FakeServer, LATER_SEASON_EPISODE, PASSWORD, SOURCE, Seen, TILE, TOKEN, USER,
+};
+use bobine_mobile::{
+    Core, FirstTracks, Marked, MobileError, NextEpisode, PlayerTick, Playing, Step, Stretch,
+    Thumbnails, TokenVault,
+};
+use tempfile::TempDir;
+
+#[derive(Default)]
+struct MemoryVault {
+    tokens: Mutex<HashMap<String, Vec<u8>>>,
+}
+
+impl TokenVault for MemoryVault {
+    fn keep(&self, account: String, token: Vec<u8>) -> Result<(), MobileError> {
+        self.tokens.lock().unwrap().insert(account, token);
+        Ok(())
+    }
+
+    fn read(&self, account: String) -> Result<Option<Vec<u8>>, MobileError> {
+        Ok(self.tokens.lock().unwrap().get(&account).cloned())
+    }
+
+    fn forget(&self, account: String) -> Result<(), MobileError> {
+        self.tokens.lock().unwrap().remove(&account);
+        Ok(())
+    }
+}
+
+struct Phone {
+    fake: FakeServer,
+    _folder: TempDir,
+    core: Arc<Core>,
+}
+
+impl Phone {
+    /// A phone signed in to the fake server.
+    fn new() -> Phone {
+        let fake = FakeServer::start();
+        let folder = tempfile::tempdir().unwrap();
+        let core = Core::new(
+            folder.path().to_string_lossy().into_owned(),
+            "Invented Phone".into(),
+            Arc::new(MemoryVault::default()),
+        )
+        .unwrap();
+        core.sign_in(fake.url.clone(), USER.into(), PASSWORD.into())
+            .unwrap();
+        Phone {
+            fake,
+            _folder: folder,
+            core,
+        }
+    }
+
+    fn play(&self, item: &str) -> Arc<Playing> {
+        self.core.play(item.into(), None).unwrap()
+    }
+
+    /// The reports the server was sent, in order.
+    fn reports(&self) -> Vec<Seen> {
+        self.fake
+            .seen()
+            .into_iter()
+            .filter(|seen| seen.method == "POST" && seen.path.starts_with("/Sessions/Playing"))
+            .collect()
+    }
+
+    fn paths(&self) -> Vec<String> {
+        self.reports().into_iter().map(|seen| seen.path).collect()
+    }
+}
+
+/// The player at `position` of a film of 110 minutes, loaded and showing its picture.
+fn at(position: f64) -> PlayerTick {
+    PlayerTick {
+        loaded: true,
+        position: Some(position),
+        paused: false,
+        seeks: 0,
+        duration: 6600.,
+        ended: false,
+        failed: false,
+        picture: true,
+        tracks_known: false,
+        audio: None,
+        subtitle: None,
+        external_subtitle: None,
+    }
+}
+
+fn ticks(seconds: f64) -> i64 {
+    (seconds * 10_000_000.).round() as i64
+}
+
+#[test]
+fn playing_a_film_reports_start_progress_and_stop() {
+    let phone = Phone::new();
+    let playing = phone.play(FILM);
+    playing.begin(0.);
+    playing.update(PlayerTick {
+        loaded: false,
+        position: None,
+        ..at(0.)
+    });
+    assert_eq!(phone.paths(), Vec::<String>::new(), "told before it loaded");
+
+    playing.update(at(1.));
+    playing.update(PlayerTick {
+        paused: true,
+        ..at(12.)
+    });
+    assert!(playing.finish(PlayerTick {
+        paused: true,
+        ..at(30.)
+    }));
+
+    assert_eq!(
+        phone.paths(),
+        [
+            "/Sessions/Playing",
+            "/Sessions/Playing/Progress",
+            "/Sessions/Playing/Stopped"
+        ]
+    );
+    let reports = phone.reports();
+    assert_eq!(reports[1].json()["IsPaused"], true);
+    assert_eq!(reports[2].json()["PositionTicks"], ticks(30.));
+    assert_eq!(reports[2].json()["ItemId"], FILM);
+}
+
+#[test]
+fn reaching_the_end_marks_the_film_watched() {
+    let phone = Phone::new();
+    let playing = phone.play(FILM);
+    playing.begin(0.);
+    playing.update(at(6500.));
+    playing.update(PlayerTick {
+        ended: true,
+        ..at(6598.)
+    });
+    assert!(playing.finish(at(6598.)));
+
+    let reports = phone.reports();
+    let stopped: Vec<_> = reports
+        .iter()
+        .filter(|seen| seen.path == "/Sessions/Playing/Stopped")
+        .collect();
+    assert_eq!(stopped.len(), 1, "{reports:?}");
+    // Past Jellyfin's `MaxResumePct` of the runtime: the server marks it played.
+    assert_eq!(stopped[0].json()["PositionTicks"], ticks(6598.));
+}
+
+#[test]
+fn a_film_started_elsewhere_offers_to_resume() {
+    let phone = Phone::new();
+    let playing = phone.play(FILM);
+    assert_eq!(playing.resume_at(), Some(1200.));
+
+    playing.begin(1200.);
+    // Loaded, before mpv says where it is: the resume point is not wiped.
+    playing.update(PlayerTick {
+        position: None,
+        ..at(0.)
+    });
+    assert!(playing.finish(PlayerTick {
+        position: None,
+        ..at(0.)
+    }));
+    let reports = phone.reports();
+    assert_eq!(reports[0].path, "/Sessions/Playing");
+    assert_eq!(reports[0].json()["PositionTicks"], ticks(1200.));
+}
+
+#[test]
+fn an_external_subtitle_from_the_server_can_be_chosen() {
+    let phone = Phone::new();
+    let playing = phone.play(FILM);
+    let subtitles = playing.subtitles();
+    let found: Vec<(i32, Option<String>)> = subtitles
+        .iter()
+        .map(|s| (s.index, s.language.clone()))
+        .collect();
+    assert_eq!(
+        found,
+        [(5, Some("spa".to_string())), (6, Some("ger".to_string()))]
+    );
+    assert_eq!(subtitles[0].title, "Spanish - SUBRIP - External");
+
+    let url = playing.subtitle_url(5).unwrap();
+    assert!(url.starts_with(&phone.fake.url), "{url}");
+    assert!(url.contains("/Subtitles/5/"), "{url}");
+    assert!(
+        !url.contains(TOKEN),
+        "the token is in the subtitle's address"
+    );
+    assert_eq!(
+        playing.subtitle_url(3),
+        None,
+        "an embedded track is no file"
+    );
+}
+
+#[test]
+fn the_stream_url_never_reaches_a_log() {
+    let phone = Phone::new();
+    let playing = phone.play(FILM);
+    let url = playing.url();
+    assert!(url.starts_with(&phone.fake.url), "{url}");
+    assert!(url.contains("static=true"), "{url}");
+    assert!(!url.contains(TOKEN), "the token is in the stream's address");
+    assert!(!url.to_lowercase().contains("apikey"), "{url}");
+    assert_eq!(
+        playing.header(),
+        Some(format!("Authorization: MediaBrowser Token=\"{TOKEN}\""))
+    );
+}
+
+#[test]
+fn the_intro_can_be_skipped() {
+    let phone = Phone::new();
+    let marked = phone.play(FILM).marked();
+    assert_eq!(
+        marked,
+        [
+            Marked {
+                kind: Stretch::Recap,
+                start: 0.,
+                end: 90.
+            },
+            Marked {
+                kind: Stretch::Intro,
+                start: 90.,
+                end: 150.
+            },
+            Marked {
+                kind: Stretch::Preview,
+                start: 7080.,
+                end: 7140.
+            },
+            Marked {
+                kind: Stretch::Credits,
+                start: 7140.,
+                end: 7860.
+            },
+        ]
+    );
+}
+
+#[test]
+fn the_next_episode_is_offered_at_the_end() {
+    let phone = Phone::new();
+    let playing = phone.play(EPISODE);
+    assert_eq!(playing.title(), "Tidewater · S2 · E1 · Low Water");
+    assert_eq!(
+        playing.next_episode(2875., 2880.),
+        Some(NextEpisode {
+            id: "e0000000000000000000000000000022".into(),
+            label: "S2 · E2 · Bell Tower".into(),
+        })
+    );
+    assert_eq!(phone.play(FILM).next_episode(6598., 6600.), None);
+}
+
+#[test]
+fn a_cut_stream_offers_no_next_episode() {
+    let phone = Phone::new();
+    let playing = phone.play(EPISODE);
+    assert_eq!(
+        playing.next_episode(40. * 60., 48. * 60.),
+        None,
+        "an episode whose stream ended at 40 minutes of 48 offers the next"
+    );
+}
+
+#[test]
+fn a_film_that_plays_on_after_its_stream_ended_reports_where_it_stops() {
+    let phone = Phone::new();
+    let playing = phone.play(FILM);
+    playing.begin(0.);
+    playing.update(at(60.));
+    // The network went: mpv played its cache out and said the end, at 40 minutes of 110.
+    playing.update(PlayerTick {
+        ended: true,
+        ..at(2400.)
+    });
+    // The viewer seeks: the film plays on.
+    playing.update(PlayerTick {
+        seeks: 1,
+        ..at(3000.)
+    });
+    assert!(playing.finish(PlayerTick {
+        seeks: 1,
+        ..at(3600.)
+    }));
+
+    let reports = phone.reports();
+    let last = reports.last().unwrap();
+    assert_eq!(last.path, "/Sessions/Playing/Stopped");
+    assert_eq!(
+        last.json()["PositionTicks"],
+        ticks(3600.),
+        "the server keeps where the stream ended, not where the viewer left"
+    );
+}
+
+#[test]
+fn nothing_is_converted_before_the_film_begins() {
+    let phone = Phone::new();
+    let playing = phone.play(FILM);
+    // The start choice is still open: the player has opened nothing yet.
+    let step = playing.update(PlayerTick {
+        loaded: false,
+        position: None,
+        failed: true,
+        picture: false,
+        ..at(0.)
+    });
+    assert_eq!(step, Step::Plays);
+    assert_eq!(phone.paths(), Vec::<String>::new(), "told before it began");
+}
+
+#[test]
+fn the_server_default_tracks_are_played_first() {
+    let phone = Phone::new();
+    // The server's choice: the French audio (the second of the file), the French subtitle (the
+    // second of the file's own).
+    assert_eq!(
+        phone.play(FILM).first_tracks(),
+        FirstTracks {
+            audio: Some(2),
+            subtitle: Some(2),
+            external: None,
+            none: false,
+        }
+    );
+}
+
+#[test]
+fn the_tracks_playing_are_the_ones_reported() {
+    let phone = Phone::new();
+    let playing = phone.play(FILM);
+    playing.begin(0.);
+    // The viewer picked the English audio and the German subtitle file of the server.
+    let shown = PlayerTick {
+        tracks_known: true,
+        audio: Some(0),
+        external_subtitle: Some(6),
+        ..at(1.)
+    };
+    playing.update(shown.clone());
+    assert!(playing.finish(PlayerTick {
+        position: Some(30.),
+        ..shown
+    }));
+
+    // The tracks ride in the reports of a playback (a stop names none).
+    let reports = phone.reports();
+    let started = &reports[0];
+    assert_eq!(started.path, "/Sessions/Playing");
+    assert_eq!(started.json()["AudioStreamIndex"], 1);
+    assert_eq!(started.json()["SubtitleStreamIndex"], 6);
+}
+
+#[test]
+fn a_file_that_does_not_play_is_converted_once() {
+    let phone = Phone::new();
+    let playing = phone.play(FILM);
+    playing.begin(0.);
+    let step = playing.update(PlayerTick {
+        loaded: false,
+        position: Some(42.),
+        picture: false,
+        failed: true,
+        ..at(0.)
+    });
+    assert_eq!(step, Step::Reload { from: 42. });
+    let url = playing.url();
+    assert!(url.contains("master.m3u8"), "{url}");
+    assert!(
+        !url.contains(TOKEN),
+        "the token is in the conversion's address"
+    );
+
+    let again = playing.update(PlayerTick {
+        loaded: false,
+        position: None,
+        picture: false,
+        failed: true,
+        ..at(0.)
+    });
+    assert_eq!(again, Step::CannotPlay);
+}
+
+#[test]
+fn the_player_names_a_film_by_its_year_its_version_and_how_it_plays() {
+    let phone = Phone::new();
+    let playing = phone.play(FILM);
+    assert_eq!(playing.heading(), "The Quiet Harbour");
+    assert_eq!(playing.line(), "1998 · 4K HDR10 · direct play");
+    playing.begin(0.);
+    let step = playing.update(PlayerTick {
+        loaded: false,
+        failed: true,
+        picture: false,
+        ..at(0.)
+    });
+    assert_eq!(step, Step::Reload { from: 0. });
+    assert_eq!(playing.line(), "1998 · 4K HDR10 · converted by the server");
+}
+
+#[test]
+fn the_player_names_an_episode_by_its_series_and_its_number() {
+    let phone = Phone::new();
+    let playing = phone.play(EPISODE);
+    assert_eq!(playing.heading(), "Tidewater");
+    assert_eq!(playing.line(), "S2 · E1 · Low Water · 1080p");
+}
+
+#[test]
+fn the_thumbnails_come_from_the_core_as_bytes() {
+    let phone = Phone::new();
+    let playing = phone.play(FILM);
+    assert_eq!(
+        playing.thumbnails(),
+        Some(Thumbnails {
+            width: 320,
+            height: 180,
+            columns: 10,
+            rows: 10,
+            count: 660,
+            interval: 10.,
+        })
+    );
+    assert_eq!(playing.tile(3).unwrap(), TILE);
+    let asked = phone
+        .fake
+        .last("GET", &format!("/Videos/{FILM}/Trickplay/320/3.jpg"));
+    assert!(
+        asked.query.iter().all(|(_, value)| !value.contains(TOKEN)),
+        "the token is in a tile's address"
+    );
+    assert!(
+        asked
+            .authorization
+            .is_some_and(|header| header.contains(TOKEN)),
+        "a tile was asked without the token in its header"
+    );
+}
+
+#[test]
+fn a_film_without_thumbnails_has_none() {
+    let phone = Phone::new();
+    phone.fake.state.lock().unwrap().no_trickplay = true;
+    assert_eq!(phone.play(FILM).thumbnails(), None);
+}
+
+#[test]
+fn a_converted_film_keeps_its_embedded_subtitle() {
+    let phone = Phone::new();
+    let playing = phone.play(FILM);
+    playing.begin(0.);
+    // The viewer shows the English subtitle of the file (its first own, the server's index 3).
+    let shown = PlayerTick {
+        tracks_known: true,
+        subtitle: Some(0),
+        ..at(1.)
+    };
+    playing.update(shown.clone());
+    let step = playing.update(PlayerTick {
+        picture: false,
+        failed: true,
+        loaded: false,
+        ..shown
+    });
+    assert_eq!(step, Step::Reload { from: 1. });
+
+    let asked = phone
+        .fake
+        .seen()
+        .into_iter()
+        .rfind(|seen| seen.path == format!("/Items/{FILM}/PlaybackInfo"))
+        .unwrap();
+    assert_eq!(
+        asked.json()["SubtitleStreamIndex"],
+        3,
+        "the conversion was asked without the subtitle shown"
+    );
+    assert!(
+        playing.subtitles().iter().any(|s| s.index == 3),
+        "the subtitle the server extracted is not offered"
+    );
+    assert_eq!(
+        playing.first_tracks(),
+        FirstTracks {
+            audio: None,
+            subtitle: None,
+            external: Some(3),
+            none: false,
+        },
+        "the converted film does not start with its subtitle"
+    );
+}
+
+#[test]
+fn the_last_episode_of_a_season_offers_the_next_season() {
+    let phone = Phone::new();
+    phone.fake.state.lock().unwrap().later_season = true;
+    let playing = phone.play(EPISODE);
+    assert_eq!(
+        playing.next_episode(2875., 2880.),
+        Some(NextEpisode {
+            id: LATER_SEASON_EPISODE.into(),
+            label: "S3 · E1 · Slack Tide".into(),
+        }),
+        "the last episode of season 2 does not offer the first of season 3"
+    );
+}
+
+/// mpv could not open the file: it ended before it loaded.
+fn failed() -> PlayerTick {
+    PlayerTick {
+        loaded: false,
+        position: None,
+        picture: false,
+        failed: true,
+        ..at(0.)
+    }
+}
+
+#[test]
+fn a_server_out_of_reach_is_not_a_film_that_cannot_play() {
+    let Phone {
+        fake,
+        _folder,
+        core,
+    } = Phone::new();
+    let playing = core.play(FILM.into(), None).unwrap();
+    playing.begin(0.);
+    // The server goes away before mpv reads the film.
+    drop(fake);
+    assert_eq!(
+        playing.update(failed()),
+        Step::Unreachable,
+        "a server out of reach is said to be a film that cannot play"
+    );
+}
+
+#[test]
+fn an_expired_session_leads_to_the_sign_in() {
+    let phone = Phone::new();
+    let playing = phone.play(FILM);
+    playing.begin(0.);
+    phone.fake.state.lock().unwrap().revoked = true;
+    assert_eq!(
+        playing.update(failed()),
+        Step::SignedOut,
+        "a session the server ended is said to be a film that cannot play"
+    );
+}
+
+#[test]
+fn a_server_out_of_reach_at_the_opening_says_so() {
+    let Phone {
+        fake,
+        _folder,
+        core,
+    } = Phone::new();
+    drop(fake);
+    let opened = core.play(FILM.into(), None);
+    assert!(
+        matches!(opened, Err(MobileError::Unreachable { .. })),
+        "a server out of reach is said as a refusal: {:?}",
+        opened.err()
+    );
+}
+
+#[test]
+fn a_redirect_within_the_server_lands_before_the_player_opens() {
+    let phone = Phone::new();
+    let fake = &phone.fake;
+    fake.state.lock().unwrap().moved = vec![
+        (
+            format!("/Videos/{FILM}/stream"),
+            "/proxied/stream?static=true".into(),
+        ),
+        (
+            format!("/Videos/{FILM}/{SOURCE}/Subtitles/5/Stream.srt"),
+            "/proxied/5.srt".into(),
+        ),
+        (
+            format!("/videos/{FILM}/master.m3u8"),
+            "/proxied/master.m3u8".into(),
+        ),
+    ];
+    let playing = phone.play(FILM);
+    // mpv follows no redirect: it opens where the server's own lead.
+    assert_eq!(
+        playing.url(),
+        format!("{}/proxied/stream?static=true", fake.url)
+    );
+    assert_eq!(
+        playing.subtitle_url(5),
+        Some(format!("{}/proxied/5.srt", fake.url))
+    );
+    playing.begin(0.);
+    let step = playing.update(PlayerTick {
+        loaded: false,
+        position: Some(42.),
+        picture: false,
+        failed: true,
+        ..at(0.)
+    });
+    assert_eq!(step, Step::Reload { from: 42. });
+    assert_eq!(playing.url(), format!("{}/proxied/master.m3u8", fake.url));
+    let asked: Vec<Seen> = fake
+        .seen()
+        .into_iter()
+        .filter(|seen| seen.method == "HEAD")
+        .collect();
+    assert!(
+        asked.iter().all(|seen| seen.authorization.is_some()),
+        "a step was asked without the token the player will send: {asked:?}"
+    );
+}
+
+#[test]
+fn a_server_that_does_not_answer_head_delays_the_opening_three_seconds_at_most() {
+    let phone = Phone::new();
+    phone.fake.state.lock().unwrap().stall_heads = std::time::Duration::from_secs(20);
+    let asked = std::time::Instant::now();
+    let playing = phone.play(FILM);
+    let waited = asked.elapsed();
+    assert!(
+        waited < std::time::Duration::from_secs(6),
+        "the opening waited {waited:?}"
+    );
+    assert!(
+        playing
+            .url()
+            .starts_with(&format!("{}/Videos/{FILM}/stream?", phone.fake.url)),
+        "{}",
+        playing.url()
+    );
+    assert!(
+        playing
+            .subtitle_url(5)
+            .is_some_and(|url| url.starts_with(&format!(
+                "{}/Videos/{FILM}/{SOURCE}/Subtitles/5/",
+                phone.fake.url
+            ))),
+        "{:?}",
+        playing.subtitle_url(5)
+    );
+}
+
+#[test]
+fn a_redirect_to_another_host_is_left_to_the_player_which_follows_none() {
+    let phone = Phone::new();
+    let elsewhere = FakeServer::start();
+    phone.fake.state.lock().unwrap().moved = vec![(
+        format!("/Videos/{FILM}/stream"),
+        format!("{}/elsewhere", elsewhere.url),
+    )];
+    let playing = phone.play(FILM);
+    assert!(
+        playing
+            .url()
+            .starts_with(&format!("{}/Videos/{FILM}/stream?", phone.fake.url)),
+        "{}",
+        playing.url()
+    );
+    assert!(elsewhere.seen().is_empty(), "another host was asked");
+}

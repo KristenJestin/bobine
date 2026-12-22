@@ -31,7 +31,19 @@ android {
     // The emulator's tests (`app/src/androidTest`) play films `emulator.sh` generates with ffmpeg
     // into this folder; they reach the test APK as its assets, so no picker is needed.
     sourceSets.getByName("androidTest").assets.srcDir(layout.buildDirectory.dir("emulator-media"))
+    // The debug key, kept in the repository so every debug APK (CI's `bobine-android.apk` among
+    // them) is signed alike and installs over the last one, downloads kept. Debug only and public
+    // by nature: it proves nothing, and the release key never comes near it (docs/releases.md).
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
     buildTypes {
+        debug { signingConfig = signingConfigs.getByName("debug") }
         release {
             isMinifyEnabled = false
             // Unsigned: the build holds no key. CI's `android-sign` job, in its own environment,
@@ -121,9 +133,12 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.core:core-ktx:1.16.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    // The downloads and the sync of the offline plays, run with the app closed (#149).
+    implementation("androidx.work:work-runtime-ktx:2.10.1")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("androidx.work:work-testing:2.10.1")
 
     androidTestImplementation(compose)
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")

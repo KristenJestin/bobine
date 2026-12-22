@@ -44,7 +44,7 @@ emulator_pid=$!
 # The films, invented: a dark picture with a white frame at its edges and a moving cyan square,
 # never yellow nor magenta, the subtitles' colours, so the tests find a subtitle by its colour.
 step "the films, while it boots"
-command -v ffmpeg >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null; }
+command -v ffmpeg >/dev/null || tools/install-packages.sh -qq ffmpeg >/dev/null
 mkdir -p "$media"
 cat >"$log/plain.srt" <<'EOF'
 1
@@ -86,6 +86,29 @@ film 960x400 -i "$log/plain.srt" \
   -map "[v]" -map 2:a -map 3 -c:v libx265 -preset ultrafast -x265-params log-level=error -pix_fmt yuv420p \
   -c:a aac -c:s copy -metadata:s:s:0 language=eng -metadata:s:s:0 title=Plain -disposition:s:0 default \
   "$media/film-cinema-hevc.mkv"
+# The server's conversion of the 4:3 film, as Jellyfin sends one: an HLS playlist and its segments,
+# no subtitle in the picture; and its SRT as a file beside it.
+film 640x480 -filter_complex "[0][1]overlay=x='mod(t*100,560)':y=200,drawbox=x=0:y=0:w=iw:h=ih:color=white:t=4[v]" \
+  -map "[v]" -map 2:a -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a aac \
+  -f hls -hls_time 4 -hls_list_size 0 -hls_segment_filename "$media/converted-%d.ts" "$media/converted.m3u8"
+cp "$log/plain.srt" "$media/plain.srt"
+# An authority made for this run, and the certificate it signs for `localhost`: the fake server's
+# https (TlsOnTheEmulatorTest). Its keys stay in this run's scratch folder and the test APK.
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=Bobine test authority" \
+  -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" \
+  -keyout "$log/authority.key" -out "$media/test-authority.pem" 2>/dev/null
+# An authority on Ed25519, which FFmpeg's mbedTLS cannot read, as a phone's store may hold one.
+openssl req -x509 -newkey ed25519 -nodes -days 2 -subj "/CN=Bobine unreadable authority" \
+  -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" \
+  -keyout "$log/unreadable.key" -out "$media/unreadable-authority.pem" 2>/dev/null
+openssl req -newkey rsa:2048 -nodes -subj "/CN=localhost" -keyout "$log/localhost.key" -out "$log/localhost.csr" 2>/dev/null
+printf 'subjectAltName=DNS:localhost\nbasicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n' \
+  >"$log/localhost.ext"
+openssl x509 -req -in "$log/localhost.csr" -CA "$media/test-authority.pem" -CAkey "$log/authority.key" \
+  -CAserial "$log/authority.srl" -CAcreateserial -days 2 -extfile "$log/localhost.ext" -out "$log/localhost.pem" 2>/dev/null
+# The ciphers Android's PKCS12 reads.
+openssl pkcs12 -export -in "$log/localhost.pem" -inkey "$log/localhost.key" -passout pass:bobine \
+  -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1 -out "$media/localhost.p12"
 ls -l "$media"
 
 step "Rust's Android targets and cargo-ndk"

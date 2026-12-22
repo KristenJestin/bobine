@@ -1,0 +1,74 @@
+package org.bobine.app
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.unit.dp
+
+/**
+ * The app's icons, filled as the desktop's are, drawn here on a 24-unit grid: no icon library for
+ * these few. They take the tint they are shown in.
+ */
+object Icons {
+    private fun icon(name: String, vararg paths: String): ImageVector =
+        ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply {
+            for (d in paths) {
+                addPath(pathData = addPathNodes(d), fill = SolidColor(Color.Black), pathFillType = PathFillType.EvenOdd)
+            }
+        }.build()
+
+    val Back = icon("back", "M20 11H8.4l5.3-5.3L12.3 4.3 4.6 12l7.7 7.7 1.4-1.4L8.4 13H20z")
+    val Forward = icon("forward", "M4 11h11.6l-5.3-5.3 1.4-1.4 7.7 7.7-7.7 7.7-1.4-1.4 5.3-5.3H4z")
+    val Search = icon(
+        "search",
+        "M10.5 3a7.5 7.5 0 1 0 0 15a7.5 7.5 0 1 0 0-15zm0 2.4a5.1 5.1 0 1 1 0 10.2a5.1 5.1 0 1 1 0-10.2z",
+        "M15.4 17.1l1.7-1.7 4.6 4.6-1.7 1.7z",
+    )
+    val Star = icon("star", "M12 2.6l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.5l-5.9 3.1 1.2-6.5-4.8-4.6 6.6-.9z")
+    val More = icon(
+        "more",
+        "M12 4a2 2 0 1 0 0 4a2 2 0 1 0 0-4z",
+        "M12 10a2 2 0 1 0 0 4a2 2 0 1 0 0-4z",
+        "M12 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4z",
+    )
+    val Check = icon("check", "M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20zm-1.4 13.6l-4-4 1.4-1.4 2.6 2.6 5.4-5.4 1.4 1.4z")
+    val Play = icon("play", "M8 4.5v15l12-7.5z")
+    val Pause = icon("pause", "M6 4.5h4.5v15H6zM13.5 4.5H18v15h-4.5z")
+
+    /** Audio and subtitles: a caption box. */
+    val Subtitles = icon(
+        "subtitles",
+        "M4 4.5h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2z" +
+            "M5 11.5h4v2H5zM11 11.5h8v2h-8zM5 15h9v2H5zM16 15h3v2h-3z",
+    )
+    val Settings = icon(
+        "settings",
+        "M10.3 2h3.4l.6 2.7 1.6.9 2.6-.9 1.7 2.9-2 1.9v5l2 1.9-1.7 2.9-2.6-.9-1.6.9-.6 2.7h-3.4l-.6-2.7-1.6-.9-2.6.9-1.7-2.9 2-1.9 0-5-2-1.9 1.7-2.9 2.6.9 1.6-.9z" +
+            "M12 8.6a3.4 3.4 0 1 0 0 6.8a3.4 3.4 0 1 0 0-6.8z",
+    )
+    val Brightness = icon(
+        "brightness",
+        "M12 7a5 5 0 1 0 0 10a5 5 0 1 0 0-10z",
+        "M11 1h2v3.5h-2zM11 19.5h2V23h-2zM1 11h3.5v2H1zM19.5 11H23v2h-3.5z",
+    )
+    val Volume = icon(
+        "volume",
+        "M3 9h4l5-4.5v15L7 15H3z",
+        "M14.5 8.5h2v7h-2zM18.5 6h2v12h-2z",
+    )
+    /** Download: an arrow into a tray. */
+    val Download = icon("download", "M11 3h2v9.2l3.3-3.3 1.4 1.4L12 16l-5.7-5.7 1.4-1.4 3.3 3.3z", "M4 18h16v2.5H4z")
+
+    /** Remove: a bin. */
+    val Trash = icon("trash", "M9 2.5h6l1 1.5h4v2.2H4V4h4z", "M5.8 8h12.4l-1.1 13.5H6.9z")
+
+    /** An update: two arrows turning. */
+    val Update = icon(
+        "update",
+        "M12 4a8 8 0 0 1 7.4 5H16.5v2H22.5V5h-2v2.4A10 10 0 0 0 2 12h2a8 8 0 0 1 8-8z",
+        "M12 20a8 8 0 0 1-7.4-5h2.9v-2H1.5v6h2v-2.4A10 10 0 0 0 22 12h-2a8 8 0 0 1-8 8z",
+    )
+    val Clear = icon("clear", "M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20zm3.5 5.1l1.4 1.4-3.5 3.5 3.5 3.5-1.4 1.4-3.5-3.5-3.5 3.5-1.4-1.4 3.5-3.5-3.5-3.5 1.4-1.4 3.5 3.5z")
+}

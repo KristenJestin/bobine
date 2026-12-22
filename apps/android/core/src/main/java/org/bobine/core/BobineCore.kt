@@ -3,7 +3,8 @@ package org.bobine.core
 /**
  * What the screens ask of the core (`crates/bobine-mobile`), in plain Kotlin: [RustCore] is the
  * real one, over the generated bindings; the screens' tests use a fake. Every call blocks until the
- * server answers: the screens make them off the main thread.
+ * server answers: the screens make them off the main thread. What they browse is in `Browse.kt`:
+ * records of ids, titles and image keys, never the token or an address.
  */
 interface BobineCore {
     /** Whether a Jellyfin server answers at [address], and its name. */
@@ -26,6 +27,37 @@ interface BobineCore {
 
     /** The address of the server signed in, or of the last one. */
     fun lastAddress(): String?
+
+    /** Continue watching, Next up, what each library gained, and the libraries. */
+    fun home(): Home
+
+    /** Continue watching, whole: what its See all shows. */
+    fun continueWatching(): List<Card>
+
+    /** Next up, whole, not only the Home's row: what its See all shows. */
+    fun nextUp(): List<Card>
+
+    /** [limit] posters of [library] from [start], by title. */
+    fun library(library: Library, start: Int, limit: Int): Posters
+
+    /** [limit] posters of [library] from [start], the newest first: what Recently added's See all shows. */
+    fun recentlyAdded(library: Library, start: Int, limit: Int): Posters
+
+    fun film(id: String): FilmPage
+
+    fun series(id: String): SeriesPage
+
+    /** The episodes of one season, in order. */
+    fun episodes(series: String, season: String): List<EpisodeRow>
+
+    /** The films and series whose title holds [query]. */
+    fun search(query: String): List<Card>
+
+    /**
+     * The bytes of an image, [width] pixels wide at most, fetched by the core with the token in a
+     * header: the app never sees an image's address.
+     */
+    fun image(picture: Picture, width: Int): ByteArray
 }
 
 /** A server, as it names itself before anyone signs in. */
@@ -34,5 +66,8 @@ data class Server(val name: String, val version: String)
 /** Who is signed in, and where. Nothing secret: the token stays sealed in the vault. */
 data class Account(val serverName: String, val userName: String)
 
-/** Why the core refused, in a sentence for the user. [signedOut]: the server no longer accepts the token. */
-class CoreException(message: String, val signedOut: Boolean = false) : Exception(message)
+/**
+ * Why the core refused, in a sentence for the user. [signedOut]: the server no longer accepts the
+ * token. [unreachable]: the server could not be reached, and trying again may do.
+ */
+class CoreException(message: String, val signedOut: Boolean = false, val unreachable: Boolean = false) : Exception(message)

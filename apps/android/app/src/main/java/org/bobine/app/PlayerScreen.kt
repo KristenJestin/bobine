@@ -3,7 +3,10 @@ package org.bobine.app
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
+import android.media.AudioManager
 import android.net.Uri
+import android.provider.Settings
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.WindowManager
@@ -12,40 +15,61 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.mandatorySystemGestures
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Slider
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,16 +77,31 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -70,42 +109,183 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import java.io.File
+import java.time.LocalTime
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.bobine.core.NextEpisode
+import org.bobine.core.PlayStep
+import org.bobine.core.ServerPlayback
+import org.bobine.core.Thumbnails
 
-private enum class Menu { None, Audio, Subtitles }
+private enum class Panel { None, Tracks, Settings }
 
 /** Controls hide this long after the last touch, while the film plays. */
-private const val CONTROLS_SHOWN_MS = 4000L
+private const val CONTROLS_SHOWN_MS = 3000L
+
+/** How long a picture known without mpv saying it plays waits before it shows. */
+private const val FIRST_PICTURE_WAIT_MS = 3000L
+
+/** What −10, +10 and a double tap on either half of the picture skip, in seconds. */
+private const val SKIP_SECONDS = 10.0
+
+/** The speeds the settings offer. */
+private val SPEEDS = listOf(0.5, 0.75, 1.0, 1.25, 1.5, 2.0)
 
 private val CONTROLS_IN = tween<Float>(200)
 private val CONTROLS_OUT = tween<Float>(400)
 
+/** The panels' ground, as the desktop's: near black, a little see-through. */
+private val PanelGround = Color(0xF20E0E10)
+
+/** How often the player tells the core what it sees: the core decides what the server is told. */
+private const val UPDATE_EVERY_MS = 1000L
+
+/** What a film of the server that neither plays nor converts says. */
+private const val CANNOT_PLAY = "This film cannot be played: neither its file nor the server's conversion of it plays on this phone."
+
+/** What a title of the server says when the server cannot be reached: it may well play once it answers. */
+const val UNREACHABLE = "The server cannot be reached. Check the phone's connection, then try again."
+
+/** What a title of the server says when the phone does not trust its certificate. */
+const val UNTRUSTED = "The phone does not trust this server's certificate. Check the network the phone is on, then try again."
+
+/** What a download that does not play says: it is never converted. */
+private const val CANNOT_PLAY_DOWNLOAD = "This download cannot be played."
+
+/** The last report of a film left goes from here: the screen is gone by the time it is sent. */
+private val leaving = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+/** What the player plays: a file picked on the phone, or a film of the server. */
+sealed interface PlayerSource {
+    data class File(val uri: Uri) : PlayerSource
+
+    /** [playback] from [start] seconds; [onNext] plays the next episode, by its id. */
+    class Server(
+        val playback: ServerPlayback,
+        val start: Double,
+        val onNext: (String) -> Unit,
+        /** Removes the download playing, for one that does not play. */
+        val onRemove: (() -> Unit)? = null,
+        /** What mpv checks an https server's certificate against ([Authorities.forStream]). */
+        val authorities: java.io.File? = null,
+        /** Opens the title again, once the server could not be reached. */
+        val onRetry: (() -> Unit)? = null,
+        /** The server no longer accepts the token. */
+        val onSignedOut: () -> Unit = {},
+    ) : PlayerSource
+}
+
+/** The controls keep clear of the camera's cutout and the gesture bar, wherever the phone turns. */
+private val safe: WindowInsets
+    @Composable get() = WindowInsets.safeDrawing.union(WindowInsets.mandatorySystemGestures)
+
 /** A picked film, full screen, immersive, the screen kept on. Back closes it. */
 @Composable
-fun PlayerScreen(film: Uri, onClose: () -> Unit) {
+fun PlayerScreen(film: Uri, onClose: () -> Unit) = PlayerScreen(PlayerSource.File(film), onClose)
+
+/** A film, full screen, immersive, the screen kept on. Back closes it. */
+@Composable
+fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
     val context = LocalContext.current
     val player = remember {
         val fonts = File(context.filesDir, "fonts.conf")
         fonts.writeText(MpvOptions.fontsConf(File(context.cacheDir, "fontconfig").path))
-        LibMpv(context.applicationContext, fonts)
+        val served = source as? PlayerSource.Server
+        LibMpv(context.applicationContext, fonts, served?.playback?.stream()?.header, served?.authorities)
     }
-    val playback = remember { Playback(player, ContentDocuments(context.contentResolver)) }
-    val unreadable = { Toast.makeText(context, "This file cannot be opened", Toast.LENGTH_LONG).show() }
+    val playback = remember {
+        val prefs = SharedPlayerPrefs(context.getSharedPreferences(SharedPlayerPrefs.NAME, Context.MODE_PRIVATE))
+        Playback(player, ContentDocuments(context.contentResolver), prefs)
+    }
+    val server = remember { (source as? PlayerSource.Server)?.let { ServerPlay(playback, it.playback) } }
+    // What the screen shows of the film comes from its source.
+    val title = remember {
+        when (source) {
+            is PlayerSource.File ->
+                runCatching { ContentDocuments(context.contentResolver).name(source.uri) }.getOrNull()
+                    ?: source.uri.lastPathSegment.orEmpty()
+            is PlayerSource.Server -> source.playback.heading
+        }
+    }
+    var line by remember { mutableStateOf((source as? PlayerSource.Server)?.playback?.line()) }
+    val thumbs = remember { (source as? PlayerSource.Server)?.let { Thumbs(it.playback) } }
+    var failure by remember { mutableStateOf<String?>(null) }
 
+    // The server is told where the viewer stopped once, whichever way they leave.
+    var left by remember { mutableStateOf(false) }
+    val leave = {
+        val last = server?.leave()
+        if (server != null && last != null) {
+            left = true
+            val app = context.applicationContext
+            leaving.launch {
+                server.finish(last)
+                // A download's play may be in the journal now: the sync tells it once a network is there.
+                if (server.server.downloaded) Syncing.start(app)
+            }
+        }
+    }
+    val close = {
+        leave()
+        onClose()
+    }
+
+    val activity = context.findActivity()
     DisposableEffect(player) {
-        player.observe(playback::onProperty)
-        val window = context.findActivity().window
+        player.observe(playback::onProperty, playback::onEvent)
+        // A film is watched in landscape, either way up; the app follows the phone again after.
+        activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        val window = activity.window
         val bars = WindowCompat.getInsetsController(window, window.decorView)
         bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         bars.hide(WindowInsetsCompat.Type.systemBars())
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose {
+            leave()
             player.destroy()
             bars.show(WindowInsetsCompat.Type.systemBars())
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            // The phone's own brightness comes back.
+            window.attributes = window.attributes.also { it.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
-    BackHandler(onBack = onClose)
+    BackHandler(onBack = close)
+
+    if (server != null) {
+        LaunchedEffect(server) {
+            launch { runCatching { withContext(Dispatchers.IO) { server.loadMarked() } } }
+            while (!left) {
+                delay(UPDATE_EVERY_MS)
+                val tick = playback.tick()
+                when (val step = withContext(Dispatchers.IO) { server.update(tick) }) {
+                    PlayStep.CannotPlay -> {
+                        failure = if (source is PlayerSource.Server && source.playback.downloaded) CANNOT_PLAY_DOWNLOAD else CANNOT_PLAY
+                        return@LaunchedEffect
+                    }
+                    PlayStep.Unreachable -> {
+                        failure = UNREACHABLE
+                        return@LaunchedEffect
+                    }
+                    PlayStep.SignedOut -> {
+                        (source as? PlayerSource.Server)?.onSignedOut?.invoke()
+                        return@LaunchedEffect
+                    }
+                    else -> {
+                        server.apply(step)
+                        if (step is PlayStep.Reload && source is PlayerSource.Server) line = source.playback.line()
+                    }
+                }
+            }
+        }
+    }
+    LaunchedEffect(thumbs) { thumbs?.load() }
 
     val surface = remember {
         object : SurfaceHolder.Callback {
@@ -116,10 +296,12 @@ fun PlayerScreen(film: Uri, onClose: () -> Unit) {
                 if (opened) return
                 opened = true
                 try {
-                    playback.open(film)
+                    when (source) {
+                        is PlayerSource.File -> playback.open(source.uri)
+                        is PlayerSource.Server -> server?.start(source.start)
+                    }
                 } catch (e: Exception) {
-                    unreadable()
-                    onClose()
+                    failure = "This file cannot be opened."
                 }
             }
 
@@ -137,21 +319,74 @@ fun PlayerScreen(film: Uri, onClose: () -> Unit) {
             try {
                 playback.addSubtitle(uri)
             } catch (e: Exception) {
-                unreadable()
+                Toast.makeText(context, "This file cannot be opened", Toast.LENGTH_LONG).show()
             }
         }
     }
 
     val state by playback.state.collectAsState()
+    // A picked file that ends before it loads does not play; the core decides for the server's.
+    LaunchedEffect(state.failed) {
+        if (state.failed && source is PlayerSource.File) failure = "This file cannot be played."
+    }
+
     var controls by remember { mutableStateOf(true) }
     var stats by remember { mutableStateOf(false) }
-    var menu by remember { mutableStateOf(Menu.None) }
+    var panel by remember { mutableStateOf(Panel.None) }
     var touches by remember { mutableIntStateOf(0) }
-    LaunchedEffect(controls, touches, state.paused, menu) {
-        if (controls && !state.paused && menu == Menu.None) {
+    var scrub by remember { mutableStateOf<Double?>(null) }
+    LaunchedEffect(controls, touches, state.paused, panel, scrub) {
+        if (controls && !state.paused && panel == Panel.None && scrub == null) {
             delay(CONTROLS_SHOWN_MS)
             controls = false
         }
+    }
+    // Back closes an open panel before the player.
+    BackHandler(enabled = panel != Panel.None) { panel = Panel.None }
+
+    // A double tap's mark on its side, and the brightness or volume gauge.
+    var skipped by remember { mutableIntStateOf(0) }
+    var skippedForward by remember { mutableStateOf(true) }
+    var skipShown by remember { mutableStateOf(false) }
+    LaunchedEffect(skipped) {
+        if (skipped > 0) {
+            skipShown = true
+            delay(500)
+            skipShown = false
+        }
+    }
+    var gaugeMoved by remember { mutableIntStateOf(0) }
+    var gaugeShown by remember { mutableStateOf(false) }
+    var gaugeBrightness by remember { mutableStateOf(true) }
+    var gaugeLevel by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(gaugeMoved) {
+        if (gaugeMoved > 0) {
+            gaugeShown = true
+            delay(900)
+            gaugeShown = false
+        }
+    }
+    val audio = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
+    var brightness by remember { mutableFloatStateOf(-1f) }
+    var volume by remember { mutableFloatStateOf(-1f) }
+    val slide: (Boolean, Float) -> Unit = { leftHalf, by ->
+        if (leftHalf) {
+            if (brightness < 0) {
+                brightness = activity.window.attributes.screenBrightness.takeIf { it >= 0 }
+                    ?: (Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128) / 255f)
+            }
+            brightness = (brightness + by).coerceIn(0.01f, 1f)
+            activity.window.attributes = activity.window.attributes.also { it.screenBrightness = brightness }
+            gaugeLevel = brightness
+        } else {
+            val most = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+            if (volume < 0) volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / most
+            volume = (volume + by).coerceIn(0f, 1f)
+            audio.setStreamVolume(AudioManager.STREAM_MUSIC, (volume * most).roundToInt(), 0)
+            gaugeLevel = volume
+        }
+        gaugeBrightness = leftHalf
+        gaugeMoved++
     }
 
     // The subtitles rise by what the controls cover, in step with their fade in and out.
@@ -177,190 +412,792 @@ fun PlayerScreen(film: Uri, onClose: () -> Unit) {
             Modifier
                 .fillMaxSize()
                 .pointerInput(Unit) {
-                    detectTapGestures(onTap = {
-                        controls = !controls
-                        touches++
-                    })
+                    detectTapGestures(
+                        onTap = {
+                            controls = !controls
+                            touches++
+                        },
+                        onDoubleTap = { at ->
+                            val forward = at.x > size.width / 2
+                            playback.skipBy(if (forward) SKIP_SECONDS else -SKIP_SECONDS)
+                            skippedForward = forward
+                            skipped++
+                            touches++
+                        },
+                    )
                 }
+                // After the taps: it sees each move first, and a drag or a pinch it takes is no tap.
                 .pointerInput(Unit) {
-                    detectTransformGestures { _, _, zoom, _ -> if (zoom != 1f) playback.zoomBy(zoom) }
+                    pictureGestures(
+                        onZoom = { playback.zoomBy(it) },
+                        onSlide = slide,
+                        onSlideEnd = { volume = -1f },
+                    )
                 },
         )
+        SkipMark(skipShown, skippedForward)
         AnimatedVisibility(controls, enter = fadeIn(CONTROLS_IN), exit = fadeOut(CONTROLS_OUT)) {
             Controls(
+                title = title,
+                line = line,
                 state = state,
                 playback = playback,
-                menu = menu,
-                onMenu = { menu = it },
-                stats = stats,
-                onStats = { stats = !stats },
-                onAddSubtitle = { subtitlePicker.launch(arrayOf("*/*")) },
-                onClose = onClose,
+                marks = server?.marked.orEmpty().map { it.start to it.end },
+                thumbs = thumbs,
+                panel = panel,
+                onPanel = {
+                    panel = it
+                    touches++
+                },
+                scrub = scrub,
+                onScrub = {
+                    scrub = it
+                    touches++
+                },
+                onClose = close,
                 onTouch = { touches++ },
                 onHeight = { controlsHeight = it },
             )
         }
-        if (stats) {
-            Stats(state, Modifier.align(Alignment.CenterStart).windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp))
+        // Over the controls while they show, low over the picture when they hide.
+        val lift by animateFloatAsState(if (controls) controlsHeight.toFloat() else 0f, if (controls) CONTROLS_IN else CONTROLS_OUT, label = "offers")
+        val offers = Modifier.align(Alignment.BottomEnd).layout { measurable, constraints ->
+            val placed = measurable.measure(constraints)
+            layout(placed.width, placed.height) { placed.place(0, -lift.roundToInt()) }
         }
+        // Not while the seek bar is dragged: the thumbnail above the finger shows there.
+        val skip = if (scrub == null) server?.skip(state.position) else null
+        if (skip != null) {
+            Offer(skip.label, offers) { server?.skipNow() }
+        }
+        if (server != null && source is PlayerSource.Server) {
+            LaunchedEffect(state.loaded) {
+                if (state.loaded) runCatching { withContext(Dispatchers.IO) { playback.addServerSubtitles() } }
+            }
+            var next by remember { mutableStateOf<NextEpisode?>(null) }
+            // Gone again once the film plays on: a seek back from the end.
+            LaunchedEffect(state.ended) {
+                next = if (state.ended) runCatching { withContext(Dispatchers.IO) { server.nextAtTheEnd() } }.getOrNull() else null
+            }
+            next?.let { episode ->
+                Offer("Next: ${episode.label}", offers) {
+                    leave()
+                    source.onNext(episode.id)
+                }
+            }
+        }
+        if (stats) {
+            Stats(state, Modifier.align(Alignment.CenterStart).windowInsetsPadding(safe).padding(16.dp))
+        }
+        AnimatedVisibility(
+            gaugeShown,
+            modifier = Modifier.align(if (gaugeBrightness) Alignment.CenterStart else Alignment.CenterEnd),
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(300)),
+        ) {
+            Gauge(if (gaugeBrightness) Icons.Brightness else Icons.Volume, gaugeLevel, Modifier.windowInsetsPadding(safe).padding(horizontal = 40.dp))
+        }
+
+        // Panels: a touch beside one closes it.
+        if (panel != Panel.None) {
+            Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { panel = Panel.None } })
+        }
+        AnimatedVisibility(
+            panel == Panel.Tracks,
+            modifier = Modifier.align(Alignment.CenterEnd),
+            enter = slideInHorizontally(tween(220)) { it / 3 } + fadeIn(tween(220)),
+            exit = slideOutHorizontally(tween(180)) { it / 3 } + fadeOut(tween(180)),
+        ) {
+            TracksPanel(
+                state = state,
+                playback = playback,
+                onAddSubtitle = {
+                    panel = Panel.None
+                    subtitlePicker.launch(arrayOf("*/*"))
+                },
+                // Under the top bar, its buttons left free.
+                modifier = Modifier.windowInsetsPadding(safe).padding(start = 12.dp, end = 12.dp, top = 72.dp, bottom = 12.dp),
+            )
+        }
+        AnimatedVisibility(
+            panel == Panel.Settings,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = slideInVertically(tween(240)) { it } + fadeIn(tween(240)),
+            exit = slideOutVertically(tween(200)) { it } + fadeOut(tween(200)),
+        ) {
+            SettingsSheet(state = state, playback = playback, stats = stats, onStats = { stats = !stats })
+        }
+
+        // Until the first picture is drawn, the title over black: nothing mpv draws before it (a
+        // subtitle stretched while the phone turns) is seen. `playback-restart` says mpv plays; a
+        // picture that came without it still shows after a few seconds.
+        var waited by remember { mutableStateOf(false) }
+        LaunchedEffect(state.picture) {
+            waited = false
+            if (state.picture) {
+                delay(FIRST_PICTURE_WAIT_MS)
+                waited = true
+            }
+        }
+        val drawn = state.picture && (state.restarted || waited)
+        AnimatedVisibility(!drawn && failure == null, enter = fadeIn(tween(0)), exit = fadeOut(tween(300))) {
+            PlayerLoading(title, onBack = close)
+        }
+        AnimatedVisibility(failure != null, enter = fadeIn(tween(250)), exit = fadeOut(tween(0))) {
+            val remove = (source as? PlayerSource.Server)?.onRemove?.takeIf { failure == CANNOT_PLAY_DOWNLOAD }
+            val retry = (source as? PlayerSource.Server)?.onRetry?.takeIf { failure == UNREACHABLE }
+            PlayerError(
+                failure.orEmpty(),
+                onBack = close,
+                onRemove = remove?.let { { it(); close() } },
+                // The film left is told to the server, which the next try resumes from.
+                onRetry = retry?.let { { leave(); it() } },
+            )
+        }
+    }
+}
+
+/** Over black while a film opens: the turning mark, the title under it, and a way back. */
+@Composable
+fun PlayerLoading(title: String?, onBack: () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            // What is under it waits: a touch here reaches nothing.
+            .pointerInput(Unit) { detectTapGestures {} }
+            .testTag("player-loading"),
+    ) {
+        RoundIcon(Icons.Back, "Back", Modifier.align(Alignment.TopStart).windowInsetsPadding(safe).padding(12.dp), onClick = onBack)
+        Column(
+            Modifier.align(Alignment.Center).padding(horizontal = 48.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            Spinner()
+            if (!title.isNullOrEmpty()) {
+                Text(
+                    title,
+                    color = Cream,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/** A film that does not play: why, and the way back; a download, the way to remove it too. */
+@Composable
+fun PlayerError(why: String, onBack: () -> Unit, onRemove: (() -> Unit)? = null, onRetry: (() -> Unit)? = null) {
+    Box(
+        Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) { detectTapGestures {} },
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier
+                .windowInsetsPadding(safe)
+                .padding(24.dp)
+                .widthIn(max = 440.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(PanelGround)
+                .border(1.dp, Line, RoundedCornerShape(16.dp))
+                .padding(24.dp)
+                .testTag("player-error"),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            Text(why, color = Cream, fontSize = 16.sp, textAlign = TextAlign.Center)
+            // The way out of the error first, filled; Back beside it, the quiet one. Alone, Back is the main action.
+            val main = onRetry?.let { Triple("Try again", "error-retry", it) } ?: onRemove?.let { Triple("Remove", "error-remove", it) }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (main != null) ErrorAction(main.first, main.second, filled = true, onClick = main.third)
+                ErrorAction("Back", "error-back", filled = main == null, onClick = onBack)
+            }
+        }
+    }
+}
+
+/** A button of [PlayerError]: Cream when [filled], else outlined. */
+@Composable
+private fun ErrorAction(label: String, tag: String, filled: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .height(48.dp)
+            .clip(CircleShape)
+            .then(if (filled) Modifier.background(Cream) else Modifier.border(1.dp, Line, CircleShape))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 28.dp)
+            .testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            color = if (filled) Ink else Cream,
+            fontSize = 15.sp,
+            fontWeight = if (filled) FontWeight.SemiBold else FontWeight.Normal,
+        )
     }
 }
 
 @Composable
 private fun Controls(
+    title: String,
+    line: String?,
     state: PlayerState,
     playback: Playback,
-    menu: Menu,
-    onMenu: (Menu) -> Unit,
-    stats: Boolean,
-    onStats: () -> Unit,
-    onAddSubtitle: () -> Unit,
+    marks: List<Pair<Double, Double>>,
+    thumbs: Thumbs?,
+    panel: Panel,
+    onPanel: (Panel) -> Unit,
+    scrub: Double?,
+    onScrub: (Double?) -> Unit,
     onClose: () -> Unit,
     onTouch: () -> Unit,
     onHeight: (Int) -> Unit,
 ) {
-    val scrim = Color.Black.copy(alpha = 0.65f)
     Box(Modifier.fillMaxSize()) {
+        // The darkening behind the controls, so they read over a bright picture.
+        Box(
+            Modifier.align(Alignment.TopCenter).fillMaxWidth().height(140.dp)
+                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.65f), Color.Transparent))),
+        )
+        Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(220.dp)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.8f)))),
+        )
+
         Row(
             Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(scrim, Color.Transparent)))
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = 8.dp),
+                .windowInsetsPadding(safe)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Action("Close", onClose)
-            Box(Modifier.weight(1f))
-            Action(state.fitMode.label) {
-                onTouch()
-                playback.cycleFitMode()
-            }
-            Box {
-                Action("Audio") { onMenu(Menu.Audio) }
-                DropdownMenu(expanded = menu == Menu.Audio, onDismissRequest = { onMenu(Menu.None) }) {
-                    if (state.audioTracks.isEmpty()) {
-                        DropdownMenuItem(text = { Text("No audio track") }, onClick = {}, enabled = false)
-                    }
-                    state.audioTracks.forEach { track ->
-                        Choice(track.label, track.selected) {
-                            playback.selectAudio(track.id)
-                            onMenu(Menu.None)
-                        }
-                    }
+            RoundIcon(Icons.Back, "Back", Modifier.testTag("player-back"), onClick = onClose)
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(title, color = Cream, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (!line.isNullOrEmpty()) {
+                    Text(line, color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            Box {
-                Action("Subtitles") { onMenu(Menu.Subtitles) }
-                DropdownMenu(expanded = menu == Menu.Subtitles, onDismissRequest = { onMenu(Menu.None) }) {
-                    Choice("Off", state.subtitleTracks.none { it.selected }) {
-                        playback.selectSubtitle(null)
-                        onMenu(Menu.None)
-                    }
-                    state.subtitleTracks.forEach { track ->
-                        Choice(track.label, track.selected) {
-                            playback.selectSubtitle(track.id)
-                            onMenu(Menu.None)
-                        }
-                    }
-                    HorizontalDivider()
-                    DropdownMenuItem(text = { Text("Add subtitle file") }, onClick = {
-                        onMenu(Menu.None)
-                        onAddSubtitle()
-                    })
-                }
+            RoundIcon(Icons.Subtitles, "Audio and subtitles", Modifier.testTag("tracks"), selected = panel == Panel.Tracks) {
+                onPanel(if (panel == Panel.Tracks) Panel.None else Panel.Tracks)
             }
-            Action("A−") {
-                onTouch()
-                playback.changeSubtitleSize(-1)
-            }
-            Text(MpvOptions.number(state.subtitleScale).dropLast(2) + "×", color = Cream, fontSize = 14.sp)
-            Action("A+") {
-                onTouch()
-                playback.changeSubtitleSize(1)
-            }
-            Action(if (stats) "Stats on" else "Stats") {
-                onTouch()
-                onStats()
+            Spacer(Modifier.width(8.dp))
+            RoundIcon(Icons.Settings, "Settings", Modifier.testTag("settings"), selected = panel == Panel.Settings) {
+                onPanel(if (panel == Panel.Settings) Panel.None else Panel.Settings)
             }
         }
 
-        Box(
-            Modifier
-                .align(Alignment.Center)
-                .size(84.dp)
-                .clip(CircleShape)
-                .background(scrim)
-                .clickable {
-                    onTouch()
-                    playback.togglePause()
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            PlayPause(state.paused)
-        }
-
-        var dragged by remember { mutableStateOf<Float?>(null) }
-        Row(
+        Column(
             Modifier
                 .align(Alignment.BottomCenter)
                 .testTag("bottom-controls")
                 .fillMaxWidth()
                 // Before the padding below: the whole bar, insets included.
                 .onSizeChanged { onHeight(it.height) }
-                .background(Brush.verticalGradient(listOf(Color.Transparent, scrim)))
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                .windowInsetsPadding(safe)
+                .padding(start = 20.dp, end = 20.dp, bottom = 6.dp),
         ) {
-            val position = dragged?.toDouble() ?: state.position
-            Text(clock(position), color = Cream, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
-            Slider(
-                value = position.toFloat(),
-                onValueChange = {
-                    dragged = it
-                    onTouch()
+            val position = scrub ?: state.position
+            SeekBar(
+                position = position,
+                duration = state.duration,
+                marks = marks,
+                thumbs = thumbs,
+                scrubbing = scrub != null,
+                onScrub = onScrub,
+                onSeek = {
+                    playback.seek(it)
+                    onScrub(null)
                 },
-                onValueChangeFinished = {
-                    dragged?.let { playback.seek(it.toDouble()) }
-                    dragged = null
-                },
-                valueRange = 0f..state.duration.toFloat().coerceAtLeast(1f),
-                modifier = Modifier.weight(1f),
             )
-            Text(clock(state.duration), color = Cream, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
-        }
-    }
-}
-
-@Composable
-private fun Action(label: String, onClick: () -> Unit) {
-    TextButton(onClick = onClick) { Text(label, color = Cream, fontSize = 15.sp) }
-}
-
-@Composable
-private fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
-    DropdownMenuItem(text = { Text((if (selected) "✓  " else "    ") + label) }, onClick = onClick)
-}
-
-@Composable
-private fun PlayPause(paused: Boolean) {
-    Canvas(Modifier.size(34.dp)) {
-        if (paused) {
-            val triangle = Path().apply {
-                moveTo(size.width * 0.2f, 0f)
-                lineTo(size.width * 0.95f, size.height / 2)
-                lineTo(size.width * 0.2f, size.height)
-                close()
+            // As on the desktop, the buttons sit under the bar, never in the middle of the picture:
+            // the subtitles rise above everything the controls cover, so none is ever under one.
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    Text(clock(position), Modifier.testTag("elapsed"), color = Cream, fontSize = 13.sp)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(32.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SkipButton("−10", "Back 10 seconds") {
+                        onTouch()
+                        playback.skipBy(-SKIP_SECONDS)
+                    }
+                    PlayPause(state.paused) {
+                        onTouch()
+                        playback.togglePause()
+                    }
+                    SkipButton("+10", "Forward 10 seconds") {
+                        onTouch()
+                        playback.skipBy(SKIP_SECONDS)
+                    }
+                }
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                    timeLeft(position, state.duration, state.speed, LocalTime.now())?.let {
+                        Text(it, color = Muted, fontSize = 13.sp, maxLines = 1)
+                    }
+                }
             }
-            drawPath(triangle, Cream)
-        } else {
-            val bar = Size(size.width * 0.28f, size.height)
-            drawRect(Cream, Offset(size.width * 0.12f, 0f), bar)
-            drawRect(Cream, Offset(size.width * 0.6f, 0f), bar)
         }
     }
+}
+
+/**
+ * The desktop's thin bar and its round knob, on a strip taller than the bar so a thumb finds it.
+ * While it is dragged, the thumbnail of that moment shows above the finger, with its time.
+ */
+@Composable
+private fun SeekBar(
+    position: Double,
+    duration: Double,
+    marks: List<Pair<Double, Double>>,
+    thumbs: Thumbs?,
+    scrubbing: Boolean,
+    onScrub: (Double?) -> Unit,
+    onSeek: (Double) -> Unit,
+) {
+    val played = if (duration > 0) (position / duration).coerceIn(0.0, 1.0).toFloat() else 0f
+    var width by remember { mutableIntStateOf(0) }
+    val gap = with(LocalDensity.current) { 12.dp.roundToPx() }
+    val cut = thumbs?.layout
+    val cell = if (scrubbing && cut != null) cut.cellAt(position) else null
+    LaunchedEffect(cell?.tile) { cell?.tile?.let { thumbs?.fetchAround(it) } }
+
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .onSizeChanged { width = it.width }
+            .testTag("seek-bar")
+            .semantics { contentDescription = "Seek" }
+            .pointerInput(duration) {
+                if (duration <= 0) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    down.consume()
+                    fun at(x: Float) = (x / size.width).coerceIn(0f, 1f) * duration
+                    try {
+                        onScrub(at(down.position.x))
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                onSeek(at(change.position.x))
+                                break
+                            }
+                            onScrub(at(change.position.x))
+                            change.consume()
+                        }
+                    } finally {
+                        onScrub(null)
+                    }
+                }
+            },
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val bar = 4.dp.toPx()
+            val top = size.height / 2 - bar / 2
+            val radius = CornerRadius(bar / 2)
+            drawRoundRect(Color.White.copy(alpha = 0.25f), Offset(0f, top), Size(size.width, bar), radius)
+            if (duration > 0) {
+                for ((start, end) in marks) {
+                    val from = (start / duration).coerceIn(0.0, 1.0).toFloat() * size.width
+                    val to = (end / duration).coerceIn(0.0, 1.0).toFloat() * size.width
+                    drawRect(Color.White.copy(alpha = 0.45f), Offset(from, top), Size(to - from, bar))
+                }
+            }
+            drawRoundRect(Cream, Offset(0f, top), Size(played * size.width, bar), radius)
+            drawCircle(Cream, radius = (if (scrubbing) 10 else 7).dp.toPx(), center = Offset(played * size.width, size.height / 2))
+        }
+        if (scrubbing) {
+            // Above the bar, centred on the finger and kept inside the screen; it takes no room.
+            Box(
+                Modifier
+                    .testTag("seek-preview")
+                    .layout { measurable, _ ->
+                        val preview = measurable.measure(Constraints())
+                        layout(0, 0) {
+                            val x = (played * width - preview.width / 2f).roundToInt().coerceIn(0, (width - preview.width).coerceAtLeast(0))
+                            preview.place(x, -preview.height - gap + 6)
+                        }
+                    },
+            ) { Preview(clock(position), cut, cell, thumbs) }
+        }
+    }
+}
+
+@Composable
+private fun Preview(time: String, cut: Thumbnails?, cell: org.bobine.core.Cell?, thumbs: Thumbs?) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (cut != null && cell != null && cut.width > 0) {
+            val shape = RoundedCornerShape(8.dp)
+            Box(
+                Modifier
+                    .size(width = 176.dp, height = (176f * cut.height / cut.width).dp)
+                    .clip(shape)
+                    .background(PanelGround)
+                    .border(1.dp, Line, shape),
+            ) {
+                val tile = thumbs?.tile(cell.tile)
+                val left = cell.column * cut.width
+                val top = cell.row * cut.height
+                if (tile != null && tile.width >= left + cut.width && tile.height >= top + cut.height) {
+                    Canvas(Modifier.fillMaxSize().testTag("thumbnail")) {
+                        drawImage(
+                            tile,
+                            srcOffset = IntOffset(left, top),
+                            srcSize = IntSize(cut.width, cut.height),
+                            dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
+                        )
+                    }
+                }
+            }
+        }
+        Text(
+            time,
+            Modifier.clip(CircleShape).background(PanelGround).padding(horizontal = 10.dp, vertical = 4.dp),
+            color = Cream,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
+}
+
+/** The audio tracks, the subtitle tracks (Off first) and the subtitles' size, at the right. */
+@Composable
+private fun TracksPanel(state: PlayerState, playback: Playback, onAddSubtitle: () -> Unit, modifier: Modifier) {
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        modifier
+            .width(340.dp)
+            .fillMaxHeight()
+            .clip(shape)
+            .background(PanelGround)
+            .border(1.dp, Line, shape)
+            .pointerInput(Unit) { detectTapGestures {} }
+            .verticalScroll(rememberScrollState())
+            .padding(vertical = 12.dp)
+            .testTag("tracks-panel"),
+    ) {
+        SectionTitle("Audio")
+        if (state.audioTracks.isEmpty()) {
+            Text("No audio track", Modifier.padding(horizontal = 20.dp, vertical = 12.dp), color = Muted, fontSize = 15.sp)
+        }
+        state.audioTracks.forEach { track ->
+            ChoiceLine(track.label, track.selected) { playback.selectAudio(track.id) }
+        }
+        SectionTitle("Subtitles")
+        ChoiceLine("Off", state.subtitleTracks.none { it.selected }) { playback.selectSubtitle(null) }
+        state.subtitleTracks.forEach { track ->
+            ChoiceLine(track.label, track.selected) { playback.selectSubtitle(track.id) }
+        }
+        ChoiceLine("Add a subtitle file", selected = false, mark = false, onClick = onAddSubtitle)
+        SectionTitle("Subtitle size")
+        Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextRound("A−", "Smaller subtitles") { playback.changeSubtitleSize(-1) }
+            Text(
+                MpvOptions.number(state.subtitleScale).dropLast(2) + "×",
+                Modifier.weight(1f),
+                color = Cream,
+                fontSize = 15.sp,
+                textAlign = TextAlign.Center,
+            )
+            TextRound("A+", "Larger subtitles") { playback.changeSubtitleSize(1) }
+        }
+    }
+}
+
+/** The picture's fit and the speed, and the statistics as the last line, from the bottom. */
+@Composable
+private fun SettingsSheet(state: PlayerState, playback: Playback, stats: Boolean, onStats: () -> Unit) {
+    val shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+    Column(
+        Modifier
+            .widthIn(max = 560.dp)
+            .fillMaxWidth()
+            .clip(shape)
+            .background(PanelGround)
+            .border(1.dp, Line, shape)
+            .pointerInput(Unit) { detectTapGestures {} }
+            .windowInsetsPadding(safe.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+            .verticalScroll(rememberScrollState())
+            .padding(vertical = 12.dp)
+            .testTag("settings-sheet"),
+    ) {
+        SectionTitle("Picture")
+        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FitMode.entries.forEach { mode ->
+                Chip(mode.label, state.fitMode == mode) { playback.setFitMode(mode) }
+            }
+        }
+        SectionTitle("Speed")
+        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SPEEDS.forEach { speed ->
+                val label = (if (speed % 1.0 == 0.0) speed.toInt().toString() else speed.toString()) + "×"
+                Chip(label, abs(state.speed - speed) < 0.001) { playback.setSpeed(speed) }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+                .toggleable(value = stats, onValueChange = { onStats() })
+                .padding(horizontal = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Statistics", Modifier.weight(1f), color = Cream, fontSize = 15.sp)
+            Switch(stats)
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(label: String) {
+    Text(
+        label.uppercase(),
+        Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 6.dp),
+        color = Muted,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.SemiBold,
+    )
+}
+
+/** A line of a panel; [mark] leaves room for the tick of the one chosen. */
+@Composable
+private fun ChoiceLine(label: String, selected: Boolean, mark: Boolean = true, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) Line else Color.Transparent)
+            .selectable(selected = selected, onClick = onClick)
+            .height(48.dp)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (mark) {
+            Box(Modifier.width(28.dp)) {
+                if (selected) Icon(Icons.Check, contentDescription = null, tint = Cream, modifier = Modifier.size(18.dp))
+            }
+        }
+        Text(label, color = if (mark) Cream else Muted, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .height(44.dp)
+            .widthIn(min = 56.dp)
+            .clip(CircleShape)
+            .background(if (selected) Cream else Color.Transparent)
+            .border(1.dp, if (selected) Cream else Line, CircleShape)
+            .selectable(selected = selected, onClick = onClick)
+            .padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, color = if (selected) Ink else Cream, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun Switch(on: Boolean) {
+    val knob by animateFloatAsState(if (on) 1f else 0f, tween(180), label = "switch")
+    Canvas(Modifier.size(width = 40.dp, height = 24.dp)) {
+        val track = if (on) Cream else Color.White.copy(alpha = 0.25f)
+        drawRoundRect(track, cornerRadius = CornerRadius(size.height / 2))
+        val radius = size.height / 2 - 3.dp.toPx()
+        val x = size.height / 2 + knob * (size.width - size.height)
+        drawCircle(if (on) Ink else Cream, radius, Offset(x, size.height / 2))
+    }
+}
+
+/** A round button with one of the app's icons, 48 dp for a thumb. */
+@Composable
+private fun RoundIcon(icon: ImageVector, label: String, modifier: Modifier = Modifier, selected: Boolean = false, onClick: () -> Unit) {
+    Box(
+        modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .background(if (selected) Line else Color.Transparent)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = null, tint = Cream, modifier = Modifier.size(24.dp))
+    }
+}
+
+@Composable
+private fun TextRound(text: String, label: String, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .border(1.dp, Line, CircleShape)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) { Text(text, color = Cream, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+}
+
+@Composable
+private fun SkipButton(text: String, label: String, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(56.dp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.35f))
+            .border(1.dp, Line, CircleShape)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) { Text(text, color = Cream, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
+}
+
+/** Near white, round: pause while the film plays, play while it is paused. */
+@Composable
+private fun PlayPause(paused: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(64.dp)
+            .clip(CircleShape)
+            .background(Cream)
+            .clickable(onClick = onClick)
+            .testTag("play-pause")
+            .semantics { contentDescription = if (paused) "Play" else "Pause" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(if (paused) Icons.Play else Icons.Pause, contentDescription = null, tint = Ink, modifier = Modifier.size(30.dp))
+    }
+}
+
+/** A double tap's mark: the side it skipped, lit a moment, with what it skipped. */
+@Composable
+private fun SkipMark(shown: Boolean, forward: Boolean) {
+    Box(Modifier.fillMaxSize()) {
+        AnimatedVisibility(
+            shown,
+            modifier = Modifier.align(if (forward) Alignment.CenterEnd else Alignment.CenterStart).fillMaxHeight().fillMaxWidth(0.3f),
+            enter = fadeIn(tween(120)) + scaleIn(tween(160), initialScale = 0.9f),
+            exit = fadeOut(tween(300)),
+        ) {
+            val glow = Color.White.copy(alpha = 0.14f)
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.horizontalGradient(if (forward) listOf(Color.Transparent, glow) else listOf(glow, Color.Transparent)),
+                ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(if (forward) "+10 s" else "−10 s", color = Cream, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+/** The brightness or the volume while a drag changes it. */
+@Composable
+private fun Gauge(icon: ImageVector, level: Float, modifier: Modifier) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(PanelGround)
+            .padding(horizontal = 12.dp, vertical = 14.dp)
+            .testTag("gauge"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = Cream, modifier = Modifier.size(20.dp))
+        Box(Modifier.width(6.dp).height(120.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.25f))) {
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(level.coerceIn(0f, 1f)).background(Cream))
+        }
+    }
+}
+
+/** The desktop's turning mark. */
+@Composable
+private fun Spinner() {
+    val turning = rememberInfiniteTransition(label = "loading")
+    val angle by turning.animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "turn")
+    Canvas(Modifier.size(40.dp)) {
+        rotate(angle) {
+            drawArc(Cream, startAngle = 0f, sweepAngle = 280f, useCenter = false, style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round))
+        }
+    }
+}
+
+/**
+ * The picture's own gestures: two fingers pinch to zoom; one dragged up or down changes the
+ * brightness on the left half ([onSlide] `true`) or the volume on the right, by the share of the
+ * height it moved. Taps are left to the tap detector: a drag or a pinch taken here is no tap.
+ */
+private suspend fun PointerInputScope.pictureGestures(
+    onZoom: (Float) -> Unit,
+    onSlide: (Boolean, Float) -> Unit,
+    onSlideEnd: () -> Unit,
+) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        val leftHalf = down.position.x < size.width / 2
+        var sliding = false
+        var pinching = false
+        var lastY = down.position.y
+        var lastSpan = 0f
+        while (true) {
+            val event = awaitPointerEvent()
+            val pressed = event.changes.filter { it.pressed }
+            if (pressed.isEmpty()) break
+            if (pressed.size >= 2 && !sliding) {
+                val span = (pressed[0].position - pressed[1].position).getDistance()
+                if (pinching && lastSpan > 0f && span > 0f) onZoom(span / lastSpan)
+                pinching = true
+                lastSpan = span
+                event.changes.forEach { it.consume() }
+            } else if (!pinching && pressed.size == 1) {
+                val change = pressed[0]
+                if (!sliding) {
+                    val dy = change.position.y - down.position.y
+                    val dx = change.position.x - down.position.x
+                    if (abs(dy) > viewConfiguration.touchSlop && abs(dy) > abs(dx) * 2) {
+                        sliding = true
+                        lastY = change.position.y
+                    }
+                }
+                if (sliding) {
+                    onSlide(leftHalf, (lastY - change.position.y) / size.height)
+                    lastY = change.position.y
+                    change.consume()
+                }
+            }
+        }
+        if (sliding) onSlideEnd()
+    }
+}
+
+/** A button over the picture, above the controls: Skip intro, the next episode. */
+@Composable
+private fun Offer(label: String, modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier
+            .windowInsetsPadding(safe)
+            .padding(end = 24.dp, bottom = 24.dp)
+            .height(48.dp)
+            .clip(CircleShape)
+            .background(PanelGround)
+            .border(1.dp, Line, CircleShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp)
+            .testTag("offer"),
+        contentAlignment = Alignment.Center,
+    ) { Text(label, color = Cream, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
 }
 
 /** What the maintainer reads by eye: the decoder in use and the frames lost. */
@@ -371,7 +1208,7 @@ private fun Stats(state: PlayerState, modifier: Modifier) {
         else -> "${state.decoder} (hardware)"
     }
     val line = Modifier.padding(vertical = 1.dp)
-    Column(modifier.background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(8.dp)).padding(12.dp, 8.dp)) {
+    Column(modifier.background(PanelGround, RoundedCornerShape(8.dp)).padding(12.dp, 8.dp).testTag("stats")) {
         Text("Decoder  $decoder", line, color = Cream, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
         Text("Video    ${state.videoFormat} ${state.width}×${state.height}", line, color = Cream, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
         Text(

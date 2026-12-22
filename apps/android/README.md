@@ -1,8 +1,9 @@
 # Android app
 
-The Android app: it signs in to a Jellyfin server through Bobine's Rust core (#147), and plays a
-film picked on the phone with libmpv, full screen, its subtitles whole and readable in every fit
-mode (#145). The browsing screens come next (#147, part B).
+The Android app: it signs in to a Jellyfin server through Bobine's Rust core (#147), browses it
+(the Home's rows, the libraries, a film's and a series' pages, the search: #194), and plays a film
+picked on the phone with libmpv, full screen, its subtitles whole and readable in every fit mode
+(#145).
 
 - `core/`: the Kotlin side of the Rust core. Its Gradle build runs `cargo ndk` (pinned by
   `rust.sh`, API 29, the app's minSdk) to build `crates/bobine-mobile` for `arm64-v8a` and
@@ -19,13 +20,60 @@ mode (#145). The browsing screens come next (#147, part B).
 - `app/`: Kotlin and Jetpack Compose. `minSdk` 29, `targetSdk` 35, `compileSdk` 36 (the libmpv
   AAR asks for it).
   - `SignIn`: the sign-in (server address, user, password), the desktop's look. `MainActivity`'s
-    `App`: a user signed in at the last start goes straight past it; the home says who is signed
-    in, proved by a call to the server with the token, and has Sign out.
+    `App`: a user signed in at the last start goes straight past it, to the browser.
+  - `Browse`: the browser's pages on a back stack (the Home, a library's grid, a row's See all, a
+    film, a series, the search), each sliding over the one it came from; `Models` holds what each
+    page asks of the core and shows, tested against the fake core (`BrowseTest`). The core answers
+    records (ids, titles, image keys), never the token or an address.
+  - `Images`: an image's bytes are fetched by the core (`BobineCore.image`), the token in a header,
+    so the app never holds an image address; they are kept decoded in memory and as files in the
+    app's cache, by item, kind, tag and width. `Icons`: the app's few filled icons.
   - `Mpv` is the player as the logic sees it; `LibMpv` is the real one, over the prebuilt AAR
     `dev.jdtech.mpv:libmpv` (THIRD-PARTY-NOTICES.md). The tests use a fake (`app/src/test`).
   - `MpvOptions`: every option the app sets on mpv, and why: the renderer and the hardware decoder,
     the subtitles kept on the screen, the fit modes, the fonts.
-  - `Playback`: what the controls do, and the state they show. `PlayerScreen`: the player's screen.
+  - `Playback`: what the controls do, and the state they show. `PlayerScreen`: the player's screen,
+    the desktop's look made for a thumb (#205): the title and its line, −10 s, play, +10 s, the seek
+    bar with the trickplay thumbnail above the finger (tiles fetched by the core as bytes), the
+    audio and subtitles panel, the settings sheet (fit, speed, statistics); a double tap on either
+    half skips 10 s, a drag up or down on the left half changes the brightness (the phone's comes
+    back when the player closes), on the right half the volume. Until the first picture it shows
+    the title over black, so nothing mpv draws while the phone turns is seen.
+  - Downloads (#149): the desktop's engine through the core (`Downloads`, `RustDownloads` over
+    `crates/bobine-mobile/src/downloads.rs`), one queue per process (`Phone`), in the app's own
+    storage (`getExternalFilesDir`, data the system never clears). `Workers`: WorkManager runs the
+    queue on an unmetered network only (Wi-Fi), with a notification of its progress, and sends the
+    plays made offline once any network is there, even with the app closed. When the system stops
+    the work (Wi-Fi gone, a time limit) or the user signs out, the transfer stops with it and the
+    download stays queued; a cut or a failing server (5xx) queues it again, and the queue starts
+    again at each signed-in start. `DownloadsScreen`: the
+    Downloads page (each download's version and size, Play when it is whole, its progress while
+    it comes, an update available started from it) and a downloaded title's page, with a film
+    page's look; `DownloadButton`: Download beside Play, then its progress, then Downloaded. A
+    start whose server does not answer opens on the Downloads page (`Offline`), shown while the
+    server is asked. With the phone's storage missing nothing downloads and the page says so
+    (`NoStorage`): never the app's internal folder, where the downloads would look gone. Signing
+    out says the downloads stay on the phone and offers to remove them with it (`SignOutModel`).
+  - `PlayFromServer(player, PlayRequest(id, version))`: a film or an episode of the server, what a
+    page's Play calls (an episode in several versions asks which one first, as a film's pills do). It offers **Resume at 1:12:04** / **From the start**, then plays in
+    `PlayerScreen`. The core (`RustPlayer`, `crates/bobine-mobile/src/play.rs`) opens the stream,
+    direct play first and the server's conversion once when the file does not play (the embedded
+    subtitle shown asked of it, as on the desktop), and decides every report from what the player
+    hands it each second (`ServerPlay`). A server out of reach says so, with Try again; a session
+    the server ended goes back to the sign-in. The token never rides
+    in an address: the core takes it out and mpv sends it as an `Authorization` header
+    (`http-header-fields`), since mpv logs the address it opens. FFmpeg would send that header
+    again to whatever host a redirect names, so mpv follows none (`max_redirects=0`, which reaches
+    a conversion's segments too); the core follows the server's own redirects itself, with the
+    token in its header but only to the server's host, all at once and 3 s at most, and gives mpv
+    where they lead (#221). Over https, mpv checks the
+    server's certificate (`tls-verify`) against the authorities of the chain the phone itself
+    verified for that server, written for it as a PEM file before the player opens (`Authorities`):
+    never the whole store, which FFmpeg's mbedTLS refuses when one authority does not parse. The fit mode and the subtitles' size are kept from one film to
+    the next (`PlayerPrefs`).
+- The debug APK is signed with `app/debug.keystore`, kept in the repository (debug only, public by
+  nature, its password `android`): two debug builds of CI install over each other, downloads kept.
+  It signs nothing that is released.
 - Its version is the repository's (`tools/version.sh`), its `versionCode` from `version-code.sh`,
   given by CI; the release key signs the APK a beta or a release carries, in CI's `android-sign`
   job (docs/releases.md, "The Android app").
@@ -59,7 +107,8 @@ A test extends `EmulatorTest` (`app/src/androidTest`), which holds the real `Mai
   `screens/<test>-<step>.png`. A test takes one at each moment a reviewer should see.
 - `waitForSubtitle` and `assertSubtitleInside` find a subtitle by its colour (yellow SRT, magenta
   ASS, colours the films' pictures never use) and fail when it leaves the picture's area.
-- `FakeServer(routes)` is a media server inside the test (JSON per path, invented titles): the
+- `FakeServer(routes)` is a media server inside the test (JSON or a PNG per path, a route able to
+  ask for query parameters too, invented titles): the
   screens that talk to a server (#147 to #149) point the app at its `address`
   (`SignInOnTheEmulatorTest`). The core reaches it in cleartext HTTP from Rust, which Android's
   network security config does not govern.

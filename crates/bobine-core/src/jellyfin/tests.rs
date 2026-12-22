@@ -4777,3 +4777,90 @@ fn the_server_clock_is_not_read_from_an_image() {
     server.image(&poster, 300).unwrap();
     assert_eq!(server.clock_offset(), before);
 }
+
+#[test]
+fn a_redirect_within_the_server_is_followed_with_the_token_in_its_header() {
+    let s = Setup::new();
+    let server = s.signed_in();
+    let landed = format!("{}/landed/stream?static=true", s.fake.url);
+    s.fake.state.lock().unwrap().moved = vec![
+        (
+            format!("/Videos/{FILM}/stream"),
+            "/proxied/stream?static=true".into(),
+        ),
+        ("/proxied/stream".into(), landed.clone()),
+    ];
+    let stream = format!("{}/Videos/{FILM}/stream?static=true", s.fake.url);
+    assert_eq!(server.landing(&stream, soon()), landed);
+    let asked: Vec<Seen> = s
+        .fake
+        .seen()
+        .into_iter()
+        .filter(|seen| seen.method == "HEAD")
+        .collect();
+    assert_eq!(asked.len(), 3, "{asked:?}");
+    assert!(
+        asked.iter().all(|seen| seen
+            .authorization
+            .as_deref()
+            .is_some_and(|a| a.contains(TOKEN))),
+        "a step was asked without the token the player will send: {asked:?}"
+    );
+}
+
+#[test]
+fn a_server_behind_a_sign_on_proxy_plays_from_its_own_address() {
+    let s = Setup::new();
+    let server = s.signed_in();
+    s.fake.state.lock().unwrap().guarded =
+        vec![(format!("/Videos/{FILM}/stream"), "/login".into())];
+    let stream = format!("{}/Videos/{FILM}/stream?static=true", s.fake.url);
+    assert_eq!(server.landing(&stream, soon()), stream);
+}
+
+#[test]
+fn an_address_off_the_server_s_host_is_not_asked() {
+    let s = Setup::new();
+    let elsewhere = FakeServer::start();
+    let server = s.signed_in();
+    let address = format!("{}/Videos/{FILM}/stream", elsewhere.url);
+    assert_eq!(server.landing(&address, soon()), address);
+    assert!(elsewhere.seen().is_empty(), "another host was asked");
+}
+
+#[test]
+fn a_server_that_does_not_answer_is_left_at_the_deadline() {
+    let s = Setup::new();
+    let server = s.signed_in();
+    s.fake.state.lock().unwrap().stall_heads = Duration::from_secs(20);
+    let stream = format!("{}/Videos/{FILM}/stream?static=true", s.fake.url);
+    let asked = std::time::Instant::now();
+    assert_eq!(
+        server.landing(&stream, asked + Duration::from_millis(500)),
+        stream
+    );
+    assert!(
+        asked.elapsed() < Duration::from_secs(3),
+        "{:?}",
+        asked.elapsed()
+    );
+}
+
+/// A deadline no answer of the fake server comes near.
+fn soon() -> std::time::Instant {
+    std::time::Instant::now() + Duration::from_secs(10)
+}
+
+#[test]
+fn a_redirect_to_another_host_is_not_followed() {
+    let s = Setup::new();
+    let elsewhere = FakeServer::start();
+    let server = s.signed_in();
+    s.fake.state.lock().unwrap().moved = vec![(
+        format!("/Videos/{FILM}/stream"),
+        format!("{}/elsewhere", elsewhere.url),
+    )];
+    let stream = format!("{}/Videos/{FILM}/stream?static=true", s.fake.url);
+    assert_eq!(server.landing(&stream, soon()), stream);
+    assert!(elsewhere.seen().is_empty(), "another host was asked");
+}

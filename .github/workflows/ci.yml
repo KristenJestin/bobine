@@ -52,15 +52,18 @@ jobs:
 
   # Shell only, no build: the release archive's install.sh, run into temporary folders, then the
   # release scripts (version, changelog, the note's reminder, the root install.sh) on throwaway
-  # repositories and a local server.
+  # repositories and a local server, and the package install against a fake apt-get.
   install-script:
     runs-on: ubuntu-latest
+    # Under a minute.
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - run: tools/test-install.sh
       - run: tools/test-release.sh
+      - run: tools/test-install-packages.sh
 
   # A release moves main to a commit of dev (docs/releases.md): when that commit's push run on dev
   # succeeded, its `verify` passed there and main does not run it again. Anything else (no such
@@ -146,6 +149,9 @@ jobs:
     needs: [verified-on-dev]
     if: ${{ !cancelled() && needs.verified-on-dev.outputs.verified != 'true' }}
     runs-on: ubuntu-latest
+    # 15 minutes at most; GPUI's build from nothing adds ten when the cache is cold, and a slow
+    # package mirror up to 13 (tools/install-packages.sh).
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
@@ -175,6 +181,8 @@ jobs:
     needs: [changes]
     if: ${{ !cancelled() && needs.changes.outputs.android != 'false' }}
     runs-on: ubuntu-latest
+    # 6 minutes at most, more when Gradle's and the Rust core's caches are cold.
+    timeout-minutes: 30
     outputs:
       libmpv: ${{ steps.version.outputs.libmpv }}
     steps:
@@ -307,6 +315,9 @@ jobs:
         || needs.changes.outputs.alpha == 'true')
     # Ubuntu 24.04: glibc 2.39, which the archive asks for (docs/install.md).
     runs-on: ubuntu-24.04
+    # 3 minutes, 7 when the build's cache is cold, and a slow package mirror up to 13 more
+    # (tools/install-packages.sh).
+    timeout-minutes: 25
     permissions:
       contents: read
       # `tools/changelog.sh` reads the notes of the merged pull requests through the API.
@@ -373,7 +384,8 @@ jobs:
         env:
           BOBINE_BUILD_VERSION: ${{ steps.version.outputs.version }}
           BOBINE_BUILD_CHANNEL: ${{ steps.version.outputs.channel }}
-        run: cargo build --release --locked
+        # The desktop alone: the workspace's default members bring the Android core too.
+        run: cargo build --release --locked -p bobine
       - name: Package, with the notes
         if: steps.version.outputs.skip != 'true'
         env:

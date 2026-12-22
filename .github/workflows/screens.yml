@@ -26,6 +26,8 @@ permissions:
 jobs:
   screens:
     runs-on: ubuntu-24.04
+    # About 14 minutes, ten more when the build's cache is cold, and a slow package mirror up to 13
+    # (tools/install-packages.sh: the installs after the first are already off it).
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -35,7 +37,7 @@ jobs:
       # The compositor, the capture, and software Vulkan and OpenGL: a runner has no GPU.
       - name: Install the headless display
         run: |
-          sudo apt-get install -y --no-install-recommends \
+          tools/install-packages.sh --no-install-recommends \
             sway grim jq imagemagick ffmpeg mesa-vulkan-drivers libgl1-mesa-dri libegl1 \
             fonts-dejavu-core gdb
       # A crash's core is kept where tools/screens.sh reads its backtrace.
@@ -44,7 +46,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.event_name != 'pull_request' }}
-      - run: cargo build --locked --features harness
+      - run: cargo build --locked -p bobine --features harness
       - run: tools/screens.sh target/debug/bobine "$RUNNER_TEMP/screens"
       # What the accessibility bus sees of the window (docs/screens.md). Never fails the job.
       - name: Probe the window through AT-SPI
@@ -53,7 +55,7 @@ jobs:
         env:
           AGENT_DESKTOP_VERSION: 1.4.1
         run: |
-          sudo apt-get install -y --no-install-recommends at-spi2-core libglib2.0-bin dbus
+          tools/install-packages.sh --no-install-recommends at-spi2-core libglib2.0-bin dbus
           dpkg-query -W at-spi2-core
           npm install --no-save --prefix "$RUNNER_TEMP/agent-desktop" "agent-desktop@$AGENT_DESKTOP_VERSION" ||
             echo "agent-desktop could not be installed"

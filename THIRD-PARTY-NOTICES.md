@@ -115,25 +115,31 @@ a library this file does not name as `group:name`.
   `androidx.compose.ui:ui-text-android`, `androidx.compose.ui:ui-unit`,
   `androidx.compose.ui:ui-unit-android`, `androidx.compose.ui:ui-util`,
   `androidx.compose.ui:ui-util-android`, `androidx.concurrent:concurrent-futures`,
-  `androidx.core:core`, `androidx.core:core-ktx`, `androidx.core:core-viewtree`,
-  `androidx.customview:customview-poolingcontainer`, `androidx.emoji2:emoji2`,
-  `androidx.graphics:graphics-path`, `androidx.interpolator:interpolator`,
+  `androidx.concurrent:concurrent-futures-ktx`, `androidx.core:core`, `androidx.core:core-ktx`,
+  `androidx.core:core-viewtree`, `androidx.customview:customview-poolingcontainer`,
+  `androidx.emoji2:emoji2`, `androidx.graphics:graphics-path`, `androidx.interpolator:interpolator`,
   `androidx.lifecycle:lifecycle-common`, `androidx.lifecycle:lifecycle-common-java8`,
-  `androidx.lifecycle:lifecycle-common-jvm`, `androidx.lifecycle:lifecycle-livedata-core`,
+  `androidx.lifecycle:lifecycle-common-jvm`, `androidx.lifecycle:lifecycle-livedata`,
+  `androidx.lifecycle:lifecycle-livedata-core`, `androidx.lifecycle:lifecycle-livedata-core-ktx`,
   `androidx.lifecycle:lifecycle-process`, `androidx.lifecycle:lifecycle-runtime`,
   `androidx.lifecycle:lifecycle-runtime-android`, `androidx.lifecycle:lifecycle-runtime-compose`,
   `androidx.lifecycle:lifecycle-runtime-compose-android`,
   `androidx.lifecycle:lifecycle-runtime-ktx`, `androidx.lifecycle:lifecycle-runtime-ktx-android`,
-  `androidx.lifecycle:lifecycle-viewmodel`, `androidx.lifecycle:lifecycle-viewmodel-android`,
-  `androidx.lifecycle:lifecycle-viewmodel-ktx`, `androidx.lifecycle:lifecycle-viewmodel-savedstate`,
+  `androidx.lifecycle:lifecycle-service`, `androidx.lifecycle:lifecycle-viewmodel`,
+  `androidx.lifecycle:lifecycle-viewmodel-android`, `androidx.lifecycle:lifecycle-viewmodel-ktx`,
+  `androidx.lifecycle:lifecycle-viewmodel-savedstate`,
   `androidx.lifecycle:lifecycle-viewmodel-savedstate-android`,
-  `androidx.profileinstaller:profileinstaller`, `androidx.savedstate:savedstate`,
+  `androidx.profileinstaller:profileinstaller`, `androidx.room:room-common`,
+  `androidx.room:room-ktx`, `androidx.room:room-runtime`, `androidx.savedstate:savedstate`,
   `androidx.savedstate:savedstate-android`, `androidx.savedstate:savedstate-compose`,
   `androidx.savedstate:savedstate-compose-android`, `androidx.savedstate:savedstate-ktx`,
-  `androidx.startup:startup-runtime`, `androidx.tracing:tracing`,
-  `androidx.versionedparcelable:versionedparcelable`.
+  `androidx.sqlite:sqlite`, `androidx.sqlite:sqlite-framework`, `androidx.startup:startup-runtime`,
+  `androidx.tracing:tracing`, `androidx.tracing:tracing-ktx`,
+  `androidx.versionedparcelable:versionedparcelable`, `androidx.work:work-runtime`,
+  `androidx.work:work-runtime-ktx`.
 - [Kotlin](https://kotlinlang.org) standard library (JetBrains):
-  `org.jetbrains.kotlin:kotlin-stdlib`, `org.jetbrains.kotlin:kotlin-stdlib-common`.
+  `org.jetbrains.kotlin:kotlin-stdlib`, `org.jetbrains.kotlin:kotlin-stdlib-common`,
+  `org.jetbrains.kotlin:kotlin-stdlib-jdk7`, `org.jetbrains.kotlin:kotlin-stdlib-jdk8`.
 - [kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines) and
   [kotlinx.serialization](https://github.com/Kotlin/kotlinx.serialization) (JetBrains):
   `org.jetbrains.kotlinx:kotlinx-coroutines-android`,

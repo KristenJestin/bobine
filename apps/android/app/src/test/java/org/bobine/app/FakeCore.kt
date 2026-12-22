@@ -1,8 +1,28 @@
 package org.bobine.app
 
+import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+
 import org.bobine.core.Account
 import org.bobine.core.BobineCore
+import org.bobine.core.Card
 import org.bobine.core.CoreException
+import org.bobine.core.EpisodeRow
+import org.bobine.core.FilmPage
+import org.bobine.core.Home
+import org.bobine.core.Library
+import org.bobine.core.LibraryKind
+import org.bobine.core.Opens
+import org.bobine.core.Person
+import org.bobine.core.Picture
+import org.bobine.core.PictureKind
+import org.bobine.core.Posters
+import org.bobine.core.SeasonRow
+import org.bobine.core.SeriesPage
+import org.bobine.core.Shelf
+import org.bobine.core.Version
 import org.bobine.core.SealedTokens
 import org.bobine.core.Sealer
 import org.bobine.core.Server
@@ -20,6 +40,10 @@ private const val ACCOUNT = "jellyfin:lighthouse:zoe"
  */
 class FakeCore(private val tokens: SealedTokens) : BobineCore {
     private val zoe = Account("Lighthouse", USER)
+
+    /** Where the viewer is in the film, as its page says it: the player changes it. */
+    var filmProgress: Float? = 0.18f
+    var filmWatched = false
 
     override fun probe(address: String) = Server("Lighthouse", "10.10.7")
 
@@ -40,6 +64,174 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
     override fun signOut() = tokens.forget(ACCOUNT)
 
     override fun lastAddress(): String? = null
+
+    /** What the screens asked, in order: `home`, `library 0`, `search harbour`… */
+    val asked: MutableList<String> = Collections.synchronizedList(mutableListOf())
+
+    /** The next `episodes` fails, as a network that drops for a moment. */
+    var failEpisodesOnce = false
+
+    /** A film sorting first is added once the first page of a library has been read. */
+    var addedAfterFirstPage = false
+
+    /** When set, the first search waits until the second has answered. */
+    var searchGate: CountDownLatch? = null
+    private val searches = AtomicInteger()
+
+    override fun home(): Home {
+        asked += "home"
+        signedIn()
+        return Home(
+            continueWatching = listOf(QUIET_HARBOUR.copy(progress = 0.18f), LOW_WATER),
+            nextUp = listOf(GLASS_ORCHARD),
+            recentlyAdded = listOf(Shelf(FILMS, FILM_CARDS.take(3)), Shelf(SERIES, emptyList())),
+            libraries = listOf(FILMS, SERIES),
+        )
+    }
+
+    override fun continueWatching(): List<Card> {
+        asked += "continue watching"
+        signedIn()
+        return home().continueWatching
+    }
+
+    override fun nextUp(): List<Card> {
+        asked += "next up"
+        signedIn()
+        return NEXT_UP
+    }
+
+    override fun recentlyAdded(library: Library, start: Int, limit: Int): Posters {
+        asked += "recently added $start"
+        signedIn()
+        val all = if (library.kind == LibraryKind.Films) FILM_CARDS.reversed() else SERIES_CARDS.reversed()
+        return Posters(all.drop(start).take(limit), all.size)
+    }
+
+    override fun library(library: Library, start: Int, limit: Int): Posters {
+        asked += "library $start"
+        signedIn()
+        val all = if (library.kind == LibraryKind.Films) FILM_CARDS else SERIES_CARDS
+        if (addedAfterFirstPage && start > 0) {
+            // Every title moved one place down: the last of the first page comes again.
+            val now = listOf(film(0, "An Added Film", 2025)) + all
+            return Posters(now.drop(start).take(limit), now.size)
+        }
+        return Posters(all.drop(start).take(limit), all.size)
+    }
+
+    override fun film(id: String): FilmPage {
+        asked += "film $id"
+        signedIn()
+        return FilmPage(
+            id = id,
+            title = "The Quiet Harbour",
+            year = 1998,
+            rating = 7.4f,
+            minutes = 110,
+            ageRating = "PG-13",
+            genres = listOf("Drama", "Mystery"),
+            directors = listOf("Ines Varga"),
+            overview = "A lighthouse keeper finds a boat with no crew.",
+            poster = Picture(id, PictureKind.Primary, "poster-qh"),
+            backdrop = Picture(id, PictureKind.Backdrop, "backdrop-qh"),
+            progress = filmProgress,
+            watched = filmWatched,
+            versions = listOf(
+                Version("v4k", "4K HDR10", listOf("English · TrueHD 7.1", "French · AC-3 5.1"), listOf("English · SRT", "French · PGS · forced")),
+                Version("v1080", "1080p", listOf("English · AAC 2.0"), emptyList()),
+            ),
+            cast = listOf(Person("p2", "Tomas Brell", "Keeper", null), Person("p3", "Lena Sato", null, null)),
+        )
+    }
+
+    override fun series(id: String): SeriesPage {
+        asked += "series $id"
+        signedIn()
+        return SeriesPage(
+            id = id,
+            title = "Tidewater",
+            year = 2021,
+            endYear = 2024,
+            rating = 8.1f,
+            ageRating = "TV-14",
+            genres = listOf("Drama"),
+            overview = "A fishing town and its tides.",
+            poster = Picture(id, PictureKind.Primary, "poster-tw"),
+            backdrop = null,
+            cast = emptyList(),
+            seasons = listOf(SeasonRow(SEASON_1, "Season 1", 0), SeasonRow(SEASON_2, "Season 2", 2)),
+            next = EPISODES.getValue(SEASON_2).first(),
+        )
+    }
+
+    override fun episodes(series: String, season: String): List<EpisodeRow> {
+        asked += "episodes $season"
+        signedIn()
+        if (failEpisodesOnce) {
+            failEpisodesOnce = false
+            throw CoreException("the server cannot be reached: timed out")
+        }
+        return EPISODES[season].orEmpty()
+    }
+
+    override fun search(query: String): List<Card> {
+        asked += "search $query"
+        signedIn()
+        val gate = searchGate
+        val order = searches.getAndIncrement()
+        if (gate != null && order == 0) gate.await(5, TimeUnit.SECONDS)
+        val found = (FILM_CARDS + SERIES_CARDS).filter { it.title.contains(query.trim(), ignoreCase = true) }
+        if (order > 0) gate?.countDown()
+        return found
+    }
+
+    /** What the server answers for an image, by its tag: nothing when not given. */
+    val images: MutableMap<String, ByteArray> = Collections.synchronizedMap(mutableMapOf())
+
+    override fun image(picture: Picture, width: Int): ByteArray {
+        asked += "image ${picture.tag}"
+        signedIn()
+        return images[picture.tag] ?: ByteArray(0)
+    }
+
+    private fun signedIn() {
+        val token = tokens.read(ACCOUNT) ?: throw CoreException("no one is signed in", signedOut = true)
+        if (String(token) != TOKEN) throw CoreException("the server ended the session: sign in again", signedOut = true)
+    }
+
+    companion object {
+        val FILMS = Library("11111111111111111111111111111111", "Films", LibraryKind.Films)
+        val SERIES = Library("22222222222222222222222222222222", "Series", LibraryKind.Series)
+        const val SEASON_1 = "5e000000000000000000000000000001"
+        const val SEASON_2 = "5e000000000000000000000000000002"
+
+        fun film(n: Int, title: String, year: Int) =
+            Card("f$n", Opens.Film, "f$n", title, "$year", Picture("f$n", PictureKind.Primary, "poster-$n"), null)
+
+        private fun series(n: Int, title: String, years: String) =
+            Card("s$n", Opens.Series, "s$n", title, years, Picture("s$n", PictureKind.Primary, "poster-s$n"), null)
+
+        /** A library of 130 films: more than two pages of the grid. */
+        val FILM_CARDS = listOf(film(1, "The Quiet Harbour", 1998), film(2, "Amber Fields", 2011), film(3, "Copper Sky", 1987)) +
+            (4..130).map { film(it, "Invented Film $it", 1950 + it % 70) }
+        val QUIET_HARBOUR = FILM_CARDS.first()
+        val SERIES_CARDS = listOf(series(1, "Tidewater", "2021–2024"), series(2, "Glass Orchard", "2023"), series(3, "Harbour Lights", "2016"))
+        val LOW_WATER = Card("e21", Opens.Series, "s1", "Tidewater", "S2 · E1 · Low Water", null, 0.23f)
+        val GLASS_ORCHARD = Card("e31", Opens.Series, "s2", "Glass Orchard", "S1 · E4 · The Long Table", null, null)
+
+        /** Next up whole: more than the Home's row shows. */
+        val NEXT_UP = listOf(GLASS_ORCHARD) +
+            (4..28).map { Card("e$it", Opens.Series, "s$it", "Invented Series $it", "S1 · E2 · Invented", null, null) }
+
+        private fun episode(season: String, s: Int, n: Int, title: String, progress: Float? = null, watched: Boolean = false) =
+            EpisodeRow("e$s$n", season, s, n, title, null, null, 52, progress, watched)
+
+        val EPISODES = mapOf(
+            SEASON_1 to listOf(episode(SEASON_1, 1, 1, "First Light", watched = true), episode(SEASON_1, 1, 2, "Salt", watched = true)),
+            SEASON_2 to listOf(episode(SEASON_2, 2, 1, "Low Water", progress = 0.23f), episode(SEASON_2, 2, 2, "Bell Tower")),
+        )
+    }
 }
 
 /**

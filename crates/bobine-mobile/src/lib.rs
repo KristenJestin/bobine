@@ -1,12 +1,30 @@
 //! Bobine's core for the Android app (#147): `bobine-core` behind a coarse boundary the Kotlin app
-//! reaches through UniFFI. For now, what signing in needs: a server's public information, the
-//! sign-in itself, the session of the last start and a call that proves its token still works.
+//! reaches through UniFFI: what signing in needs (a server's public information, the sign-in
+//! itself, the session of the last start and a call that proves its token still works), then
+//! what the screens browse (`browse`, #194).
 //!
 //! The token crosses to Kotlin once, as bytes handed to the app's [`TokenVault`], which seals them
 //! with the Android Keystore at once and keeps only the sealed form. The password is a parameter
 //! of [`Core::sign_in`] and nothing keeps it.
 
 uniffi::setup_scaffolding!();
+
+mod browse;
+mod downloads;
+mod labels;
+mod play;
+
+pub use browse::{
+    Card, EpisodeRow, FilmPage, Home, LibraryKind, MediaLibrary, Opens, Person, Picture,
+    PictureKind, Posters, SeasonRow, SeriesPage, Shelf, Version,
+};
+pub use downloads::{
+    DownloadRow, DownloadState, DownloadedTitle, Downloader, DownloadsPage, RunEnd, RunStop,
+};
+pub use play::{
+    FirstTracks, Marked, NextEpisode, PlayerTick, Playing, ServerSubtitle, Step, Stretch,
+    Thumbnails,
+};
 
 use std::fmt;
 use std::path::PathBuf;
@@ -22,12 +40,16 @@ pub enum MobileError {
     Refused { why: String },
     /// The server no longer accepts the token: the user signs in again.
     SignedOut { why: String },
+    /// The server cannot be reached (network down, server stopped): trying again may do.
+    Unreachable { why: String },
 }
 
 impl fmt::Display for MobileError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            MobileError::Refused { why } | MobileError::SignedOut { why } => f.write_str(why),
+            MobileError::Refused { why }
+            | MobileError::SignedOut { why }
+            | MobileError::Unreachable { why } => f.write_str(why),
         }
     }
 }
@@ -81,8 +103,14 @@ impl TokenStore for Vault {
         let Some(bytes) = self.0.read(account.to_owned()).map_err(keyring)? else {
             return Ok(None);
         };
-        let token = String::from_utf8(bytes)
-            .map_err(|_| ProviderError::Keyring("the token kept is not text".into()))?;
+        // The opened bytes become the token without a copy; bytes that are not text are wiped
+        // before they are dropped.
+        let token = String::from_utf8(bytes).map_err(|refused| {
+            let mut bytes = refused.into_bytes();
+            bytes.fill(0);
+            std::hint::black_box(&bytes);
+            ProviderError::Keyring("the token kept is not text".into())
+        })?;
         Ok(Some(Token::new(token)))
     }
 
@@ -196,13 +224,15 @@ impl Core {
         Ok(account(session.as_ref()))
     }
 
-    /// Ends the session: the server is told when it can be reached, the token is forgotten.
+    /// Ends the session: the server is told when it can be reached, the token is forgotten. When
+    /// the account file cannot be saved, the session stays and the error says so: the next start
+    /// would sign back in, so the screen must not show the user signed out.
     pub fn sign_out(&self) -> Result<(), MobileError> {
         let Some(session) = self.session() else {
             return Ok(());
         };
-        self.set_session(None);
         session.logout()?;
+        self.set_session(None);
         Ok(())
     }
 

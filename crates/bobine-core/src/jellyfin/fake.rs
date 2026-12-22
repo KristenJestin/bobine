@@ -28,6 +28,10 @@ pub const SERIES_LIBRARY: &str = "22222222222222222222222222222222";
 pub const SERIES: &str = "50000000000000000000000000000001";
 pub const SEASON: &str = "5e000000000000000000000000000002";
 pub const EPISODE: &str = "e0000000000000000000000000000021";
+/// The season after `EPISODE`'s, when `State::later_season`.
+pub const LATER_SEASON: &str = "5e000000000000000000000000000003";
+/// Its first episode.
+pub const LATER_SEASON_EPISODE: &str = "e0000000000000000000000000000031";
 /// The playlist that holds titles; the others hold none, or music.
 pub const PLAYLIST: &str = "p0000000000000000000000000000001";
 /// The id the server gives the playlist it makes.
@@ -197,11 +201,25 @@ pub struct State {
     pub cut_body: bool,
     /// The file's answer sends half of its bytes, then nothing for `STALL`.
     pub stall_body: bool,
+    /// Every answer waits this long: a server that takes the connection and does not answer,
+    /// as one reached through a network that swallows its packets.
+    pub stall_answers: std::time::Duration,
     /// The user's data of the film as the server holds it, as its JSON; the last one written
     /// replaces it. None: never played.
     pub user_data: Option<Value>,
     /// The `Date` every answer carries, instead of the time it is sent.
     pub date: Option<String>,
+    /// The series has a third season, `LATER_SEASON`, whose first episode is
+    /// `LATER_SEASON_EPISODE`, and `EPISODE` is the last of its own.
+    pub later_season: bool,
+    /// Paths a proxy in front of the server moved: a request for the first, any method, with or
+    /// without the token, answers a redirect to the second.
+    pub moved: Vec<(String, String)>,
+    /// Paths a single sign-on proxy guards: a request for the first without the token answers a
+    /// redirect to the second, its login page; one with it goes through to the server.
+    pub guarded: Vec<(String, String)>,
+    /// How long a `HEAD` waits for its answer, as a server that does not answer them.
+    pub stall_heads: std::time::Duration,
 }
 
 /// How long a stalled body sends nothing.
@@ -656,11 +674,19 @@ fn answer(state: &State, seen: &Seen) -> Answer {
         }
         _ => {}
     }
+    if let Some((_, to)) = state.moved.iter().find(|(path, _)| *path == seen.path) {
+        return Answer::Redirect(to.clone());
+    }
     let token = format!("Token=\"{TOKEN}\"");
     let signed_in = seen
         .authorization
         .as_deref()
         .is_some_and(|a| a.starts_with("MediaBrowser ") && a.contains(&token));
+    if let Some((_, to)) = state.guarded.iter().find(|(path, _)| *path == seen.path)
+        && !signed_in
+    {
+        return Answer::Redirect(to.clone());
+    }
     if !signed_in || state.revoked {
         return Answer::Empty(401);
     }
@@ -880,12 +906,33 @@ fn answer(state: &State, seen: &Seen) -> Answer {
             Answer::Json(200, fixture("series_similar"))
         }
         ("GET", path) if path == format!("/Shows/{SERIES}/Seasons") => {
-            Answer::Json(200, fixture("seasons"))
+            let mut seasons = fixture("seasons");
+            if state.later_season {
+                let mut later = seasons["Items"][1].clone();
+                later["Id"] = json!(LATER_SEASON);
+                later["Name"] = json!("Season 3");
+                later["IndexNumber"] = json!(3);
+                seasons["Items"].as_array_mut().unwrap().push(later);
+            }
+            Answer::Json(200, seasons)
         }
         ("GET", path) if path == format!("/Shows/{SERIES}/Episodes") => {
             match seen.param("SeasonId") {
+                Some(LATER_SEASON) if state.later_season => {
+                    let mut episode = fixture("episodes")["Items"][1].clone();
+                    episode["Id"] = json!(LATER_SEASON_EPISODE);
+                    episode["Name"] = json!("Slack Tide");
+                    episode["IndexNumber"] = json!(1);
+                    episode["ParentIndexNumber"] = json!(3);
+                    episode["SeasonId"] = json!(LATER_SEASON);
+                    Answer::Json(200, json!({ "Items": [episode], "TotalRecordCount": 1 }))
+                }
                 Some(SEASON) => {
                     let mut episodes = fixture("episodes");
+                    if state.later_season {
+                        episodes["Items"].as_array_mut().unwrap().truncate(1);
+                        episodes["TotalRecordCount"] = json!(1);
+                    }
                     // A list gives what an item can do only when asked.
                     if seen
                         .param("Fields")
@@ -1111,6 +1158,7 @@ impl FakeServer {
                         accept_encoding,
                         body,
                     };
+                    let stall;
                     let (answer, delay, gated, date) = {
                         let mut state = state.lock().unwrap();
                         state.seen.push(seen.clone());
@@ -1147,9 +1195,20 @@ impl FakeServer {
                                 _ => 1,
                             };
                         }
+                        stall = if seen.method == "HEAD" && !state.stall_heads.is_zero() {
+                            state.stall_heads
+                        } else {
+                            state.stall_answers
+                        };
                         (answer, state.image_delay, gated, state.date.clone())
                     };
-                    if gated {
+                    if !stall.is_zero() {
+                        // Off the loop: the next requests are taken, and left as long.
+                        std::thread::spawn(move || {
+                            std::thread::sleep(stall);
+                            respond(request, answer, delay, date);
+                        });
+                    } else if gated {
                         let state = Arc::clone(&state);
                         std::thread::spawn(move || {
                             let met = wait_at_gate(&state);

@@ -1,0 +1,105 @@
+package org.bobine.core
+
+/** Which picture of an item. */
+enum class PictureKind { Primary, Backdrop, Logo }
+
+/**
+ * An image the server holds, by its item, kind and tag (which changes when the image does): what
+ * [BobineCore.image] fetches, and the image cache's key. No address: the core fetches the bytes.
+ */
+data class Picture(val item: String, val kind: PictureKind, val tag: String)
+
+/** Which page a card opens. */
+enum class Opens { Film, Series }
+
+/**
+ * A poster in a row, a grid or the search. [key] is the item's own id (unique in a list); an
+ * episode is shown by its series, which [id] names and the card opens.
+ */
+data class Card(
+    val key: String,
+    val opens: Opens,
+    val id: String,
+    val title: String,
+    val caption: String?,
+    val poster: Picture?,
+    /** From 0 to 1, when it was started and not finished. */
+    val progress: Float?,
+)
+
+enum class LibraryKind { Films, Series }
+
+data class Library(val id: String, val name: String, val kind: LibraryKind)
+
+/** What a library gained lately. */
+data class Shelf(val library: Library, val cards: List<Card>)
+
+data class Home(
+    val continueWatching: List<Card>,
+    val nextUp: List<Card>,
+    val recentlyAdded: List<Shelf>,
+    val libraries: List<Library>,
+)
+
+/** One page of a library's posters, and how many there are in all. */
+data class Posters(val cards: List<Card>, val total: Int)
+
+data class Person(val id: String, val name: String, val role: String?, val photo: Picture?)
+
+/** One version of a film, `4K HDR10`, with its tracks named (`English · TrueHD 7.1`). */
+data class Version(val id: String, val name: String, val audio: List<String>, val subtitles: List<String>)
+
+data class FilmPage(
+    val id: String,
+    val title: String,
+    val year: Int?,
+    val rating: Float?,
+    val minutes: Int?,
+    val ageRating: String?,
+    val genres: List<String>,
+    val directors: List<String>,
+    val overview: String?,
+    val poster: Picture?,
+    val backdrop: Picture?,
+    val progress: Float?,
+    val watched: Boolean,
+    val versions: List<Version>,
+    val cast: List<Person>,
+    /** The server lets the user download it: the page shows Download (#149). */
+    val downloadable: Boolean = false,
+)
+
+data class SeasonRow(val id: String, val name: String, val unwatched: Int)
+
+data class EpisodeRow(
+    val id: String,
+    val season: String,
+    val seasonNumber: Int?,
+    val number: Int?,
+    val title: String,
+    val overview: String?,
+    val still: Picture?,
+    val minutes: Int?,
+    val progress: Float?,
+    val watched: Boolean,
+    val downloadable: Boolean = false,
+    /** Its versions: with several, the series' page asks which one plays. */
+    val versions: List<Version> = emptyList(),
+)
+
+data class SeriesPage(
+    val id: String,
+    val title: String,
+    val year: Int?,
+    val endYear: Int?,
+    val rating: Float?,
+    val ageRating: String?,
+    val genres: List<String>,
+    val overview: String?,
+    val poster: Picture?,
+    val backdrop: Picture?,
+    val cast: List<Person>,
+    val seasons: List<SeasonRow>,
+    /** The episode to watch next; none when every one is watched. */
+    val next: EpisodeRow?,
+)
