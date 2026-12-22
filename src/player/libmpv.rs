@@ -3,12 +3,13 @@
 //! access token.
 
 use std::ffi::{CStr, CString, c_char, c_void};
+use std::path::Path;
 use std::ptr;
 
 use libmpv2_sys as sys;
 
 use super::PlayerError;
-use super::mpv::{EndReason, MpvClient, MpvEvent, OBSERVED};
+use super::mpv::{EndReason, MpvClient, MpvEvent, OBSERVED, tls_options};
 
 /// An mpv instance. Its client API is thread-safe: the render thread shares it.
 pub struct Libmpv(*mut sys::mpv_handle);
@@ -19,8 +20,8 @@ unsafe impl Sync for Libmpv {}
 
 impl Libmpv {
     /// An mpv ready for the render API: no window of its own, no terminal, no configuration
-    /// file, hardware decoding when it is safe. `options` come last (the headless checks add
-    /// `ao=null`).
+    /// file, hardware decoding when it is safe, the server's certificate checked over https.
+    /// `options` come last (the headless checks add `ao=null`).
     #[allow(
         dead_code,
         reason = "made by whoever opens the player: see `Shell::play`"
@@ -32,6 +33,7 @@ impl Libmpv {
             return Err(PlayerError("mpv could not start".into()));
         }
         let mpv = Libmpv(handle);
+        let tls = tls_options(|path| Path::new(path).is_file());
         for (name, value) in [
             ("config", "no"),
             ("terminal", "no"),
@@ -44,6 +46,7 @@ impl Libmpv {
             ("hwdec", "auto-safe"),
         ]
         .iter()
+        .chain(&tls)
         .chain(options)
         {
             let (name_c, value_c) = (text(name), text(value));

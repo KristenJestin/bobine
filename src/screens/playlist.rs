@@ -258,6 +258,7 @@ pub fn playlist_button(
     id: &'static str,
     item: ItemId,
     series: bool,
+    unseen: bool,
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> Div {
@@ -265,13 +266,14 @@ pub fn playlist_button(
     let drawn = bounds.clone();
     div()
         .relative()
-        .child(
+        .child(theme::on_press(
             theme::ghost_button(id, Some(IconName::ListPlus), "Add to playlist", window, cx)
-                .debug_selector(move || id.to_string())
-                .on_click(cx.listener(move |shell, _, _, cx| {
-                    shell.open_playlist_menu(item.clone(), series, bounds.get(), cx)
-                })),
-        )
+                .debug_selector(move || id.to_string()),
+            unseen,
+            cx.listener(move |shell, _, _, cx| {
+                shell.open_playlist_menu(item.clone(), series, bounds.get(), cx)
+            }),
+        ))
         // Where the button is drawn, for the menu.
         .child(
             canvas(move |at, _, _| drawn.set(Some(at)), |_, _, _, _| {})

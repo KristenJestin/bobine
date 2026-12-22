@@ -6,8 +6,8 @@ use std::time::Instant;
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, Context, Div, FontWeight, IntoElement, MouseButton, MouseMoveEvent, Window, div,
-    point, px, rgba,
+    AnyElement, Context, Div, FontWeight, IntoElement, MouseButton, MouseMoveEvent, Role, Stateful,
+    Window, div, point, px, rgba,
 };
 
 use super::picture;
@@ -35,6 +35,7 @@ pub fn palette(
     cx: &mut Context<Shell>,
 ) -> Option<AnyElement> {
     let now = Instant::now();
+    let a11y = window.is_a11y_active();
     let list_max = shell.search_list_height(window);
     let offline = shell.is_offline();
     let state = shell.search.as_mut()?;
@@ -90,8 +91,11 @@ pub fn palette(
     let typed = input.read(cx).text().trim().to_string();
     // With a request server, what the library may not hold can be looked for there.
     let discover = (shell.seerr.client.is_some() && !typed.is_empty()).then(|| {
+        let said = format!("Search “{typed}” on Discover");
         theme::eased("palette-discover", theme::Shades::line(), window, cx)
             .debug_selector(|| "palette-discover".into())
+            .role(Role::Button)
+            .aria_label(said.clone())
             .flex()
             .items_center()
             .gap(px(12.))
@@ -103,7 +107,7 @@ pub fn palette(
             .text_size(px(13.))
             .cursor_pointer()
             .child(icon(IconName::Compass, 16.).text_color(theme::muted()))
-            .child(format!("Search “{typed}” on Discover"))
+            .child(said)
             .when(open, |line| {
                 line.on_click(
                     cx.listener(|shell, _, window, cx| shell.search_on_discover(window, cx)),
@@ -115,6 +119,8 @@ pub fn palette(
     let downloads = crate::shell::offers_downloads(&typed).then(|| {
         theme::eased("palette-downloads", theme::Shades::line(), window, cx)
             .debug_selector(|| "palette-downloads".into())
+            .role(Role::Button)
+            .aria_label("Downloads")
             .flex()
             .items_center()
             .gap(px(12.))
@@ -139,12 +145,14 @@ pub fn palette(
         for line in lines {
             rows.push(match line {
                 Line::Heading(group) => heading(group.label()).into_any_element(),
-                Line::Hit(hit, index) => result(shell, hit, index, cx),
+                Line::Hit(hit, index) => result(shell, hit, index, (index == selected, a11y), cx),
             });
         }
         Some(
             div()
                 .id("palette-list")
+                .role(Role::List)
+                .aria_label("Results")
                 .h_full()
                 .overflow_y_scroll()
                 .track_scroll(&scroll)
@@ -196,6 +204,9 @@ pub fn palette(
     };
 
     let panel = div()
+        .id("palette-panel")
+        .role(Role::Dialog)
+        .aria_label("Search")
         .w(px(WIDTH))
         .flex()
         .flex_col()
@@ -298,8 +309,12 @@ pub fn palette(
     )
 }
 
-fn heading(label: &'static str) -> Div {
+fn heading(label: &'static str) -> Stateful<Div> {
     div()
+        .id(label)
+        .role(Role::Heading)
+        .aria_level(2)
+        .aria_label(label)
         .h(px(search::HEADING_HEIGHT))
         .flex()
         .items_end()
@@ -311,8 +326,15 @@ fn heading(label: &'static str) -> Div {
         .child(label.to_uppercase())
 }
 
-/// One result: its image, the title and its line.
-fn result(shell: &mut Shell, hit: Hit, index: usize, cx: &mut Context<Shell>) -> AnyElement {
+/// One result: its image, the title and its line. `(selected, a11y)`: whether the arrows are on
+/// it, and whether assistive technology listens (its name is built only then).
+fn result(
+    shell: &mut Shell,
+    hit: Hit,
+    index: usize,
+    (selected, a11y): (bool, bool),
+    cx: &mut Context<Shell>,
+) -> AnyElement {
     let (image, round) = match &hit {
         Hit::Film(film) => (film.poster.clone(), false),
         Hit::Series(series) => (series.poster.clone(), false),
@@ -335,8 +357,15 @@ fn result(shell: &mut Shell, hit: Hit, index: usize, cx: &mut Context<Shell>) ->
     let caption = hit.caption();
     let title = hit.title().to_string();
     let initials = crate::film_page::initials(&title);
+    let named = a11y.then(|| (title.clone(), caption.clone()));
     div()
         .id(("palette-result", index))
+        .role(Role::ListItem)
+        .aria_selected(selected)
+        .when_some(named, |line, (name, caption)| {
+            line.aria_label(name)
+                .when(!caption.is_empty(), |line| line.aria_description(caption))
+        })
         .h(px(search::highlight_height()))
         .mb(px(search::ROW_GAP))
         .px(px(10.))
