@@ -78,8 +78,11 @@ fn nav_text(rest: Rgba, level: f32) -> Rgba {
 /// The text of `entry` at rest: dimmed when it cannot open; offline (`offline` of the way in),
 /// as the "Offline" pill comes.
 fn entry_rest(entry: NavEntry, offline: Option<f32>) -> Rgba {
-    let live = entry.target().is_some() && (offline.is_none() || entry.offline());
-    if live { theme::muted() } else { theme::dim() }
+    match (entry.target(), entry.offline()) {
+        (None, _) => theme::dim(),
+        (Some(_), true) => theme::muted(),
+        (Some(_), false) => motion::mix(theme::muted(), theme::dim(), offline.unwrap_or(0.)),
+    }
 }
 
 /// Centred at the top, over the screen, in the same place on every screen; the search field opens
@@ -455,7 +458,12 @@ mod tests {
         let halfway = entry_rest(NavEntry::Films, Some(0.5));
         assert_ne!(halfway, theme::muted(), "not lit any more");
         assert_ne!(halfway, theme::dim(), "not dimmed yet");
-        assert_eq!(entry_rest(NavEntry::Films, Some(1.)), theme::dim());
+        let dimmed = entry_rest(NavEntry::Films, Some(1.));
+        let dim = theme::dim();
+        let channels = |c: Rgba| [c.r, c.g, c.b, c.a];
+        for (got, want) in channels(dimmed).into_iter().zip(channels(dim)) {
+            assert!((got - want).abs() < 1e-6, "{dimmed:?} is not {dim:?}");
+        }
         assert_eq!(entry_rest(NavEntry::Films, None), theme::muted());
         assert_eq!(entry_rest(NavEntry::Downloads, Some(1.)), theme::muted());
     }
