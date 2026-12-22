@@ -116,7 +116,9 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
     val player = remember {
         val fonts = File(context.filesDir, "fonts.conf")
         fonts.writeText(MpvOptions.fontsConf(File(context.cacheDir, "fontconfig").path))
-        LibMpv(context.applicationContext, fonts, (source as? PlayerSource.Server)?.playback?.stream()?.header)
+        val authorities = File(context.filesDir, Authorities.FILE)
+        authorities.writeText(Authorities.pem())
+        LibMpv(context.applicationContext, fonts, (source as? PlayerSource.Server)?.playback?.stream()?.header, authorities)
     }
     val playback = remember {
         val prefs = SharedPlayerPrefs(context.getSharedPreferences(SharedPlayerPrefs.NAME, Context.MODE_PRIVATE))
