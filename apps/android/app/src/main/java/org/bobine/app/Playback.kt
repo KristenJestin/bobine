@@ -177,9 +177,16 @@ class Playback(private val mpv: Mpv, private val documents: Documents, private v
     }
 
     /** [seconds] forward, or back when negative, from where the film is. */
-    fun skipBy(seconds: Double) {}
+    fun skipBy(seconds: Double) {
+        val now = current.value
+        val end = if (now.duration > 0) now.duration else Double.MAX_VALUE
+        seek((now.position + seconds).coerceIn(0.0, end))
+    }
 
-    fun setSpeed(speed: Double) {}
+    fun setSpeed(speed: Double) {
+        mpv.setProperty("speed", MpvOptions.number(speed))
+        current.update { it.copy(speed = speed) }
+    }
 
     fun selectAudio(id: Int) = mpv.setProperty("aid", id.toString())
 
@@ -187,14 +194,13 @@ class Playback(private val mpv: Mpv, private val documents: Documents, private v
     fun selectSubtitle(id: Int?) = mpv.setProperty("sid", id?.toString() ?: "no")
 
     /** A fit mode, from an unzoomed picture. */
-    fun setFitMode(mode: FitMode) {}
-
-    /** The next fit mode, from an unzoomed picture. */
-    fun cycleFitMode() {
-        val mode = current.value.fitMode.next()
+    fun setFitMode(mode: FitMode) {
         applyView(mode, 1f)
         prefs.fitMode = mode
     }
+
+    /** The next fit mode, from an unzoomed picture. */
+    fun cycleFitMode() = setFitMode(current.value.fitMode.next())
 
     fun zoomBy(factor: Float) = applyView(current.value.fitMode, (current.value.zoom * factor).coerceIn(1f, MAX_ZOOM))
 

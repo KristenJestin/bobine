@@ -127,7 +127,13 @@ data class Marked(val kind: StretchKind, val start: Double, val end: Double)
  */
 data class Thumbnails(val width: Int, val height: Int, val columns: Int, val rows: Int, val count: Int, val interval: Double) {
     /** The thumbnail of the moment [seconds] into the film: the first before the start, the last past the end. */
-    fun cellAt(seconds: Double): Cell = Cell(0, 0, 0)
+    fun cellAt(seconds: Double): Cell {
+        // `toLong` also turns NaN into 0.
+        val index = (seconds.coerceAtLeast(0.0) / interval).toLong().coerceIn(0L, (count - 1).coerceAtLeast(0).toLong()).toInt()
+        val perTile = columns * rows
+        val place = index % perTile
+        return Cell(tile = index / perTile, column = place % columns, row = place / columns)
+    }
 }
 
 /** Where a thumbnail is: its [tile], and its [column] and [row] in it. */
