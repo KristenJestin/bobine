@@ -892,6 +892,57 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn offline_a_playlist_says_it_needs_the_server(cx: &mut TestAppContext) {
+        let server = FakeServer::new(6, true);
+        let dir = tempfile::tempdir().unwrap();
+        downloaded(&server, dir.path());
+        let window = window_on(&server, dir.path(), cx);
+        window
+            .update(cx, |shell, _, cx| {
+                shell.open_playlist(item("playlist-watchlist"), cx)
+            })
+            .unwrap();
+        cx.run_until_parked();
+        let entry = window
+            .read_with(cx, |shell, _| {
+                match &shell.playlist_pages.last().expect("the page").entries {
+                    Loadable::Ready(entries) => entries[0].clone(),
+                    _ => panic!("the playlist is not shown"),
+                }
+            })
+            .unwrap();
+        down(&server);
+        window
+            .update(cx, |shell, _, cx| shell.go_offline(cx))
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, window, cx| {
+                shell.play_entry(entry, true, window, cx)
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, window, cx| {
+                assert_eq!(shell.notice, Some("This needs the server."), "its Play");
+                shell.notice = None;
+                // `bobine open episode <id>`, of an episode not downloaded.
+                shell.asked(
+                    Request::Open(crate::instance::Kind::Episode, item("series-0-s1-e1")),
+                    window,
+                    cx,
+                );
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, _, _| {
+                assert_eq!(shell.notice, Some("This needs the server."), "the launcher");
+            })
+            .unwrap();
+    }
+
+    #[gpui_kit::test]
     fn play_still_works_after_pressing_watched_offline(cx: &mut TestAppContext) {
         let (server, window, dir) = offline_start(cx);
         let calls = player_in(&window, vec![PlayerEvent::Loaded], cx);
