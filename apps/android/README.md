@@ -31,7 +31,8 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
   - `Mpv` is the player as the logic sees it; `LibMpv` is the real one, over the prebuilt AAR
     `dev.jdtech.mpv:libmpv` (THIRD-PARTY-NOTICES.md). The tests use a fake (`app/src/test`).
   - `MpvOptions`: every option the app sets on mpv, and why: the renderer and the hardware decoder,
-    the subtitles kept on the screen, the fit modes, the fonts.
+    the scalers (bilinear: no table of weights, #226), the subtitles kept on the screen, the fit
+    modes, the fonts.
   - `Playback`: what the controls do, and the state they show. `PlayerScreen`: the player's screen,
     the desktop's look made for a thumb (#205): the title and its line, −10 s, play, +10 s, the seek
     bar with the trickplay thumbnail above the finger (tiles fetched by the core as bytes), the

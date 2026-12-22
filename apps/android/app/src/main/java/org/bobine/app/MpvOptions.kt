@@ -64,7 +64,20 @@ object MpvOptions {
         "keep-open" to "yes",
         // The app draws its own controls: no mpv messages over the picture.
         "osd-level" to "0",
-    ) + subtitlesOnScreen
+    ) + scalers + subtitlesOnScreen
+
+    /**
+     * The picture scaled with weights the GPU computes, not read from a table: mpv's default
+     * scalers (lanczos, hermite) upload their weights as a texture once per player, and on the
+     * emulator that table sometimes came through with zeros, the whole film then drawn under a
+     * black grid (#226). Bilinear was the sharper of the two scalers without a table on the
+     * emulator's captures; a 1080p film in Fit on a 1080-line screen is not scaled at all.
+     */
+    val scalers: List<Pair<String, String>> = listOf(
+        "scale" to "bilinear",
+        "cscale" to "bilinear",
+        "dscale" to "bilinear",
+    )
 
     /** The properties of a fit mode and a zoom (1 is none), set whenever either changes. */
     fun view(mode: FitMode, zoom: Float): List<Pair<String, String>> {
