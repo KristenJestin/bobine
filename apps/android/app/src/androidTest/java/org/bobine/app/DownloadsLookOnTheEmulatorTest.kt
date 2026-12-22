@@ -173,9 +173,13 @@ class DownloadsLookOnTheEmulatorTest : EmulatorTest() {
         assertTrue("$tag is cut: $bounds in $width", bounds.left >= 0f && bounds.right <= width + 0.5f && bounds.width > 1f)
         val layouts = mutableListOf<TextLayoutResult>()
         node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(layouts)
+        // The line itself, not the paragraph's box: a text free to be as wide as it likes is laid
+        // out on the whole width it was offered.
         layouts.forEach {
             assertEquals("$tag wraps", 1, it.lineCount)
-            assertFalse("$tag overflows: ${it.size} for ${it.multiParagraph.width}×${it.multiParagraph.height}", it.hasVisualOverflow)
+            assertFalse("$tag is ellipsized", it.isLineEllipsized(0))
+            assertTrue("$tag is cut: its line ends at ${it.getLineRight(0)} in ${it.size}", it.getLineRight(0) <= it.size.width + 0.5f)
+            assertTrue("$tag is cut in height: ${it.size}", it.size.height >= it.getLineBottom(0) - 0.5f)
         }
     }
 
