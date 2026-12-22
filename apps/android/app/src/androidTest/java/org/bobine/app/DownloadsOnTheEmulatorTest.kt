@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.work.WorkManager
 import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlin.concurrent.thread
@@ -38,10 +39,14 @@ class DownloadsOnTheEmulatorTest : EmulatorTest() {
         rule.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
     }
 
-    /** The next test starts signed out, with no download left: as a phone just installed. */
+    /**
+     * The next test starts signed out, with no download left and no download worker or notification
+     * running: as a phone just installed.
+     */
     @After
     fun signOut() {
         val core = rule.activity.core
+        WorkManager.getInstance(context).cancelUniqueWork(Downloading.WORK).result.get()
         thread {
             runCatching { Phone.downloads(context)?.remove(FILM) }
             runCatching { core.signOut() }
