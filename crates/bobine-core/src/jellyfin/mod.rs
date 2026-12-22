@@ -439,7 +439,12 @@ impl Jellyfin {
             stream: StreamUrl::new(stream),
             external_subtitles,
             converted: false,
-            remote: false,
+            // A server that does not say is one from before protocols: its files are its own.
+            remote: found.is_remote
+                || found
+                    .protocol
+                    .as_deref()
+                    .is_some_and(|protocol| !protocol.eq_ignore_ascii_case("File")),
         }
     }
 
