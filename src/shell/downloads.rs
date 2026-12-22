@@ -1447,6 +1447,32 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn stopping_then_quitting_while_the_server_hangs_keeps_the_last_position(
+        cx: &mut TestAppContext,
+    ) {
+        let (server, window, downloads, _dir) = downloaded_film(cx);
+        player_in(
+            &window,
+            vec![PlayerEvent::Loaded, PlayerEvent::Position(600.)],
+            cx,
+        );
+        press_play(&window, cx);
+        // The server takes the start, then hangs on the "stopped" until its time-out.
+        server.state.lock().unwrap().stop_delay = Duration::from_secs(1);
+        window
+            .update(cx, |shell, window, cx| {
+                shell.tick(window, cx);
+                shell.leave_player(false, window, cx);
+                // The window closes before the "stopped" got through.
+                shell.close_video();
+            })
+            .unwrap();
+        let plays = downloads.journal().plays().unwrap();
+        assert_eq!(plays.len(), 1, "{plays:?}");
+        assert_eq!(plays[0].position, Duration::from_secs(600));
+    }
+
+    #[gpui_kit::test]
     fn a_play_from_the_downloads_page_is_not_the_homes(cx: &mut TestAppContext) {
         let (_server, window, _downloads, _dir) = downloaded_film(cx);
         // A title that is not downloaded: nothing to play from the page.
