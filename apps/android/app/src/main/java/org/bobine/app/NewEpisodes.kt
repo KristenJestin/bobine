@@ -65,7 +65,7 @@ class NewEpisodesWorker(context: Context, parameters: WorkerParameters) : Corout
         val failure = checked.exceptionOrNull()
         when {
             failure == null -> NewEpisodeNotices(applicationContext).show(checked.getOrThrow()) { picture ->
-                runCatching { core.image(picture, POSTER_WIDTH) }.getOrNull()
+                runCatching { core.image(picture, NOTICE_POSTER_WIDTH) }.getOrNull()
             }
             (failure as? CoreException)?.signedOut == true -> Unit
         }
@@ -74,7 +74,7 @@ class NewEpisodesWorker(context: Context, parameters: WorkerParameters) : Corout
 }
 
 /** The width the poster of a notification is asked at, then scaled down to [ICON_PX]. */
-const val POSTER_WIDTH = 300
+const val NOTICE_POSTER_WIDTH = 300
 
 /** The largest side of a notification's poster: what the shade shows of it, and no more kept. */
 const val ICON_PX = 256
