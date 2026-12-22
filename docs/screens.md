@@ -35,7 +35,7 @@ The artefact (kept 14 days) holds:
   named nodes, flat, in `a11y-names-<screen>.json`), the press of "Play" by its name on the film
   page (`a11y-click.json`, then `a11y-names-after-click.json`), the compositor's window list
   (`a11y-sway-windows.json`), the registry's children read with plain `gdbus`
-  (`a11y-registry.txt`), and `a11y-summary.json`: the bus's state, each check (the buttons each
+  (`a11y-registry.txt`), the nodes the plain `gdbus` walk visited (`a11y-walk.txt`), and `a11y-summary.json`: the bus's state, each check (the buttons each
   screen must name, the password field without a value, no token in the tree, Play pressed by
   name reaching the player) with what it missed, `all_found`, the windows' exit statuses and
   whether the debug build panicked. The probe runs on its own private bus after the captures and

@@ -204,7 +204,7 @@ atspi_find() {
       sed -E "s/^\(<'(.*)'>,\)$/\1/")
     role=$(gdbus call --address "$address" --dest "$bus" --object-path "$path" \
       --method org.a11y.atspi.Accessible.GetRoleName 2> /dev/null | sed -E "s/^\('(.*)',\)$/\1/")
-    # shellcheck disable=SC2053
+    echo "$bus $path [$role] $name" >> "$out/a11y-walk.txt"
     if [[ "$name" =~ ^($1)$ ]] && [[ "$role" == $2 ]]; then
       echo "$bus $path $role"
       return 0
@@ -249,6 +249,7 @@ for screen in login detail playing downloads; do
   wait_until 2
   snapshot "$screen"
   if [ "$screen" = login ]; then
+    echo "== login (+$(since)s)" >> "$out/a11y-walk.txt"
     password_role=$(atspi_find Password '*' | cut -d' ' -f3-)
     echo "the field named Password: ${password_role:-not found}"
   fi
@@ -290,6 +291,7 @@ press_play() {
 # can do where agent-desktop's click cannot.
 do_action_play() {
   local found
+  echo "== press (+$(since)s)" >> "$out/a11y-walk.txt"
   found=$(atspi_find "Play|Resume from[^']*" '*button*') || return 1
   read -r bus path _ <<< "$found"
   echo "== DoAction on $found"
