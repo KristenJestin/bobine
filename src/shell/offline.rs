@@ -791,7 +791,13 @@ mod tests {
             .update(cx, |shell, _, cx| shell.toggle_watched(cx))
             .unwrap();
         cx.run_until_parked();
-        play_the_film(&window, cx);
+        // Play on the same page.
+        window
+            .update(cx, |shell, window, cx| {
+                shell.play_film(crate::film_page::From::Resume, window, cx)
+            })
+            .unwrap();
+        cx.run_until_parked();
         assert_eq!(opened(&calls), [file_of(&server, dir.path(), FILM)]);
     }
 
