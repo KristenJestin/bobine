@@ -11,14 +11,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime};
 
 use bobine::provider::{
-    Episode, Film, FilmDetail, ItemId, MediaServer, MediaSourceId, ProviderError, Season,
-    SeriesDetail, Title, Trailers,
+    Episode, FilmDetail, ItemId, MediaServer, MediaSourceId, ProviderError, Season, SeriesDetail,
+    Title, Trailers,
 };
 use gpui_kit::{Context, Task, Window};
 
 use super::Shell;
 use super::pages::Loadable;
-use crate::downloads::{Download, Downloads, OfflinePlay, SYNC_EVERY, Snapshot, State};
+use crate::downloads::{Download, Downloads, OfflinePlay, SYNC_EVERY, Snapshot, State, left};
 use crate::film_page::Choices;
 use crate::home_page::Reach;
 
@@ -105,14 +105,6 @@ pub struct OfflineSeries {
 /// The finished downloads.
 fn finished(listed: &[Download]) -> impl Iterator<Item = &Download> {
     listed.iter().filter(|d| d.manifest.state == State::Done)
-}
-
-/// A title as the viewer left it: the journal's last play over what was downloaded.
-fn left(film: &mut Film, play: Option<&OfflinePlay>) {
-    if let Some(play) = play {
-        film.watched |= play.played;
-        film.resume = Some(play.position).filter(|position| !position.is_zero());
-    }
 }
 
 fn play_of<'a>(plays: &'a [OfflinePlay], item: &ItemId) -> Option<&'a OfflinePlay> {

@@ -100,18 +100,30 @@ fun size(bytes: Long): String = when {
     else -> String.format(Locale.ROOT, "%d MB", bytes / 1_000_000)
 }
 
-/** What a row says of its state. */
-fun said(row: DownloadRow): String = when (val state = row.state) {
-    DownloadState.Queued -> "Queued"
-    DownloadState.Downloading -> "${(row.progress * 100).toInt()}% · ${size(row.received)} of ${row.size?.let(::size) ?: "?"}"
-    is DownloadState.Paused -> "${state.why} · ${(row.progress * 100).toInt()}%"
-    DownloadState.Done -> listOfNotNull(
-        "Ready",
-        "Watched".takeIf { row.watched },
-        "No longer on the server".takeIf { row.gone },
-        "Update available".takeIf { row.update },
-    ).joinToString(" · ")
-    is DownloadState.Failed -> state.why
+/** What a finished download says when its file was deleted outside the app. */
+const val FILE_MISSING = "File missing"
+
+/** What a row says of its state; [offline]: the server cannot be reached. */
+fun said(row: DownloadRow, offline: Boolean = false): String {
+    val state = row.state
+    val percent = (row.progress * 100).toInt()
+    return when {
+        // Nothing comes until the network is back: the row does not say it moves.
+        offline && (state == DownloadState.Queued || state == DownloadState.Downloading) -> "Waiting for the network · $percent%"
+        state == DownloadState.Queued -> "Queued"
+        state == DownloadState.Downloading -> "$percent% · ${size(row.received)} of ${row.size?.let(::size) ?: "?"}"
+        state is DownloadState.Paused -> "${state.why} · $percent%"
+        // Finished, its file deleted outside the app: its Remove is on the row.
+        state == DownloadState.Done && !row.playable -> FILE_MISSING
+        state == DownloadState.Done -> listOfNotNull(
+            "Ready",
+            "Watched".takeIf { row.watched },
+            "No longer on the server".takeIf { row.gone },
+            "Update available".takeIf { row.update },
+        ).joinToString(" · ")
+        state is DownloadState.Failed -> state.why
+        else -> ""
+    }
 }
 
 /**
@@ -325,7 +337,7 @@ fun DownloadsScreen(
                             )
                         }
                         items(section.rows, key = { it.id }) { row ->
-                            DownloadLine(row, model, onPlay, Modifier.animateItem())
+                            DownloadLine(row, model, offline, onPlay, Modifier.animateItem())
                         }
                     }
                     item(key = "end") { Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBars)) }
@@ -342,11 +354,12 @@ fun holds(row: DownloadRow): String = listOfNotNull(row.caption, row.versionName
 private fun DownloadRow.stuck(): Boolean = when (val state = state) {
     is DownloadState.Failed -> true
     is DownloadState.Paused -> state.why != "Paused"
+    DownloadState.Done -> !playable
     else -> false
 }
 
 @Composable
-private fun DownloadLine(row: DownloadRow, model: DownloadsModel, onPlay: (String) -> Unit, modifier: Modifier) {
+private fun DownloadLine(row: DownloadRow, model: DownloadsModel, offline: Boolean, onPlay: (String) -> Unit, modifier: Modifier) {
     val progress by animateFloatAsState(row.progress, label = "progress")
     val coming = row.state != DownloadState.Done
     Row(
@@ -370,10 +383,10 @@ private fun DownloadLine(row: DownloadRow, model: DownloadsModel, onPlay: (Strin
                 label = "state-ink",
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                AnimatedVisibility(!coming, enter = fadeIn(), exit = fadeOut()) {
+                AnimatedVisibility(!coming && row.playable, enter = fadeIn(), exit = fadeOut()) {
                     Icon(Icons.Check, contentDescription = null, tint = Cream, modifier = Modifier.size(14.dp))
                 }
-                Crossfade(said(row), label = "state") { Text(it, color = ink, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                Crossfade(said(row, offline), label = "state") { Text(it, color = ink, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
             }
             AnimatedVisibility(coming, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                 LinearProgressIndicator(
