@@ -98,6 +98,10 @@ class DownloadsOnTheEmulatorTest : EmulatorTest() {
             screenshot("downloads")
             rule.onNodeWithTag("play:$FILM").performClick()
             waitForSubtitle(SubtitleInk.Yellow, "playing")
+            // The new player's line says where the film comes from.
+            showControls()
+            assertTrue("the line does not say downloaded", rule.onAllNodes(hasText("downloaded", substring = true)).fetchSemanticsNodes().isNotEmpty())
+            screenshot("controls")
             hideControls()
             rule.onRoot().performTouchInput {
                 pinch(center - Offset(100f, 0f), center - Offset(300f, 0f), center + Offset(100f, 0f), center + Offset(300f, 0f))

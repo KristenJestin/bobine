@@ -22,6 +22,9 @@ interface ServerPlayback {
     /** The title over the player: the film's, or the series' for an episode. */
     val heading: String
 
+    /** It plays a download's file, which is never converted: one that does not play is offered for removal. */
+    val downloaded: Boolean get() = false
+
     /**
      * The line under it: `1998 · 4K HDR10 · direct play`, which says `converted by the server` once
      * the server converts; `S2 · E1 · Low Water · 1080p` for an episode.

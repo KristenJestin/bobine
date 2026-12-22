@@ -21,6 +21,8 @@ class RustPlayer(private val core: RustCore) : ServerPlayer {
 
         override val heading: String = playing.heading()
 
+        override val downloaded: Boolean = playing.isDownload()
+
         override fun line() = playing.line()
 
         override fun thumbnails() = playing.thumbnails()?.let {

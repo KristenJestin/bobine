@@ -156,6 +156,12 @@ fun App(core: BobineCore, downloads: Downloads? = null, start: Uri? = null, play
                         // A play made offline reaches the server once a network is there.
                         if (downloads != null) Syncing.start(context)
                     },
+                    onRemove = downloads?.let { kept ->
+                        { id: String ->
+                            scope.launch(Dispatchers.IO) { runCatching { kept.remove(id) } }
+                            Unit
+                        }
+                    },
                 )
             }
         }

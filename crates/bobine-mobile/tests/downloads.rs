@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use bobine_core::downloads::Disk;
 use bobine_core::jellyfin::fake::{
     EPISODE, FILM, FakeServer, MEDIA, MEDIA_ETAG, PASSWORD, SEASON, SERIES, SERVER_ID, SOURCE,
-    SUBTITLE, TOKEN, USER, USER_ID,
+    SUBTITLE, TILE, TOKEN, USER, USER_ID,
 };
 use bobine_mobile::{
     Core, DownloadState, Downloader, MobileError, PlayerTick, RunEnd, RunStop, Step, TokenVault,
@@ -707,4 +707,18 @@ fn a_downloaded_title_opens_its_page_with_no_network() {
     let backdrop = page.backdrop.expect("the backdrop kept");
     assert!(Path::new(&backdrop).is_file(), "{backdrop}");
     assert!(downloader.title(EPISODE.into()).unwrap().is_none());
+}
+
+#[test]
+fn a_download_plays_with_its_line_thumbnails_and_segments_from_the_phone() {
+    let phone = downloaded_film();
+    let before = phone.fake.seen().len();
+    let playing = phone.downloader.play(FILM.into(), true).unwrap();
+    assert_eq!(playing.heading(), "The Quiet Harbour");
+    assert_eq!(playing.line(), "1998 · 4K HDR10 · downloaded");
+    let thumbnails = playing.thumbnails().expect("the thumbnails kept");
+    assert!(thumbnails.count > 0, "{thumbnails:?}");
+    assert_eq!(playing.tile(0).unwrap(), TILE);
+    assert!(!playing.marked().is_empty(), "the segments kept");
+    assert_eq!(asked_since(&phone, before), Vec::<String>::new());
 }
