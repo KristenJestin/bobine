@@ -8,6 +8,8 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -99,6 +101,14 @@ object Syncing {
             .build()
         WorkManager.getInstance(context).startOnce(WORK, request)
     }
+}
+
+/**
+ * Starts the sync when the app goes to the background: a film left in the middle, the app swiped
+ * away or killed, its play reaches the server once a network is there, without the app opened again.
+ */
+class SyncOnLeaving(private val context: Context) : DefaultLifecycleObserver {
+    override fun onStop(owner: LifecycleOwner) = Syncing.start(context)
 }
 
 class DownloadWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {

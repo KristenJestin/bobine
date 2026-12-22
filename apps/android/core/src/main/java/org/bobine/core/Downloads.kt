@@ -52,7 +52,31 @@ interface Downloads {
 
     /** Whether the server answers: the app opens on the downloads when it does not. */
     fun serverAnswers(): Boolean
+
+    /**
+     * Plays the finished download [id] from its file: no conversion is ever asked for it. [offline]:
+     * nothing is asked of the server, the play goes to the journal for the sync to tell it; online,
+     * the server opens a session for it and is told of the play as of any.
+     */
+    fun play(id: String, offline: Boolean): ServerPlayback
+
+    /** The page of the download [id], from what was kept with it: asks nothing of the server. */
+    fun title(id: String): DownloadedTitle?
 }
+
+/**
+ * A downloaded title's page, from its download. [caption] is `2024 · 1h 50m`, or `Tidewater · S2 · E1`
+ * for an episode; [poster] and [backdrop] are files of the download.
+ */
+data class DownloadedTitle(
+    val id: String,
+    val title: String,
+    val caption: String,
+    val overview: String?,
+    val poster: String?,
+    val backdrop: String?,
+    val watched: Boolean,
+)
 
 /** Where a download is. */
 sealed interface DownloadState {
@@ -87,6 +111,13 @@ data class DownloadRow(
     val watched: Boolean,
     val gone: Boolean,
     val update: Boolean,
+    /** The version downloaded. */
+    val version: String? = null,
+    /**
+     * Its file is whole on the phone and plays: also when what comes after it (subtitles, thumbnails,
+     * images) failed or was cut, and while an update comes.
+     */
+    val playable: Boolean = false,
 ) {
     /** How much of the file is on the phone, from 0 to 1; 0 while its size is unknown. */
     val progress: Float

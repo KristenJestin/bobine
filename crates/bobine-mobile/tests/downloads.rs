@@ -10,9 +10,11 @@ use std::time::{Duration, Instant};
 use bobine_core::downloads::Disk;
 use bobine_core::jellyfin::fake::{
     EPISODE, FILM, FakeServer, MEDIA, MEDIA_ETAG, PASSWORD, SEASON, SERIES, SERVER_ID, SOURCE,
-    SUBTITLE, TOKEN, USER, USER_ID,
+    SUBTITLE, TILE, TOKEN, USER, USER_ID,
 };
-use bobine_mobile::{Core, DownloadState, Downloader, MobileError, RunEnd, RunStop, TokenVault};
+use bobine_mobile::{
+    Core, DownloadState, Downloader, MobileError, PlayerTick, RunEnd, RunStop, Step, TokenVault,
+};
 use tempfile::TempDir;
 
 #[derive(Default)]
@@ -517,4 +519,342 @@ fn a_play_the_server_refused_for_now_is_tried_again() {
     assert!(phone.downloader.sync().unwrap());
     let sent = phone.fake.last("POST", &user_data).json();
     assert_eq!(sent["PlaybackPositionTicks"], 6_000_000_000_i64);
+}
+
+/// The player at `position` of a film of 110 minutes, loaded and showing its picture.
+fn at(position: f64) -> PlayerTick {
+    PlayerTick {
+        loaded: true,
+        position: Some(position),
+        paused: false,
+        seeks: 0,
+        duration: 6600.,
+        ended: false,
+        failed: false,
+        picture: true,
+        tracks_known: false,
+        audio: None,
+        subtitle: None,
+        external_subtitle: None,
+    }
+}
+
+fn ticks(seconds: f64) -> i64 {
+    (seconds * 10_000_000.).round() as i64
+}
+
+/// The paths of the requests the server was sent from the `from`th on.
+fn asked_since(phone: &Phone, from: usize) -> Vec<String> {
+    phone.fake.seen()[from..]
+        .iter()
+        .map(|seen| seen.path.clone())
+        .collect()
+}
+
+#[test]
+fn a_downloaded_film_plays_from_its_file_when_online() {
+    let phone = downloaded_film();
+    let film = folder(phone.downloads.path(), FILM);
+    let before = phone.fake.seen().len();
+    let playing = phone.downloader.play(FILM.into(), false).unwrap();
+    assert_eq!(playing.url(), film.join("media.mkv").to_string_lossy());
+    assert_eq!(
+        playing.header(),
+        None,
+        "a file on the phone needs no header"
+    );
+    // The external subtitles are the downloaded ones.
+    let subtitles = playing.subtitles();
+    let indexes: Vec<i32> = subtitles.iter().map(|subtitle| subtitle.index).collect();
+    assert_eq!(indexes, [5, 6]);
+    let subtitle = playing.subtitle_url(5).unwrap();
+    assert!(subtitle.starts_with(&*film.to_string_lossy()), "{subtitle}");
+    assert_eq!(std::fs::read(&subtitle).unwrap(), SUBTITLE);
+
+    playing.begin(0.);
+    playing.update(at(1.));
+    assert!(playing.finish(PlayerTick {
+        paused: true,
+        ..at(30.)
+    }));
+    // A normal session of the server, its reports as for any direct play.
+    let reports: Vec<_> = phone.fake.seen()[before..]
+        .iter()
+        .filter(|seen| seen.method == "POST" && seen.path.starts_with("/Sessions/Playing"))
+        .cloned()
+        .collect();
+    let paths: Vec<&str> = reports.iter().map(|seen| seen.path.as_str()).collect();
+    assert_eq!(paths, ["/Sessions/Playing", "/Sessions/Playing/Stopped"]);
+    assert_eq!(reports[1].json()["PositionTicks"], ticks(30.));
+    assert_eq!(reports[0].json()["PlayMethod"], "DirectPlay");
+    let streamed = asked_since(&phone, before)
+        .into_iter()
+        .filter(|path| path.starts_with("/Videos/") || path.ends_with("/Download"))
+        .collect::<Vec<_>>();
+    assert!(
+        streamed.is_empty(),
+        "the file came from the server: {streamed:?}"
+    );
+}
+
+#[test]
+fn an_offline_play_writes_the_journal_and_asks_nothing_of_the_server() {
+    let phone = downloaded_film();
+    let before = phone.fake.seen().len();
+    let playing = phone.downloader.play(FILM.into(), true).unwrap();
+    playing.begin(0.);
+    playing.update(at(1.));
+    assert!(playing.finish(PlayerTick {
+        paused: true,
+        ..at(600.)
+    }));
+    assert_eq!(asked_since(&phone, before), Vec::<String>::new());
+    assert_eq!(playing.next_episode(6599., 6600.), None);
+
+    // Once the network is back, the sync tells the server where the viewer stopped.
+    assert!(phone.downloader.sync().unwrap());
+    let sent = phone
+        .fake
+        .last("POST", &format!("/UserItems/{FILM}/UserData"))
+        .json();
+    assert_eq!(sent["PlaybackPositionTicks"], ticks(600.));
+    assert_eq!(sent["Played"], false);
+}
+
+#[test]
+fn a_download_that_does_not_play_asks_for_no_conversion() {
+    let phone = downloaded_film();
+    let file = folder(phone.downloads.path(), FILM).join("media.mkv");
+    let before = phone.fake.seen().len();
+    let playing = phone.downloader.play(FILM.into(), false).unwrap();
+    playing.begin(0.);
+    let step = playing.update(PlayerTick {
+        loaded: false,
+        position: Some(42.),
+        picture: false,
+        failed: true,
+        ..at(0.)
+    });
+    assert_eq!(step, Step::CannotPlay);
+    let asked = asked_since(&phone, before);
+    let infos = asked.iter().filter(|path| path.ends_with("/PlaybackInfo"));
+    assert_eq!(infos.count(), 1, "a conversion was asked: {asked:?}");
+    assert_eq!(playing.url(), file.to_string_lossy());
+}
+
+#[test]
+fn a_server_lost_in_the_middle_of_a_film_keeps_the_play_for_later() {
+    let Phone {
+        fake,
+        downloader,
+        downloads,
+        files: _files,
+        ..
+    } = downloaded_film();
+    let playing = downloader.play(FILM.into(), false).unwrap();
+    playing.begin(0.);
+    playing.update(at(1.));
+    drop(fake);
+    // The film plays on; where the viewer stops waits in the journal.
+    assert_eq!(playing.update(at(300.)), Step::Plays);
+    playing.finish(PlayerTick {
+        paused: true,
+        ..at(900.)
+    });
+    let journal = downloads
+        .path()
+        .join(SERVER_ID)
+        .join(USER_ID)
+        .join("plays.json");
+    let plays = std::fs::read_to_string(journal).unwrap_or_default();
+    assert!(plays.contains(FILM), "the play was lost: {plays}");
+    assert_eq!(journaled(downloads.path()), Some(900), "{plays}");
+}
+
+#[test]
+fn a_download_removed_while_it_plays_plays_on_and_leaves_no_file() {
+    let phone = downloaded_film();
+    let film = folder(phone.downloads.path(), FILM);
+    let playing = phone.downloader.play(FILM.into(), true).unwrap();
+    playing.begin(0.);
+    playing.update(at(1.));
+    phone.downloader.remove(FILM.into()).unwrap();
+    assert_eq!(playing.update(at(60.)), Step::Plays);
+    assert!(playing.finish(at(120.)));
+    assert!(!film.exists(), "the removed download came back: {film:?}");
+    assert!(phone.downloader.status(FILM.into()).unwrap().is_none());
+    // Its play is kept all the same, for the server.
+    let journal = phone.downloads.path().join(SERVER_ID).join(USER_ID);
+    let plays = std::fs::read_to_string(journal.join("plays.json")).unwrap_or_default();
+    assert!(plays.contains(FILM), "the play was lost: {plays}");
+}
+
+#[test]
+fn a_downloaded_title_opens_its_page_with_no_network() {
+    let Phone {
+        fake,
+        downloader,
+        downloads: _downloads,
+        files: _files,
+        ..
+    } = downloaded_film();
+    drop(fake);
+    let page = downloader.title(FILM.into()).unwrap();
+    assert!(page.is_some(), "no page for the download");
+    let page = page.unwrap();
+    assert_eq!(page.id, FILM);
+    assert!(!page.title.is_empty());
+    assert!(page.overview.is_some(), "{page:?}");
+    let backdrop = page.backdrop.expect("the backdrop kept");
+    assert!(Path::new(&backdrop).is_file(), "{backdrop}");
+    assert!(downloader.title(EPISODE.into()).unwrap().is_none());
+}
+
+#[test]
+fn a_download_plays_with_its_line_thumbnails_and_segments_from_the_phone() {
+    let phone = downloaded_film();
+    let before = phone.fake.seen().len();
+    let playing = phone.downloader.play(FILM.into(), true).unwrap();
+    assert_eq!(playing.heading(), "The Quiet Harbour");
+    assert_eq!(playing.line(), "1998 · 4K HDR10 · downloaded");
+    let thumbnails = playing.thumbnails().expect("the thumbnails kept");
+    assert!(thumbnails.count > 0, "{thumbnails:?}");
+    assert_eq!(playing.tile(0).unwrap(), TILE);
+    assert!(!playing.marked().is_empty(), "the segments kept");
+    assert_eq!(asked_since(&phone, before), Vec::<String>::new());
+}
+
+/// Where the journal says the viewer stopped in the film, in seconds.
+fn journaled(downloads: &Path) -> Option<u64> {
+    let journal = downloads.join(SERVER_ID).join(USER_ID).join("plays.json");
+    let plays: serde_json::Value = serde_json::from_slice(&std::fs::read(journal).ok()?).ok()?;
+    fn find(value: &serde_json::Value) -> Option<u64> {
+        match value {
+            serde_json::Value::Object(map)
+                if map.get("item").and_then(|i| i.as_str()) == Some(FILM) =>
+            {
+                map.get("position")?.get("secs")?.as_u64()
+            }
+            serde_json::Value::Object(map) => map.values().find_map(find),
+            serde_json::Value::Array(items) => items.iter().find_map(find),
+            _ => None,
+        }
+    }
+    find(&plays)
+}
+
+/// The film played offline from the start to `seconds`, then left: the journal holds it.
+fn played_offline_to(phone: &Phone, seconds: f64) {
+    let playing = phone.downloader.play(FILM.into(), true).unwrap();
+    playing.begin(0.);
+    playing.update(at(1.));
+    assert!(playing.finish(PlayerTick {
+        paused: true,
+        ..at(seconds)
+    }));
+}
+
+#[test]
+fn an_offline_play_resumes_where_the_last_one_stopped() {
+    let phone = downloaded_film();
+    played_offline_to(&phone, 600.);
+    let again = phone.downloader.play(FILM.into(), true).unwrap();
+    assert_eq!(again.resume_at(), Some(600.));
+}
+
+#[test]
+fn an_untold_offline_play_is_told_before_an_online_play_and_resumes_there() {
+    let phone = downloaded_film();
+    played_offline_to(&phone, 600.);
+    let before = phone.fake.seen().len();
+    let playing = phone.downloader.play(FILM.into(), false).unwrap();
+    assert_eq!(playing.resume_at(), Some(600.));
+    playing.begin(600.);
+    playing.update(at(601.));
+    playing.finish(at(610.));
+    let asked: Vec<String> = phone.fake.seen()[before..]
+        .iter()
+        .filter(|seen| seen.method == "POST")
+        .map(|seen| seen.path.clone())
+        .collect();
+    let told = asked
+        .iter()
+        .position(|path| path == &format!("/UserItems/{FILM}/UserData"));
+    let started = asked.iter().position(|path| path == "/Sessions/Playing");
+    assert!(told.is_some() && started.is_some(), "{asked:?}");
+    assert!(
+        told < started,
+        "the play started before the offline one was told: {asked:?}"
+    );
+    let sent = phone
+        .fake
+        .last("POST", &format!("/UserItems/{FILM}/UserData"))
+        .json();
+    assert_eq!(sent["PlaybackPositionTicks"], ticks(600.));
+}
+
+#[test]
+fn an_untold_offline_play_the_server_refuses_stays_in_the_journal() {
+    let phone = downloaded_film();
+    played_offline_to(&phone, 600.);
+    let user_data = format!("/UserItems/{FILM}/UserData");
+    phone
+        .fake
+        .state
+        .lock()
+        .unwrap()
+        .broken
+        .push((user_data, 503));
+    let before = phone.fake.seen().len();
+    let playing = phone.downloader.play(FILM.into(), false).unwrap();
+    assert_eq!(playing.resume_at(), Some(600.));
+    playing.begin(600.);
+    playing.update(at(601.));
+    assert!(playing.finish(PlayerTick {
+        paused: true,
+        ..at(700.)
+    }));
+    let started = phone.fake.seen()[before..]
+        .iter()
+        .any(|seen| seen.path.starts_with("/Sessions/Playing"));
+    assert!(
+        !started,
+        "the server was told of a play after the one it holds not"
+    );
+    assert_eq!(journaled(phone.downloads.path()), Some(700));
+}
+
+#[test]
+fn a_downloaded_film_starts_at_once_when_the_server_does_not_answer() {
+    let phone = downloaded_film();
+    played_offline_to(&phone, 600.);
+    phone.fake.state.lock().unwrap().stall_answers = Duration::from_secs(10);
+    let asked = Instant::now();
+    let playing = phone.downloader.play(FILM.into(), false).unwrap();
+    let waited = asked.elapsed();
+    assert!(
+        waited < Duration::from_millis(4_500),
+        "waited {waited:?} for the server"
+    );
+    let film = folder(phone.downloads.path(), FILM);
+    assert_eq!(playing.url(), film.join("media.mkv").to_string_lossy());
+    assert_eq!(playing.resume_at(), Some(600.));
+}
+
+#[test]
+fn a_film_whose_extras_failed_still_plays_from_its_file() {
+    let phone = phone(ROOMY);
+    let tile = format!("/Videos/{FILM}/Trickplay/320/0.jpg");
+    phone.fake.state.lock().unwrap().broken.push((tile, 500));
+    phone.downloader.download_film(FILM.into(), None).unwrap();
+    assert_eq!(
+        phone.downloader.run(RunStop::new()).unwrap(),
+        RunEnd::Finished
+    );
+    let row = phone.downloader.status(FILM.into()).unwrap().unwrap();
+    assert!(matches!(row.state, DownloadState::Failed { .. }), "{row:?}");
+    assert!(row.playable, "a whole file is not offered to play: {row:?}");
+    let playing = phone.downloader.play(FILM.into(), true).unwrap();
+    let film = folder(phone.downloads.path(), FILM);
+    assert_eq!(playing.url(), film.join("media.mkv").to_string_lossy());
 }

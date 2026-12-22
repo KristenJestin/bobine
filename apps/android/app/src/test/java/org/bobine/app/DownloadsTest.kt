@@ -2,6 +2,10 @@ package org.bobine.app
 
 import android.content.Context
 import android.os.Looper
+import java.util.UUID
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
 import androidx.work.Configuration
 import androidx.work.NetworkType
 import androidx.work.WorkInfo
@@ -17,6 +21,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.bobine.core.DownloadState
 import org.bobine.core.RunEnd
+import org.bobine.core.ServerPlayback
+import org.bobine.core.ServerPlayer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -72,12 +78,27 @@ class DownloadsTest {
         }
     }
 
-    private fun constraintsMet(name: String) = WorkManagerTestInitHelper.getTestDriver(context)!!.setAllConstraintsMet(only(name).id)
+    /**
+     * The work [name] once enqueued: `startOnce` enqueues from a listener, so a read right after the
+     * start may find none yet, or the work it replaces ([replacing]).
+     */
+    private fun enqueued(name: String, replacing: UUID? = null): WorkInfo {
+        val until = System.currentTimeMillis() + 10_000
+        while (true) {
+            shadowOf(Looper.getMainLooper()).idle()
+            val info = work.getWorkInfosForUniqueWork(name).get().firstOrNull { !it.state.isFinished && it.id != replacing }
+            if (info != null) return info
+            assertTrue("$name was not enqueued", System.currentTimeMillis() < until)
+            Thread.sleep(10)
+        }
+    }
+
+    private fun constraintsMet(name: String) = WorkManagerTestInitHelper.getTestDriver(context)!!.setAllConstraintsMet(enqueued(name).id)
 
     @Test
     fun downloads_wait_for_wifi() {
         Downloading.start(context)
-        val waiting = only(Downloading.WORK)
+        val waiting = enqueued(Downloading.WORK)
         assertEquals(NetworkType.UNMETERED, waiting.constraints.requiredNetworkType)
         assertEquals(WorkInfo.State.ENQUEUED, waiting.state)
         assertFalse("the queue ran with no Wi-Fi", "run" in downloads.calls)
@@ -101,7 +122,7 @@ class DownloadsTest {
     @Test
     fun an_offline_play_is_sent_when_the_network_comes_back() {
         Syncing.start(context)
-        val waiting = only(Syncing.WORK)
+        val waiting = enqueued(Syncing.WORK)
         assertEquals(NetworkType.CONNECTED, waiting.constraints.requiredNetworkType)
         assertFalse("the plays were sent with no network", "sync" in downloads.calls)
 
@@ -239,13 +260,14 @@ class DownloadsTest {
         downloads.runEnd = RunEnd.WAITING
         Downloading.start(context)
         constraintsMet(Downloading.WORK)
-        assertEquals(1, ran(Downloading.WORK).runAttemptCount)
+        val retry = ran(Downloading.WORK)
+        assertEquals(1, retry.runAttemptCount)
         // A title queued while the last run waits for its retry, up to hours away: its run waits
         // for the Wi-Fi only.
         Downloading.start(context)
+        assertEquals(0, enqueued(Downloading.WORK, replacing = retry.id).runAttemptCount)
         val waiting = work.getWorkInfosForUniqueWork(Downloading.WORK).get().filter { !it.state.isFinished }
         assertEquals(1, waiting.size)
-        assertEquals(0, waiting.single().runAttemptCount)
     }
 
     @Test
@@ -257,9 +279,8 @@ class DownloadsTest {
         // Queued when its work ended (signed out, a session not found in time): it runs again.
         downloads.rows += row("f2", "Lone Wolves", DownloadState.Queued, received = 0)
         runBlocking { Downloading.startIfQueued(context, downloads, Dispatchers.Unconfined) }
-        val infos = work.getWorkInfosForUniqueWork(Downloading.WORK).get()
-        assertEquals(1, infos.size)
-        assertEquals(WorkInfo.State.ENQUEUED, infos.single().state)
+        assertEquals(WorkInfo.State.ENQUEUED, enqueued(Downloading.WORK).state)
+        assertEquals(1, work.getWorkInfosForUniqueWork(Downloading.WORK).get().size)
     }
 
     @Test
@@ -290,5 +311,83 @@ class DownloadsTest {
         page.askRemove(downloads.rows[0])
         page.confirmRemove()
         assertTrue(downloads.rows.isEmpty())
+    }
+
+    /** The server's player: what it was asked to play. */
+    private class Server : ServerPlayer {
+        val played = mutableListOf<String>()
+
+        override fun play(item: String, version: String?): ServerPlayback {
+            played += "$item ${version ?: "-"}"
+            return FakeServerPlayback()
+        }
+    }
+
+    @Test
+    fun a_downloaded_title_plays_from_its_file() {
+        downloads.rows += row("f1", "The Quiet Harbour")
+        downloads.rows += row("f2", "Lone Wolves", DownloadState.Downloading, received = 0)
+        val server = Server()
+        val player = LocalFirst(server, downloads) { false }
+        player.play("f1", null)
+        player.play("f1", "s1")
+        assertEquals(listOf("play f1 online", "play f1 online"), downloads.calls.filter { it.startsWith("play") })
+        // Not downloaded whole, or another version than the one kept: the server's stream.
+        player.play("f2", null)
+        player.play("f1", "s2")
+        player.play("f3", null)
+        assertEquals(listOf("f2 -", "f1 s2", "f3 -"), server.played)
+    }
+
+    @Test
+    fun an_offline_play_asks_nothing_of_the_server() {
+        downloads.rows += row("f1", "The Quiet Harbour")
+        val server = Server()
+        LocalFirst(server, downloads) { true }.play("f1", null)
+        assertEquals(listOf("play f1 offline"), downloads.calls.filter { it.startsWith("play") })
+        assertTrue(server.played.isEmpty())
+    }
+
+    @Test
+    fun a_download_opens_its_page_from_what_was_kept() {
+        downloads.rows += row("f1", "The Quiet Harbour")
+        val page = DownloadsModel(downloads, inline, Dispatchers.Unconfined) {}
+        runBlocking { page.refresh() }
+        page.open("f1")
+        assertEquals("The Quiet Harbour", page.opened?.title)
+        assertEquals("A lighthouse keeper finds a boat with no crew.", page.opened?.overview)
+        assertEquals(listOf("page", "title f1"), downloads.calls)
+
+        // Removed from its page, after a yes: the page closes.
+        page.askRemoveOpened()
+        assertEquals("f1", page.removing?.id)
+        page.confirmRemove()
+        assertNull(page.opened)
+        assertTrue(downloads.rows.isEmpty())
+    }
+
+    @Test
+    fun a_whole_file_plays_even_when_an_extra_failed() {
+        // Its last thumbnail failed: the download says so, and its file is whole.
+        downloads.rows += row("f1", "The Quiet Harbour", DownloadState.Failed("the server answered with HTTP status 500"), playable = true)
+        val server = Server()
+        LocalFirst(server, downloads) { true }.play("f1", null)
+        assertEquals(listOf("play f1 offline"), downloads.calls.filter { it.startsWith("play") })
+        assertTrue(server.played.isEmpty())
+    }
+
+    @Test
+    fun leaving_the_app_mid_film_leaves_a_sync_waiting() {
+        val app = object : LifecycleOwner {
+            val registry = LifecycleRegistry.createUnsafe(this)
+            override val lifecycle: Lifecycle get() = registry
+        }
+        app.registry.addObserver(SyncOnLeaving(context))
+        app.registry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+        assertTrue("a sync before leaving", work.getWorkInfosForUniqueWork(Syncing.WORK).get().isEmpty())
+        // The app goes to the background, a film playing: it may be killed there.
+        app.registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+        val waiting = enqueued(Syncing.WORK)
+        assertEquals(NetworkType.CONNECTED, waiting.constraints.requiredNetworkType)
     }
 }

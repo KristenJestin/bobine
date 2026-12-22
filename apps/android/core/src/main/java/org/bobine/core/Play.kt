@@ -22,6 +22,9 @@ interface ServerPlayback {
     /** The title over the player: the film's, or the series' for an episode. */
     val heading: String
 
+    /** It plays a download's file, which is never converted: one that does not play is offered for removal. */
+    val downloaded: Boolean get() = false
+
     /**
      * The line under it: `1998 · 4K HDR10 · direct play`, which says `converted by the server` once
      * the server converts; `S2 · E1 · Low Water · 1080p` for an episode.
@@ -73,10 +76,10 @@ interface ServerPlayback {
 
 /**
  * Where mpv reads the film, and the header it sends with every request (`http-header-fields`):
- * the token rides in the header, never in the address. Neither is ever shown or logged: its
- * `toString` says nothing of them.
+ * the token rides in the header, never in the address; a download's file has none, asking no
+ * server. Neither is ever shown or logged: its `toString` says nothing of them.
  */
-class Stream(val url: String, val header: String) {
+class Stream(val url: String, val header: String?) {
     override fun toString() = "Stream(<redacted>)"
 }
 

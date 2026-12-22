@@ -197,6 +197,9 @@ pub struct State {
     pub cut_body: bool,
     /// The file's answer sends half of its bytes, then nothing for `STALL`.
     pub stall_body: bool,
+    /// Every answer waits this long: a server that takes the connection and does not answer,
+    /// as one reached through a network that swallows its packets.
+    pub stall_answers: std::time::Duration,
     /// The user's data of the film as the server holds it, as its JSON; the last one written
     /// replaces it. None: never played.
     pub user_data: Option<Value>,
@@ -1111,6 +1114,7 @@ impl FakeServer {
                         accept_encoding,
                         body,
                     };
+                    let stall;
                     let (answer, delay, gated, date) = {
                         let mut state = state.lock().unwrap();
                         state.seen.push(seen.clone());
@@ -1147,9 +1151,16 @@ impl FakeServer {
                                 _ => 1,
                             };
                         }
+                        stall = state.stall_answers;
                         (answer, state.image_delay, gated, state.date.clone())
                     };
-                    if gated {
+                    if !stall.is_zero() {
+                        // Off the loop: the next requests are taken, and left as long.
+                        std::thread::spawn(move || {
+                            std::thread::sleep(stall);
+                            respond(request, answer, delay, date);
+                        });
+                    } else if gated {
                         let state = Arc::clone(&state);
                         std::thread::spawn(move || {
                             let met = wait_at_gate(&state);
