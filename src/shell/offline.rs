@@ -39,15 +39,16 @@ pub struct Offline {
 
 /// A handle that ends once `reports` has and the journal was told to the server: a play begun
 /// offline that ends once the server is back is told now, not at the next sync hours later, and
-/// before the pages read the server again.
+/// before the pages read the server again. The downloads are not checked: that waits for the
+/// next sync.
 pub(super) fn told_after(
     reports: std::thread::JoinHandle<()>,
     store: Arc<Downloads>,
 ) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
         let _ = reports.join();
-        if let Err(error) = store.sync() {
-            eprintln!("bobine: the downloads could not be synced: {error}");
+        if let Err(error) = store.tell_plays() {
+            eprintln!("bobine: the offline plays could not be told: {error}");
         }
     })
 }

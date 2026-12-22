@@ -176,6 +176,16 @@ impl Downloads {
     /// when the server cannot be reached: what was not told stays for the next call. A sync
     /// called while another runs waits for it.
     pub fn sync(&self) -> Result<(), ProviderError> {
+        self.sync_with(true)
+    }
+
+    /// Tells the server the offline plays, and checks no download: what a page reloaded after a
+    /// play waits for, where the whole check could take minutes.
+    pub fn tell_plays(&self) -> Result<(), ProviderError> {
+        self.sync_with(false)
+    }
+
+    fn sync_with(&self, check: bool) -> Result<(), ProviderError> {
         let _one = self.syncing.lock().unwrap_or_else(PoisonError::into_inner);
         if self.syncs_ended.load(Ordering::SeqCst) {
             return Ok(());
@@ -183,7 +193,7 @@ impl Downloads {
         let journal = self.journal();
         // The offset of the last sync is the one closest to the plays made since.
         let kept = journal.clock();
-        let synced = self.tell_and_check(kept);
+        let synced = self.tell_and_check(kept, check);
         if let Some(clock) = self.server.clock_offset()
             && Some(clock) != kept
         {
@@ -193,11 +203,14 @@ impl Downloads {
         synced
     }
 
-    fn tell_and_check(&self, clock: Option<ClockOffset>) -> Result<(), ProviderError> {
+    fn tell_and_check(&self, clock: Option<ClockOffset>, check: bool) -> Result<(), ProviderError> {
         // A journal that cannot be read is set aside by the next play recorded: nothing to tell.
         let plays = self.journal().plays().unwrap_or_default();
         for play in &plays {
             halts(self.tell(&play.item, clock))?;
+        }
+        if !check {
+            return Ok(());
         }
         let to_check: Vec<Manifest> = self
             .table()
