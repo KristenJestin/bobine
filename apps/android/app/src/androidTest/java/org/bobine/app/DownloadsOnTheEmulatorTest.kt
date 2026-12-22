@@ -122,6 +122,48 @@ class DownloadsOnTheEmulatorTest : EmulatorTest() {
     }
 
     @Test
+    fun a_download_that_cannot_play_offers_to_remove_it() {
+        val broken = File(context.cacheDir, "broken.mkv")
+        broken.writeText("not a film, ".repeat(4096))
+        FakeServer(playable(broken.length()), files = mapOf("/Items/$SOURCE/Download" to broken), token = TOKEN).use { server ->
+            signInTo(server)
+            thread { Phone.downloads(context).downloadFilm(FILM, null) }.join()
+            downloadTheFilm()
+        }
+        rule.onNodeWithTag("menu").performClick()
+        rule.onNodeWithTag("downloads-page").performClick()
+        waitFor("play:$FILM")
+        rule.onNodeWithTag("play:$FILM").performClick()
+        rule.waitUntil(60_000) { rule.onAllNodes(hasText("This download cannot be played.")).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue("no Remove beside the error", rule.onAllNodes(hasTestTag("error-remove")).fetchSemanticsNodes().isNotEmpty())
+        settle()
+        screenshot("cannot-play")
+        rule.onNodeWithTag("error-remove").performClick()
+        // Removed, and the player closed on the Downloads page, which no longer lists it.
+        rule.waitUntil(30_000) { Phone.downloads(context).status(FILM) == null }
+        waitFor("downloads-title")
+        rule.waitUntil(10_000) { rule.onAllNodes(hasTestTag("download:$FILM")).fetchSemanticsNodes().isEmpty() }
+        screenshot("cannot-play-removed")
+    }
+
+    @Test
+    fun a_download_without_its_file_says_so_offline() {
+        FakeServer(ROUTES).use { server ->
+            signInTo(server)
+            thread { Phone.downloads(context).downloadFilm(FILM, null) }.join()
+            downloadTheFilm()
+        }
+        // Deleted outside the app, and no server to play it from.
+        File(context.getExternalFilesDir(null), "downloads").walkTopDown().single { it.name == "media.mkv" }.delete()
+        rule.onNodeWithTag("menu").performClick()
+        rule.onNodeWithTag("downloads-page").performClick()
+        waitFor("download:$FILM", "File missing")
+        assertTrue("a missing file offers Play", rule.onAllNodes(hasTestTag("play:$FILM")).fetchSemanticsNodes().isEmpty())
+        assertTrue("a missing file cannot be removed", rule.onAllNodes(hasTestTag("remove:$FILM")).fetchSemanticsNodes().isNotEmpty())
+        screenshot("file-missing")
+    }
+
+    @Test
     fun a_film_downloads_from_its_page_and_shows_on_the_downloads_page() {
         // The Download button asks to show its notification first: granted here, no dialog.
         instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)

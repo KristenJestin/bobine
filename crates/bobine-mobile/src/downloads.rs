@@ -16,10 +16,12 @@ use std::time::{Duration, SystemTime};
 
 use bobine_core::downloads::{
     Disk, Download, DownloadError, Downloads, Halt, Local, OfflinePlay, Ran, Snapshot, State,
-    Statvfs, image_name,
+    Statvfs, image_name, left,
 };
 use bobine_core::images;
-use bobine_core::provider::{ImageRef, ItemId, MediaServer, MediaSourceId, ProviderError, Title};
+use bobine_core::provider::{
+    Film, ImageRef, ItemId, MediaServer, MediaSourceId, ProviderError, Title,
+};
 
 use crate::labels;
 use crate::play::Opened;
@@ -172,8 +174,14 @@ fn state(state: &State) -> DownloadState {
     }
 }
 
-/// A download as its row shows it, its poster looked for in `folder`.
-fn row(download: &Download, folder: &Path, playable: bool) -> DownloadRow {
+/// A download as its row shows it, its poster looked for in `folder`, its last offline `play`
+/// over it.
+fn row(
+    download: &Download,
+    folder: &Path,
+    playable: bool,
+    play: Option<&OfflinePlay>,
+) -> DownloadRow {
     let manifest = &download.manifest;
     let (film, poster, versions) = match &manifest.title {
         Snapshot::Film(film) => (&film.film, film.film.poster.clone(), &film.versions),
@@ -203,7 +211,7 @@ fn row(download: &Download, folder: &Path, playable: bool) -> DownloadRow {
         received: download.received,
         size: manifest.size,
         poster,
-        watched: film.watched,
+        watched: watched(film, play),
         gone: manifest.gone,
         update: manifest.update,
         version: manifest.source.0.clone(),
@@ -224,8 +232,15 @@ fn row(download: &Download, folder: &Path, playable: bool) -> DownloadRow {
     row
 }
 
-/// A download's page, its images looked for in `folder`.
-fn title(download: &Download, folder: &Path) -> DownloadedTitle {
+/// Watched on the server's last word, or by an offline play the sync has not told yet.
+fn watched(film: &Film, play: Option<&OfflinePlay>) -> bool {
+    let mut film = film.clone();
+    left(&mut film, play);
+    film.watched
+}
+
+/// A download's page, its images looked for in `folder`, its last offline `play` over it.
+fn title(download: &Download, folder: &Path, play: Option<&OfflinePlay>) -> DownloadedTitle {
     let kept = |image: &Option<ImageRef>, width: u32| {
         image
             .as_ref()
@@ -245,7 +260,7 @@ fn title(download: &Download, folder: &Path) -> DownloadedTitle {
                 overview: detail.overview.clone(),
                 poster: kept(&film.poster, images::POSTER),
                 backdrop: kept(&film.backdrop, images::BACKDROP),
-                watched: film.watched,
+                watched: watched(film, play),
             }
         }
         Snapshot::Episode(episode, series) => {
@@ -259,7 +274,7 @@ fn title(download: &Download, folder: &Path) -> DownloadedTitle {
                 overview: episode.overview.clone(),
                 poster: kept(&series.series.poster, images::POSTER),
                 backdrop: kept(&series.series.backdrop, images::BACKDROP),
-                watched: episode.item.watched,
+                watched: watched(&episode.item, play),
             }
         }
     }
@@ -319,12 +334,14 @@ impl Downloader {
     }
 
     fn rows(&self, engine: &Downloads) -> Vec<DownloadRow> {
+        let plays = offline_plays(engine);
         engine
             .list()
             .iter()
             .map(|download| {
                 let playable = engine.local(&download.item).is_some();
-                row(download, &engine.folder(&download.item), playable)
+                let play = plays.iter().find(|play| play.item == download.item);
+                row(download, &engine.folder(&download.item), playable, play)
             })
             .collect()
     }
@@ -500,7 +517,9 @@ impl Downloader {
         let Some(download) = engine.list().into_iter().find(|d| d.item == item) else {
             return Ok(None);
         };
-        Ok(Some(title(&download, &engine.folder(&item))))
+        let plays = offline_plays(&engine);
+        let play = plays.iter().find(|play| play.item == item);
+        Ok(Some(title(&download, &engine.folder(&item), play)))
     }
 
     /// Tells the server the plays made offline (its own progress made since wins), then checks
@@ -580,6 +599,12 @@ fn resume_of(title: &Snapshot) -> Option<Duration> {
         Snapshot::Film(detail) => detail.film.resume,
         Snapshot::Episode(episode, _) => episode.item.resume,
     }
+}
+
+/// The plays the server was not told yet. A journal that cannot be read is set aside by the next
+/// play: the rows show the server's last word meanwhile.
+fn offline_plays(engine: &Downloads) -> Vec<OfflinePlay> {
+    engine.journal().plays().unwrap_or_default()
 }
 
 fn unreachable(error: Option<ProviderError>) -> bool {
