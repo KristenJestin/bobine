@@ -18,6 +18,11 @@ class SealedTokens(private val preferences: SharedPreferences, private val seale
         preferences.edit().putString(key(account), Base64.encodeToString(sealed, Base64.NO_WRAP)).commit()
     }
 
+    /**
+     * The token opened, for the core alone. The array returned is its one copy in clear on this
+     * side, and it cannot be wiped here: the bindings copy it into the core only once this call
+     * has returned, and nothing on the Kotlin side sees it after that.
+     */
     fun read(account: String): ByteArray? =
         preferences.getString(key(account), null)?.let { sealer.open(Base64.decode(it, Base64.NO_WRAP)) }
 

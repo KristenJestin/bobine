@@ -81,8 +81,14 @@ impl TokenStore for Vault {
         let Some(bytes) = self.0.read(account.to_owned()).map_err(keyring)? else {
             return Ok(None);
         };
-        let token = String::from_utf8(bytes)
-            .map_err(|_| ProviderError::Keyring("the token kept is not text".into()))?;
+        // The opened bytes become the token without a copy; bytes that are not text are wiped
+        // before they are dropped.
+        let token = String::from_utf8(bytes).map_err(|refused| {
+            let mut bytes = refused.into_bytes();
+            bytes.fill(0);
+            std::hint::black_box(&bytes);
+            ProviderError::Keyring("the token kept is not text".into())
+        })?;
         Ok(Some(Token::new(token)))
     }
 
