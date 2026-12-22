@@ -23,7 +23,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import kotlin.concurrent.thread
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.FILMS
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.HARBOUR
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.LOW_WATER
@@ -85,7 +84,7 @@ class BrowseFollowUpsOnTheEmulatorTest : EmulatorTest() {
         return waitFor("Continue watching")
     }
 
-    private fun signOut() {
+    private fun signOutFromMenu() {
         rule.onNodeWithTag("menu").performClick()
         rule.onNodeWithTag("sign-out").performClick()
     }
@@ -113,12 +112,10 @@ class BrowseFollowUpsOnTheEmulatorTest : EmulatorTest() {
     private fun shell(command: String): String =
         ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command)).bufferedReader().use { it.readText() }
 
-    /** The next test starts signed out, as a phone just installed: the token is forgotten. */
+    /** The next test starts with the screen free to turn again ([EmulatorTest] forgets the token). */
     @After
-    fun forget() {
+    fun unfreeze() {
         automation.setRotation(UiAutomation.ROTATION_UNFREEZE)
-        val core = rule.activity.core
-        thread { runCatching { core.signOut() } }.join()
     }
 
     @Test
@@ -128,7 +125,7 @@ class BrowseFollowUpsOnTheEmulatorTest : EmulatorTest() {
         val slow = ROUTES + ("/Sessions/Logout" to { answer.await(15, TimeUnit.SECONDS); "" })
         FakeServer(slow).use { server ->
             assertTrue("the Home never came", signIn(server))
-            signOut()
+            signOutFromMenu()
             val said = waitFor("Signing out", timeoutMs = 5_000)
             val left = waitUntil(5_000) { !tagged("home") }
             screenshot("signing-out")
@@ -147,7 +144,7 @@ class BrowseFollowUpsOnTheEmulatorTest : EmulatorTest() {
         FakeServer(ROUTES).use { server ->
             assertTrue("the Home never came", signIn(server))
             assertTrue("no poster was kept", waitUntil { images.listFiles().orEmpty().isNotEmpty() })
-            signOut()
+            signOutFromMenu()
             assertTrue("the sign-in never came", waitUntil { tagged("address") })
             val left = images.listFiles().orEmpty().map { it.name }
             assertTrue("the last account's posters stay on the phone: ${left.size} files", left.isEmpty())

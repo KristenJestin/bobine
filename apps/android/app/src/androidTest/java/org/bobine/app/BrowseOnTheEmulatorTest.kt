@@ -116,11 +116,14 @@ class BrowseOnTheEmulatorTest : EmulatorTest() {
             // The player hid the bars; closed, they are back, light on the dark ground.
             var bars = false
             var light = true
-            rule.runOnUiThread {
-                val window = rule.activity.window
-                bars = ViewCompat.getRootWindowInsets(window.decorView)?.isVisible(WindowInsetsCompat.Type.statusBars()) == true
-                light = WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars
+            val look = {
+                rule.runOnUiThread {
+                    val window = rule.activity.window
+                    bars = ViewCompat.getRootWindowInsets(window.decorView)?.isVisible(WindowInsetsCompat.Type.statusBars()) == true
+                    light = WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars
+                }
             }
+            runCatching { rule.waitUntil(5_000) { look(); bars } }
             assertTrue("the status bar is not given back once the player closes", bars)
             assertFalse("the status bar's icons are dark again after the player", light)
             runCatching { rule.waitUntil(10_000) { server.reports.any { it.first == "/Sessions/Playing/Stopped" } } }
@@ -134,14 +137,14 @@ class BrowseOnTheEmulatorTest : EmulatorTest() {
 
             back()
             back()
-            val home = waitFor("Continue watching")
+            val onHome = waitFor("Continue watching")
             // Back on the Home, it is asked again: the film's new progress shows.
             runCatching { rule.waitUntil(10_000) { server.requests.count { it.startsWith("GET /UserItems/Resume") } > homeAsked } }
             assertTrue(
                 "the Home is not asked again after a film was played from it",
                 server.requests.count { it.startsWith("GET /UserItems/Resume") } > homeAsked,
             )
-            if (home) tap("Tidewater")
+            if (onHome) tap("Tidewater")
             waitFor("Tidewater")
             val series = scrolledTo("series", "Season 2")
             val seriesShot = screenshotAfter("series", filmShot)
