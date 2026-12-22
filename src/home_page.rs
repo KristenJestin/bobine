@@ -151,14 +151,16 @@ pub fn start_from(
 const OFFLINE_SESSION: &str = "offline";
 
 /// Whether the server can be reached for the playback of a download.
+#[derive(Clone)]
 pub enum Reach {
     Online(Arc<dyn MediaServer>),
     /// Nothing is asked of the server.
-    #[allow(
-        dead_code,
-        reason = "the app starts with no server once offline mode (#137) lands: only Online plays today"
-    )]
     Offline,
+}
+
+/// Why a title that is not downloaded does not play offline: the server is not asked.
+pub fn offline() -> ProviderError {
+    ProviderError::Unreachable("offline".into())
 }
 
 /// A download's playback, ready for the player: where its reports go, and the download, whose
@@ -210,7 +212,10 @@ pub fn start_download(
     };
     let (opened, reports) = match reach {
         Reach::Online(server) => match server.play(item, &local.manifest.source) {
-            Ok(opened) => (Ok(local.playback(opened.session)), To::Server(server)),
+            Ok(opened) => (
+                Ok(local.playback(opened.session)),
+                To::ServerOrJournal(server, downloads.journal()),
+            ),
             // The file is on disk: the viewer is not kept from it, and the server is told of
             // the play once it opens sessions again. Its position may be older than what an
             // offline play left: the later one is where the viewer resumes.
@@ -274,46 +279,84 @@ pub enum Played<S> {
     File(Result<Box<StartedDownload>, StartError>),
 }
 
-/// The file of the download of `item` when there is one finished, as the server is told, else
-/// what `stream` starts. Off the window's thread: both block on the server.
+/// The file of the download of `item` when there is one finished, as the server is told when it
+/// can be reached, else what `stream` starts. Off the window's thread: both block on the server.
 pub fn from_file_or<S>(
     downloads: Option<&Downloads>,
-    server: &Arc<dyn MediaServer>,
+    reach: &Reach,
     item: &ItemId,
     from: film_page::From,
     stream: impl FnOnce() -> S,
 ) -> Played<S> {
     match downloads.filter(|downloads| downloads.local(item).is_some()) {
-        Some(downloads) => Played::File(
-            start_download(downloads, item, Reach::Online(server.clone()), from).map(Box::new),
-        ),
+        Some(downloads) => {
+            Played::File(start_download(downloads, item, reach.clone(), from).map(Box::new))
+        }
         None => Played::Stream(stream()),
     }
 }
 
+/// The episode of `series` to play from the downloads: the first not watched, else the first.
+pub fn next_downloaded(downloads: &Downloads, series: &ItemId) -> Option<Episode> {
+    let plays = downloads.journal().plays().unwrap_or_default();
+    let mut episodes: Vec<Episode> = downloads
+        .list()
+        .into_iter()
+        .filter(|download| downloads.local(&download.item).is_some())
+        .filter_map(|download| match download.manifest.title {
+            Snapshot::Episode(episode, _) if &episode.series == series => {
+                let mut episode = *episode;
+                if let Some(play) = plays.iter().find(|play| play.item == episode.item.id) {
+                    episode.item.watched |= play.played;
+                }
+                Some(episode)
+            }
+            _ => None,
+        })
+        .collect();
+    episodes.sort_by_key(|episode| (episode.season_number, episode.number));
+    let next = episodes.iter().position(|episode| !episode.item.watched);
+    next.map(|at| episodes.swap_remove(at))
+        .or_else(|| episodes.into_iter().next())
+}
+
 /// `start_from`, unless what `target` plays is downloaded: then its file plays. A series plays
-/// its next episode, which is the one looked for in the downloads.
+/// its next episode, which is the one looked for in the downloads; when the server cannot say
+/// which it is, the next one downloaded plays.
 pub fn start_or_download(
-    server: &Arc<dyn MediaServer>,
+    reach: &Reach,
     downloads: Option<&Downloads>,
     target: &PlayTarget,
     from: film_page::From,
     quality: Quality,
 ) -> Played<Result<Started, StartError>> {
     let target = match target {
-        PlayTarget::Series(series) => match series_page::next_to_play(&**server, series) {
-            Ok(Some(episode)) => PlayTarget::Episode(Box::new(episode)),
-            Ok(None) => return Played::Stream(Err(StartError::NothingToPlay)),
-            Err(error) => return Played::Stream(Err(error.into())),
-        },
+        PlayTarget::Series(series) => {
+            let next = match reach {
+                Reach::Online(server) => series_page::next_to_play(&**server, series),
+                Reach::Offline => Err(offline()),
+            };
+            match next {
+                Ok(Some(episode)) => PlayTarget::Episode(Box::new(episode)),
+                Ok(None) => return Played::Stream(Err(StartError::NothingToPlay)),
+                Err(error @ ProviderError::Unreachable(_)) => {
+                    match downloads.and_then(|downloads| next_downloaded(downloads, series)) {
+                        Some(episode) => PlayTarget::Episode(Box::new(episode)),
+                        None => return Played::Stream(Err(error.into())),
+                    }
+                }
+                Err(error) => return Played::Stream(Err(error.into())),
+            }
+        }
         other => other.clone(),
     };
     let item = match &target {
         PlayTarget::Film(id) | PlayTarget::Series(id) => id.clone(),
         PlayTarget::Episode(episode) => episode.item.id.clone(),
     };
-    from_file_or(downloads, server, &item, from, || {
-        start_from(&**server, &target, from, quality)
+    from_file_or(downloads, reach, &item, from, || match reach {
+        Reach::Online(server) => start_from(&**server, &target, from, quality),
+        Reach::Offline => Err(offline().into()),
     })
 }
 
@@ -328,6 +371,8 @@ pub enum ListKind {
     Latest(ItemId, LibraryKind),
     /// What is kept on disk: its "See all" is the Downloads page.
     Downloaded,
+    /// The films, or the series, kept on disk: the rows of the Home offline.
+    Kept(LibraryKind),
 }
 
 impl ListKind {
@@ -337,6 +382,9 @@ impl ListKind {
             Self::NextUp => "Next up",
             Self::Latest(..) => "Recently added",
             Self::Downloaded => "Downloaded",
+            Self::Kept(LibraryKind::Films) => "Movies",
+            Self::Kept(LibraryKind::Series) => "Series",
+            Self::Kept(LibraryKind::Other) => "Downloaded",
         }
     }
 
@@ -346,7 +394,7 @@ impl ListKind {
             Self::Resume => "Nothing started yet.",
             Self::NextUp => "No series in progress, so no next episode yet.",
             Self::Latest(..) => "Nothing was added to this library lately.",
-            Self::Downloaded => "Nothing is downloaded yet.",
+            Self::Downloaded | Self::Kept(_) => "Nothing is downloaded yet.",
         }
     }
 }
@@ -421,7 +469,7 @@ pub fn fetch(
             })
         }
         // Never asked: "See all" on that row opens the Downloads page instead.
-        ListKind::Downloaded => Ok(whole(Vec::new())),
+        ListKind::Downloaded | ListKind::Kept(_) => Ok(whole(Vec::new())),
     }
 }
 

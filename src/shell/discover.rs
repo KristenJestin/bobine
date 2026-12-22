@@ -325,7 +325,8 @@ impl Shell {
 
     /// Indexes the library by TMDb id again, the index before kept until the new one comes.
     pub(super) fn load_tmdb_index(&mut self, cx: &mut Context<Self>) {
-        if self.seerr.client.is_none() || self.seerr.indexing {
+        // Offline, the flag would stay set: nothing would index the library once back.
+        if self.seerr.client.is_none() || self.seerr.indexing || self.reachable().is_none() {
             return;
         }
         self.seerr.indexing = true;

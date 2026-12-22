@@ -18,7 +18,7 @@ impl Shell {
             self.play_request_trailer(window, cx);
             return;
         }
-        let Some(server) = self.server.clone() else {
+        let Some(server) = self.reachable() else {
             return;
         };
         let ytdlp = self.ytdlp;

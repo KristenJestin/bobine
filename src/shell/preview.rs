@@ -289,24 +289,32 @@ impl Shell {
             let svg = cx.svg_renderer();
             let (film, source) = (target.film.clone(), target.source.clone());
             let target = target.clone();
-            let local = local.clone();
-            self.ask(
-                cx,
-                move |server| {
-                    // A download's tiles are on its disk.
-                    let bytes = match local {
-                        Some(local) => local.tile(tile).ok()?,
-                        None => server
-                            .trickplay_tile(&film, &source, &trickplay, tile)
-                            .ok()?,
-                    };
-                    let format = images::format(&bytes)?;
-                    Arc::new(Image::from_bytes(format, bytes))
-                        .to_image_data(svg)
-                        .ok()
-                },
-                move |shell, decoded, cx| shell.tile_arrived(&target, tile, decoded, cx),
-            );
+            let decode = move |bytes: Vec<u8>| {
+                let format = images::format(&bytes)?;
+                Arc::new(Image::from_bytes(format, bytes))
+                    .to_image_data(svg)
+                    .ok()
+            };
+            let arrived = move |shell: &mut Self,
+                                decoded: Option<Arc<RenderImage>>,
+                                cx: &mut Context<Self>| {
+                shell.tile_arrived(&target, tile, decoded, cx)
+            };
+            match local.clone() {
+                // A download's tiles are on its disk: no server is needed for them.
+                Some(local) => self.work(cx, move || decode(local.tile(tile).ok()?), arrived),
+                None => self.ask(
+                    cx,
+                    move |server| {
+                        decode(
+                            server
+                                .trickplay_tile(&film, &source, &trickplay, tile)
+                                .ok()?,
+                        )
+                    },
+                    arrived,
+                ),
+            }
         }
     }
 

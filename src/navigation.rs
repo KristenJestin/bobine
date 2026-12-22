@@ -111,6 +111,11 @@ pub enum NavEntry {
 }
 
 impl NavEntry {
+    /// Opens with no server: the Home and the Downloads are the downloads'.
+    pub fn offline(self) -> bool {
+        matches!(self, NavEntry::Home | NavEntry::Downloads)
+    }
+
     /// In the order of their keys: Discover keeps Alt+6, Downloads takes Alt+7.
     pub const ALL: [NavEntry; 7] = [
         NavEntry::Home,

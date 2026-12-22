@@ -225,7 +225,9 @@ fn hero(
                         trailer::choose(&detail.trailers, shell.ytdlp)
                             .map(|_| trailer_button(SERIES_TRAILER, window, cx)),
                     )
-                    .child(list_button("series-list", shown.favourite, window, cx))
+                    .when(!shell.is_offline(), |row| {
+                        row.child(list_button("series-list", shown.favourite, window, cx))
+                    })
                     .child(super::playlist::playlist_button(
                         "series-playlist",
                         series.id.clone(),
@@ -292,7 +294,8 @@ fn seasons(shell: &mut Shell, shown: &Shown, window: &mut Window, cx: &mut Conte
         .collect::<Vec<_>>();
     let season = shown.seasons.get(shown.season);
     let all_watched = season.is_some_and(|s| s.unwatched == 0);
-    let season_check = season.map(|_| {
+    // Offline, marking needs the server: the button goes.
+    let season_check = season.filter(|_| !shell.is_offline()).map(|_| {
         let label = if all_watched {
             "Season watched"
         } else {

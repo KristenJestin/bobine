@@ -14,7 +14,7 @@ use super::pages::{Chip, Loadable, Origin, route_wheel};
 use super::{Film as Playing, Shell};
 use crate::favourite::{self, ListPage, Toggle};
 use crate::film_page::{self, Carried, Choices, From};
-use crate::home_page::{self, Played};
+use crate::home_page::{self, Played, Reach};
 use crate::menu::Menus;
 use crate::motion::{self, Presence};
 use crate::navigation::Screen;
@@ -159,6 +159,10 @@ impl Shell {
         after: Option<JoinHandle<()>>,
         cx: &mut Context<Self>,
     ) {
+        if self.is_offline() {
+            self.load_series_offline(depth);
+            return;
+        }
         let page = &mut self.series_pages[depth];
         let refresh = page.refreshes.ask(&mut self.refreshes_asked);
         let id = page.id.clone();
@@ -236,8 +240,51 @@ impl Shell {
         );
     }
 
+    /// The series page at `depth` from its downloaded episodes: what needs the server is left out.
+    pub(super) fn load_series_offline(&mut self, depth: usize) {
+        let plays = self
+            .downloads
+            .store
+            .as_ref()
+            .and_then(|store| store.journal().plays().ok())
+            .unwrap_or_default();
+        let listed = self.downloads.listed.clone();
+        let Some(page) = self.series_pages.get_mut(depth) else {
+            return;
+        };
+        let Some(found) = super::offline::offline_series(&listed, &plays, &page.id) else {
+            if !matches!(page.detail, Loadable::Ready(_)) {
+                page.detail = Loadable::Failed(super::offline::NOT_DOWNLOADED);
+            }
+            return;
+        };
+        page.choices = series_page::choices_after(
+            page.next.as_ref(),
+            page.choices.take(),
+            found.next.as_ref(),
+            &page.carried,
+        );
+        page.season = series_page::opening_season(
+            &found.seasons,
+            page.wanted_season.take().as_ref(),
+            found.next.as_ref(),
+        );
+        page.next = found.next;
+        page.seasons = found.seasons;
+        page.episodes = found
+            .episodes
+            .into_iter()
+            .map(|(season, episodes)| (season, Loadable::Ready(episodes)))
+            .collect();
+        page.detail = Loadable::Ready(found.detail);
+    }
+
     /// The episodes of the season shown, when not asked yet or failed, or `again`.
     fn load_episodes(&mut self, depth: usize, again: bool, cx: &mut Context<Self>) {
+        // Offline, nothing is asked: a flag set for an answer that never comes would stay set.
+        if self.reachable().is_none() {
+            return;
+        }
         let Some(page) = self.series_pages.get_mut(depth) else {
             return;
         };
@@ -327,6 +374,10 @@ impl Shell {
         + 'static,
         cx: &mut Context<Self>,
     ) {
+        // Offline, nothing is asked: a flag set for an answer that never comes would stay set.
+        if self.reachable().is_none() {
+            return;
+        }
         let depth = self.series_pages.len().wrapping_sub(1);
         let Some(page) = self.series_pages.last_mut() else {
             return;
@@ -397,6 +448,9 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let depth = self.series_pages.len().wrapping_sub(1);
+        let Some(reach) = self.reach() else {
+            return;
+        };
         let Some(page) = self.series_pages.last_mut() else {
             return;
         };
@@ -420,9 +474,6 @@ impl Shell {
             self.forget_click();
             return;
         };
-        let Some(server) = self.server.clone() else {
-            return;
-        };
         page.carried = choices.carried();
         page.busy = true;
         page.error = None;
@@ -444,15 +495,22 @@ impl Shell {
             // A downloaded episode plays from its file, online too.
             let item = episode.item.id.clone();
             let played =
-                home_page::from_file_or(downloads.as_deref(), &server, &item, From::Resume, || {
-                    series_page::open_episode(&*server, &episode, &asked, quality)
+                home_page::from_file_or(downloads.as_deref(), &reach, &item, From::Resume, || {
+                    match &reach {
+                        Reach::Online(server) => {
+                            series_page::open_episode(&**server, &episode, &asked, quality)
+                        }
+                        Reach::Offline => (Err(home_page::offline()), None),
+                    }
                 });
-            match played {
-                Played::Stream((opened, after)) => (Played::Stream(opened), after),
-                Played::File(file) => (
+            match (played, &reach) {
+                (Played::Stream((opened, after)), _) => (Played::Stream(opened), after),
+                (Played::File(file), Reach::Online(server)) => (
                     Played::File(file),
-                    series_page::following(&*server, &episode).ok().flatten(),
+                    series_page::following(&**server, &episode).ok().flatten(),
                 ),
+                // Offline, the card offers nothing after: the server says what comes next.
+                (Played::File(file), Reach::Offline) => (Played::File(file), None),
             }
         });
         cx.spawn_in(window, async move |this, cx| {

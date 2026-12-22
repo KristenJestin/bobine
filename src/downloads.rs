@@ -48,6 +48,8 @@ use crate::images;
 
 mod sync;
 
+pub use sync::SYNC_EVERY;
+
 /// What must stay free on the disk beyond a download's size.
 pub const MARGIN: u64 = 2 << 30;
 
@@ -1120,6 +1122,12 @@ impl Downloads {
             .join(manifest.media_name())
             .is_file()
             .then_some(Local { folder, manifest })
+    }
+
+    /// Waits for a sync running now to end: removing the downloads meanwhile, it would write into
+    /// folders gone.
+    pub fn wait_for_sync(&self) {
+        drop(self.syncing.lock().unwrap_or_else(PoisonError::into_inner));
     }
 
     /// The account's offline plays.

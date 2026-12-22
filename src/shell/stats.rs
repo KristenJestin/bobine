@@ -15,7 +15,8 @@ impl Shell {
     /// at each arrival on the Home: a long history takes a while. The stats before stay shown
     /// until it comes, or stay if it cannot be read. Nothing to show takes the page away.
     pub(super) fn load_stats(&mut self, cx: &mut Context<Self>) {
-        if self.server.is_none() || self.stats_reading {
+        // Offline, nothing is read: the flag would stay set, and no read come after.
+        if self.reachable().is_none() || self.stats_reading {
             return;
         }
         self.stats_reading = true;

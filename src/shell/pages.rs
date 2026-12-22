@@ -26,7 +26,7 @@ use crate::fallback::Fallback;
 use crate::favourite::{self, ListPage, Toggle};
 use crate::film_page::{self, Choices, From, Plan};
 use crate::grid::{Grid, Listed, RETRY_AFTER};
-use crate::home_page::{self, ListKind, Played, StartError, StartedDownload};
+use crate::home_page::{self, ListKind, Played, Reach, StartError, StartedDownload};
 use crate::images::{self, Key};
 use crate::input::TextInput;
 use crate::library_tools::{Sort, Tools};
@@ -553,6 +553,8 @@ impl Shell {
         });
         self.login_focus_due = true;
         self.server = None;
+        self.offline = None;
+        self.sync_timer = None;
         self.episode_checks = None;
         self.seerr = Default::default();
         self.details.clear();
@@ -648,6 +650,10 @@ impl Shell {
     pub(super) fn signed_in(&mut self, server: Arc<dyn MediaServer>, cx: &mut Context<Self>) {
         self.server = Some(server);
         self.login = None;
+        // Each session finds out for itself whether the server answers.
+        self.offline = None;
+        self.synced = false;
+        self.sync_timer = None;
         self.reset_session(cx);
         self.set_up_seerr(cx);
         self.start_episode_checks(cx);
@@ -718,6 +724,17 @@ impl Shell {
     /// server's address, busy until the server was told and the token left the keyring (the HTTP
     /// timeout bounds it). A login made meanwhile would meet a late logout.
     pub fn sign_out(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sign_out_and(false, window, cx);
+    }
+
+    /// `sign_out`; `remove`: the account's downloads go with it, else they stay on disk, hidden
+    /// until the same account signs in again.
+    pub(super) fn sign_out_and(
+        &mut self,
+        remove: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let (Some(server), Some(connector)) = (self.server.take(), self.connector.clone()) else {
             return;
         };
@@ -730,7 +747,7 @@ impl Shell {
         let reports = self.stop_playback();
         self.follow_blackout(window, cx);
         let address = connector.last_address();
-        self.stop_downloads(cx);
+        self.stop_downloads(remove, cx);
         self.reset_session(cx);
         self.show_login(None, cx);
         if let Some(form) = &mut self.login {
@@ -778,18 +795,28 @@ impl Shell {
     }
 
     /// Runs `work` against the server off the window's thread, then `then` with its answer.
+    /// Nothing is asked while offline: the retry alone tries the server then.
     pub(super) fn ask<R: Send + 'static>(
         &self,
         cx: &mut Context<Self>,
         work: impl FnOnce(&dyn MediaServer) -> R + Send + 'static,
         then: impl FnOnce(&mut Self, R, &mut Context<Self>) + 'static,
     ) {
-        let Some(server) = self.server.clone() else {
+        let Some(server) = self.reachable() else {
             return;
         };
-        let task = cx
-            .background_executor()
-            .spawn(async move { work(&*server) });
+        self.work(cx, move || work(&*server), then);
+    }
+
+    /// Runs `work` off the window's thread, then `then` with its answer: what reads the disk, or
+    /// waits, with or without a server.
+    pub(super) fn work<R: Send + 'static>(
+        &self,
+        cx: &mut Context<Self>,
+        work: impl FnOnce() -> R + Send + 'static,
+        then: impl FnOnce(&mut Self, R, &mut Context<Self>) + 'static,
+    ) {
+        let task = cx.background_executor().spawn(async move { work() });
         cx.spawn(async move |this, cx| {
             let answer = task.await;
             this.update(cx, |shell, cx| {
@@ -805,6 +832,10 @@ impl Shell {
     pub fn select(&mut self, entry: NavEntry, cx: &mut Context<Self>) {
         // Discover is not offered without a request server.
         if entry == NavEntry::Discover && self.seerr.client.is_none() {
+            return;
+        }
+        if self.is_offline() && !entry.offline() {
+            self.show_notice("This needs the server.", cx);
             return;
         }
         if !self.navigator.select(entry) {
@@ -951,6 +982,10 @@ impl Shell {
 
     /// The first library of `kind` of the user, then its first page.
     fn load_library(&mut self, kind: LibraryKind, cx: &mut Context<Self>) {
+        // Offline, nothing is asked: a flag set for an answer that never comes would stay set.
+        if self.reachable().is_none() {
+            return;
+        }
         *self.library_of(kind) = Some(Loadable::Loading);
         self.ask(
             cx,
@@ -1000,6 +1035,9 @@ impl Shell {
                 LibraryKind::Series => shell.series.choices = Some(loaded),
                 _ => shell.library.choices = Some(loaded),
             }
+        }
+        if self.reachable().is_none() {
+            return;
         }
         set(self, kind, Loadable::Loading);
         self.ask(
@@ -1277,6 +1315,10 @@ impl Shell {
         with_collection: bool,
         cx: &mut Context<Self>,
     ) {
+        if self.is_offline() {
+            self.load_detail_offline(depth);
+            return;
+        }
         let id = self.details[depth].id.clone();
         let asked = id.clone();
         let generation = self.details[depth].generation;
@@ -1448,6 +1490,10 @@ impl Shell {
     }
 
     pub fn toggle_watched(&mut self, cx: &mut Context<Self>) {
+        // Offline, nothing is asked: a flag set for an answer that never comes would stay set.
+        if self.reachable().is_none() {
+            return;
+        }
         let depth = self.details.len().wrapping_sub(1);
         let Some(page) = self.details.last_mut() else {
             return;
@@ -1488,6 +1534,9 @@ impl Shell {
 
     /// "▶ Resume" or "↺ From the start": the server opens a playback, then the player starts.
     pub fn play_film(&mut self, from: From, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(reach) = self.reach() else {
+            return;
+        };
         let depth = self.details.len().wrapping_sub(1);
         let Some(page) = self.details.last_mut() else {
             return;
@@ -1502,9 +1551,6 @@ impl Shell {
             page.error = Some("This movie has no version to play.");
             cx.notify();
             self.forget_click();
-            return;
-        };
-        let Some(server) = self.server.clone() else {
             return;
         };
         let mut parts: Vec<String> = detail.film.year.iter().map(i32::to_string).collect();
@@ -1526,12 +1572,18 @@ impl Shell {
         let quality = self.settings.default_quality.for_player();
         let asked = plan.clone();
         let downloads = self.downloads.store.clone();
-        let task = cx.background_executor().spawn(async move {
-            // A downloaded film plays from its file, online too.
-            home_page::from_file_or(downloads.as_deref(), &server, &asked.film, from, || {
-                crate::fallback::open_first(&*server, &asked, quality)
-            })
-        });
+        let task =
+            cx.background_executor().spawn(async move {
+                // A downloaded film plays from its file, online too.
+                home_page::from_file_or(downloads.as_deref(), &reach, &asked.film, from, || {
+                    match &reach {
+                        Reach::Online(server) => {
+                            crate::fallback::open_first(&**server, &asked, quality)
+                        }
+                        Reach::Offline => Err(home_page::offline()),
+                    }
+                })
+            });
         cx.spawn_in(window, async move |this, cx| {
             let played = task.await;
             this.update_in(cx, |shell, window, cx| {
@@ -1762,7 +1814,7 @@ impl Shell {
                 None => self
                     .server
                     .clone()
-                    .map(|server| Reporting::start(server, report)),
+                    .map(|server| Reporting::to(self.reports_to(server), report)),
             };
             self.begin_playback(session, reporting, seamless, window, cx);
             self.grow_from(item.as_ref(), window);
@@ -1814,7 +1866,7 @@ impl Shell {
         };
         let reporting = match reports {
             Some(to) => Reporting::to(to, report),
-            None => Reporting::start(server.clone(), report),
+            None => Reporting::to(self.reports_to(server.clone()), report),
         };
         // What plays first: the file as it is, or the conversion the cap asked for.
         let externals = fallback.plan.externals(&opened);
@@ -1851,6 +1903,15 @@ impl Shell {
         }
     }
 
+    /// Where a stream's reports go: the server, and the journal for those it does not take, so
+    /// that a server gone in the middle of a film loses no play.
+    pub(super) fn reports_to(&self, server: Arc<dyn MediaServer>) -> crate::reports::To {
+        match &self.downloads.store {
+            Some(store) => crate::reports::To::ServerOrJournal(server, store.journal()),
+            None => crate::reports::To::Server(server),
+        }
+    }
+
     /// The playback that just began may fall back to the server's conversion and have its quality
     /// chosen; it starts at the default quality of the settings, as the viewer would have chosen
     /// it in the player's menu.
@@ -1877,6 +1938,17 @@ impl Shell {
     /// Back from the player: once "stopped" reached the server, the film page shows where the
     /// viewer is now.
     pub(super) fn after_playback(&mut self, reports: JoinHandle<()>, cx: &mut Context<Self>) {
+        // Offline, the journal holds where the viewer is: read once the last report is in it.
+        if self.is_offline() {
+            self.work(
+                cx,
+                move || {
+                    let _ = reports.join();
+                },
+                |shell, (), cx| shell.after_offline_playback(cx),
+            );
+            return;
+        }
         // What was just watched counts now, whatever the screen: Escape from a film page opened
         // on the Stats page goes back to it without opening it again.
         let (reports, for_stats) = forked(reports);
@@ -2046,9 +2118,14 @@ impl Shell {
                     .ok()
             };
             let (server, seerr) = (self.server.clone(), self.seerr_client());
+            // Offline, the pictures are the downloads' own.
+            let kept = self.is_offline().then(|| self.downloaded_folders());
             let task = cx.background_executor().spawn(async move {
                 let bytes = match image {
-                    images::Wanted::Server(image) => server?.image(&image, width).ok(),
+                    images::Wanted::Server(image) => match kept {
+                        Some(folders) => super::offline::downloaded_image(&folders, &image, width),
+                        None => server?.image(&image, width).ok(),
+                    },
                     images::Wanted::Tmdb(image) => seerr?.image(&image, width).ok(),
                 };
                 decode(bytes?)
