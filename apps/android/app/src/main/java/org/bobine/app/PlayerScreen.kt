@@ -3,6 +3,7 @@ package org.bobine.app
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -94,7 +95,10 @@ fun PlayerScreen(film: Uri, onClose: () -> Unit) {
 
     DisposableEffect(player) {
         player.observe(playback::onProperty)
-        val window = context.findActivity().window
+        val activity = context.findActivity()
+        // A film is watched in landscape, either way up; the app follows the phone again after.
+        activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        val window = activity.window
         val bars = WindowCompat.getInsetsController(window, window.decorView)
         bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         bars.hide(WindowInsetsCompat.Type.systemBars())
@@ -103,6 +107,7 @@ fun PlayerScreen(film: Uri, onClose: () -> Unit) {
             player.destroy()
             bars.show(WindowInsetsCompat.Type.systemBars())
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
     BackHandler(onBack = onClose)
