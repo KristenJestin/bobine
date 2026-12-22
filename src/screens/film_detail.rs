@@ -857,7 +857,13 @@ pub(super) fn chip<K: Copy + PartialEq + 'static>(
     let current = window.is_a11y_active().then(|| value.clone()).flatten();
     let button = theme::eased(("chip", id), shades, window, cx)
         .role(Role::ComboBox)
-        .aria_label(label)
+        // Its word is drawn in capitals: read as one, not spelled out.
+        .aria_label(match label {
+            "VERSION" => "Version",
+            "AUDIO" => "Audio",
+            "SUBTITLES" => "Subtitles",
+            other => other,
+        })
         .aria_expanded(open)
         .when_some(current, |chip, value| chip.aria_value(value))
         .flex()
