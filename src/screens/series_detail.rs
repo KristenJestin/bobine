@@ -12,7 +12,7 @@ use bobine::requests::MediaKind;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     Animation, AnimationExt, AnyElement, Bounds, Context, Div, FontWeight, IntoElement, Pixels,
-    ScrollHandle, SharedString, Stateful, Window, canvas, div, point, px, rgb, rgba,
+    Role, ScrollHandle, SharedString, Stateful, Toggled, Window, canvas, div, point, px, rgb, rgba,
 };
 
 use super::card::{Offer, Open, Play};
@@ -264,6 +264,9 @@ fn seasons(shell: &mut Shell, shown: &Shown, window: &mut Window, cx: &mut Conte
             let selected = index == shown.season;
             let label = series_page::season_label(season);
             theme::eased(("season-tab", index), theme::Shades::line(), window, cx)
+                .role(Role::Tab)
+                .aria_label(label.clone())
+                .aria_selected(selected)
                 .relative()
                 .flex()
                 .items_center()
@@ -367,6 +370,8 @@ fn seasons(shell: &mut Shell, shown: &Shown, window: &mut Window, cx: &mut Conte
             // A season's episodes come in from a little lower, and fade in.
             div()
                 .id(("episodes", shown.season))
+                .role(Role::List)
+                .aria_label("Episodes")
                 .flex()
                 .flex_col()
                 .gap(px(6.))
@@ -394,7 +399,16 @@ fn seasons(shell: &mut Shell, shown: &Shown, window: &mut Window, cx: &mut Conte
                 .items_center()
                 .justify_between()
                 .gap(px(12.))
-                .child(div().flex().flex_wrap().gap(px(6.)).children(tabs))
+                .child(
+                    div()
+                        .id("season-tabs")
+                        .role(Role::TabList)
+                        .aria_label("Seasons")
+                        .flex()
+                        .flex_wrap()
+                        .gap(px(6.))
+                        .children(tabs),
+                )
                 .child(
                     div()
                         .flex()
@@ -429,6 +443,14 @@ fn episode_row(
         Some(number) => format!("{number} · {}", item.title),
         None => item.title.clone(),
     };
+    // The line's name and state for assistive technology, built only while it listens.
+    let named = window.is_a11y_active().then(|| {
+        let state = if item.watched { ", watched" } else { "" };
+        (
+            title.clone(),
+            format!("{}{state}", series_page::duration_line(episode)),
+        )
+    });
     let played = episode.clone();
     let marked = episode.clone();
     // The pointer over the picture brings the veil and the play button of the cards; the click
@@ -497,6 +519,9 @@ fn episode_row(
         }
     })
     .child(icon(IconName::Check, 14.))
+    .role(Role::Button)
+    .aria_label("Watched")
+    .aria_toggled(Toggled::from(item.watched))
     .debug_selector(move || format!("episode-watched {index}"))
     .on_click(cx.listener(move |shell, _, _, cx| {
         // The check is not the row: it marks, it does not play.
@@ -508,6 +533,10 @@ fn episode_row(
         episode_download(index, label, episode.clone(), window, cx)
     });
     theme::eased(("episode", index), shades, window, cx)
+        .role(Role::ListItem)
+        .when_some(named, |line, (name, state)| {
+            line.aria_label(name).aria_description(state)
+        })
         .debug_selector(move || format!("episode {index}"))
         .flex()
         .items_center()
@@ -621,6 +650,12 @@ fn episode_download(
         theme::dim()
     })
     .cursor_pointer()
+    .role(Role::Button)
+    .aria_label(match state {
+        "idle" => "Download",
+        "done" => "Downloaded",
+        _ => "Downloading",
+    })
     .child(
         div()
             .id(("episode-download-state", index))
