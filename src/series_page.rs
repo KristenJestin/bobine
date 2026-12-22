@@ -18,9 +18,6 @@ use crate::shell::Loadable;
 /// How long the "Next episode" card counts down before the next episode plays.
 pub const COUNTDOWN: Duration = Duration::from_secs(10);
 
-/// An end this close to the duration is the end of the episode; further, the stream was cut.
-const END_WITHIN: f64 = 10.;
-
 /// `S2 · E4`, when the server numbers the episode.
 pub fn code(episode: &Episode) -> Option<String> {
     Some(format!(
@@ -266,10 +263,8 @@ pub fn offered_on_leaving<T>(
     next.filter(|_| ended && reached_the_end(position, duration))
 }
 
-/// Whether the player stopped at the end of the episode, and not on a stream cut short.
-pub fn reached_the_end(position: f64, duration: f64) -> bool {
-    duration > 0. && duration - position <= END_WITHIN
-}
+/// The core's rule, which the reports follow too: the end of the episode, not a stream cut short.
+pub use bobine_core::reports::reached_the_end;
 
 /// "✓" on a season: marks all its episodes watched, or, when they all are, no longer.
 pub fn toggle_season_watched(

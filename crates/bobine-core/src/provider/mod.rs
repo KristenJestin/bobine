@@ -10,7 +10,7 @@ mod secret;
 mod trickplay;
 
 pub use history::{HistorySource, LocalTime, Play, WatchHistory, Watched, WatchedKind};
-pub use keyring::{SecretServiceStore, TokenStore};
+pub use keyring::TokenStore;
 pub use secret::{StreamUrl, Token};
 pub use trickplay::{Cell, Trickplay, WANTED_WIDTH};
 

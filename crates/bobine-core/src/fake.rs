@@ -3,13 +3,12 @@
 //! watched marks) and never touches a network, a keyring or a file.
 
 use std::collections::HashMap;
-#[cfg(test)]
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use bobine::provider::{
+use crate::provider::{
     AudioTrack, CastMember, ClockOffset, Collection, CollectionCard, CollectionDetail, Connector,
     DownloadFile, DownloadKind, DownloadPlan, EntryId, Episode, ExternalSubtitle, Favourite,
     Feature, FeatureKind, Fetched, Film, FilmDetail, FilmQuery, FilmSort, FilterChoices,
@@ -42,14 +41,12 @@ pub const OTHER_LIBRARY_FILM: u64 = 9002;
 pub const IN_LIBRARY_SERIES: u64 = 7001;
 
 /// A disk with as many bytes free as a test says: the tests never fill the real one.
-#[cfg(test)]
 pub struct FakeDisk {
     pub free: AtomicU64,
     /// How many times the free space was asked.
     pub asked: AtomicU64,
 }
 
-#[cfg(test)]
 impl FakeDisk {
     pub fn with(free: u64) -> std::sync::Arc<FakeDisk> {
         std::sync::Arc::new(FakeDisk {
@@ -59,7 +56,6 @@ impl FakeDisk {
     }
 }
 
-#[cfg(test)]
 impl crate::downloads::Disk for FakeDisk {
     fn free(&self, _path: &std::path::Path) -> std::io::Result<u64> {
         self.asked.fetch_add(1, Ordering::SeqCst);
@@ -88,7 +84,6 @@ impl MemoryKeyring {
     }
 
     /// What the keyring holds under `account`, as text, for a test to compare.
-    #[cfg(test)]
     pub fn secret(&self, account: &str) -> Option<String> {
         let secrets = self.secrets.lock().unwrap();
         secrets
@@ -933,7 +928,6 @@ impl FakeServer {
     }
 
     /// The same server under another id, as a second server would be.
-    #[cfg(test)]
     pub fn on_server(mut self, id: &str) -> Self {
         self.info.id = id.into();
         self
@@ -955,12 +949,10 @@ impl FakeServer {
     }
 
     /// The requests made so far, by the name of their call.
-    #[cfg(test)]
     pub fn asked(&self) -> Vec<&'static str> {
         self.state().record.asked.clone()
     }
 
-    #[cfg(test)]
     pub fn reports(&self) -> Vec<Report> {
         self.state().record.reports.clone()
     }
@@ -2283,12 +2275,6 @@ pub fn gradient(seed: &str, width: u32, height: u32) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::library_tools::{Sort, Tools};
-    use bobine::provider::Filters;
-
-    fn titles(page: &Page<Series>) -> Vec<&str> {
-        page.items.iter().map(|s| s.title.as_str()).collect()
-    }
 
     #[test]
     fn a_series_marked_watched_has_all_its_episodes_watched() {
@@ -2306,54 +2292,6 @@ mod tests {
         server.set_watched(&series, false).unwrap();
         assert_eq!(shown(&server).watched, Some(false));
         assert!(shown(&server).unwatched > 0);
-    }
-
-    #[test]
-    fn the_fake_filters_and_sorts_like_the_server() {
-        let server = FakeServer::new(40, true);
-        let library = ItemId(FILMS_LIBRARY.into());
-        let drama = Tools {
-            filters: Filters {
-                genre: Some("Drame".into()),
-                decade: Some(2020),
-                unwatched: true,
-            },
-            sort: Sort::Rating,
-        };
-        let page = server.films(&library, &drama.query(0)).unwrap();
-        assert!(page.total > 0 && page.total < 40);
-        assert!(
-            page.items
-                .iter()
-                .all(|f| !f.watched && f.year >= Some(2020))
-        );
-        assert!(
-            page.items
-                .windows(2)
-                .all(|w| w[0].community_rating >= w[1].community_rating)
-        );
-    }
-
-    #[test]
-    fn the_fake_counts_the_titles_before_a_letter_in_its_own_order() {
-        let server = FakeServer::new(1, true);
-        let tools = Tools {
-            sort: Sort::Title,
-            ..Tools::default()
-        };
-        let id = ItemId("series".into());
-        let all = server.series(&id, &tools.query(0)).unwrap();
-        let all = titles(&all);
-        for letter in 'A'..='Z' {
-            let before = server
-                .series(&id, &tools.letter_query(letter).unwrap())
-                .unwrap()
-                .total as usize;
-            let sorts_before =
-                |title: &&str| title.to_lowercase() < letter.to_lowercase().to_string();
-            assert!(all[..before].iter().all(sorts_before), "{letter}");
-            assert!(!all[before..].iter().any(sorts_before), "{letter}");
-        }
     }
 
     #[test]

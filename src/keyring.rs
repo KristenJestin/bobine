@@ -1,17 +1,10 @@
-//! Where the access token is kept between two starts: the system keyring (Secret Service), behind
-//! a port so the tests never touch the real one.
+//! The desktop's keyring: the Secret Service (D-Bus), where the access token is kept between two
+//! starts. The core asks it through its port, `TokenStore`.
 
-use super::{ProviderError, Token};
+use bobine_core::provider::{ProviderError, Token, TokenStore};
 use secret_service::EncryptionType;
 use secret_service::blocking::SecretService;
 use std::collections::HashMap;
-
-/// Keeps one token per account (an opaque key the provider chooses).
-pub trait TokenStore: Send + Sync {
-    fn save(&self, account: &str, token: &Token) -> Result<(), ProviderError>;
-    fn load(&self, account: &str) -> Result<Option<Token>, ProviderError>;
-    fn delete(&self, account: &str) -> Result<(), ProviderError>;
-}
 
 /// The keyring of the session (GNOME Keyring, KWallet…) through the Secret Service D-Bus API.
 pub struct SecretServiceStore {
@@ -79,36 +72,6 @@ impl TokenStore for SecretServiceStore {
             item.unlock().map_err(failed)?;
             item.delete().map_err(failed)?;
         }
-        Ok(())
-    }
-}
-
-/// A keyring in memory, for the tests.
-#[cfg(test)]
-#[derive(Default)]
-pub struct MemoryStore {
-    pub tokens: std::sync::Mutex<HashMap<String, Token>>,
-    /// The keyring cannot be reached when a token is deleted.
-    pub delete_fails: std::sync::atomic::AtomicBool,
-}
-
-#[cfg(test)]
-impl TokenStore for MemoryStore {
-    fn save(&self, account: &str, token: &Token) -> Result<(), ProviderError> {
-        let mut tokens = self.tokens.lock().unwrap();
-        tokens.insert(account.to_string(), token.clone());
-        Ok(())
-    }
-
-    fn load(&self, account: &str) -> Result<Option<Token>, ProviderError> {
-        Ok(self.tokens.lock().unwrap().get(account).cloned())
-    }
-
-    fn delete(&self, account: &str) -> Result<(), ProviderError> {
-        if self.delete_fails.load(std::sync::atomic::Ordering::SeqCst) {
-            return Err(ProviderError::Keyring("locked".into()));
-        }
-        self.tokens.lock().unwrap().remove(account);
         Ok(())
     }
 }

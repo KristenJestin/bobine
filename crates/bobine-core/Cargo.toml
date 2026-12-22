@@ -1,0 +1,25 @@
+[package]
+name = "bobine-core"
+version = "0.0.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+
+# What the desktop and the Android app share: the media server, the downloads, the offline journal
+# and the reports. No window, no D-Bus, no keyring, no player: it builds for Android.
+[dependencies]
+getrandom = "0.3"
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "1"
+ureq = { version = "3", features = ["json"] }
+
+[features]
+# The media server in memory (`fake`) and the reports' shortcuts for the tests: the desktop's
+# tests and its headless harness use them, never the application a user runs.
+test-support = []
+
+[dev-dependencies]
+tempfile = "3"
+tiny_http = "0.12"

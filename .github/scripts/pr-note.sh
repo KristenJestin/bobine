@@ -18,8 +18,8 @@ kind='^(feat|fix)[(:!]'
 product=
 while IFS= read -r path; do
   case "$path" in
-    src/fake.rs | src/fake_* | src/*/fake.rs | src/*/fake/* | tests/* | */tests/* | */src/test/*) ;;
-    src/* | assets/* | apps/*) product=1 ;;
+    src/fake.rs | src/fake_* | src/*/fake.rs | src/*/fake/* | crates/*/src/fake.rs | crates/*/src/*/fake.rs | tests/* | */tests/* | */src/test/*) ;;
+    src/* | crates/* | assets/* | apps/*) product=1 ;;
   esac
 done <<<"$changed"
 [ -n "$product" ] || exit 0
