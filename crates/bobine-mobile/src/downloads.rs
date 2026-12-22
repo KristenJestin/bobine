@@ -86,9 +86,11 @@ pub struct Downloader {
     core: Arc<Core>,
     folder: PathBuf,
     disk: Arc<dyn Disk>,
-    /// The engine, and the session it was opened for.
-    opened: Mutex<Option<(Arc<dyn MediaServer>, Arc<Downloads>)>>,
+    opened: Mutex<Opened>,
 }
+
+/// The engine, and the session it was opened for.
+type Opened = Option<(Arc<dyn MediaServer>, Arc<Downloads>)>;
 
 fn disk(error: std::io::Error) -> MobileError {
     MobileError::Refused {
