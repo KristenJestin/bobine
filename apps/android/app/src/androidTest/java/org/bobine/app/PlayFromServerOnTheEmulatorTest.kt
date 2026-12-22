@@ -55,7 +55,8 @@ class PlayFromServerOnTheEmulatorTest : EmulatorTest() {
             waitForSubtitle(SubtitleInk.Yellow, "playing")
             waitFor("the server was not told it plays", 20_000) { server.reports.any { it.first == "/Sessions/Playing" } }
             val started = server.reports.first { it.first == "/Sessions/Playing" }
-            assertTrue("it did not start at the resume point: ${ticks(started)}", ticks(started) >= 40_000_000)
+            // The body holds invented ids and positions only: what the server got, if it is wrong.
+            assertTrue("it did not start at the resume point: ${started.second}", ticks(started) >= 40_000_000)
             assertTrue("the film was not streamed", server.streamed.isNotEmpty())
             assertTrue("a request for the film came without the token in its header", server.streamed.all { it })
             assertFalse(
