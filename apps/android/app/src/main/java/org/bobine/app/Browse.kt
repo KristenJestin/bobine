@@ -1,5 +1,6 @@
 package org.bobine.app
 
+import android.os.Bundle
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -94,9 +95,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.os.BundleCompat
+import androidx.core.os.bundleOf
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.savedstate.SavedStateRegistryOwner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
 import org.bobine.core.Account
@@ -105,6 +109,7 @@ import org.bobine.core.Card
 import org.bobine.core.EpisodeRow
 import org.bobine.core.FilmPage
 import org.bobine.core.Library
+import org.bobine.core.LibraryKind
 import org.bobine.core.Opens
 import org.bobine.core.Person
 import org.bobine.core.SeriesPage
@@ -154,7 +159,20 @@ fun Browser(core: BobineCore, account: Account, onOpenFile: () -> Unit, onSignOu
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val images = remember(core) { Images(core, context.cacheDir) }
-    val pages = remember { BackStack(Entry(Page.Home, model(Page.Home, core, scope))) }
+    // The pages outlive the activity (the system closing the app, a change of font size or
+    // language) in its saved state, under a key of their own: ids and titles, nothing else.
+    val registry = (context as? SavedStateRegistryOwner)?.savedStateRegistry
+    val pages = remember {
+        val saved = registry?.takeIf { it.isRestored }?.consumeRestoredStateForKey(SAVED_PAGES)
+        BackStack(Entry(Page.Home, model(Page.Home, core, scope))).apply {
+            pagesOf(saved).filter { it != Page.Home }.forEach { push(Entry(it, model(it, core, scope))) }
+        }
+    }
+    DisposableEffect(registry) {
+        registry?.unregisterSavedStateProvider(SAVED_PAGES)
+        registry?.registerSavedStateProvider(SAVED_PAGES) { saved(pages.entries.map { it.page }) }
+        onDispose { registry?.unregisterSavedStateProvider(SAVED_PAGES) }
+    }
     val open: (Page) -> Unit = { page ->
         // A double tap on a poster opens its page once.
         if (pages.entries.last().page != page) pages.push(Entry(page, model(page, core, scope)))
@@ -192,6 +210,52 @@ fun Browser(core: BobineCore, account: Account, onOpenFile: () -> Unit, onSignOu
         }
     }
 }
+
+private const val SAVED_PAGES = "org.bobine.app.pages"
+
+/** The pages as the saved state keeps them: ids and titles, never a token or an address. */
+private fun saved(pages: List<Page>): Bundle = Bundle().apply {
+    putParcelableArrayList(
+        "pages",
+        ArrayList(
+            pages.map { page ->
+                when (page) {
+                    Page.Home -> bundleOf("page" to "home")
+                    is Page.Shelf -> bundleOf(
+                        "page" to "shelf",
+                        "id" to page.library.id,
+                        "name" to page.library.name,
+                        "kind" to page.library.kind.name,
+                        "newest" to page.newest,
+                    )
+                    is Page.All -> bundleOf("page" to "all", "row" to page.row.name)
+                    is Page.Film -> bundleOf("page" to "film", "id" to page.id)
+                    is Page.Series -> bundleOf("page" to "series", "id" to page.id)
+                    Page.Search -> bundleOf("page" to "search")
+                }
+            },
+        ),
+    )
+}
+
+/** The pages [saved] kept; what cannot be read again is left out. */
+private fun pagesOf(saved: Bundle?): List<Page> =
+    saved?.let { BundleCompat.getParcelableArrayList(it, "pages", Bundle::class.java) }.orEmpty().mapNotNull { page ->
+        runCatching {
+            when (page.getString("page")) {
+                "home" -> Page.Home
+                "shelf" -> Page.Shelf(
+                    Library(page.getString("id")!!, page.getString("name")!!, LibraryKind.valueOf(page.getString("kind")!!)),
+                    page.getBoolean("newest"),
+                )
+                "all" -> Page.All(Row.valueOf(page.getString("row")!!))
+                "film" -> Page.Film(page.getString("id")!!)
+                "series" -> Page.Series(page.getString("id")!!)
+                "search" -> Page.Search
+                else -> null
+            }
+        }.getOrNull()
+    }
 
 private fun Card.page(): Page = when (opens) {
     Opens.Film -> Page.Film(id)
