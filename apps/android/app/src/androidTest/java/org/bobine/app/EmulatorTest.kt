@@ -11,10 +11,14 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.activity.compose.setContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
@@ -172,6 +176,27 @@ abstract class EmulatorTest {
         return Inked(count, if (count == 0) null else Rect(left, top, right + 1, bottom + 1))
     }
 
+    /**
+     * Thin black lines across the picture's plain ground, between the top bar and the subtitles:
+     * pixels near black with lighter ground 3 px away on both sides. A clean picture has none.
+     */
+    fun gridLines(shot: Bitmap): Int {
+        val area = pictureArea()
+        val picture = shot.copy(Bitmap.Config.ARGB_8888, false)
+        fun luma(x: Int, y: Int) = picture.getPixel(x, y).let { (Color.red(it) * 3 + Color.green(it) * 6 + Color.blue(it)) / 10 }
+        var lines = 0
+        for (y in 230 until 440 step 2) {
+            for (x in (area.left + 40) until (area.right - 40) step 2) {
+                val c = luma(x, y)
+                if (c > 20) continue
+                val across = luma(x - 3, y) - c > 25 && luma(x + 3, y) - c > 25
+                val down = luma(x, y - 3) - c > 25 && luma(x, y + 3) - c > 25
+                if (across || down) lines++
+            }
+        }
+        return lines
+    }
+
     /** The player's controls shown: a tap on the picture shows them, another hides them. */
     fun showControls() = toggleControlsUntil(shown = true)
 
@@ -184,12 +209,63 @@ abstract class EmulatorTest {
         SystemClock.sleep(1_500)
     }
 
+    /** Whether the player's controls show: their back arrow is there. */
+    fun controlsShown() = rule.onAllNodes(hasTestTag("player-back")).fetchSemanticsNodes().isNotEmpty()
+
+    /** Whether a node tagged [tag] is on the screen. */
+    fun tagged(tag: String) = rule.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
+
+    /** The play button in the middle of the controls: the picture stays still for the screenshots. */
+    fun pause() {
+        showControls()
+        rule.onNodeWithTag("play-pause").performClick()
+        runCatching { rule.waitUntil(5_000) { rule.onAllNodes(hasContentDescription("Play")).fetchSemanticsNodes().isNotEmpty() } }
+        rule.waitForIdle()
+    }
+
+    /** Where the film is, as the controls say it (`0:00:12`), in seconds. */
+    fun elapsed(): Int {
+        val text = rule.onNodeWithTag("elapsed").fetchSemanticsNode().config[SemanticsProperties.Text].joinToString("")
+        return text.split(":").fold(0) { total, part -> total * 60 + part.trim().toInt() }
+    }
+
+    /** Waits for [condition], then fails saying [what] if it never came, with a screenshot. */
+    fun waitFor(what: String, timeoutMs: Long, condition: () -> Boolean) {
+        // What was seen is kept: a condition that lasts a few seconds (Skip intro) may be gone
+        // when asked again on a slow emulator.
+        val seen = runCatching { rule.waitUntil(timeoutMs) { condition() } }.isSuccess
+        if (!seen) screenshot("timeout")
+        assertTrue(what, seen)
+    }
+
+    /** The settings sheet open: the picture's fit, the speed, the statistics. */
+    fun openSettings() {
+        showControls()
+        if (!tagged("settings-sheet")) rule.onNodeWithTag("settings").performClick()
+        waitFor("the settings did not open", 5_000) { tagged("settings-sheet") }
+    }
+
+    /** The audio and subtitles panel open. */
+    fun openTracks() {
+        showControls()
+        if (!tagged("tracks-panel")) rule.onNodeWithTag("tracks").performClick()
+        waitFor("the audio and subtitles panel did not open", 5_000) { tagged("tracks-panel") }
+    }
+
+    /** Whatever panel or sheet is open closes, as Back closes it. */
+    fun closePanels() {
+        if (!tagged("tracks-panel") && !tagged("settings-sheet")) return
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        waitFor("the panel did not close", 5_000) { !tagged("tracks-panel") && !tagged("settings-sheet") }
+    }
+
     private fun toggleControlsUntil(shown: Boolean) {
-        fun visible() = rule.onAllNodesWithText("Close").fetchSemanticsNodes().isNotEmpty()
-        if (visible() == shown) return
+        closePanels()
+        if (controlsShown() == shown) return
         // Off the centre, where the play button is, and off the bars.
         rule.onRoot().performTouchInput { click(Offset(width * 0.3f, height * 0.5f)) }
-        rule.waitUntil(5_000) { visible() == shown }
+        runCatching { rule.waitUntil(5_000) { controlsShown() == shown } }
+        assertTrue("the controls did not ${if (shown) "show" else "hide"}", controlsShown() == shown)
         rule.waitForIdle()
     }
 

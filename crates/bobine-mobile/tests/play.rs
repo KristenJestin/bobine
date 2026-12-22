@@ -4,10 +4,10 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use bobine_core::jellyfin::fake::{EPISODE, FILM, FakeServer, PASSWORD, Seen, TOKEN, USER};
+use bobine_core::jellyfin::fake::{EPISODE, FILM, FakeServer, PASSWORD, Seen, TILE, TOKEN, USER};
 use bobine_mobile::{
     Core, FirstTracks, Marked, MobileError, NextEpisode, PlayerTick, Playing, Step, Stretch,
-    TokenVault,
+    Thumbnails, TokenVault,
 };
 use tempfile::TempDir;
 
@@ -395,4 +395,67 @@ fn a_file_that_does_not_play_is_converted_once() {
         ..at(0.)
     });
     assert_eq!(again, Step::CannotPlay);
+}
+
+#[test]
+fn the_player_names_a_film_by_its_year_its_version_and_how_it_plays() {
+    let phone = Phone::new();
+    let playing = phone.play(FILM);
+    assert_eq!(playing.heading(), "The Quiet Harbour");
+    assert_eq!(playing.line(), "1998 · 4K HDR10 · direct play");
+    playing.begin(0.);
+    let step = playing.update(PlayerTick {
+        loaded: false,
+        failed: true,
+        picture: false,
+        ..at(0.)
+    });
+    assert_eq!(step, Step::Reload { from: 0. });
+    assert_eq!(playing.line(), "1998 · 4K HDR10 · converted by the server");
+}
+
+#[test]
+fn the_player_names_an_episode_by_its_series_and_its_number() {
+    let phone = Phone::new();
+    let playing = phone.play(EPISODE);
+    assert_eq!(playing.heading(), "Tidewater");
+    assert_eq!(playing.line(), "S2 · E1 · Low Water · 1080p");
+}
+
+#[test]
+fn the_thumbnails_come_from_the_core_as_bytes() {
+    let phone = Phone::new();
+    let playing = phone.play(FILM);
+    assert_eq!(
+        playing.thumbnails(),
+        Some(Thumbnails {
+            width: 320,
+            height: 180,
+            columns: 10,
+            rows: 10,
+            count: 660,
+            interval: 10.,
+        })
+    );
+    assert_eq!(playing.tile(3).unwrap(), TILE);
+    let asked = phone
+        .fake
+        .last("GET", &format!("/Videos/{FILM}/Trickplay/320/3.jpg"));
+    assert!(
+        asked.query.iter().all(|(_, value)| !value.contains(TOKEN)),
+        "the token is in a tile's address"
+    );
+    assert!(
+        asked
+            .authorization
+            .is_some_and(|header| header.contains(TOKEN)),
+        "a tile was asked without the token in its header"
+    );
+}
+
+#[test]
+fn a_film_without_thumbnails_has_none() {
+    let phone = Phone::new();
+    phone.fake.state.lock().unwrap().no_trickplay = true;
+    assert_eq!(phone.play(FILM).thumbnails(), None);
 }
