@@ -220,12 +220,12 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
     // The server is told where the viewer stopped once, whichever way they leave.
     var left by remember { mutableStateOf(false) }
     val leave = {
-        if (server != null && !left) {
+        val last = server?.leave()
+        if (server != null && last != null) {
             left = true
-            val last = playback.tick()
             val app = context.applicationContext
             leaving.launch {
-                server.server.finish(last)
+                server.finish(last)
                 // A download's play may be in the journal now: the sync tells it once a network is there.
                 if (server.server.downloaded) Syncing.start(app)
             }

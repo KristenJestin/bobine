@@ -62,11 +62,20 @@ class ServerPlay(private val playback: Playback, val server: ServerPlayback) {
         skip(playback.state.value.position)?.let { playback.seek(it.to) }
     }
 
-    /** What the player showed last, once the viewer leaves, for [finish]. */
-    fun leave(): Tick? = playback.tick()
+    private var left = false
+
+    /**
+     * The viewer leaves, whichever way: what the player showed last, for [finish]; none when they
+     * already left, so the server is told where they stopped once.
+     */
+    fun leave(): Tick? {
+        if (left) return null
+        left = true
+        return playback.tick()
+    }
 
     /** Blocks: the server is told where the viewer stopped, [last] as [leave] gave it. Whether it went. */
-    fun finish(last: Tick): Boolean = true
+    fun finish(last: Tick): Boolean = server.finish(last)
 
     /** Blocks: the next episode, once the film reached its end; none on a stream cut short. */
     fun nextAtTheEnd(): NextEpisode? = playback.state.value.let { if (it.ended) server.nextEpisode(it.position, it.duration) else null }
