@@ -21,15 +21,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.io.File
+import java.io.IOException
+import javax.net.ssl.SSLException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.bobine.core.ServerPlayback
 import org.bobine.core.ServerPlayer
+
+/** What a server whose certificate the phone does not trust says. */
+private const val UNTRUSTED = "The phone does not trust this server's certificate."
 
 /** A film or an episode of the server to play: its id, and the version chosen, if one was. */
 data class PlayRequest(val item: String, val version: String? = null)
@@ -40,9 +47,10 @@ private sealed interface Opening {
 
     data class Failed(val why: String) : Opening
 
-    class Choosing(val playback: ServerPlayback, val choices: List<StartChoice>) : Opening
+    /** [authorities]: what mpv checks the server's certificate against ([Authorities.forStream]). */
+    class Choosing(val playback: ServerPlayback, val choices: List<StartChoice>, val authorities: File?) : Opening
 
-    class Ready(val playback: ServerPlayback, val start: Double) : Opening
+    class Ready(val playback: ServerPlayback, val start: Double, val authorities: File?) : Opening
 }
 
 /**
@@ -57,20 +65,31 @@ fun PlayFromServer(player: ServerPlayer, request: PlayRequest, onClose: () -> Un
 
 @Composable
 private fun OpenAndPlay(player: ServerPlayer, request: PlayRequest, onClose: () -> Unit, onNext: (String) -> Unit, onRemove: ((String) -> Unit)?) {
+    val context = LocalContext.current
     var opening by remember { mutableStateOf<Opening>(Opening.Asking) }
     LaunchedEffect(request) {
-        val opened = runCatching { withContext(Dispatchers.IO) { player.play(request.item, request.version) } }
-        opening = opened.fold(
-            { playback ->
+        val opened = runCatching {
+            withContext(Dispatchers.IO) {
+                val playback = player.play(request.item, request.version)
+                val pem = Authorities.forStream(playback.stream().url)
+                val authorities = pem?.let { File(context.filesDir, Authorities.FILE).apply { writeText(it) } }
                 val choices = startChoices(playback.resumeAt)
-                if (choices.isEmpty()) Opening.Ready(playback, 0.0) else Opening.Choosing(playback, choices)
-            },
-            { failure -> Opening.Failed(failure.message ?: "The server could not be asked.") },
-        )
+                if (choices.isEmpty()) Opening.Ready(playback, 0.0, authorities) else Opening.Choosing(playback, choices, authorities)
+            }
+        }
+        opening = opened.getOrElse { failure ->
+            Opening.Failed(
+                when (failure) {
+                    is SSLException -> UNTRUSTED
+                    is IOException -> "The server cannot be reached."
+                    else -> failure.message ?: "The server could not be asked."
+                },
+            )
+        }
     }
     when (val now = opening) {
-        is Opening.Ready -> PlayerScreen(PlayerSource.Server(now.playback, now.start, onNext, onRemove?.let { { it(request.item) } }), onClose)
-        is Opening.Choosing -> StartScreen(now.playback.title, now.choices, onChoose = { opening = Opening.Ready(now.playback, it.at) }, onClose)
+        is Opening.Ready -> PlayerScreen(PlayerSource.Server(now.playback, now.start, onNext, onRemove?.let { { it(request.item) } }, now.authorities), onClose)
+        is Opening.Choosing -> StartScreen(now.playback.title, now.choices, onChoose = { opening = Opening.Ready(now.playback, it.at, now.authorities) }, onClose)
         is Opening.Failed -> {
             BackHandler(onBack = onClose)
             PlayerError(now.why, onBack = onClose)
