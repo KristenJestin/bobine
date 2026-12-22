@@ -146,6 +146,9 @@ a library this file does not name as `group:name`.
 - [JSpecify](https://jspecify.dev) annotations: `org.jspecify:jspecify`.
 - [Guava](https://github.com/google/guava)'s `ListenableFuture` (Google):
   `com.google.guava:listenablefuture`.
+- [JNA](https://github.com/java-native-access/jna), through which the app reaches its Rust core
+  (`net.java.dev.jna:jna`, with its `libjnidispatch.so`): offered under the LGPL-2.1-or-later or
+  the Apache License 2.0, taken here under the Apache License 2.0.
 
 The Apache License 2.0:
 
@@ -352,3 +355,12 @@ The Apache License 2.0:
    See the License for the specific language governing permissions and
    limitations under the License.
 ```
+
+## The Android app's Rust core
+
+The APK carries `libbobine_mobile.so`, Bobine's own Rust core (`crates/bobine-mobile`) built for
+the phone, which links the crates it depends on, as the desktop binary does. Among them,
+[UniFFI](https://github.com/mozilla/uniffi-rs) (Mozilla), the boundary between Kotlin and Rust
+(`uniffi` 0.32.2, its scaffolding compiled into the library, its Kotlin bindings generated into
+the app), is under the Mozilla Public License 2.0, whose files can be combined with the AGPL-3.0
+(its section 3.3); its source is unchanged, at https://github.com/mozilla/uniffi-rs/tree/v0.32.2.
