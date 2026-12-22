@@ -210,9 +210,11 @@ abstract class EmulatorTest {
 
     /** Waits for [condition], then fails saying [what] if it never came, with a screenshot. */
     fun waitFor(what: String, timeoutMs: Long, condition: () -> Boolean) {
-        runCatching { rule.waitUntil(timeoutMs) { condition() } }
-        if (!condition()) screenshot("timeout")
-        assertTrue(what, condition())
+        // What was seen is kept: a condition that lasts a few seconds (Skip intro) may be gone
+        // when asked again on a slow emulator.
+        val seen = runCatching { rule.waitUntil(timeoutMs) { condition() } }.isSuccess
+        if (!seen) screenshot("timeout")
+        assertTrue(what, seen)
     }
 
     /** The settings sheet open: the picture's fit, the speed, the statistics. */

@@ -72,7 +72,7 @@ class PlayFromServerOnTheEmulatorTest : EmulatorTest() {
                 server.requests.any { it.contains(TOKEN) || it.contains("ApiKey", ignoreCase = true) },
             )
 
-            // The intro is from 0:06 to 0:12.
+            // The intro is from 0:06 to 0:17: its offer shows long enough for a slow emulator to see it.
             waitFor("no Skip intro", 20_000) { shown("Skip intro") }
             screenshot("skip-intro")
             rule.onNodeWithText("Skip intro").performClick()
@@ -219,7 +219,7 @@ class PlayFromServerOnTheEmulatorTest : EmulatorTest() {
             "/Items/$FILM" to FILM_ITEM,
             "/Items/$FILM/Similar" to """{"Items":[],"TotalRecordCount":0}""",
             "/Items/$FILM/PlaybackInfo" to """{"MediaSources":[$VERSION],"PlaySessionId":"9c0ffee09c0ffee09c0ffee09c0ffee0"}""",
-            "/MediaSegments/$FILM" to """{"Items":[{"Type":"Intro","StartTicks":60000000,"EndTicks":120000000}],"TotalRecordCount":1}""",
+            "/MediaSegments/$FILM" to """{"Items":[{"Type":"Intro","StartTicks":60000000,"EndTicks":170000000}],"TotalRecordCount":1}""",
             "/Sessions/Playing" to "",
             "/Sessions/Playing/Progress" to "",
             "/Sessions/Playing/Stopped" to "",
