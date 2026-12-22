@@ -47,7 +47,7 @@ use std::time::{Duration, Instant};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     Animation, AnimationExt, AnyElement, App, Context, DispatchPhase, Entity, FocusHandle,
-    Focusable, IntoElement, MouseButton, MouseDownEvent, Pixels, Render, SharedString, Size,
+    Focusable, IntoElement, MouseButton, MouseDownEvent, Pixels, Render, Role, SharedString, Size,
     Subscription, Task, Window, canvas, div, px,
 };
 
@@ -1366,6 +1366,8 @@ impl Render for Shell {
                 // A page slides in from the side it comes from, and fades in.
                 _ => div()
                     .id("page")
+                    .role(Role::Main)
+                    .aria_label(screen.name())
                     .size_full()
                     .relative()
                     .child(screens::render(self, screen, window, cx))

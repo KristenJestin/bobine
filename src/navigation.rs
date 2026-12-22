@@ -75,8 +75,9 @@ impl Screen {
         )
     }
 
-    /// The word the back link of a detail page uses for the screen it goes back to.
-    fn name(self) -> &'static str {
+    /// The word the back link of a detail page uses for the screen it goes back to, and the name
+    /// of the page's landmark for assistive technology.
+    pub fn name(self) -> &'static str {
         match self {
             Screen::Login => "Sign in",
             Screen::Home => "Home",
