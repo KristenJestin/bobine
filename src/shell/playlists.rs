@@ -479,6 +479,12 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // A playlist is the server's: offline, the window says so, as the pill bar's entries do.
+        if self.is_offline() {
+            self.forget_click();
+            self.show_notice("This needs the server.", cx);
+            return;
+        }
         let depth = self.playlist_pages.len().wrapping_sub(1);
         let Some(page) = self.playlist_pages.last_mut() else {
             return;

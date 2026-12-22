@@ -39,15 +39,21 @@ pub struct Offline {
 
 /// A handle that ends once `reports` has and the journal was told to the server: a play begun
 /// offline that ends once the server is back is told now, not at the next sync hours later, and
-/// before the pages read the server again.
+/// before the pages read the server again; so is one whose reports went to the journal after a
+/// blip. `journaled`, asked once the reports are in, says whether the journal holds the play. The
+/// downloads are not checked: that waits for the next sync.
 pub(super) fn told_after(
     reports: std::thread::JoinHandle<()>,
     store: Arc<Downloads>,
+    journaled: impl FnOnce() -> bool + Send + 'static,
 ) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
         let _ = reports.join();
-        if let Err(error) = store.sync() {
-            eprintln!("bobine: the downloads could not be synced: {error}");
+        if !journaled() {
+            return;
+        }
+        if let Err(error) = store.tell_plays() {
+            eprintln!("bobine: the offline plays could not be told: {error}");
         }
     })
 }
@@ -235,6 +241,22 @@ pub fn offline_series(
     })
 }
 
+/// The downloaded episode after `episode` in its series, in the order of its seasons: what the
+/// card offers at the end of an episode offline, where the server cannot say what comes next.
+pub fn next_downloaded(listed: &[Download], episode: &Episode) -> Option<Episode> {
+    let order = |e: &Episode| (e.season_number, e.number);
+    finished(listed)
+        .filter_map(|download| match &download.manifest.title {
+            Snapshot::Episode(after, _)
+                if after.series == episode.series && order(after) > order(episode) =>
+            {
+                Some((**after).clone())
+            }
+            _ => None,
+        })
+        .min_by_key(order)
+}
+
 /// A downloaded image, at the width asked when it was kept at it, else at the width it was kept
 /// at: the pages draw some at another width than the download keeps.
 pub fn downloaded_image(
@@ -387,6 +409,19 @@ impl Shell {
         self.load_stats(cx);
         self.refresh_downloads(cx);
         self.run_downloads(cx);
+        // The pictures read from the downloads go: the server's, at the width drawn, come.
+        for key in std::mem::take(&mut self.read_offline) {
+            if let Some(gone) = self.images.cache.remove(&key) {
+                cx.drop_image(gone, None);
+            }
+        }
+        // The pages open were built from the downloads: the server's whole ones replace them.
+        for depth in 0..self.details.len() {
+            self.load_detail(depth, true, cx);
+        }
+        for depth in 0..self.series_pages.len() {
+            self.load_series(depth, false, None, cx);
+        }
     }
 
     /// The downloads are told to the server and checked against it: at a start online, then
@@ -410,6 +445,7 @@ impl Shell {
     }
 
     /// The first sync of the session, once the server answered; then one every `SYNC_EVERY`.
+    /// The queue of downloads and the history are read then too.
     pub(super) fn sync_once(&mut self, cx: &mut Context<Self>) {
         if self.synced {
             return;
@@ -417,6 +453,8 @@ impl Shell {
         self.synced = true;
         self.sync_downloads(cx);
         self.sync_every(cx);
+        self.run_downloads(cx);
+        self.load_stats(cx);
     }
 
     /// The syncs after the first, every `SYNC_EVERY` (none while offline).
@@ -492,6 +530,13 @@ impl Shell {
         for depth in 0..self.series_pages.len() {
             self.load_series_offline(depth);
         }
+    }
+
+    /// The server stopped answering (`--screen home-offline`): the window goes offline as a
+    /// failed load of the Home would make it.
+    #[cfg(feature = "harness")]
+    pub fn harness_offline(&mut self, cx: &mut Context<Self>) {
+        self.go_offline(cx);
     }
 
     /// Signs out and removes the account's downloads.
@@ -726,6 +771,29 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn a_start_with_no_server_asks_nothing_before_the_switch(cx: &mut TestAppContext) {
+        let server = FakeServer::new(6, true);
+        let dir = tempfile::tempdir().unwrap();
+        downloaded(&server, dir.path());
+        // One more episode waits in the queue.
+        let Title::Episode(queued) = server.title(&item("series-0-s2-e6")).unwrap() else {
+            panic!("an episode");
+        };
+        downloads_in(&server, dir.path())
+            .queue_episode(&queued, &queued.versions[0].id)
+            .unwrap();
+        down(&server);
+        let window = window_on(&server, dir.path(), cx);
+        window
+            .update(cx, |shell, _, _| assert!(shell.is_offline()))
+            .unwrap();
+        let asked = server.asked();
+        for call in ["watch_history", "download_plan", "fetch"] {
+            assert!(!asked.contains(&call), "{call} asked: {asked:?}");
+        }
+    }
+
+    #[gpui_kit::test]
     fn the_offline_home_shows_only_downloaded_titles(cx: &mut TestAppContext) {
         let server = FakeServer::new(6, true);
         let dir = tempfile::tempdir().unwrap();
@@ -803,6 +871,254 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn offline_pages_hide_my_list_and_watched(cx: &mut TestAppContext) {
+        let (_server, window, _dir) = offline_start(cx);
+        window
+            .update(cx, |shell, _, cx| shell.open_film(item(FILM), cx))
+            .unwrap();
+        let mut visual = drawn(&window, cx);
+        assert!(visual.debug_bounds("film-play").is_some());
+        assert!(visual.debug_bounds("film-watched").is_none());
+        assert!(visual.debug_bounds("film-list").is_none());
+        window
+            .update(cx, |shell, _, cx| {
+                shell.go_back(cx);
+                shell.open_series(item(SERIES), cx);
+            })
+            .unwrap();
+        let mut visual = drawn(&window, cx);
+        assert!(visual.debug_bounds("episode 0").is_some());
+        assert!(visual.debug_bounds("series-list").is_none());
+        assert!(visual.debug_bounds("season-watched").is_none());
+        assert!(
+            visual.debug_bounds("episode-watched 0").is_none(),
+            "an episode's check needs the server too"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn offline_the_end_of_an_episode_offers_the_next_downloaded_one(cx: &mut TestAppContext) {
+        const NEXT: &str = "series-0-s3-e1";
+        let server = FakeServer::new(6, true);
+        let dir = tempfile::tempdir().unwrap();
+        downloaded(&server, dir.path());
+        // The first episode of the next season is downloaded too; the rest of this one is not.
+        let downloads = downloads_in(&server, dir.path());
+        let Title::Episode(next) = server.title(&item(NEXT)).unwrap() else {
+            panic!("an episode");
+        };
+        downloads
+            .queue_episode(&next, &next.versions[0].id)
+            .unwrap();
+        downloads.run();
+        let Title::Episode(episode) = server.title(&item(EPISODE)).unwrap() else {
+            panic!("an episode");
+        };
+        down(&server);
+        let window = window_on(&server, dir.path(), cx);
+        player_in(
+            &window,
+            vec![
+                PlayerEvent::Loaded,
+                PlayerEvent::Duration(2880.),
+                PlayerEvent::Position(2879.),
+                PlayerEvent::EndOfFile,
+            ],
+            cx,
+        );
+        window
+            .update(cx, |shell, _, cx| shell.open_series(item(SERIES), cx))
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, window, cx| {
+                shell.play_episode(episode, window, cx)
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, window, cx| shell.tick(window, cx))
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, _, _| {
+                let offered = match shell.up_next.episode() {
+                    Some(crate::series_page::Next::Episode(episode)) => {
+                        Some(episode.item.id.0.clone())
+                    }
+                    _ => None,
+                };
+                assert_eq!(offered.as_deref(), Some(NEXT));
+            })
+            .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn offline_a_playlist_says_it_needs_the_server(cx: &mut TestAppContext) {
+        let server = FakeServer::new(6, true);
+        let dir = tempfile::tempdir().unwrap();
+        downloaded(&server, dir.path());
+        let window = window_on(&server, dir.path(), cx);
+        window
+            .update(cx, |shell, _, cx| {
+                shell.open_playlist(item("playlist-watchlist"), cx)
+            })
+            .unwrap();
+        cx.run_until_parked();
+        let entry = window
+            .read_with(cx, |shell, _| {
+                match &shell.playlist_pages.last().expect("the page").entries {
+                    Loadable::Ready(entries) => entries[0].clone(),
+                    _ => panic!("the playlist is not shown"),
+                }
+            })
+            .unwrap();
+        down(&server);
+        window
+            .update(cx, |shell, _, cx| shell.go_offline(cx))
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, window, cx| {
+                shell.play_entry(entry, true, window, cx)
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, window, cx| {
+                assert_eq!(shell.notice, Some("This needs the server."), "its Play");
+                shell.notice = None;
+                // `bobine open episode <id>`, of an episode not downloaded.
+                shell.asked(
+                    Request::Open(crate::instance::Kind::Episode, item("series-0-s1-e1")),
+                    window,
+                    cx,
+                );
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, _, _| {
+                assert_eq!(shell.notice, Some("This needs the server."), "the launcher");
+            })
+            .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn pages_built_from_downloads_are_read_again_once_online(cx: &mut TestAppContext) {
+        let (server, window, _dir) = offline_start(cx);
+        window
+            .update(cx, |shell, _, cx| {
+                shell.open_film(item(FILM), cx);
+                shell.open_series(item(SERIES), cx);
+            })
+            .unwrap();
+        drawn(&window, cx);
+        server.state.lock().unwrap().down = false;
+        cx.executor().advance_clock(RETRY);
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, _, _| {
+                assert!(!shell.is_offline());
+                let Loadable::Ready(film) = &shell.details[0].detail else {
+                    panic!("the film page");
+                };
+                assert!(!film.cast.is_empty(), "the server's page, with its cast");
+                let Loadable::Ready(series) = &shell.series_pages[0].detail else {
+                    panic!("the series page");
+                };
+                assert!(!series.cast.is_empty(), "the server's page, with its cast");
+            })
+            .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn a_picture_read_offline_is_read_again_once_online(cx: &mut TestAppContext) {
+        let (server, window, _dir) = offline_start(cx);
+        let backdrop = (server.state.lock().unwrap().films.iter())
+            .find(|film| film.id.0 == FILM)
+            .and_then(|film| film.backdrop.clone())
+            .expect("a backdrop");
+        window
+            .update(cx, |shell, _, cx| shell.open_film(item(FILM), cx))
+            .unwrap();
+        drawn(&window, cx);
+        window
+            .update(cx, |shell, _, _| {
+                let key = crate::images::Key::new(&backdrop, crate::images::BACKDROP);
+                assert!(
+                    shell.images.cache.peek(&key).is_some(),
+                    "read from the download"
+                );
+            })
+            .unwrap();
+        server.state.lock().unwrap().down = false;
+        cx.executor().advance_clock(RETRY);
+        cx.run_until_parked();
+        drawn(&window, cx);
+        let asked = server.state.lock().unwrap().record.images.clone();
+        assert!(
+            asked.iter().any(|(image, _)| image == &backdrop),
+            "the server's picture takes its place: {asked:?}"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn nothing_is_asked_of_seerr_offline(cx: &mut TestAppContext) {
+        let (_server, window, _dir) = offline_start(cx);
+        let poster = bobine::requests::TmdbImage("/poster-offline".into());
+        window
+            .update(cx, |shell, _, cx| {
+                shell.seerr.client = Some(Arc::new(crate::fake_seerr::FakeSeerr::default()));
+                shell.tmdb_image(Some(&poster), 300, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, _, _| {
+                let key = crate::images::Key::tmdb(&poster, 300);
+                assert!(
+                    shell.images.cache.peek(&key).is_none(),
+                    "no picture from Seerr"
+                );
+            })
+            .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn the_dimmed_entries_open_as_soon_as_the_fade_back_online_starts(cx: &mut TestAppContext) {
+        let (server, window, _dir) = offline_start(cx);
+        // The pill fades slowly here: it is still fading out whatever the machine's load.
+        window
+            .update(cx, |shell, _, _| {
+                shell.offline_pill =
+                    crate::motion::Fade::starting_at(Duration::from_secs(600), true)
+            })
+            .unwrap();
+        drawn(&window, cx);
+        server.state.lock().unwrap().down = false;
+        cx.executor().advance_clock(RETRY);
+        cx.run_until_parked();
+        let mut visual = drawn(&window, cx);
+        assert!(
+            visual.debug_bounds("offline-pill").is_some(),
+            "the pill is still fading out"
+        );
+        let at = visual
+            .debug_bounds("nav Movies")
+            .expect("the bar's entry")
+            .center();
+        visual.simulate_click(at, gpui_kit::Modifiers::none());
+        visual.run_until_parked();
+        window
+            .update(cx, |shell, _, _| {
+                assert!(!shell.is_offline());
+                assert_ne!(shell.navigator.current(), Screen::Home, "the entry opened");
+            })
+            .unwrap();
+    }
+
+    #[gpui_kit::test]
     fn play_still_works_after_pressing_watched_offline(cx: &mut TestAppContext) {
         let (server, window, dir) = offline_start(cx);
         let calls = player_in(&window, vec![PlayerEvent::Loaded], cx);
@@ -834,6 +1150,25 @@ mod tests {
         reconnect(&server, Some(&downloads), &left).unwrap();
         assert_eq!(server.asked(), ["libraries"]);
         assert_eq!(downloads.journal().plays().unwrap().len(), 1, "told later");
+    }
+
+    #[test]
+    fn a_play_told_once_the_server_is_back_checks_no_download() {
+        let server = FakeServer::new(6, true);
+        let dir = tempfile::tempdir().unwrap();
+        downloaded(&server, dir.path());
+        played_ten_minutes(&server, dir.path());
+        let before = server.asked().len();
+        let store = Arc::new(downloads_in(&server, dir.path()));
+        told_after(std::thread::spawn(|| {}), store, || true)
+            .join()
+            .unwrap();
+        assert_eq!(journal(&server, dir.path()).plays().unwrap(), [], "told");
+        let asked = asked_since(&server, before);
+        assert!(
+            !asked.contains(&"download_plan") && !asked.contains(&"media_segments"),
+            "the page reload waits for no check of the downloads: {asked:?}"
+        );
     }
 
     #[gpui_kit::test]

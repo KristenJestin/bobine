@@ -87,12 +87,15 @@ fn entry_rest(entry: NavEntry, offline: Option<f32>) -> Rgba {
 
 /// Centred at the top, over the screen, in the same place on every screen; the search field opens
 /// the palette, the account button the menu to sign out. `highlight` is how much each entry
-/// shows as the section of the page, from 0 to 1: it eases from one to the next.
+/// shows as the section of the page, from 0 to 1: it eases from one to the next. `offline`: how
+/// much the "Offline" pill shows; `server_down`: whether the window is offline now, the pill
+/// still fading out once it is not.
 pub fn pill_bar(
     highlight: [f32; NavEntry::ALL.len()],
     account: Option<AccountView>,
     discover: bool,
     offline: Option<f32>,
+    server_down: bool,
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
@@ -106,8 +109,9 @@ pub fn pill_bar(
         });
     let entries = shown.map(|(index, entry)| {
         let level = highlight[index];
-        // Offline, only what the downloads hold can open.
-        let live = entry.target().is_some() && (offline.is_none() || entry.offline());
+        // Offline, only what the downloads hold can open; back online, all do while the pill
+        // fades out.
+        let live = entry.target().is_some() && (!server_down || entry.offline());
         let rest = entry_rest(entry, offline);
         let item = div()
             .id(("nav-entry", index))

@@ -64,6 +64,8 @@ struct Last {
     kept: bool,
     /// The server took the "playing": it counted the play already.
     started_told: bool,
+    /// A report did not reach the server mid-playback: the journal holds the rest of it.
+    switched: bool,
 }
 
 pub struct Reporting {
@@ -147,6 +149,7 @@ impl Reporting {
                                     "bobine: the playback's reports go to the journal: {error}"
                                 );
                                 switched = true;
+                                lock(&shared).switched = true;
                                 journal_write(journal, &shared, kind, &report)
                             }
                             None => Err(error),
@@ -287,6 +290,7 @@ fn journal_write(
 
 /// The last report of a playback, until its worker handles it: the window closing while the
 /// server is too slow to take it writes it to the journal instead.
+#[derive(Clone)]
 pub struct Unsent {
     journal: Option<Journal>,
     last: Arc<Mutex<Last>>,
@@ -307,6 +311,16 @@ impl Unsent {
         if let Err(error) = write(&journal, kind, &report, last.started_told) {
             eprintln!("bobine: the last playback report was lost: {error}");
         }
+    }
+
+    /// The worker handled the last report, or there is none: nothing is left to keep.
+    pub fn handled(&self) -> bool {
+        lock(&self.last).report.is_none()
+    }
+
+    /// The server stopped taking the reports mid-playback: the journal holds its end.
+    pub fn switched(&self) -> bool {
+        lock(&self.last).switched
     }
 }
 

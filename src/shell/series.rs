@@ -518,8 +518,12 @@ impl Shell {
                     Played::File(file),
                     series_page::following(&**server, &episode).ok().flatten(),
                 ),
-                // Offline, the card offers nothing after: the server says what comes next.
-                (Played::File(file), Reach::Offline) => (Played::File(file), None),
+                // Offline, the card offers the next episode downloaded.
+                (Played::File(file), Reach::Offline) => (
+                    Played::File(file),
+                    (downloads.as_deref())
+                        .and_then(|store| super::offline::next_downloaded(&store.list(), &episode)),
+                ),
             }
         });
         cx.spawn_in(window, async move |this, cx| {

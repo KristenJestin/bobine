@@ -174,7 +174,8 @@ impl Shell {
         self.refresh_downloads(cx);
     }
 
-    /// The downloads of the account signed in: what a crash cut short comes again.
+    /// The downloads of the account signed in. What a crash cut short comes again once the
+    /// server answered (`sync_once`).
     pub(super) fn open_downloads(&mut self, cx: &mut Context<Self>) {
         let state = &mut self.downloads;
         state.forget();
@@ -186,7 +187,6 @@ impl Shell {
             .ok()
             .map(Arc::new);
         self.refresh_downloads(cx);
-        self.run_downloads(cx);
     }
 
     /// Signing out: what is queued or coming is paused (the token it asks with goes), and the
@@ -197,7 +197,7 @@ impl Shell {
                 .spawn(async move {
                     // A sync of the account still running writes into the folders it checks.
                     if remove {
-                        store.wait_for_sync();
+                        store.end_syncs();
                     }
                     // The queued first: the running one ending would start the next of them.
                     let mut active = store.list();
@@ -1444,6 +1444,82 @@ mod tests {
             "{reports:?}"
         );
         assert!(downloads.journal().plays().unwrap().is_empty());
+    }
+
+    #[gpui_kit::test]
+    fn stopping_then_quitting_while_the_server_hangs_keeps_the_last_position(
+        cx: &mut TestAppContext,
+    ) {
+        let (server, window, downloads, _dir) = downloaded_film(cx);
+        player_in(
+            &window,
+            vec![PlayerEvent::Loaded, PlayerEvent::Position(600.)],
+            cx,
+        );
+        press_play(&window, cx);
+        // The server takes the start, then hangs on the "stopped" until its time-out.
+        server.state.lock().unwrap().stop_delay = Duration::from_secs(1);
+        window
+            .update(cx, |shell, window, cx| {
+                shell.tick(window, cx);
+                shell.leave_player(false, window, cx);
+                // The window closes before the "stopped" got through.
+                shell.close_video();
+            })
+            .unwrap();
+        let plays = downloads.journal().plays().unwrap();
+        assert_eq!(plays.len(), 1, "{plays:?}");
+        assert_eq!(plays[0].position, Duration::from_secs(600));
+    }
+
+    #[gpui_kit::test]
+    fn a_blip_during_a_playback_is_told_once_the_playback_ends(cx: &mut TestAppContext) {
+        let (server, window, downloads, _dir) = downloaded_film(cx);
+        let player = FakePlayer::default();
+        let queued = player.queued.clone();
+        queued
+            .borrow_mut()
+            .extend([PlayerEvent::Loaded, PlayerEvent::Position(60.)]);
+        window
+            .update(cx, |shell, _, _| shell.fake_player = Some(player))
+            .unwrap();
+        press_play(&window, cx);
+        let tick = |cx: &mut TestAppContext| {
+            window
+                .update(cx, |shell, window, cx| shell.tick(window, cx))
+                .unwrap();
+        };
+        tick(cx);
+        eventually(|| !server.reports().is_empty());
+        // The server dated the play at its start, an hour ago.
+        {
+            let mut state = server.state.lock().unwrap();
+            let (_, data) = (state.user_data.iter_mut())
+                .find(|(id, _)| id.0 == FILM)
+                .expect("the start dated the play");
+            data.last_played = Some(std::time::SystemTime::now() - Duration::from_secs(3600));
+        }
+        // The network drops for one report: the rest of the playback goes to the journal.
+        server.state.lock().unwrap().down = true;
+        queued
+            .borrow_mut()
+            .extend([PlayerEvent::Position(600.), PlayerEvent::Paused(true)]);
+        tick(cx);
+        eventually(|| !downloads.journal().plays().unwrap().is_empty());
+        server.state.lock().unwrap().down = false;
+        window
+            .update(cx, |shell, window, cx| {
+                shell.leave_player(false, window, cx)
+            })
+            .unwrap();
+        cx.run_until_parked();
+        eventually(|| downloads.journal().plays().unwrap().is_empty());
+        assert_eq!(downloads.journal().plays().unwrap(), [], "told at its end");
+        let sets = server.state.lock().unwrap().record.user_data_sets.clone();
+        assert_eq!(
+            sets.last().map(|(id, data)| (id.clone(), data.position)),
+            Some((item(FILM), Duration::from_secs(600)))
+        );
     }
 
     #[gpui_kit::test]

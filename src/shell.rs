@@ -221,6 +221,9 @@ pub struct Shell {
     /// The downloads were synced once this session; the next syncs are on this timer.
     synced: bool,
     sync_timer: Option<Task<()>>,
+    /// The last reports of the playbacks left, until their workers handle them: the window
+    /// closing keeps in the journal those a hanging server still holds.
+    leaving: Vec<reports::Unsent>,
     /// What the viewer watched, once read: None while there is nothing to show, and no page.
     pub stats: Option<Rc<crate::stats::Stats>>,
     /// The local clock the stats are counted on: a fixed one in the tests and the harness.
@@ -251,6 +254,9 @@ pub struct Shell {
     /// The highlight of each entry of the pill bar eases from one section to the next.
     nav_pills: [Fade; NavEntry::ALL.len()],
     pub images: Images,
+    /// The pictures read from the downloads while offline, perhaps at another width than drawn:
+    /// read again from the server once it answers.
+    read_offline: Vec<crate::images::Key>,
     /// The cards drawn that answer the pointer, each a view of its own.
     pub cards: screens::Cards,
     /// The keyboard's focus ring over the cards.
@@ -473,6 +479,7 @@ impl Shell {
             offline_pill: Fade::new(motion::quick()),
             synced: false,
             sync_timer: None,
+            leaving: Vec::new(),
             stats: None,
             #[cfg(not(test))]
             clock: bobine::provider::LocalTime::now,
@@ -492,6 +499,7 @@ impl Shell {
             fake_player: None,
             nav_pills: [Fade::new(motion::quick()); NavEntry::ALL.len()],
             images: Images::default(),
+            read_offline: Vec::new(),
             cards: Default::default(),
             ring: Ring::default(),
             scrolls: Vec::new(),
@@ -709,6 +717,11 @@ impl Shell {
     /// Closes the player: the video surface and mpv go before anything else does. The server is
     /// told the playback stopped; the handle ends once it has been.
     pub fn stop_playback(&mut self) -> Option<std::thread::JoinHandle<()>> {
+        let unsent = (self.playback.as_ref())
+            .and_then(|playback| playback.reporting.as_ref())
+            .map(Reporting::unsent);
+        self.leaving.retain(|left| !left.handled());
+        self.leaving.extend(unsent);
         // The covers first: mpv shutting down can take a moment.
         let reports = blackout::stop_with(self.screens.as_mut(), || {
             let Playback {
@@ -730,14 +743,12 @@ impl Shell {
     /// is waited for it, no more), then what the video bound of the compositor goes, while
     /// GPUI's display is still connected.
     pub fn close_video(&mut self) {
-        let unsent = (self.playback.as_ref())
-            .and_then(|playback| playback.reporting.as_ref())
-            .map(Reporting::unsent);
-        if let Some(reports) = self.stop_playback()
-            && !reports::wait(reports, CLOSE_WAITS_FOR_REPORTS)
-            && let Some(unsent) = unsent
-        {
-            // A server that times out holds the last report back: the journal keeps it.
+        if let Some(reports) = self.stop_playback() {
+            reports::wait(reports, CLOSE_WAITS_FOR_REPORTS);
+        }
+        // A server that times out holds the last reports back, this playback's and those of the
+        // ones left just before: the journal keeps them.
+        for unsent in self.leaving.drain(..) {
             unsent.keep();
         }
         self.screens = None;
@@ -815,15 +826,20 @@ impl Shell {
         self.release_tiles(window, cx);
         self.close_curtain(next.is_some());
         let begun_offline = (self.playback.as_ref()).is_some_and(|playback| playback.begun_offline);
+        let blip = (self.playback.as_ref())
+            .and_then(|playback| playback.reporting.as_ref())
+            .map(Reporting::unsent);
         let reports = self.stop_playback();
         self.follow_blackout(window, cx);
         self.navigator.back();
         if let Some(reports) = reports {
-            // Begun offline and ended online: the journal is told before the pages read the
-            // server.
+            // Begun offline, or cut by a blip, and ended online: the journal is told before the
+            // pages read the server.
             let reports = match self.downloads.store.clone() {
-                Some(store) if begun_offline && !self.is_offline() => {
-                    offline::told_after(reports, store)
+                Some(store) if !self.is_offline() => {
+                    offline::told_after(reports, store, move || {
+                        begun_offline || blip.is_some_and(|blip| blip.switched())
+                    })
                 }
                 _ => reports,
             };
@@ -1254,7 +1270,8 @@ impl Render for Shell {
             .then(|| self.offline_pill.level(now));
         if chrome.shows_pill_bar() {
             let discover = self.seerr.client.is_some();
-            let bar = pill_bar(highlight, account, discover, offline, window, cx);
+            let down = self.is_offline();
+            let bar = pill_bar(highlight, account, discover, offline, down, window, cx);
             bars.push(fade_out(bar.into_any_element()));
         }
         // Fading out, they go under the player coming in, and answer nothing.

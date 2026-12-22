@@ -662,8 +662,9 @@ impl Shell {
         self.start_episode_checks(cx);
         self.navigator.switch_root(Screen::Home);
         self.open_downloads(cx);
+        // The queue and the history wait for the server to answer (`sync_once`): with none,
+        // nothing is asked before the window goes offline.
         self.load_home(cx);
-        self.load_stats(cx);
     }
 
     /// Forgets what the session before showed: the pages, the images, the menus.
@@ -2129,9 +2130,12 @@ impl Shell {
                     .to_image_data(svg)
                     .ok()
             };
-            let (server, seerr) = (self.server.clone(), self.seerr_client());
+            // Offline, nothing is asked of Seerr either.
+            let seerr = self.seerr_client().filter(|_| !self.is_offline());
+            let server = self.server.clone();
             // Offline, the pictures are the downloads' own.
             let kept = self.is_offline().then(|| self.downloaded_folders());
+            let offline = kept.is_some();
             let task = cx.background_executor().spawn(async move {
                 let bytes = match image {
                     images::Wanted::Server(image) => match kept {
@@ -2149,6 +2153,9 @@ impl Shell {
                         .images
                         .fetched(&key, decoded.is_some(), Instant::now());
                     if let Some(decoded) = decoded {
+                        if offline {
+                            shell.read_offline.push(key.clone());
+                        }
                         let size = decoded.size(0);
                         let bytes = (size.width.0 * size.height.0 * 4).max(0) as usize;
                         for gone in shell.images.cache.insert(key, decoded, bytes) {
