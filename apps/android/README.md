@@ -40,6 +40,9 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     plays made offline once any network is there, even with the app closed. `DownloadsScreen`: the
     Downloads page; `DownloadButton`: Download, then its progress, then Downloaded. A start whose
     server does not answer opens on the Downloads page (`Offline`).
+- The debug APK is signed with `app/debug.keystore`, kept in the repository (debug only, public by
+  nature, its password `android`): two debug builds of CI install over each other, downloads kept.
+  It signs nothing that is released.
 - Its version is the repository's (`tools/version.sh`), its `versionCode` from `version-code.sh`,
   given by CI; the release key signs the APK a beta or a release carries, in CI's `android-sign`
   job (docs/releases.md, "The Android app").

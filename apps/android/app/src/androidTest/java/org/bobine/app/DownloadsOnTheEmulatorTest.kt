@@ -56,7 +56,7 @@ class DownloadsOnTheEmulatorTest : EmulatorTest() {
 
             // The worker waits for Wi-Fi, which the emulator may not say it has: the queue is run
             // here too, which does nothing while the worker runs it.
-            val downloads = Phone.downloads(context)
+            val downloads = Phone.downloads(context)!!
             val until = SystemClock.uptimeMillis() + 60_000
             while (downloads.status(FILM)?.state != DownloadState.Done) {
                 assertTrue("the film did not download: ${downloads.status(FILM)}", SystemClock.uptimeMillis() < until)

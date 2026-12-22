@@ -65,7 +65,8 @@ object Syncing {
 
 class DownloadWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result = coroutineScope {
-        val downloads = withContext(Dispatchers.IO) { Phone.restored(applicationContext) }
+        // The core refused at this start: nothing can be downloaded until the app is opened.
+        val downloads = withContext(Dispatchers.IO) { Phone.restored(applicationContext) } ?: return@coroutineScope Result.failure()
         val notices = DownloadNotices(applicationContext)
         runCatching { setForeground(notices.foreground(null)) }
         val running = async(Dispatchers.IO) { runCatching { downloads.run() } }
@@ -93,7 +94,8 @@ class DownloadWorker(context: Context, parameters: WorkerParameters) : Coroutine
 
 class SyncWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        val synced = runCatching { Phone.restored(applicationContext).sync() }
+        val downloads = Phone.restored(applicationContext) ?: return@withContext Result.failure()
+        val synced = runCatching { downloads.sync() }
         val failure = synced.exceptionOrNull()
         when {
             failure == null && synced.getOrNull() == true -> Result.success()

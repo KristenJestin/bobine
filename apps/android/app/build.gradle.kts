@@ -31,7 +31,19 @@ android {
     // The emulator's tests (`app/src/androidTest`) play films `emulator.sh` generates with ffmpeg
     // into this folder; they reach the test APK as its assets, so no picker is needed.
     sourceSets.getByName("androidTest").assets.srcDir(layout.buildDirectory.dir("emulator-media"))
+    // The debug key, kept in the repository so every debug APK (CI's `bobine-android.apk` among
+    // them) is signed alike and installs over the last one, downloads kept. Debug only and public
+    // by nature: it proves nothing, and the release key never comes near it (docs/releases.md).
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
     buildTypes {
+        debug { signingConfig = signingConfigs.getByName("debug") }
         release {
             isMinifyEnabled = false
             // Unsigned: the build holds no key. CI's `android-sign` job, in its own environment,

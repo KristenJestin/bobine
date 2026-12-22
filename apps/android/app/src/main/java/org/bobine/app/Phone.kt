@@ -15,38 +15,41 @@ import org.bobine.core.SealedTokens
  * restores the session of the last start (no request) before it downloads or syncs.
  */
 object Phone {
-    private var core: RustCore? = null
+    private var core: BobineCore? = null
     private var downloads: Downloads? = null
 
     /** The tests' downloads, in place of the core's. */
     @Volatile
     var fake: Downloads? = null
 
+    /** The core; refused, one that says why ([RustCore.open]). */
     @Synchronized
-    fun core(context: Context): BobineCore = rust(context)
+    fun core(context: Context): BobineCore = made(context)
 
+    /** The downloads; none when the core was refused. */
     @Synchronized
-    fun downloads(context: Context): Downloads {
+    fun downloads(context: Context): Downloads? {
         fake?.let { return it }
         downloads?.let { return it }
         val app = context.applicationContext
+        val rust = made(app) as? RustCore ?: return null
         // The app's own storage, as data: the system never clears it as it clears a cache.
         val root = app.getExternalFilesDir(null) ?: app.filesDir
-        return RustDownloads(rust(app), File(root, "downloads")).also { downloads = it }
+        return RustDownloads(rust, File(root, "downloads")).also { downloads = it }
     }
 
-    /** The core, its session restored when the process starts for a worker. */
+    /** The downloads, the session restored when the process starts for a worker. */
     @Synchronized
-    fun restored(context: Context): Downloads {
-        val made = core == null
+    fun restored(context: Context): Downloads? {
+        val fresh = core == null
         val downloads = downloads(context)
-        if (made && fake == null) runCatching { core?.restore() }
+        if (fresh && fake == null) runCatching { core?.restore() }
         return downloads
     }
 
-    private fun rust(context: Context): RustCore = core ?: run {
+    private fun made(context: Context): BobineCore = core ?: run {
         val app = context.applicationContext
-        RustCore(app, SealedTokens(app.getSharedPreferences(MainActivity.TOKENS, Context.MODE_PRIVATE), KeystoreSealer()))
+        RustCore.open(app, SealedTokens(app.getSharedPreferences(MainActivity.TOKENS, Context.MODE_PRIVATE), KeystoreSealer()))
             .also { core = it }
     }
 }

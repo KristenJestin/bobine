@@ -7,6 +7,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import org.junit.Assert.assertFalse
@@ -63,6 +64,34 @@ class SignInOnTheEmulatorTest : EmulatorTest() {
             waitFor("address")
             screenshot("signed-out")
             assertFalse("the sealed token is still kept", kept().contains("sealed:"))
+        }
+    }
+
+    @Test
+    fun a_refused_core_shows_the_sign_in_with_its_error() {
+        FakeServer(ROUTES).use { server ->
+            waitFor("address")
+            // An account file the core cannot read, as a damaged one: the app reopened on it used to
+            // crash at every start.
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            File(context.filesDir, "jellyfin.toml").writeText("device_id = [ not toml\n")
+            rule.activityRule.scenario.recreate()
+            fun refused() = rule.onAllNodes(hasText("cannot read", substring = true)).fetchSemanticsNodes().isNotEmpty()
+            runCatching { rule.waitUntil(20_000) { refused() } }
+            screenshot("refused")
+            assertTrue("the sign-in does not say why the core was refused", refused())
+
+            // Signing in starts afresh.
+            rule.onNodeWithTag("address").performTextReplacement(server.address)
+            rule.onNodeWithTag("user").performTextInput(USER)
+            rule.onNodeWithTag("password").performTextInput(PASSWORD)
+            rule.onNodeWithTag("password").performImeAction()
+            waitFor("home")
+            screenshot("signed-in")
+
+            rule.onNodeWithTag("menu").performClick()
+            rule.onNodeWithTag("sign-out").performClick()
+            waitFor("address")
         }
     }
 
