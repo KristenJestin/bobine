@@ -9,6 +9,12 @@ import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.view.View
+import android.view.ViewGroup
+import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -32,7 +38,7 @@ class MediaControlsOnTheEmulatorTest : EmulatorTest() {
         home()
         waitFor("the film did not go into the small window when the app was left", 15_000) { inSmallWindow() }
         settle()
-        assertFalse("the controls are drawn in the small window", controlsShown())
+        assertFalse("the controls are drawn in the small window", drawn("player-back") || drawn("play-pause"))
         val shot = waitForSubtitle(SubtitleInk.Yellow, "small-window")
         assertSubtitleInside(shot, SubtitleInk.Yellow, "the small window")
         // It plays on there: the session says so.
@@ -83,6 +89,25 @@ class MediaControlsOnTheEmulatorTest : EmulatorTest() {
     /** The phone's Home button: the app is left as a viewer leaves it. */
     private fun home() {
         shell("input keyevent KEYCODE_HOME")
+    }
+
+    /**
+     * Whether a node tagged [tag] is in the screen's composition. Read from the activity's own
+     * root: the test rule sees only a resumed activity, and the small window's is paused.
+     */
+    private fun drawn(tag: String): Boolean {
+        var found = false
+        rule.runOnUiThread {
+            val root = rootForTest(rule.activity.window.decorView) ?: error("no composition on the screen")
+            found = root.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false).any { it.config.getOrNull(SemanticsProperties.TestTag) == tag }
+        }
+        return found
+    }
+
+    private fun rootForTest(view: View): RootForTest? = when (view) {
+        is RootForTest -> view
+        is ViewGroup -> (0 until view.childCount).firstNotNullOfOrNull { rootForTest(view.getChildAt(it)) }
+        else -> null
     }
 
     private fun inSmallWindow(): Boolean {
