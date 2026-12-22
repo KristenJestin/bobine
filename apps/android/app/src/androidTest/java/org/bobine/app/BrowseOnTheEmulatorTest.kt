@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -194,6 +195,10 @@ class BrowseOnTheEmulatorTest : EmulatorTest() {
             screenshot("episode-versions")
             assertTrue("an episode with two versions plays without offering the choice", offered)
             assertTrue("the choice does not name both versions", shown("4K") && shown("1080p"))
+            assertTrue(
+                "the versions do not scroll, the last ones cut in landscape",
+                rule.onAllNodes(hasTestTag("episode-versions") and hasScrollAction()).fetchSemanticsNodes().isNotEmpty(),
+            )
             tap("1080p")
             val asked = runCatching {
                 rule.waitUntil(20_000) { server.requests.toList().any { it.contains("/Videos/$bell/stream") && it.contains("mediaSourceId=$BELL_1080") } }

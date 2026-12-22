@@ -945,7 +945,8 @@ private fun VersionChoice(episode: EpisodeRow, onChoose: (Version) -> Unit, onDi
         onDismissRequest = onDismiss,
         title = { Text("Which version?") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // Landscape leaves the dialog little height: four versions or more scroll.
+            Column(Modifier.verticalScroll(rememberScrollState()).testTag("episode-versions"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(listOf(episode.place(), episode.title).filter { it.isNotEmpty() }.joinToString(" · "), color = Muted, fontSize = 13.sp)
                 episode.versions.forEach { version ->
                     Pill(version.name, selected = false, Modifier.testTag("episode-version")) { onChoose(version) }
