@@ -32,7 +32,7 @@ screens=(
   library detail detail-rows detail-cast playing series series-page series-rows up-next
   collections collection-page my-list my-list-empty lists playlist film-list series-list
   discover request seasons seerr-collection similar settings-seerr settings-seerr-long
-  stats stats-played downloads
+  stats stats-played downloads home-offline
 )
 # Also photographed in a narrow window.
 narrow_screens=(login home library detail series-page settings-seerr downloads)

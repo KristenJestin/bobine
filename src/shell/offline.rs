@@ -532,6 +532,13 @@ impl Shell {
         }
     }
 
+    /// The server stopped answering (`--screen home-offline`): the window goes offline as a
+    /// failed load of the Home would make it.
+    #[cfg(feature = "harness")]
+    pub fn harness_offline(&mut self, cx: &mut Context<Self>) {
+        self.go_offline(cx);
+    }
+
     /// Signs out and removes the account's downloads.
     pub fn sign_out_removing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.sign_out_and(true, window, cx);

@@ -495,6 +495,8 @@ fn show_screen(
     let home_rows = wants(&["home-rows"]);
     let to_stats = wants(&["stats", "stats-played"]);
     let to_downloads = wants(&["downloads"]);
+    // The Home with no server: what is downloaded, the Offline pill, the bar's entries dimmed.
+    let offline = wants(&["home-offline"]);
     // The request server's screens, with the fake one configured as a user would.
     let seerr = wants(&[
         "discover",
@@ -581,6 +583,11 @@ fn show_screen(
                                 if to_downloads {
                                     shell.harness_downloads(cx);
                                     shell.select(NavEntry::Downloads, cx);
+                                }
+                                if offline {
+                                    shell.harness_downloads(cx);
+                                    fake.state.lock().unwrap().down = true;
+                                    shell.harness_offline(cx);
                                 }
                                 true
                             }
