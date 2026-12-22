@@ -4,6 +4,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
@@ -41,7 +42,8 @@ class SignInOnTheEmulatorTest : EmulatorTest() {
             screenshot("filled")
             assertTrue("the server's name is not shown once its address is left", named())
 
-            rule.onNodeWithTag("sign-in").performClick()
+            // The keyboard's Go, as a thumb would: in landscape the keyboard covers the button.
+            rule.onNodeWithTag("password").performImeAction()
             waitFor("check", "The server knows you.")
             screenshot("signed-in")
             assertTrue("the server was not asked with the token", server.requests.any { it.startsWith("GET /UserViews") })
