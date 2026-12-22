@@ -8,8 +8,6 @@ publish = false
 # What the desktop and the Android app share: the media server, the downloads, the offline journal
 # and the reports. No window, no D-Bus, no keyring, no player: it builds for Android.
 [dependencies]
-# Throwaway (#187): shows `the_core_depends_on_no_window_crate` red on a libdbus dependency.
-dbus = { version = "0.9", optional = true }
 getrandom = "0.3"
 libc = "0.2"
 serde = { version = "1", features = ["derive"] }
@@ -20,7 +18,6 @@ ureq = { version = "3", features = ["json"] }
 tiny_http = { version = "0.12", optional = true }
 
 [features]
-throwaway-dbus = ["dep:dbus"]
 # The media server in memory (`fake`), the fake Jellyfin server (`jellyfin::fake`) and the
 # reports' shortcuts for the tests: the desktop's tests, its headless harness and the mobile core's
 # tests use them, never the application a user runs.
