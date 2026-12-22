@@ -22,7 +22,7 @@ pub enum PictureKind {
 
 /// An image the server holds, by its item, its kind and its tag (which changes when the image
 /// does): what the app hands back to [`Core::image`], and its cache's key. No address.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct Picture {
     pub item: String,
     pub kind: PictureKind,
