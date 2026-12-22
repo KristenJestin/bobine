@@ -280,8 +280,9 @@ impl Downloads {
         journal.told(&play).map_err(storage)
     }
 
-    /// The server has no user data for `item`. Gone from the server, its plays are dropped: there
-    /// is nothing to tell it, and the check marks its download. Still there (a server that does
+    /// The server has no user data for `item`. Gone from the server, its play leaves the journal
+    /// for its download, which keeps where the viewer stopped: there is nothing to tell the
+    /// server, and the check marks the download. Still there (a server that does
     /// not answer for user data), they wait for the next sync.
     fn gone(&self, item: &ItemId) -> Result<(), ProviderError> {
         match self.server().title(item) {
@@ -289,10 +290,22 @@ impl Downloads {
             other => return other.map(drop),
         }
         let journal = self.journal();
-        match journal.settle(item, |_| false).map_err(storage)? {
-            Some(play) => journal.told(&play).map_err(storage),
-            None => Ok(()),
-        }
+        let Some(play) = journal.settle(item, |_| false).map_err(storage)? else {
+            return Ok(());
+        };
+        // The kept download is where the next play resumes from: it keeps the play.
+        self.update(&item.0, |kept| {
+            let data = UserData {
+                position: play.position,
+                // A partial play offline does not unwatch.
+                played: play.played || kept.title.film().watched,
+                play_count: 0,
+                last_played: None,
+            };
+            kept.title.follow(&data);
+        })
+        .map_err(storage)?;
+        journal.told(&play).map_err(storage)
     }
 
     /// The download of `item`, if any, takes the user's state on the server.
