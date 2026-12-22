@@ -164,6 +164,8 @@ struct State {
     cannot: bool,
     /// The last update said the film had ended.
     ended: bool,
+    /// The server's indexes of the audio and the subtitle shown.
+    shown: (Option<i32>, Option<i32>),
 }
 
 #[uniffi::export]
@@ -199,6 +201,7 @@ impl Core {
             why: "the server has no such version to play".into(),
         })?;
         let playback = server.play(&id, &source.id)?;
+        let shown = (source.default_audio, source.default_subtitle.flatten());
         Ok(Arc::new(Playing {
             server,
             title,
@@ -214,6 +217,7 @@ impl Core {
                 loaded_at: None,
                 cannot: false,
                 ended: false,
+                shown,
             }),
         }))
     }
@@ -284,13 +288,36 @@ impl Playing {
             .map(|external| without_token(external.url.expose_for_player()).0)
     }
 
-    /// The tracks to start with.
+    /// The tracks to start with: the server's choice for the viewer, which is what it remembers
+    /// of their last playback. A conversion holds only the audio asked, and the subtitle files.
     pub fn first_tracks(&self) -> FirstTracks {
+        let state = self.state();
+        let (audio, subtitle) = state.shown;
+        let external = subtitle.filter(|index| {
+            self.source
+                .subtitles
+                .iter()
+                .any(|t| t.index == *index && t.external)
+        });
+        if state.method == PlayMethod::Transcode {
+            return FirstTracks {
+                audio: None,
+                subtitle: None,
+                external,
+                none: external.is_none(),
+            };
+        }
+        let place = |found: Option<usize>| found.map(|n| n as i64 + 1);
         FirstTracks {
-            audio: None,
-            subtitle: None,
-            external: None,
-            none: false,
+            audio: place(
+                audio.and_then(|index| self.source.audio.iter().position(|t| t.index == index)),
+            ),
+            subtitle: place(subtitle.and_then(|index| {
+                self.embedded_subtitles()
+                    .position(|track_index| track_index == index)
+            })),
+            external,
+            none: self.source.default_subtitle == Some(None),
         }
     }
 
@@ -336,6 +363,9 @@ impl Playing {
         if tick.loaded && state.loaded_at.is_none() {
             state.loaded_at = Some(now);
         }
+        if tick.tracks_known {
+            state.shown = self.shown(&state, &tick);
+        }
         // mpv says the end at a stream cut short too, and plays on once the viewer seeks back:
         // the server, told it stopped, is told it plays again, from there.
         if state.ended && !tick.ended && tick.loaded && state.reporting.is_some() {
@@ -351,7 +381,9 @@ impl Playing {
             ));
         }
         state.ended = tick.ended;
+        let shown = state.shown;
         if let Some(reporting) = state.reporting.as_mut() {
+            reporting.shows(shown.0, shown.1);
             reporting.tick(now, &tick, tick.ended);
         }
         if state.cannot {
@@ -384,7 +416,7 @@ impl Playing {
             film: state.playback.film.clone(),
             source: state.playback.source.clone(),
             start: from,
-            audio_track: self.source.default_audio,
+            audio_track: state.shown.0,
             subtitle_track: None,
             max_bitrate: None,
         };
@@ -464,10 +496,36 @@ impl Playing {
             source: state.playback.source.clone(),
             position: state.start,
             paused: false,
-            audio_track: self.source.default_audio,
-            subtitle_track: self.source.default_subtitle.flatten(),
+            audio_track: state.shown.0,
+            subtitle_track: state.shown.1,
             method: state.method,
         }
+    }
+
+    /// The server's indexes of the file's own subtitles, in the file's order.
+    fn embedded_subtitles(&self) -> impl Iterator<Item = i32> + '_ {
+        self.source
+            .subtitles
+            .iter()
+            .filter(|t| !t.external)
+            .map(|t| t.index)
+    }
+
+    /// The server's indexes of the tracks `tick` says mpv shows. A conversion holds only the
+    /// audio asked, and none of the file's subtitles.
+    fn shown(&self, state: &State, tick: &PlayerTick) -> (Option<i32>, Option<i32>) {
+        let converted = state.method == PlayMethod::Transcode;
+        let audio = match tick.audio {
+            Some(n) if !converted => self.source.audio.get(n as usize).map(|t| t.index),
+            _ => None,
+        }
+        .or(state.shown.0);
+        let subtitle = match (tick.external_subtitle, tick.subtitle) {
+            (Some(index), _) => Some(index),
+            (None, Some(n)) if !converted => self.embedded_subtitles().nth(n as usize),
+            _ => None,
+        };
+        (audio, subtitle)
     }
 }
 

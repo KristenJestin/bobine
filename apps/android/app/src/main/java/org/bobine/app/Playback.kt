@@ -66,6 +66,12 @@ class Playback(private val mpv: Mpv, private val documents: Documents, private v
     /** The server's subtitle files, added once the file is loaded: (address, what it is). */
     @Volatile private var serverSubtitles: List<Pair<String, ServerSubtitle>> = emptyList()
 
+    /** The server's subtitle file to select once added, by its index. */
+    @Volatile private var firstExternal: Int? = null
+
+    /** The server's index of each of its subtitle files, by the address mpv was given. */
+    @Volatile private var serverIndexes: Map<String, Int> = emptyMap()
+
     /** The file asked for has started: an end before it loads is a failure. */
     private var starting = false
 
@@ -83,6 +89,19 @@ class Playback(private val mpv: Mpv, private val documents: Documents, private v
     fun openStream(stream: Stream, start: Double, subtitles: List<Pair<String, ServerSubtitle>>, first: FirstTracks = FirstTracks()) {
         applyKept()
         serverSubtitles = subtitles
+        serverIndexes = subtitles.associate { (url, subtitle) -> url to subtitle.index }
+        firstExternal = first.external
+        // The server's choice of tracks, as the desktop starts with it; a file of the server is
+        // selected once added.
+        mpv.setProperty("aid", first.audio?.toString() ?: "auto")
+        mpv.setProperty(
+            "sid",
+            when {
+                first.subtitle != null -> first.subtitle.toString()
+                first.none || first.external != null -> "no"
+                else -> "auto"
+            },
+        )
         starting = false
         current.update {
             it.copy(loaded = false, positionKnown = false, ended = false, failed = false, picture = false, position = start)
@@ -93,6 +112,9 @@ class Playback(private val mpv: Mpv, private val documents: Documents, private v
 
     /** What the core's reports read of the player now. */
     fun tick(): Tick = current.value.let {
+        val audio = selectedPlace(it.audioTracks)
+        val subtitle = selectedPlace(it.subtitleTracks)
+        val external = it.subtitleTracks.firstOrNull { t -> t.selected && t.external }?.externalFilename?.let { name -> serverIndexes[name] }
         Tick(
             loaded = it.loaded,
             position = if (it.positionKnown) it.position else null,
@@ -102,6 +124,10 @@ class Playback(private val mpv: Mpv, private val documents: Documents, private v
             ended = it.ended,
             failed = it.failed,
             picture = it.picture,
+            tracksKnown = it.audioTracks.isNotEmpty() || it.subtitleTracks.isNotEmpty(),
+            audio = audio,
+            subtitle = subtitle,
+            externalSubtitle = external,
         )
     }
 
@@ -121,7 +147,10 @@ class Playback(private val mpv: Mpv, private val documents: Documents, private v
     fun addServerSubtitles() {
         val adding = serverSubtitles
         serverSubtitles = emptyList()
-        adding.forEach { (url, subtitle) -> mpv.command("sub-add", url, "auto", subtitle.title, subtitle.language ?: "") }
+        adding.forEach { (url, subtitle) ->
+            val flag = if (subtitle.index == firstExternal) "select" else "auto"
+            mpv.command("sub-add", url, flag, subtitle.title, subtitle.language ?: "")
+        }
         if (adding.isNotEmpty()) refreshTracks()
     }
 
@@ -212,6 +241,13 @@ class Playback(private val mpv: Mpv, private val documents: Documents, private v
         current.update { it.copy(fitMode = mode, zoom = zoom) }
     }
 }
+
+/**
+ * The place of the selected one among the file's own [tracks] of a kind, from 0: mpv numbers them
+ * in the file's order, after which come the files added.
+ */
+private fun selectedPlace(tracks: List<Track>): Int? =
+    tracks.filter { !it.external }.sortedBy { it.id }.indexOfFirst { it.selected }.takeIf { it >= 0 }
 
 /** `fdclose://`: mpv's `fd://`, which also closes the descriptor once the file is done. */
 fun descriptorUrl(fd: Int) = "fdclose://$fd"
