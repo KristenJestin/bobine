@@ -15,11 +15,11 @@ use std::time::{Duration, Instant};
 
 use bobine_core::provider::{
     Episode, ItemId, MediaServer, MediaSource, PlayMethod, Playback, PlaybackReport, SegmentKind,
-    StreamUrl, Title, TranscodeRequest,
+    StreamUrl, Title, TranscodeRequest, Trickplay,
 };
 use bobine_core::reports::{Playhead, Reporting, To, reached_the_end, wait};
 
-use crate::{Core, MobileError};
+use crate::{Core, MobileError, labels};
 
 /// How long an open file may go without a picture, as on the desktop.
 const FIRST_PICTURE_WAIT: Duration = Duration::from_secs(20);
@@ -158,6 +158,9 @@ pub struct Thumbnails {
 pub struct Playing {
     server: Arc<dyn MediaServer>,
     title: String,
+    /// The title over the player, and the line under it but for how it plays.
+    heading: String,
+    line: Vec<String>,
     resume: Option<f64>,
     episode: Option<Episode>,
     source: MediaSource,
@@ -180,6 +183,8 @@ struct State {
     ended: bool,
     /// The server's indexes of the audio and the subtitle shown.
     shown: (Option<i32>, Option<i32>),
+    /// How the thumbnails are cut, once [`Playing::thumbnails`] asked.
+    trickplay: Option<Trickplay>,
 }
 
 #[uniffi::export]
@@ -189,17 +194,18 @@ impl Core {
     pub fn play(&self, item: String, version: Option<String>) -> Result<Arc<Playing>, MobileError> {
         let server = self.signed_in()?;
         let id = ItemId(item);
-        let (title, resume, versions, episode) = match server.title(&id)? {
+        let (title, resume, versions, episode, year) = match server.title(&id)? {
             Title::Film(_) => {
                 let detail = server.film(&id)?;
                 let film = detail.film;
-                (film.title, film.resume, detail.versions, None)
+                (film.title, film.resume, detail.versions, None, film.year)
             }
             Title::Episode(episode) => (
                 episode_title(&episode),
                 episode.item.resume,
                 episode.versions.clone(),
                 Some(episode),
+                None,
             ),
             Title::Series(_) => {
                 return Err(MobileError::Refused {
@@ -214,11 +220,23 @@ impl Core {
         .ok_or_else(|| MobileError::Refused {
             why: "the server has no such version to play".into(),
         })?;
+        // As the desktop's: `1998 · 4K HDR10` for a film, `S2 · E1 · Low Water · 1080p` under
+        // the series for an episode.
+        let (heading, mut line) = match &episode {
+            Some(episode) => (episode.series_title.clone(), vec![episode_label(episode)]),
+            None => (
+                title.clone(),
+                year.map(|y| y.to_string()).into_iter().collect(),
+            ),
+        };
+        line.push(labels::version(&source));
         let playback = server.play(&id, &source.id)?;
         let shown = (source.default_audio, source.default_subtitle.flatten());
         Ok(Arc::new(Playing {
             server,
             title,
+            heading,
+            line,
             resume: resume.map(|r| r.as_secs_f64()).filter(|r| *r > 0.),
             episode,
             source,
@@ -233,6 +251,7 @@ impl Core {
                 begun: false,
                 ended: false,
                 shown,
+                trickplay: None,
             }),
         }))
     }
@@ -247,22 +266,54 @@ impl Playing {
 
     /// The title over the player: the film's, or the series' for an episode.
     pub fn heading(&self) -> String {
-        String::new()
+        self.heading.clone()
     }
 
-    /// The line under it.
+    /// The line under it: `1998 · 4K HDR10 · direct play`, which says `converted by the server`
+    /// once the server converts; `S2 · E1 · Low Water · 1080p` for an episode, as on the desktop.
     pub fn line(&self) -> String {
-        String::new()
+        let mut line = self.line.clone();
+        if self.episode.is_none() {
+            line.push(
+                match self.state().method {
+                    PlayMethod::DirectPlay => "direct play",
+                    PlayMethod::Transcode => "converted by the server",
+                }
+                .into(),
+            );
+        }
+        line.join(" · ")
     }
 
-    /// Blocks: how the server cut the version playing into thumbnails.
+    /// Blocks: how the server cut the version playing into thumbnails; none when it made none,
+    /// or could not say.
     pub fn thumbnails(&self) -> Option<Thumbnails> {
-        None
+        let film = self.state().playback.film.clone();
+        let trickplay = self.server.trickplay(&film, &self.source.id).ok().flatten();
+        self.state().trickplay = trickplay;
+        trickplay.map(|t| Thumbnails {
+            width: t.width,
+            height: t.height,
+            columns: t.columns,
+            rows: t.rows,
+            count: t.count,
+            interval: t.interval.as_secs_f64(),
+        })
     }
 
-    /// Blocks: the picture of one tile of [`Playing::thumbnails`].
-    pub fn tile(&self, _tile: u32) -> Result<Vec<u8>, MobileError> {
-        Ok(Vec::new())
+    /// Blocks: the picture of one tile of [`Playing::thumbnails`], a JPEG, fetched with the token
+    /// in a header: the app never holds its address.
+    pub fn tile(&self, tile: u32) -> Result<Vec<u8>, MobileError> {
+        let (film, trickplay) = {
+            let state = self.state();
+            (state.playback.film.clone(), state.trickplay)
+        };
+        let trickplay = trickplay.ok_or_else(|| MobileError::Refused {
+            why: "the film has no thumbnails".into(),
+        })?;
+        Ok(self
+            .server
+            .trickplay_tile(&film, &self.source.id, &trickplay, tile)?)
     }
 
     /// Where the viewer stopped last time, on any device, in seconds: what Resume offers.
