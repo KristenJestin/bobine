@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use bobine_core::downloads::{Journal, Local, Snapshot};
 use bobine_core::provider::{
     Episode, ItemId, MediaServer, MediaSource, PlayMethod, PlaySessionId, Playback, PlaybackReport,
-    SegmentKind, StreamUrl, Title, TranscodeRequest, Trickplay,
+    SegmentKind, StreamUrl, Title, TranscodeRequest, Trickplay, following,
 };
 use bobine_core::reports::{Playhead, Reporting, To, reached_the_end, wait};
 
@@ -599,8 +599,8 @@ impl Playing {
         sent
     }
 
-    /// The episode after this one, in its season, else the series' next up: what the end of an
-    /// episode offers, when the player stopped at `position` of `duration` seconds. None for a
+    /// The episode after this one, in its season, else the first of the next season, as the
+    /// desktop's series page has it: what the end of an episode offers, when the player stopped at `position` of `duration` seconds. None for a
     /// film, the last episode, or a stream cut short before the end.
     pub fn next_episode(&self, position: f64, duration: f64) -> Option<NextEpisode> {
         if !reached_the_end(position, duration) {
@@ -611,18 +611,11 @@ impl Playing {
             return None;
         }
         let episode = self.episode.as_ref()?;
-        let next = match self.server.episodes(&episode.series, &episode.season) {
-            Ok(episodes) => episodes
-                .iter()
-                .position(|e| e.item.id == episode.item.id)
-                .and_then(|at| episodes.get(at + 1).cloned()),
-            Err(_) => None,
-        };
-        let next = match next {
-            Some(next) => Some(next),
-            None => self.server.next_up(&episode.series).ok().flatten(),
-        }
-        .filter(|next| next.item.id != episode.item.id)?;
+        // Not Next Up, which the server may not have updated yet, the stop being reported now.
+        let next = following(&*self.server, episode)
+            .ok()
+            .flatten()
+            .filter(|next| next.item.id != episode.item.id)?;
         Some(NextEpisode {
             id: next.item.id.0.clone(),
             label: episode_label(&next),

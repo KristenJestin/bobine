@@ -814,6 +814,32 @@ pub struct PlaybackReport {
     pub method: PlayMethod,
 }
 
+/// The episode after `episode`: the next of its season, else the first of the next season.
+/// Blocks on the server.
+pub fn following(
+    server: &dyn MediaServer,
+    episode: &Episode,
+) -> Result<Option<Episode>, ProviderError> {
+    let season = server.episodes(&episode.series, &episode.season)?;
+    if let Some(at) = season.iter().position(|e| e.item.id == episode.item.id)
+        && let Some(next) = season.into_iter().nth(at + 1)
+    {
+        return Ok(Some(next));
+    }
+    let seasons = server.seasons(&episode.series)?;
+    let Some(next_season) = seasons
+        .iter()
+        .position(|s| s.id == episode.season)
+        .and_then(|at| seasons.get(at + 1))
+    else {
+        return Ok(None);
+    };
+    Ok(server
+        .episodes(&episode.series, &next_season.id)?
+        .into_iter()
+        .next())
+}
+
 /// What went wrong, said without the token or any URL that carries it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProviderError {
