@@ -955,7 +955,7 @@ mod tests {
 
         // Its Back returns to the film, the way the other pushed pages go back.
         click(&mut visual, "back-link");
-        let visual = drawn(&window, cx);
+        let mut visual = drawn(&window, cx);
         window
             .update(cx, |shell, _, _| {
                 assert_eq!(shell.navigator.current(), Screen::FilmDetail);
@@ -973,7 +973,7 @@ mod tests {
         window
             .update(cx, |shell, _, cx| shell.open_downloads_page(cx))
             .unwrap();
-        let visual = drawn(&window, cx);
+        let mut visual = drawn(&window, cx);
         window
             .update(cx, |shell, _, _| {
                 assert_eq!(shell.navigator.current(), Screen::Downloads);
