@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import androidx.activity.compose.setContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -72,11 +73,21 @@ class PlayFromServerOnTheEmulatorTest : EmulatorTest() {
                 server.requests.any { it.contains(TOKEN) || it.contains("ApiKey", ignoreCase = true) },
             )
 
-            // The intro is from 0:06 to 0:17: its offer shows long enough for a slow emulator to see it.
+            // The intro is from 0:06 to 0:17. Paused 10 seconds into it, its offer stays however
+            // slow the emulator: the checks, the screenshot and the tap find it there.
+            pause()
+            rule.onNode(hasContentDescription("Forward 10 seconds")).performClick()
             waitFor("no Skip intro", 20_000) { shown("Skip intro") }
             screenshot("skip-intro")
+            val progress = { synchronized(server.reports) { server.reports.filter { it.first == "/Sessions/Playing/Progress" } } }
+            val before = progress().size
             rule.onNodeWithText("Skip intro").performClick()
-            waitFor("the server was not told of the seek", 20_000) { server.reports.any { it.first == "/Sessions/Playing/Progress" } }
+            waitFor("the server was not told of the seek past the intro", 20_000) {
+                progress().drop(before).any { ticks(it) >= 165_000_000 }
+            }
+            // Then on to its end.
+            showControls()
+            rule.onNodeWithTag("play-pause").performClick()
 
             waitFor("the server was not told it stopped", 60_000) { server.reports.any { it.first == "/Sessions/Playing/Stopped" } }
             screenshot("ended")
