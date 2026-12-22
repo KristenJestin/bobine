@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -126,16 +127,12 @@ fun App(core: BobineCore, downloads: Downloads? = null, start: Uri? = null, play
     }
     LaunchedEffect(core) {
         val restored = runCatching { withContext(Dispatchers.IO) { core.restore() } }
-        gate = restored.fold(
-            { account ->
-                when {
-                    account == null -> Gate.SignIn()
-                    opening(downloads) == StartsOn.DOWNLOADS -> Gate.OnDownloads(account, offline = true)
-                    else -> Gate.SignedIn(account)
-                }
-            },
-            { failure -> Gate.SignIn((failure as? CoreException)?.message) },
-        )
+        val account = restored.getOrNull()
+        gate = when {
+            restored.isFailure -> Gate.SignIn((restored.exceptionOrNull() as? CoreException)?.message)
+            account == null -> Gate.SignIn()
+            else -> landing(account, downloads) { gate = it }
+        }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) playing = uri
@@ -255,7 +252,7 @@ private fun Gates(
                         }
                     }
                 }
-                if (now.offline) {
+                if (now.offline && !now.asking) {
                     LaunchedEffect(now) {
                         while (true) {
                             delay(RETRY_EVERY_MS)
@@ -266,8 +263,9 @@ private fun Gates(
                 DownloadsScreen(
                     model,
                     offline = now.offline,
+                    asking = now.asking,
                     onBack = back.takeUnless { now.offline },
-                    onRetry = retry,
+                    onRetry = retry.takeUnless { now.asking },
                     onPlay = { onPlay(PlayRequest(it)) },
                 )
             }
@@ -281,7 +279,19 @@ private fun Gates(
  * meanwhile, so the phone shows what it can play instead of a black screen.
  */
 internal suspend fun landing(account: Account, downloads: Downloads?, io: CoroutineDispatcher = Dispatchers.IO, show: (Gate) -> Unit): Gate =
-    if (opening(downloads, io) == StartsOn.DOWNLOADS) Gate.OnDownloads(account, offline = true) else Gate.SignedIn(account)
+    coroutineScope {
+        // A server that answers at once goes straight to the Home, with no glimpse of the downloads.
+        val meanwhile = if (downloads == null) null else launch {
+            delay(ASKING_SHOWS_AFTER_MS)
+            show(Gate.OnDownloads(account, offline = true, asking = true))
+        }
+        val where = opening(downloads, io)
+        meanwhile?.cancel()
+        if (where == StartsOn.DOWNLOADS) Gate.OnDownloads(account, offline = true) else Gate.SignedIn(account)
+    }
+
+/** How long a start waits for the server before it shows the downloads meanwhile. */
+const val ASKING_SHOWS_AFTER_MS = 600L
 
 /** Says the sign-out is under way, over the dark ground: nothing to tap meanwhile. */
 @Composable

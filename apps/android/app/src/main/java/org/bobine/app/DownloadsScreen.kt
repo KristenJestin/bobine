@@ -206,6 +206,8 @@ fun DownloadsScreen(
     onBack: (() -> Unit)?,
     onRetry: (() -> Unit)?,
     onPlay: (String) -> Unit = {},
+    /** The start still waits for the server: it may not be offline. */
+    asking: Boolean = false,
 ) {
     LaunchedEffect(model) {
         while (true) {
@@ -243,7 +245,7 @@ fun DownloadsScreen(
             Spacer(Modifier.width(12.dp))
             AnimatedVisibility(offline, enter = fadeIn(), exit = fadeOut()) {
                 Text(
-                    "Offline",
+                    if (asking) "Connecting…" else "Offline",
                     color = Cream,
                     fontSize = 12.sp,
                     modifier = Modifier
