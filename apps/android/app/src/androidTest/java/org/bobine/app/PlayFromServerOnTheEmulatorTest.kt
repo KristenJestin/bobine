@@ -75,13 +75,15 @@ class PlayFromServerOnTheEmulatorTest : EmulatorTest() {
                 server.requests.any { it.contains(TOKEN) || it.contains("ApiKey", ignoreCase = true) },
             )
 
-            // The intro is from 0:06 to 0:17. Paused inside it, its offer stays however slow the
-            // emulator: the checks, the screenshot and the tap find it there.
+            // Skip intro is offered from 0:06 to 0:16, a second before the intro ends at 0:17. The
+            // controls say whole seconds: 0:16 is past the offer, 0:15 still in it. Paused inside
+            // it, its offer stays however slow the emulator: the checks, the screenshot and the tap
+            // find it there.
             showControls()
             val at = elapsed()
             when {
                 at < 6 -> rule.onNode(hasContentDescription("Forward 10 seconds")).performClick()
-                at >= 17 -> rule.onNode(hasContentDescription("Back 10 seconds")).performClick()
+                at >= 16 -> rule.onNode(hasContentDescription("Back 10 seconds")).performClick()
             }
             waitFor("no Skip intro", 20_000) { shown("Skip intro") }
             screenshot("skip-intro")
