@@ -13,6 +13,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import java.io.ByteArrayOutputStream
+import kotlin.concurrent.thread
+import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -37,6 +39,13 @@ class BrowseOnTheEmulatorTest : EmulatorTest() {
     private fun back() {
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         rule.waitForIdle()
+    }
+
+    /** The next test starts signed out, as a phone just installed: the token is forgotten. */
+    @After
+    fun signOut() {
+        val core = rule.activity.core
+        thread { runCatching { core.signOut() } }.join()
     }
 
     @Test
