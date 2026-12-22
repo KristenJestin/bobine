@@ -436,7 +436,8 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
             val placed = measurable.measure(constraints)
             layout(placed.width, placed.height) { placed.place(0, -lift.roundToInt()) }
         }
-        val skip = server?.skip(state.position)
+        // Not while the seek bar is dragged: the thumbnail above the finger shows there.
+        val skip = if (scrub == null) server?.skip(state.position) else null
         if (skip != null) {
             Offer(skip.label, offers) { server?.skipNow() }
         }
