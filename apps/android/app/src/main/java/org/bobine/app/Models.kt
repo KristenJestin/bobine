@@ -132,6 +132,7 @@ class FilmModel(
     var version by mutableStateOf(0)
 
     fun load() {
+        state = Load.Loading
         scope.launch { state = loaded(io) { core.film(id) } }
     }
 }
@@ -154,6 +155,7 @@ class SeriesModel(
         private set
 
     fun load() {
+        state = Load.Loading
         scope.launch {
             val page = loaded(io) { core.series(id) }
             state = page
