@@ -1,6 +1,7 @@
 package org.bobine.app
 
 import android.graphics.BitmapFactory
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
@@ -11,11 +12,13 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,8 +28,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -56,6 +63,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.bobine.core.DownloadRow
 import org.bobine.core.DownloadState
+import org.bobine.core.DownloadedTitle
 import org.bobine.core.Downloads
 import org.bobine.core.DownloadsPage
 
@@ -144,7 +152,31 @@ class DownloadsModel(
     fun confirmRemove() {
         val row = removing ?: return
         removing = null
+        if (opened?.id == row.id) opened = null
         remove(row.id)
+    }
+
+    /** The page of a download open over the list, from what was kept with it: no server. */
+    var opened by mutableStateOf<DownloadedTitle?>(null)
+        private set
+
+    fun open(id: String) {
+        scope.launch {
+            error = null
+            runCatching { withContext(io) { downloads.title(id) } }
+                .onSuccess { opened = it }
+                .onFailure { error = it.message }
+        }
+    }
+
+    fun closeTitle() {
+        opened = null
+    }
+
+    /** Asks to remove the download whose page is open. */
+    fun askRemoveOpened() {
+        val id = opened?.id ?: return
+        page?.rows?.firstOrNull { it.id == id }?.let(::askRemove)
     }
 
     private fun act(call: () -> Unit) {
@@ -158,7 +190,8 @@ class DownloadsModel(
 
 /**
  * Every download with its progress, Pause or Resume, and Remove; the space used and free at the
- * top. [offline]: the server cannot be reached, the page says so and offers [onRetry].
+ * top. [offline]: the server cannot be reached, the page says so and offers [onRetry]. A finished
+ * download plays from its file ([onPlay], by its id), and opens its page, from what was kept.
  */
 @Composable
 fun DownloadsScreen(
@@ -166,6 +199,7 @@ fun DownloadsScreen(
     offline: Boolean,
     onBack: (() -> Unit)?,
     onRetry: (() -> Unit)?,
+    onPlay: (String) -> Unit = {},
 ) {
     LaunchedEffect(model) {
         while (true) {
@@ -187,6 +221,11 @@ fun DownloadsScreen(
             titleContentColor = Cream,
             textContentColor = Muted,
         )
+    }
+    model.opened?.let { title ->
+        BackHandler(onBack = model::closeTitle)
+        DownloadedPage(title, onPlay = { onPlay(title.id) }, onRemove = model::askRemoveOpened, onBack = model::closeTitle)
+        return
     }
     Column(Modifier.fillMaxSize().background(Ink).safeDrawingPadding().padding(horizontal = 24.dp)) {
         Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -239,7 +278,7 @@ fun DownloadsScreen(
                             )
                         }
                         items(section.rows, key = { it.id }) { row ->
-                            DownloadLine(row, model, Modifier.animateItem())
+                            DownloadLine(row, model, onPlay, Modifier.animateItem())
                         }
                     }
                 }
@@ -249,9 +288,12 @@ fun DownloadsScreen(
 }
 
 @Composable
-private fun DownloadLine(row: DownloadRow, model: DownloadsModel, modifier: Modifier) {
+private fun DownloadLine(row: DownloadRow, model: DownloadsModel, onPlay: (String) -> Unit, modifier: Modifier) {
     val progress by animateFloatAsState(row.progress, label = "progress")
-    Row(modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("download:${row.id}"), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        modifier.fillMaxWidth().clickable(enabled = row.playable) { model.open(row.id) }.padding(vertical = 8.dp).testTag("download:${row.id}"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Poster(row.poster, Modifier.size(width = 48.dp, height = 72.dp))
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
@@ -276,6 +318,10 @@ private fun DownloadLine(row: DownloadRow, model: DownloadsModel, modifier: Modi
                 TextButton(onClick = { model.resume(row.id) }, modifier = Modifier.testTag("resume:${row.id}")) { Text("Resume", color = Cream) }
             DownloadState.Done -> Unit
         }
+        // A whole file plays, also when an extra failed after it.
+        if (row.playable) {
+            TextButton(onClick = { onPlay(row.id) }, modifier = Modifier.testTag("play:${row.id}")) { Text("Play", color = Cream) }
+        }
         TextButton(onClick = { model.askRemove(row) }, modifier = Modifier.testTag("remove:${row.id}")) { Text("Remove", color = Muted) }
     }
 }
@@ -293,5 +339,41 @@ private fun Poster(path: String?, modifier: Modifier) {
                 Image(now.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             }
         }
+    }
+}
+
+/** A downloaded title's page, from its download: what needs the server (cast, similar, lists) is not there. */
+@Composable
+private fun DownloadedPage(title: DownloadedTitle, onPlay: () -> Unit, onRemove: () -> Unit, onBack: () -> Unit) {
+    Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).testTag("downloaded-title")) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+            Kept(title.backdrop ?: title.poster, Modifier.fillMaxSize())
+            TextButton(onClick = onBack, modifier = Modifier.safeDrawingPadding().testTag("back")) { Text("‹ Back", color = Cream) }
+        }
+        Column(Modifier.padding(horizontal = 24.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(title.title, color = Cream, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+            Text(listOfNotNull(title.caption.ifEmpty { null }, "Watched".takeIf { title.watched }).joinToString(" · "), color = Muted, fontSize = 14.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(
+                    onClick = onPlay,
+                    modifier = Modifier.testTag("downloaded-play"),
+                    colors = ButtonDefaults.buttonColors(containerColor = Cream, contentColor = Ink),
+                ) { Text("Play", fontWeight = FontWeight.SemiBold) }
+                TextButton(onClick = onRemove, modifier = Modifier.testTag("downloaded-remove")) { Text("Remove", color = Muted) }
+            }
+            title.overview?.let { Text(it, color = Cream, fontSize = 15.sp, lineHeight = 22.sp) }
+        }
+    }
+}
+
+/** An image kept with a download, read from its file: no server needed. */
+@Composable
+private fun Kept(path: String?, modifier: Modifier) {
+    var bitmap by remember(path) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    LaunchedEffect(path) {
+        bitmap = path?.let { withContext(Dispatchers.IO) { runCatching { BitmapFactory.decodeFile(it) }.getOrNull() } }
+    }
+    Box(modifier.background(Raised)) {
+        bitmap?.let { Image(it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
     }
 }

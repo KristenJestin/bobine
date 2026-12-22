@@ -50,13 +50,13 @@ private sealed interface Opening {
  * offers to resume or to start again; the end of an episode offers the next, which plays here.
  */
 @Composable
-fun PlayFromServer(player: ServerPlayer, request: PlayRequest, onClose: () -> Unit) {
+fun PlayFromServer(player: ServerPlayer, request: PlayRequest, onClose: () -> Unit, onRemove: ((String) -> Unit)? = null) {
     var playing by remember { mutableStateOf(request) }
-    key(playing) { OpenAndPlay(player, playing, onClose, onNext = { playing = PlayRequest(it) }) }
+    key(playing) { OpenAndPlay(player, playing, onClose, onNext = { playing = PlayRequest(it) }, onRemove) }
 }
 
 @Composable
-private fun OpenAndPlay(player: ServerPlayer, request: PlayRequest, onClose: () -> Unit, onNext: (String) -> Unit) {
+private fun OpenAndPlay(player: ServerPlayer, request: PlayRequest, onClose: () -> Unit, onNext: (String) -> Unit, onRemove: ((String) -> Unit)?) {
     var opening by remember { mutableStateOf<Opening>(Opening.Asking) }
     LaunchedEffect(request) {
         val opened = runCatching { withContext(Dispatchers.IO) { player.play(request.item, request.version) } }
@@ -69,7 +69,7 @@ private fun OpenAndPlay(player: ServerPlayer, request: PlayRequest, onClose: () 
         )
     }
     when (val now = opening) {
-        is Opening.Ready -> PlayerScreen(PlayerSource.Server(now.playback, now.start, onNext), onClose)
+        is Opening.Ready -> PlayerScreen(PlayerSource.Server(now.playback, now.start, onNext, onRemove?.let { { it(request.item) } }), onClose)
         is Opening.Choosing -> StartScreen(now.playback.title, now.choices, onChoose = { opening = Opening.Ready(now.playback, it.at) }, onClose)
         is Opening.Failed -> {
             BackHandler(onBack = onClose)

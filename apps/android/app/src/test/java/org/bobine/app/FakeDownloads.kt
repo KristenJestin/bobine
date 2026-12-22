@@ -3,9 +3,11 @@ package org.bobine.app
 import org.bobine.core.CoreException
 import org.bobine.core.DownloadRow
 import org.bobine.core.DownloadState
+import org.bobine.core.DownloadedTitle
 import org.bobine.core.Downloads
 import org.bobine.core.DownloadsPage
 import org.bobine.core.RunEnd
+import org.bobine.core.ServerPlayback
 import org.bobine.core.Stop
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
@@ -21,6 +23,7 @@ fun row(
     episode: Int? = null,
     received: Long = 1_000_000_000,
     size: Long? = 1_000_000_000,
+    playable: Boolean = state == DownloadState.Done,
 ) = DownloadRow(
     id = id,
     title = title,
@@ -36,6 +39,8 @@ fun row(
     watched = false,
     gone = false,
     update = false,
+    version = "s1",
+    playable = playable,
 )
 
 /**
@@ -106,6 +111,18 @@ class FakeDownloads : Downloads {
     override fun sync() = synced.also { calls += "sync" }
 
     override fun serverAnswers() = answers.also { calls += "serverAnswers" }
+
+    override fun play(id: String, offline: Boolean): ServerPlayback {
+        calls += "play $id ${if (offline) "offline" else "online"}"
+        return FakeServerPlayback()
+    }
+
+    override fun title(id: String): DownloadedTitle? {
+        calls += "title $id"
+        return rows.firstOrNull { it.id == id }?.let {
+            DownloadedTitle(it.id, it.title, "1998 · 1h 50m", "A lighthouse keeper finds a boat with no crew.", null, null, it.watched)
+        }
+    }
 
     fun set(id: String, state: DownloadState, received: Long? = null) {
         val at = rows.indexOfFirst { it.id == id }

@@ -149,6 +149,9 @@ private const val UPDATE_EVERY_MS = 1000L
 /** What a film of the server that neither plays nor converts says. */
 private const val CANNOT_PLAY = "This film cannot be played: neither its file nor the server's conversion of it plays on this phone."
 
+/** What a download that does not play says: it is never converted. */
+private const val CANNOT_PLAY_DOWNLOAD = "This download cannot be played."
+
 /** The last report of a film left goes from here: the screen is gone by the time it is sent. */
 private val leaving = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -157,7 +160,13 @@ sealed interface PlayerSource {
     data class File(val uri: Uri) : PlayerSource
 
     /** [playback] from [start] seconds; [onNext] plays the next episode, by its id. */
-    class Server(val playback: ServerPlayback, val start: Double, val onNext: (String) -> Unit) : PlayerSource
+    class Server(
+        val playback: ServerPlayback,
+        val start: Double,
+        val onNext: (String) -> Unit,
+        /** Removes the download playing, for one that does not play. */
+        val onRemove: (() -> Unit)? = null,
+    ) : PlayerSource
 }
 
 /** The controls keep clear of the camera's cutout and the gesture bar, wherever the phone turns. */
@@ -203,7 +212,12 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
         if (server != null && !left) {
             left = true
             val last = playback.tick()
-            leaving.launch { server.server.finish(last) }
+            val app = context.applicationContext
+            leaving.launch {
+                server.server.finish(last)
+                // A download's play may be in the journal now: the sync tells it once a network is there.
+                if (server.server.downloaded) Syncing.start(app)
+            }
         }
     }
     val close = {
@@ -241,7 +255,7 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
                 val tick = playback.tick()
                 when (val step = withContext(Dispatchers.IO) { server.update(tick) }) {
                     PlayStep.CannotPlay -> {
-                        failure = CANNOT_PLAY
+                        failure = if (source is PlayerSource.Server && source.playback.downloaded) CANNOT_PLAY_DOWNLOAD else CANNOT_PLAY
                         return@LaunchedEffect
                     }
                     else -> {
@@ -511,7 +525,8 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
             PlayerLoading(title, onBack = close)
         }
         AnimatedVisibility(failure != null, enter = fadeIn(tween(250)), exit = fadeOut(tween(0))) {
-            PlayerError(failure.orEmpty(), onBack = close)
+            val remove = (source as? PlayerSource.Server)?.onRemove?.takeIf { failure == CANNOT_PLAY_DOWNLOAD }
+            PlayerError(failure.orEmpty(), onBack = close, onRemove = remove?.let { { it(); close() } })
         }
     }
 }
@@ -549,9 +564,9 @@ fun PlayerLoading(title: String?, onBack: () -> Unit) {
     }
 }
 
-/** A film that does not play: why, and the way back. */
+/** A film that does not play: why, and the way back; a download, the way to remove it too. */
 @Composable
-fun PlayerError(why: String, onBack: () -> Unit) {
+fun PlayerError(why: String, onBack: () -> Unit, onRemove: (() -> Unit)? = null) {
     Box(
         Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) { detectTapGestures {} },
         contentAlignment = Alignment.Center,
@@ -580,6 +595,18 @@ fun PlayerError(why: String, onBack: () -> Unit) {
                     .testTag("error-back"),
                 contentAlignment = Alignment.Center,
             ) { Text("Back", color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+            if (onRemove != null) {
+                Box(
+                    Modifier
+                        .height(48.dp)
+                        .clip(CircleShape)
+                        .border(1.dp, Line, CircleShape)
+                        .clickable(onClick = onRemove)
+                        .padding(horizontal = 28.dp)
+                        .testTag("error-remove"),
+                    contentAlignment = Alignment.Center,
+                ) { Text("Remove", color = Cream, fontSize = 15.sp) }
+            }
         }
     }
 }

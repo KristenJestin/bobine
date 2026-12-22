@@ -1,18 +1,23 @@
 package org.bobine.app
 
 import android.Manifest
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.os.SystemClock
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pinch
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.work.WorkManager
 import java.io.ByteArrayOutputStream
@@ -49,6 +54,71 @@ class DownloadsOnTheEmulatorTest : EmulatorTest() {
         WorkManager.getInstance(context).cancelUniqueWork(Downloading.WORK).result.get()
         // Then [EmulatorTest] signs out.
         thread { runCatching { Phone.downloads(context).remove(FILM) } }.join()
+    }
+
+    /** Signs in to [server] from the sign-in page, as the viewer does. */
+    private fun signInTo(server: FakeServer) {
+        waitFor("address")
+        rule.onNodeWithTag("address").performTextClearance()
+        rule.onNodeWithTag("address").performTextInput(server.address)
+        rule.onNodeWithTag("user").performTextInput(USER)
+        rule.onNodeWithTag("password").performTextInput(PASSWORD)
+        rule.onNodeWithTag("password").performImeAction()
+        waitFor("home")
+    }
+
+    /** Runs the queue here until [FILM] is downloaded whole. */
+    private fun downloadTheFilm() {
+        val downloads = Phone.downloads(context)
+        val until = SystemClock.uptimeMillis() + 60_000
+        while (downloads.status(FILM)?.state != DownloadState.Done) {
+            assertTrue("the film did not download: ${downloads.status(FILM)}", SystemClock.uptimeMillis() < until)
+            downloads.run(Stop())
+            SystemClock.sleep(200)
+        }
+    }
+
+    @Test
+    fun a_downloaded_film_plays_from_its_file_with_no_server() {
+        val film = File(context.cacheDir, "downloadable.mkv")
+        instrumentation.context.assets.open(FILM_4X3).use { from -> film.outputStream().use { from.copyTo(it) } }
+        val prefs = SharedPlayerPrefs(context.getSharedPreferences(SharedPlayerPrefs.NAME, Context.MODE_PRIVATE))
+        try {
+            val server = FakeServer(playable(film.length()), files = mapOf("/Items/$SOURCE/Download" to film), token = TOKEN)
+            server.use {
+                signInTo(server)
+                thread { Phone.downloads(context).downloadFilm(FILM, null) }.join()
+                downloadTheFilm()
+            }
+            // The server is gone: the film plays from its file all the same, in Fill and zoomed in.
+            prefs.fitMode = FitMode.Fill
+            rule.onNodeWithTag("menu").performClick()
+            rule.onNodeWithTag("downloads-page").performClick()
+            waitFor("play:$FILM")
+            screenshot("downloads")
+            rule.onNodeWithTag("play:$FILM").performClick()
+            waitForSubtitle(SubtitleInk.Yellow, "playing")
+            // The new player's line says where the film comes from.
+            showControls()
+            assertTrue("the line does not say downloaded", rule.onAllNodes(hasText("downloaded", substring = true)).fetchSemanticsNodes().isNotEmpty())
+            screenshot("controls")
+            hideControls()
+            rule.onRoot().performTouchInput {
+                pinch(center - Offset(100f, 0f), center - Offset(300f, 0f), center + Offset(100f, 0f), center + Offset(300f, 0f))
+            }
+            settle()
+            assertSubtitleInside(screenshot("fill-zoomed"), SubtitleInk.Yellow, "Fill zoomed in")
+            rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+            waitFor("play:$FILM")
+
+            // Where the viewer stopped waits in the journal for the server.
+            val journal = File(context.getExternalFilesDir(null), "downloads").walkTopDown().single { it.name == "plays.json" }
+            val until = SystemClock.uptimeMillis() + 10_000
+            while (!journal.readText().contains(FILM) && SystemClock.uptimeMillis() < until) SystemClock.sleep(100)
+            assertTrue("the play was not kept for the server", journal.readText().contains(FILM))
+        } finally {
+            prefs.fitMode = FitMode.Fit
+        }
     }
 
     @Test
@@ -106,6 +176,7 @@ class DownloadsOnTheEmulatorTest : EmulatorTest() {
     }
 
     private companion object {
+        const val FILM_4X3 = "film-4x3-h264.mkv"
         const val USER = "zoe"
         const val PASSWORD = "correct horse battery staple"
         const val TOKEN = "fa4e70ce0b5e4f2c9d1a7b3e8c6d2f10"
@@ -124,6 +195,20 @@ class DownloadsOnTheEmulatorTest : EmulatorTest() {
         }
 
         val CARD = """{"Id":"$FILM","Name":"$TITLE","Type":"Movie","ProductionYear":2024,"RunTimeTicks":600000000,"ImageTags":{"Primary":"p-$FILM"}}"""
+
+        /** The film as `film-4x3-h264.mkv` (`emulator.sh`) holds it: a yellow SRT shown from the start. */
+        const val VERSION = """{"Id":"$SOURCE","Name":"Invented 480p","Container":"mkv","Size":%d,"ETag":"invented-2","MediaStreams":[
+            {"Type":"Video","Index":0,"Codec":"h264","Width":640,"Height":480},
+            {"Type":"Audio","Index":1,"Codec":"aac","Language":"eng"},
+            {"Type":"Subtitle","Index":2,"Codec":"subrip","Language":"eng","Title":"Plain","IsDefault":true},
+            {"Type":"Subtitle","Index":3,"Codec":"ass","Language":"fre","Title":"Styled"}]}"""
+
+        /** [ROUTES], the film being a real one of [size] bytes, which mpv plays. */
+        fun playable(size: Long): Map<String, Any> = ROUTES - "/Items/$SOURCE/Download" + mapOf(
+            "/Items/$FILM" to """{"Name":"$TITLE","Id":"$FILM","Type":"Movie","ProductionYear":2024,"RunTimeTicks":200000000,"CanDownload":true,
+                "ImageTags":{"Primary":"p-$FILM"},"UserData":{"Played":false,"PlaybackPositionTicks":0},
+                "MediaSources":[${String.format(java.util.Locale.ROOT, VERSION, size)}]}""",
+        )
 
         /** What Jellyfin answers, invented. */
         val ROUTES: Map<String, Any> = mapOf(

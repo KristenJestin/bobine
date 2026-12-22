@@ -13,12 +13,15 @@ class RustPlayer(private val core: RustCore) : ServerPlayer {
 
     override fun toString() = "RustPlayer"
 
-    private class RustPlayback(private val playing: Playing) : ServerPlayback {
+    /** A playback of the core: of the server, or of a download ([RustDownloads.play]). */
+    internal class RustPlayback(private val playing: Playing) : ServerPlayback {
         override val title: String = playing.title()
 
         override val resumeAt: Double? = playing.resumeAt()
 
         override val heading: String = playing.heading()
+
+        override val downloaded: Boolean = playing.isDownload()
 
         override fun line() = playing.line()
 
