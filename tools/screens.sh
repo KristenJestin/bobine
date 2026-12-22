@@ -9,14 +9,15 @@
 # ffmpeg, gdb and a software Vulkan (Mesa's lavapipe) must be installed.
 #
 # Each run is one after the other, isolated from any real session (maintainer rule for every
-# headless run). A run that does not show its window, quits with an error, or a capture of a
-# single colour (a window that drew nothing) fails the script, after every run was tried.
+# headless run). A run that does not show its window or its page, quits with an error (a page
+# left, a menu a scenario opened that did not open), or a capture of a single colour (a window
+# that drew nothing) fails the script, after every run was tried.
 #
 # To add a screen: a name of `--screen` in SCREENS. To add a scenario: a line in SCENARIOS,
 #   <scenario> <screen> <quit-at> <capture times...>
-# the times in seconds after the window appeared; the scenario's acts start once the screen is
-# reached, about 0.75 s after it for most screens, 3.25 s for a film, a series or a list page
-# (`ready_after` in src/harness.rs). Read its acts in `Acts::new` to place the captures.
+# the times in seconds after the harness printed `PAGE shown`: its page is current and drawn, and
+# the scenario's acts count from there too (src/harness.rs). Read its acts in `Acts::new` to
+# place the captures.
 set -uo pipefail
 
 binary=$(realpath "$1")
@@ -38,20 +39,20 @@ screens=(
 narrow_screens=(login home library detail series-page settings-seerr downloads)
 
 scenarios=(
-  "account library 11.5 1.8 10.9"
-  "menu detail 7.5 4.4 6.4"
-  "search home 13 4.6 9.0 11.6"
-  "help home 5 3.5"
-  "ring home 5 4.0"
-  "tools library 11.5 2.1 5.6 10.6"
-  "home-lists home 10.5 3.2 9.5"
-  "home-poster-hover home-rows 7 5.0"
-  "grid-poster-hover library 4.5 3.0"
-  "cast-hover detail-cast 7 5.5"
-  "episode-hover series-page 7 5.5"
-  "playlist-menu detail 7 5.6"
-  "settings-screen home 8 3.6 4.9"
-  "panel playing 8 5.7"
+  "account library 10.75 1.05 10.15"
+  "menu detail 4.25 1.15 3.15"
+  "search home 12.25 3.85 8.25 10.85"
+  "help home 4.25 2.75"
+  "ring home 4.25 3.25"
+  "tools library 10.75 1.35 4.85 9.85"
+  "home-lists home 9.75 2.45 8.75"
+  "home-poster-hover home-rows 6.25 4.25"
+  "grid-poster-hover library 3.75 2.25"
+  "cast-hover detail-cast 3.75 2.25"
+  "episode-hover series-page 3.75 2.25"
+  "playlist-menu detail 3.75 2.35"
+  "settings-screen home 7.25 2.85 4.15"
+  "panel playing 4.75 2.45"
 )
 
 failures=()
@@ -107,7 +108,7 @@ export LIBGL_ALWAYS_SOFTWARE=1
 now() { echo "$EPOCHREALTIME"; }
 
 # run NAME QUIT_AT "CAPTURES" ARGS...: one run of the harness, captured at each time (seconds after
-# its window appeared). One capture is NAME.png; several are NAME-<time>s.png.
+# its `PAGE shown` line). One capture is NAME.png; several are NAME-<time>s.png.
 run() {
   local name=$1 quit=$2 captures=$3
   shift 3
@@ -117,7 +118,7 @@ run() {
     XDG_CONFIG_HOME="$(mktemp -d -p "$work")" \
     XDG_DATA_HOME="$(mktemp -d -p "$work")" \
     XDG_CACHE_HOME="$(mktemp -d -p "$work")" \
-    timeout $((${quit%.*} + 60)) "$binary" "$@" --no-gpu --media "$media" --quit-at "$quit" > "$log" 2>&1 &
+    timeout $((${quit%.*} + 90)) "$binary" "$@" --no-gpu --media "$media" --quit-at "$quit" > "$log" 2>&1 &
   local pid=$!
   local shown=
   for _ in $(seq 300); do
@@ -132,6 +133,23 @@ run() {
     kill "$pid" 2> /dev/null
     wait "$pid"
     fail "$name: no window appeared (logs/$name.log)"
+    return
+  fi
+  # The page asked, current and drawn: the harness gives itself 30 s for it.
+  shown=
+  for _ in $(seq 700); do
+    if grep -q '^PAGE shown ' "$log"; then
+      shown=$(now)
+      break
+    fi
+    kill -0 "$pid" 2> /dev/null || break
+    sleep 0.05
+  done
+  if [ -z "$shown" ]; then
+    kill "$pid" 2> /dev/null
+    wait "$pid"
+    grep -E '^[A-Z]+ ' "$log" >> "$out/lines.txt"
+    fail "$name: its page was not reached (logs/$name.log)"
     return
   fi
   local count=0 at file
@@ -170,8 +188,8 @@ ulimit -c unlimited 2> /dev/null
 started=$(now)
 for screen in "${screens[@]}"; do
   case "$screen" in
-    playing | up-next) run "$screen" 8 7 --screen "$screen" ;;
-    *) run "$screen" 6 5 --screen "$screen" ;;
+    playing | up-next) run "$screen" 5 4 --screen "$screen" ;;
+    *) run "$screen" 3 2 --screen "$screen" ;;
   esac
 done
 
@@ -182,7 +200,7 @@ done
 
 swaymsg output HEADLESS-1 resolution "$narrow" > /dev/null
 for screen in "${narrow_screens[@]}"; do
-  run "$screen-narrow" 6 5 --screen "$screen"
+  run "$screen-narrow" 3 2 --screen "$screen"
 done
 
 took=$(awk -v s="$started" -v n="$(now)" 'BEGIN { printf "%d", n - s }')
