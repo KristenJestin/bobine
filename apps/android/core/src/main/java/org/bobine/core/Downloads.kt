@@ -38,6 +38,12 @@ interface Downloads {
 
     fun resume(id: String)
 
+    /**
+     * Downloads the server's new file of a download marked [DownloadRow.update], beside the kept one,
+     * which plays on until the new one is whole: queued as a new download, when the phone has room.
+     */
+    fun startUpdate(id: String)
+
     /** Stops a download if it runs and deletes its files. */
     fun remove(id: String)
 
@@ -113,6 +119,8 @@ data class DownloadRow(
     val update: Boolean,
     /** The version downloaded. */
     val version: String? = null,
+    /** The version downloaded as the pages name it: `4K HDR10`, `1080p`. */
+    val versionName: String? = null,
     /**
      * Its file is whole on the phone and plays: also when what comes after it (subtitles, thumbnails,
      * images) failed or was cut, and while an update comes.

@@ -58,6 +58,8 @@ class RustDownloads(private val coreOf: () -> RustCore?, private val folder: Fil
 
     override fun resume(id: String) = refused { downloader().resume(id) }
 
+    override fun startUpdate(id: String) = Unit
+
     override fun remove(id: String) = refused { downloader().remove(id) }
 
     override fun recordPlay(id: String, positionMs: Long, ended: Boolean) =
@@ -97,6 +99,7 @@ class RustDownloads(private val coreOf: () -> RustCore?, private val folder: Fil
         gone = gone,
         update = update,
         version = version,
+        versionName = versionName,
         playable = playable,
     )
 

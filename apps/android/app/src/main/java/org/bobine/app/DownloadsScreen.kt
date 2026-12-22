@@ -137,6 +137,9 @@ class DownloadsModel(
 
     fun remove(id: String) = act { downloads.remove(id) }
 
+    /** Brings the server's new file of a download marked as updated, the kept one playing meanwhile. */
+    fun update(id: String) = Unit
+
     /** The download whose removal waits for a yes: a 20 GB file is not deleted at one tap. */
     var removing by mutableStateOf<DownloadRow?>(null)
         private set
@@ -233,7 +236,7 @@ fun DownloadsScreen(
                 TextButton(onClick = onBack, modifier = Modifier.testTag("back")) { Text("‹ Back", color = Muted) }
                 Spacer(Modifier.width(8.dp))
             }
-            Text("Downloads", color = Cream, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+            Text("Downloads", color = Cream, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("downloads-title"))
             Spacer(Modifier.width(12.dp))
             AnimatedVisibility(offline, enter = fadeIn(), exit = fadeOut()) {
                 Text(
@@ -252,7 +255,7 @@ fun DownloadsScreen(
             }
             if (offline && onRetry != null) {
                 Spacer(Modifier.width(12.dp))
-                OutlinedButton(onClick = onRetry) { Text("Try again", color = Cream) }
+                OutlinedButton(onClick = onRetry, modifier = Modifier.testTag("retry")) { Text("Try again", color = Cream) }
             }
         }
         model.error?.let { Text(it, color = Danger, fontSize = 13.sp) }

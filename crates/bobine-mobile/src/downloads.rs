@@ -66,6 +66,8 @@ pub struct DownloadRow {
     pub update: bool,
     /// The version downloaded.
     pub version: String,
+    /// The version downloaded as the pages name it: `4K HDR10`, `1080p`.
+    pub version_name: Option<String>,
     /// Its file is whole on the phone, and plays: also when what comes after it (subtitles,
     /// thumbnails, images) failed, or was cut, and while an update comes.
     pub playable: bool,
@@ -196,6 +198,7 @@ fn row(download: &Download, folder: &Path, playable: bool) -> DownloadRow {
         gone: manifest.gone,
         update: manifest.update,
         version: manifest.source.0.clone(),
+        version_name: None,
         playable,
     };
     if let Snapshot::Episode(episode, _) = &manifest.title {

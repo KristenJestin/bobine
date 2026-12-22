@@ -175,6 +175,14 @@ fn a_film_downloads_with_its_subtitles_and_images() {
 }
 
 #[test]
+fn a_row_says_which_version_it_holds() {
+    let phone = downloaded_film();
+    let row = phone.downloader.status(FILM.into()).unwrap().unwrap();
+    assert_eq!(row.version_name.as_deref(), Some("4K HDR10"));
+    assert_eq!(row.size, Some(MEDIA.len() as u64));
+}
+
+#[test]
 fn a_download_resumes_after_the_app_was_killed() {
     let phone = phone(ROOMY);
     phone.fake.state.lock().unwrap().stall_body = true;

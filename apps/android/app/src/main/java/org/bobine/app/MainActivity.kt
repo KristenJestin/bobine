@@ -40,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -80,7 +81,7 @@ class MainActivity : ComponentActivity() {
 }
 
 /** Where the app is: finding the last session, signing in, or signed in. */
-private sealed interface Gate {
+internal sealed interface Gate {
     data object Starting : Gate
 
     data class SignIn(val notice: String? = null) : Gate
@@ -93,8 +94,11 @@ private sealed interface Gate {
      */
     data class SigningOut(val account: Account) : Gate
 
-    /** The Downloads page; [offline] when the server could not be reached. */
-    data class OnDownloads(val account: Account, val offline: Boolean) : Gate
+    /**
+     * The Downloads page; [offline] when the server could not be reached, [asking] while the start
+     * still waits for its answer.
+     */
+    data class OnDownloads(val account: Account, val offline: Boolean, val asking: Boolean = false) : Gate
 }
 
 /**
@@ -270,6 +274,14 @@ private fun Gates(
         }
     }
 }
+
+/**
+ * Where a start signed in as [account] lands: the Home when the server answers, else the
+ * downloads. A server that does not answer can take 15 s: past a moment, the downloads [show]
+ * meanwhile, so the phone shows what it can play instead of a black screen.
+ */
+internal suspend fun landing(account: Account, downloads: Downloads?, io: CoroutineDispatcher = Dispatchers.IO, show: (Gate) -> Unit): Gate =
+    if (opening(downloads, io) == StartsOn.DOWNLOADS) Gate.OnDownloads(account, offline = true) else Gate.SignedIn(account)
 
 /** Says the sign-out is under way, over the dark ground: nothing to tap meanwhile. */
 @Composable

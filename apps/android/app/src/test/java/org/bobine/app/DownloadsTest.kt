@@ -1,7 +1,11 @@
 package org.bobine.app
 
 import android.content.Context
+import android.os.Environment
 import android.os.Looper
+import java.io.File
+import java.util.Collections
+import java.util.concurrent.CountDownLatch
 import java.util.UUID
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -14,11 +18,13 @@ import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.testing.WorkManagerTestInitHelper
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.bobine.core.Account
 import org.bobine.core.DownloadState
 import org.bobine.core.RunEnd
 import org.bobine.core.ServerPlayback
@@ -389,5 +395,85 @@ class DownloadsTest {
         app.registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
         val waiting = enqueued(Syncing.WORK)
         assertEquals(NetworkType.CONNECTED, waiting.constraints.requiredNetworkType)
+    }
+
+    @Test
+    fun the_downloads_show_while_the_server_is_asked() {
+        val account = Account("Lighthouse", "zoe")
+        downloads.rows += row("f1", "The Quiet Harbour")
+        val answer = CountDownLatch(1)
+        downloads.answering = answer
+        val shown = Collections.synchronizedList(mutableListOf<Gate>())
+        runBlocking {
+            val landed = async(Dispatchers.Default) { landing(account, downloads, Dispatchers.IO) { shown += it } }
+            // A server that does not answer may take 15 s: the downloads show meanwhile.
+            val until = System.currentTimeMillis() + 10_000
+            while (shown.isEmpty() && System.currentTimeMillis() < until) delay(20)
+            assertEquals(listOf<Gate>(Gate.OnDownloads(account, offline = true, asking = true)), shown.toList())
+            assertFalse("landed before the server answered", landed.isCompleted)
+            answer.countDown()
+            assertEquals(Gate.SignedIn(account), landed.await())
+        }
+    }
+
+    @Test
+    fun a_missing_storage_says_so_and_downloads_nothing() {
+        val external = File(context.cacheDir, "external")
+        assertEquals(File(external, "downloads"), downloadsFolder(external) { Environment.MEDIA_MOUNTED })
+        // Not the app's internal folder: the downloads would look gone, and new ones go elsewhere.
+        assertNull(downloadsFolder(external) { Environment.MEDIA_UNMOUNTED })
+        assertNull(downloadsFolder(null) { Environment.MEDIA_MOUNTED })
+
+        var started = 0
+        val button = DownloadButtonModel(NoStorage, Downloadable("f1"), inline, Dispatchers.Unconfined) { started++ }
+        button.download()
+        assertEquals(NO_STORAGE, button.refusal)
+        assertEquals("the queue ran with no storage", 0, started)
+        val page = DownloadsModel(NoStorage, inline, Dispatchers.Unconfined) {}
+        runBlocking { page.refresh() }
+        assertEquals(NO_STORAGE, page.error)
+    }
+
+    @Test
+    fun signing_out_says_the_downloads_stay() {
+        downloads.rows += row("f1", "The Quiet Harbour")
+        downloads.rows += row("e11", "Ahoy", series = "s1", season = 1, episode = 1, received = 500_000_000)
+        val signedOut = mutableListOf<Boolean>()
+        val leaving = SignOutModel(downloads, inline, Dispatchers.Unconfined) { remove -> signedOut += remove }
+        leaving.ask()
+        assertEquals("signed out before saying it", emptyList<Boolean>(), signedOut)
+        assertEquals("2 downloads stay on this phone (1.5 GB): they are here again when you sign back in.", leaving.staying)
+
+        leaving.cancel()
+        assertNull(leaving.staying)
+        assertEquals(emptyList<Boolean>(), signedOut)
+
+        leaving.ask()
+        leaving.keep()
+        assertEquals(listOf(false), signedOut)
+        assertEquals(2, downloads.rows.size)
+
+        leaving.ask()
+        leaving.removeThem()
+        assertEquals(listOf(false, true), signedOut)
+        runBlocking { removeAll(downloads, Dispatchers.Unconfined) }
+        assertTrue(downloads.rows.isEmpty())
+
+        // Nothing downloaded: nothing to say.
+        leaving.ask()
+        assertNull(leaving.staying)
+        assertEquals(listOf(false, true, false), signedOut)
+    }
+
+    @Test
+    fun an_update_available_can_be_started() {
+        downloads.rows += row("f1", "The Quiet Harbour").copy(update = true)
+        var started = 0
+        val page = DownloadsModel(downloads, inline, Dispatchers.Unconfined) { started++ }
+        page.update("f1")
+        assertEquals(listOf("update f1"), downloads.calls.filter { it.startsWith("update") })
+        assertEquals("the queue did not run for the update", 1, started)
+        assertEquals(DownloadState.Queued, page.page!!.rows[0].state)
+        assertTrue("the kept file stops playing during its update", page.page!!.rows[0].playable)
     }
 }
