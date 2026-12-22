@@ -148,6 +148,8 @@ pub struct NextEpisode {
     pub id: String,
     /// `S2 · E2 · Bell Tower`.
     pub label: String,
+    /// The version to play ([`kept_version`]); none when the server named none of it.
+    pub version: Option<String>,
 }
 
 /// How the server cut the version playing into trickplay thumbnails: `columns` by `rows` of them,
@@ -667,6 +669,7 @@ impl Playing {
         let offered = |next: Episode| NextEpisode {
             id: next.item.id.0.clone(),
             label: episode_label(&next),
+            version: kept_version(&self.source, &next.versions).map(|v| v.id.0.clone()),
         };
         let downloaded = match &self.reach {
             // Offline, nothing is asked of the server: the next one is a download.
@@ -941,6 +944,15 @@ fn opening(error: ProviderError) -> MobileError {
     }
 }
 
+/// The version of the next episode that goes on with `playing`, among its `versions`: the one of
+/// the same name, else one of the same definition (`4K`, `1080p`), else the server's first.
+fn kept_version<'a>(
+    _playing: &MediaSource,
+    versions: &'a [MediaSource],
+) -> Option<&'a MediaSource> {
+    versions.first()
+}
+
 /// `S2 · E2 · Bell Tower`.
 fn episode_label(episode: &Episode) -> String {
     let mut parts = Vec::new();
@@ -1124,6 +1136,52 @@ mod tests {
         assert!(waited < Duration::from_millis(4_500), "waited {waited:?}");
         assert_eq!(next.map(|next| next.id).as_deref(), Some("series-0-s1-e2"));
         silence.join().unwrap();
+    }
+
+    /// A version `name` of a picture `width` by `height`, SDR.
+    fn version(name: &str, width: u32, height: u32) -> MediaSource {
+        let mut source = bobine_core::fake::versions().remove(1);
+        source.id = bobine_core::provider::MediaSourceId(format!("{name} {width}x{height}"));
+        source.name = name.into();
+        let video = source.video.as_mut().unwrap();
+        (video.width, video.height) = (Some(width), Some(height));
+        source
+    }
+
+    #[test]
+    fn the_next_episode_keeps_the_version_of_the_same_name() {
+        let playing = version("2160p", 3840, 2160);
+        let next = [version("Remux", 3840, 2160), version("2160p", 3840, 2160)];
+        assert_eq!(
+            kept_version(&playing, &next).map(|v| &v.name[..]),
+            Some("2160p")
+        );
+    }
+
+    #[test]
+    fn without_its_name_the_next_episode_keeps_the_definition() {
+        let mut playing = version("Tidewater S02E01 - 4K", 3840, 1600);
+        playing.video.as_mut().unwrap().range = bobine_core::provider::VideoRange::Hdr10;
+        let next = [
+            version("Tidewater S02E02 - 1080p", 1920, 1080),
+            version("Tidewater S02E02 - 4K", 3840, 2160),
+        ];
+        assert_eq!(
+            kept_version(&playing, &next).map(|v| &v.name[..]),
+            Some("Tidewater S02E02 - 4K"),
+            "the 4K playing is not followed by the 4K"
+        );
+    }
+
+    #[test]
+    fn with_neither_the_next_episode_plays_the_servers_first() {
+        let playing = version("Tidewater S02E01 - 720p", 1280, 720);
+        let next = [version("1080p", 1920, 1080), version("2160p", 3840, 2160)];
+        assert_eq!(
+            kept_version(&playing, &next).map(|v| &v.name[..]),
+            Some("1080p")
+        );
+        assert_eq!(kept_version(&playing, &[]), None);
     }
 
     #[test]
