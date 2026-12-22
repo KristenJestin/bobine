@@ -11,6 +11,11 @@ its subtitles whole and readable in every fit mode. No server, no Rust yet.
   - `MpvOptions`: every option the app sets on mpv, and why: the renderer and the hardware decoder,
     the subtitles kept on the screen, the fit modes, the fonts.
   - `Playback`: what the controls do, and the state they show. `PlayerScreen`: the player's screen.
+- Licences: every library the APK carries is named in `THIRD-PARTY-NOTICES.md` (the check
+  `:app:every_bundled_library_is_in_the_notices`, run by `ci.sh`, fails on one it does not name),
+  and the sources of the bundled libmpv are the release `sources-libmpv-<version>` of this
+  repository (`libmpv-sources.sh`, docs/releases.md). The app has no About screen yet: the
+  settings screen (#149) will say both.
 - `gradle.sh <tasks…>`: Gradle without a wrapper (downloaded once into `~/.cache/bobine-android`,
   its sum checked), with a JDK 17 or 21 and the Android SDK (`ANDROID_HOME`).
   `apps/android/gradle.sh :app:testDebugUnitTest` runs the unit tests.
