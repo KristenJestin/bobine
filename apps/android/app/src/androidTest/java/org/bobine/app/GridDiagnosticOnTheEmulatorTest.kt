@@ -153,8 +153,13 @@ class GridDiagnosticOnTheEmulatorTest : EmulatorTest() {
         }
         val player = mpv!!
         try {
+            // Compose's test clock moves only while the test waits for it: the SurfaceView is made then.
+            rule.waitForIdle()
             val until = SystemClock.uptimeMillis() + 20_000
-            while (!restarted.get() && SystemClock.uptimeMillis() < until) SystemClock.sleep(50)
+            while (!restarted.get() && SystemClock.uptimeMillis() < until) {
+                rule.waitForIdle()
+                SystemClock.sleep(50)
+            }
             if (!restarted.get()) return false
             SystemClock.sleep(300)
             var hwdec = ""
