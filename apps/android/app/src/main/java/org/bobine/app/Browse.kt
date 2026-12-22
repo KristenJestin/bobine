@@ -1,5 +1,6 @@
 package org.bobine.app
 
+import android.os.Bundle
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -31,6 +32,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -38,6 +40,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -56,16 +61,19 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -89,6 +97,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.os.BundleCompat
+import androidx.core.os.bundleOf
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.savedstate.SavedStateRegistryOwner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
 import org.bobine.core.Account
@@ -97,6 +111,7 @@ import org.bobine.core.Card
 import org.bobine.core.EpisodeRow
 import org.bobine.core.FilmPage
 import org.bobine.core.Library
+import org.bobine.core.LibraryKind
 import org.bobine.core.Opens
 import org.bobine.core.Person
 import org.bobine.core.SeriesPage
@@ -105,10 +120,11 @@ import org.bobine.core.SeriesPage
 sealed interface Page {
     data object Home : Page
 
-    data class Shelf(val library: Library) : Page
+    /** A library's grid, by title, or the [newest] first (Recently added's See all). */
+    data class Shelf(val library: Library, val newest: Boolean = false) : Page
 
     /** A row's See all, when the row is its own list (Continue watching, Next up). */
-    data class All(val heading: String, val cards: List<Card>) : Page
+    data class All(val row: Row) : Page
 
     data class Film(val id: String) : Page
 
@@ -132,8 +148,8 @@ private val LocalPlay = compositionLocalOf<(PlayRequest) -> Unit> { {} }
 
 private fun model(page: Page, core: BobineCore, scope: CoroutineScope): Any? = when (page) {
     Page.Home -> HomeModel(core, scope).apply { load() }
-    is Page.Shelf -> LibraryModel(core, page.library, scope).apply { more() }
-    is Page.All -> null
+    is Page.Shelf -> LibraryModel(core, page.library, scope, newest = page.newest).apply { more() }
+    is Page.All -> RowModel(core, page.row, scope).apply { load() }
     is Page.Film -> FilmModel(core, page.id, scope).apply { load() }
     is Page.Series -> SeriesModel(core, page.id, scope).apply { load() }
     Page.Search -> SearchModel(core, scope)
@@ -157,7 +173,20 @@ fun Browser(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val images = remember(core) { Images(core, context.cacheDir) }
-    val pages = remember { BackStack(Entry(Page.Home, model(Page.Home, core, scope))) }
+    // The pages outlive the activity (the system closing the app, a change of font size or
+    // language) in its saved state, under a key of their own: ids and titles, nothing else.
+    val registry = (context as? SavedStateRegistryOwner)?.savedStateRegistry
+    val pages = remember {
+        val saved = registry?.takeIf { it.isRestored }?.consumeRestoredStateForKey(SAVED_PAGES)
+        BackStack(Entry(Page.Home, model(Page.Home, core, scope))).apply {
+            pagesOf(saved).filter { it != Page.Home }.forEach { push(Entry(it, model(it, core, scope))) }
+        }
+    }
+    DisposableEffect(registry) {
+        registry?.unregisterSavedStateProvider(SAVED_PAGES)
+        registry?.registerSavedStateProvider(SAVED_PAGES) { saved(pages.entries.map { it.page }) }
+        onDispose { registry?.unregisterSavedStateProvider(SAVED_PAGES) }
+    }
     val open: (Page) -> Unit = { page ->
         // A double tap on a poster opens its page once.
         if (pages.entries.last().page != page) pages.push(Entry(page, model(page, core, scope)))
@@ -186,21 +215,70 @@ fun Browser(
             },
             contentKey = { it.last() },
             label = "pages",
-            modifier = Modifier.fillMaxSize().background(Ink),
+            // In landscape the navigation bar and a camera's cutout sit on a side: the pages keep
+            // clear of them, their ground under.
+            modifier = Modifier.fillMaxSize().background(Ink)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
         ) { now ->
             val entry = now.last()
             val back = { pages.back(from = entry) }
             when (val page = entry.page) {
                 Page.Home -> HomeScreen(entry.model as HomeModel, entry.list, account, open, onOpenFile, onSignOut)
                 is Page.Shelf -> LibraryScreen(entry.model as LibraryModel, entry.grid, open, back)
-                is Page.All -> CardsScreen(page.heading, page.cards, entry.grid, open, back)
+                is Page.All -> CardsScreen(entry.model as RowModel, entry.grid, open, back)
                 is Page.Film -> FilmScreen(entry.model as FilmModel, entry.scroll, back)
                 is Page.Series -> SeriesScreen(entry.model as SeriesModel, entry.list, back)
-                Page.Search -> SearchScreen(entry.model as SearchModel, entry.grid, open, back)
+                Page.Search -> (entry.model as SearchModel).let { SearchScreen(it, it.grid, open, back) }
             }
         }
     }
 }
+
+private const val SAVED_PAGES = "org.bobine.app.pages"
+
+/** The pages as the saved state keeps them: ids and titles, never a token or an address. */
+private fun saved(pages: List<Page>): Bundle = Bundle().apply {
+    putParcelableArrayList(
+        "pages",
+        ArrayList(
+            pages.map { page ->
+                when (page) {
+                    Page.Home -> bundleOf("page" to "home")
+                    is Page.Shelf -> bundleOf(
+                        "page" to "shelf",
+                        "id" to page.library.id,
+                        "name" to page.library.name,
+                        "kind" to page.library.kind.name,
+                        "newest" to page.newest,
+                    )
+                    is Page.All -> bundleOf("page" to "all", "row" to page.row.name)
+                    is Page.Film -> bundleOf("page" to "film", "id" to page.id)
+                    is Page.Series -> bundleOf("page" to "series", "id" to page.id)
+                    Page.Search -> bundleOf("page" to "search")
+                }
+            },
+        ),
+    )
+}
+
+/** The pages [saved] kept; what cannot be read again is left out. */
+private fun pagesOf(saved: Bundle?): List<Page> =
+    saved?.let { BundleCompat.getParcelableArrayList(it, "pages", Bundle::class.java) }.orEmpty().mapNotNull { page ->
+        runCatching {
+            when (page.getString("page")) {
+                "home" -> Page.Home
+                "shelf" -> Page.Shelf(
+                    Library(page.getString("id")!!, page.getString("name")!!, LibraryKind.valueOf(page.getString("kind")!!)),
+                    page.getBoolean("newest"),
+                )
+                "all" -> Page.All(Row.valueOf(page.getString("row")!!))
+                "film" -> Page.Film(page.getString("id")!!)
+                "series" -> Page.Series(page.getString("id")!!)
+                "search" -> Page.Search
+                else -> null
+            }
+        }.getOrNull()
+    }
 
 private fun Card.page(): Page = when (opens) {
     Opens.Film -> Page.Film(id)
@@ -209,6 +287,7 @@ private fun Card.page(): Page = when (opens) {
 
 // The Home.
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HomeScreen(
     model: HomeModel,
@@ -231,12 +310,25 @@ private fun HomeScreen(
             }
             Menu(account, onOpenFile, onSignOut)
         }
+        // Asked again each time the Home shows anew: back from a page, or the app back from
+        // another (the observer is told the activity's state at once, then each change).
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        DisposableEffect(lifecycle, model) {
+            val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_START) model.refresh() }
+            lifecycle.addObserver(observer)
+            onDispose { lifecycle.removeObserver(observer) }
+        }
         when (val state = model.state) {
             Load.Loading -> LoadingRows()
             is Load.Failed -> Failure(state) { model.load() }
-            is Load.Ready -> {
+            is Load.Ready -> PullToRefreshBox(
+                isRefreshing = model.pulled,
+                onRefresh = { model.refresh(pull = true) },
+                modifier = Modifier.fillMaxSize(),
+            ) {
                 val rows = homeRows(state.value)
-                val seen = remember(state) { mutableSetOf<Any>() }
+                // Kept across a refresh: rows already shown do not rise in again.
+                val seen = remember(model) { mutableSetOf<Any>() }
                 LazyColumn(
                     state = list,
                     modifier = Modifier.fillMaxSize().testTag("home"),
@@ -247,9 +339,7 @@ private fun HomeScreen(
                     // A library's row by its id: two libraries may share a name.
                     itemsIndexed(rows, key = { _, row -> row.library?.id ?: row.heading }) { at, row ->
                         Appearing(row.library?.id ?: row.heading, at, seen, Modifier.animateItem()) {
-                            ShelfRow(row, open) {
-                                open(row.library?.let { Page.Shelf(it) } ?: Page.All(row.heading, row.cards))
-                            }
+                            ShelfRow(row, open) { open(row.seeAll) }
                         }
                     }
                     if (rows.isEmpty()) {
@@ -470,7 +560,7 @@ private fun LibraryScreen(model: LibraryModel, grid: LazyGridState, open: (Page)
             .collect { last -> if (last >= model.cards.size - 12) model.more() }
     }
     Column(Modifier.fillMaxSize().background(Ink)) {
-        Bar(model.library.name, back) {
+        Bar(if (model.newest) "Recently added in ${model.library.name}" else model.library.name, back) {
             model.total?.let { Text("$it", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(end = 16.dp)) }
         }
         val failed = model.failure
@@ -499,18 +589,28 @@ private fun LoadingGrid() {
 }
 
 @Composable
-private fun CardsScreen(heading: String, cards: List<Card>, grid: LazyGridState, open: (Page) -> Unit, back: () -> Unit) {
+private fun CardsScreen(model: RowModel, grid: LazyGridState, open: (Page) -> Unit, back: () -> Unit) {
     Column(Modifier.fillMaxSize().background(Ink)) {
-        Bar(heading, back)
-        PosterGrid(cards, grid, open)
+        Bar(model.row.heading, back)
+        when (val state = model.state) {
+            Load.Loading -> LoadingGrid()
+            is Load.Failed -> Failure(state) { model.load() }
+            is Load.Ready -> if (state.value.isEmpty()) Quiet("Nothing here any more.") else PosterGrid(state.value, grid, open)
+        }
     }
 }
 
 @Composable
 private fun SearchScreen(model: SearchModel, grid: LazyGridState, open: (Page) -> Unit, back: () -> Unit) {
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
-    Column(Modifier.fillMaxSize().background(Ink)) {
+    LaunchedEffect(Unit) {
+        if (!model.keyboardAsked) {
+            model.keyboardAsked = true
+            focus.requestFocus()
+        }
+    }
+    // The results end above the keyboard.
+    Column(Modifier.fillMaxSize().background(Ink).imePadding()) {
         Row(
             Modifier.fillMaxWidth().statusBarsPadding().padding(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
