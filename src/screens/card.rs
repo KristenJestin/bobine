@@ -45,6 +45,15 @@ pub enum Open {
 }
 
 impl Open {
+    /// The title the card stands for, as text: what tells two cards of a place apart for
+    /// assistive technology.
+    pub(super) fn media(&self) -> Option<String> {
+        match self {
+            Open::Discovered(kind, tmdb) => Some(format!("{kind:?}-{tmdb}")),
+            _ => self.item().map(|item| item.0.clone()),
+        }
+    }
+
     /// The title the card stands for.
     fn item(&self) -> Option<&ItemId> {
         match self {
