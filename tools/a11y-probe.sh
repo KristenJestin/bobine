@@ -121,12 +121,13 @@ wait_until() { sleep "$(awk -v s="${shown:-$EPOCHREALTIME}" -v a="$1" -v n="$EPO
 
 # start SCREEN QUIT: the harness on SCREEN, a debug build (it panics where a release build drops
 # a node), until QUIT seconds. `shown` is when its page showed; its log is
-# logs/a11y-bobine-SCREEN.log, or logs/a11y-bobine-NAME.log with a third argument NAME.
+# logs/a11y-bobine-SCREEN.log, or logs/a11y-bobine-NAME.log with a third argument NAME. A fourth
+# argument is the harness's scenario, which acts on the window from there.
 start() {
   local screen=$1 quit=$2
   log="$out/logs/a11y-bobine-${3:-$screen}.log"
-  timeout $((quit + 60)) "$binary" --screen "$screen" --no-gpu "${media[@]}" --quit-at "$quit" \
-    > "$log" 2>&1 &
+  timeout $((quit + 60)) "$binary" --screen "$screen" ${4:+--scenario "$4"} --no-gpu \
+    "${media[@]}" --quit-at "$quit" > "$log" 2>&1 &
   bobine=$!
   shown=
   for _ in $(seq 600); do
@@ -174,6 +175,12 @@ check() {
 }
 # The names, among those asked, that no node of the screen carries.
 lacks() { echo "[$1] - [.[].name]"; }
+# verdict NAME SCREEN OK MISSING [HARNESS]: a check judged by something other than the tree; the
+# harness line that tells is kept with it.
+verdict() {
+  checks=$(jq -c --arg n "$1" --arg s "$2" --argjson ok "$3" --arg m "$4" --arg h "${5:-}" \
+    '. + [{name: $n, screen: $s, ok: $ok, harness: $h, missing: (if $ok then [] else [$m] end)}]' <<< "$checks")
+}
 
 # The registry's own children, without agent-desktop: the plain AT-SPI answer.
 address=$(gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
@@ -265,6 +272,35 @@ check the_downloads_expose_their_lines downloads \
 # agent-desktop shows a password field as a text field: its AT-SPI role is read with gdbus.
 check the_password_field_has_no_value login \
   "(if \"$password_role\" == \"40\" then [] else [\"a password field (AT-SPI role $password_role, not 40)\"] end) + [.[] | select(.name == \"Password\" and .value != null and .value != \"\") | \"no value on the password\"]"
+# The series page: its episodes are a named list of named items, each with its watched button.
+start series-page 12
+wait_until 2
+snapshot series-page
+finish series-page
+check the_series_page_exposes_its_episodes_as_a_list series-page \
+  "$(lacks '"Watched"') + (if any(.[]; .role == \"list\" and .name == \"Episodes\") then [] else [\"a list named Episodes\"] end) + (if any(.[]; (.role | test(\"list.?item|option\"; \"i\")) and .name != null) then [] else [\"a named episode\"] end)"
+
+# The search palette, open and typed into: a dialog with its field and its results as a list.
+start home 8 palette search
+wait_until 3.9
+snapshot palette
+finish palette
+check the_search_palette_exposes_its_field_and_results palette \
+  "(if any(.[]; .name == \"Search\" and (.role | test(\"dialog\"; \"i\"))) then [] else [\"a dialog named Search\"] end) + (if any(.[]; .name == \"Search movies, series, people\" and (.role | test(\"text|entry|search\"; \"i\"))) then [] else [\"its field\"] end) + (if any(.[]; .role == \"list\" and .name == \"Results\") then [] else [\"a list named Results\"] end) + (if any(.[]; .name == \"Le Dernier Hiver\" and (.role | test(\"list.?item|option\"; \"i\"))) then [] else [\"a result\"] end)"
+
+# A click at the corner of a poster, with the bus on: the card's buttons are in the tree, unseen,
+# and the pointer goes through them to the card, which opens the film (the harness's scenario
+# clicks there as the compositor would; its next line says which page it is on).
+start library 10 card-corner card-corner
+wait_until 2
+snapshot card-corner
+finish card-corner
+check the_cards_corner_buttons_stay_in_the_tree card-corner \
+  "$(lacks '"Favorite", "Watched", "Add to playlist"')"
+after=$(grep -m1 '^[A-Z]* after the click:' "$log")
+[[ "$after" == "PAGE after the click:"* ]] && opened=true || opened=false
+verdict a_click_at_a_cards_corner_opens_the_film card-corner "$opened" "the film's page after the click" "$after"
+
 # No node of any screen holds what only requests may: a token, a stream address.
 # (A field's placeholder may be an example address: addresses as such are not looked for.)
 leaks=$(cat "$out"/a11y-names-*.json | grep -c -i -E 'token|api_key|apikey|/Videos/|/Audio/|static=true')
