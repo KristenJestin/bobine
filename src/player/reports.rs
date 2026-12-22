@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
 
-use bobine::provider::PlaybackReport;
+use bobine::provider::{MediaServer, PlaybackReport};
 use bobine_core::reports::{Reporting, To, last_reports, wait};
 
 use crate::fake::{FILM, FakeServer, Report};
@@ -480,7 +480,7 @@ fn the_reports_of_a_conversion_follow_the_stopped_of_the_attempt_that_failed() {
 fn failed_attempt_stopping(f: &mut Fixture) -> JoinHandle<()> {
     f.server.state.lock().unwrap().stop_delay = Duration::from_millis(200);
     f.after(0, vec![PlayerEvent::Loaded]);
-    let base = f.reporting.base.clone();
+    let base = report(0);
     let reporting = std::mem::replace(
         &mut f.reporting,
         Reporting::start(Arc::new(f.server.clone()), base),
@@ -504,11 +504,8 @@ fn leaving_before_the_conversion_answers_still_waits_for_the_stopped_of_the_fail
 fn leaving_during_a_conversion_ends_with_its_own_reports() {
     let mut f = Fixture::new();
     let stopping = failed_attempt_stopping(&mut f);
-    let mut conversion = Reporting::start_after(
-        Arc::new(f.server.clone()),
-        f.reporting.base.clone(),
-        Some(stopping),
-    );
+    let mut conversion =
+        Reporting::start_after(Arc::new(f.server.clone()), report(0), Some(stopping));
     conversion.tick(f.now, &f.session, false);
     let ends = last_reports(Some(conversion), None, &f.session).unwrap();
     assert!(wait(ends, Duration::from_secs(5)));
