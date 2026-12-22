@@ -7,7 +7,7 @@ use std::rc::Rc;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     Bounds, Context, Div, FontWeight, IntoElement, MouseButton, MouseDownEvent, Pixels, Point,
-    Rgba, SharedString, Stateful, Window, anchored, canvas, deferred, div, linear_color_stop,
+    Rgba, Role, SharedString, Stateful, Window, anchored, canvas, deferred, div, linear_color_stop,
     linear_gradient, point, px, rgb, rgba,
 };
 
@@ -116,6 +116,9 @@ pub fn pill_bar(
         let item = div()
             .id(("nav-entry", index))
             .debug_selector(move || format!("nav {}", entry.label()))
+            .role(Role::Tab)
+            .aria_label(entry.label())
+            .aria_selected(level > 0.5)
             .px(px(12.))
             .py(px(8.))
             .rounded(px(theme::RADIUS))
@@ -148,6 +151,8 @@ pub fn pill_bar(
         .justify_center()
         .child(
             div()
+                .id("pill-bar")
+                .role(Role::Navigation)
                 .debug_selector(|| "pill-bar".into())
                 .flex()
                 .items_center()
@@ -171,6 +176,9 @@ pub fn pill_bar(
 /// "Offline", while the server cannot be reached, `shown` of the way in.
 fn offline_pill(shown: f32) -> impl IntoElement {
     div()
+        .id("offline-pill")
+        .role(Role::Status)
+        .aria_label("Offline")
         .debug_selector(|| "offline-pill".into())
         .opacity(shown)
         .flex()
@@ -201,6 +209,9 @@ fn account_button(
     };
     let button = theme::eased("nav-account", shades, window, cx)
         .debug_selector(|| "nav-account".into())
+        .role(Role::Button)
+        .aria_label("Account")
+        .aria_expanded(account.open)
         .size(px(32.))
         .flex_none()
         .flex()
@@ -271,6 +282,8 @@ fn account_menu(
             .child(
                 div()
                     .id("account-menu")
+                    .role(Role::Menu)
+                    .aria_label("Account")
                     .opacity(shown)
                     .h(px(height))
                     .overflow_y_scroll()
@@ -340,8 +353,11 @@ fn menu_line(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
+    let label = label.into();
     theme::eased(id, theme::Shades::line(), window, cx)
         .debug_selector(|| id.into())
+        .role(Role::MenuItem)
+        .aria_label(label.clone())
         .flex()
         .items_center()
         .gap(px(10.))
@@ -352,12 +368,15 @@ fn menu_line(
         .text_size(px(13.))
         .cursor_pointer()
         .child(icon(glyph, 14.).text_color(theme::muted()))
-        .child(label.into())
+        .child(label)
 }
 
 /// Opens the search palette, like Ctrl+K.
 fn search_field(window: &mut Window, cx: &mut Context<Shell>) -> Stateful<Div> {
     theme::eased("nav-search", theme::Shades::line(), window, cx)
+        .role(Role::Button)
+        .aria_label("Search")
+        .aria_keyshortcuts("Ctrl+K")
         .ml(px(6.))
         .flex()
         .items_center()
@@ -422,6 +441,9 @@ pub fn back_link(
     };
     theme::eased("back-link", shades, window, cx)
         .debug_selector(|| "back-link".into())
+        .role(Role::Button)
+        .aria_label("Back")
+        .aria_description(label)
         .flex()
         .items_center()
         .gap(px(6.))

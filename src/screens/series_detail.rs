@@ -453,6 +453,7 @@ fn episode_row(
         play: Play::Episode(Box::new(episode.clone())),
         quick: None,
         draw: Rc::new(draw),
+        label: None,
     };
     let still = card(shell, ("episode-still", index).into(), offer, cx);
     let shades = theme::Shades {

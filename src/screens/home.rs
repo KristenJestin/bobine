@@ -11,7 +11,7 @@ use bobine::provider::{Feature, ImageRef, ItemId, LibraryKind, Title};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     Animation, AnimationExt, AnyElement, App, Context, Div, FontWeight, IntoElement, ObjectFit,
-    Render, RenderImage, ScrollHandle, SharedString, Stateful, WeakEntity, Window, div, img,
+    Render, RenderImage, Role, ScrollHandle, SharedString, Stateful, WeakEntity, Window, div, img,
     linear_color_stop, linear_gradient, px, relative, rgba,
 };
 
@@ -782,6 +782,9 @@ fn titles_row(
     let list = spec.list.clone();
     let library = spec.caption.clone();
     let see_all_link = theme::eased(("see-all", index), theme::Shades::veil(), window, cx)
+        .role(Role::Button)
+        .aria_label("See all")
+        .aria_description(spec.list.heading())
         .flex()
         .items_center()
         .gap(px(6.))
@@ -831,11 +834,14 @@ fn titles_row(
                         .then(|| shell.image(card_picture(&titles[at]), images::CARD, cx))
                         .flatten();
                     let pick = Pick::Row(Rc::clone(titles), at);
-                    let offer = wide_offer(&titles[at], image, pick, WIDE);
+                    let offer = wide_offer(&titles[at], image, pick, WIDE, shell.a11y);
                     card(shell, id.into(), offer, cx)
                 })
                 .collect();
-            cards_row(index, scroll, WIDE * 9. / 16. + WIDE_CAPTION, cards).into_any_element()
+            cards_row(index, scroll, WIDE * 9. / 16. + WIDE_CAPTION, cards)
+                .role(Role::List)
+                .aria_label(spec.list.heading())
+                .into_any_element()
         }
         Body::Posters(titles) => {
             let range = near_cards(scroll, width, ROW_POSTER, titles.len(), near);
@@ -849,7 +855,10 @@ fn titles_row(
                     poster_card(shell, title, id, range.contains(&at), fresh, cx)
                 })
                 .collect();
-            cards_row(index, scroll, ROW_POSTER * 1.5 + POSTER_CAPTION, cards).into_any_element()
+            cards_row(index, scroll, ROW_POSTER * 1.5 + POSTER_CAPTION, cards)
+                .role(Role::List)
+                .aria_label(spec.list.heading())
+                .into_any_element()
         }
     };
     let named = spec.list.heading();
@@ -986,15 +995,17 @@ pub(super) fn card_picture(title: &Title) -> Option<&ImageRef> {
 /// A wide card: the picture, how far the viewer went, the title and a line; the pointer over the
 /// picture brings a veil and a play button. A click opens the page of the title, the button
 /// plays it. Neither reads the title from the card, which holds no copy of it: they read it
-/// where `pick` says.
+/// where `pick` says. `a11y`: see `card_name`.
 pub(super) fn wide_offer(
     title: &Title,
     image: Option<Arc<RenderImage>>,
     pick: Pick,
     width: f32,
+    a11y: bool,
 ) -> Offer {
     let height = width * 9. / 16.;
     let (heading, detail) = home_page::card_lines(title);
+    let label = super::card_name(a11y, &heading, detail.as_deref());
     let left = home_page::time_left(title);
     let progress = home_page::progress(title);
     let shown = image.clone();
@@ -1066,6 +1077,7 @@ pub(super) fn wide_offer(
         play: Play::Pick(pick),
         quick: None,
         draw: Rc::new(draw),
+        label,
     }
 }
 
@@ -1205,7 +1217,7 @@ mod tests {
             WIDE * 9. / 16. + WIDE_CAPTION,
             move || {
                 let pick = Pick::Row(Rc::from(vec![wide.clone()]), 0);
-                let offer = wide_offer(&wide, None, pick, WIDE);
+                let offer = wide_offer(&wide, None, pick, WIDE, false);
                 (offer.draw)(div().id("layer")).into_any_element()
             },
             cx,

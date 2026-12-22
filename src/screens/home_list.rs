@@ -144,11 +144,19 @@ fn list_card(
         cx,
     );
     // Asked first, so that the title is borrowed from the shell only to draw.
-    let marks = &shell.marks;
+    let (marks, a11y) = (&shell.marks, shell.a11y);
     let offer = match listed(shell, index).expect("the card was just found") {
-        Title::Film(film) if poster => film_offer(marks, film, image, width, &id, false),
-        Title::Series(series) if poster => series_offer(marks, series, image, width, &id, false),
-        title => wide_offer(title, image, Pick::Listed(index, title.id().clone()), width),
+        Title::Film(film) if poster => film_offer(marks, film, image, width, &id, false, a11y),
+        Title::Series(series) if poster => {
+            series_offer(marks, series, image, width, &id, false, a11y)
+        }
+        title => wide_offer(
+            title,
+            image,
+            Pick::Listed(index, title.id().clone()),
+            width,
+            a11y,
+        ),
     };
     card(shell, id, offer, cx).into_any_element()
 }

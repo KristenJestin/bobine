@@ -47,7 +47,7 @@ use std::time::{Duration, Instant};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     Animation, AnimationExt, AnyElement, App, Context, DispatchPhase, Entity, FocusHandle,
-    Focusable, IntoElement, MouseButton, MouseDownEvent, Pixels, Render, SharedString, Size,
+    Focusable, IntoElement, MouseButton, MouseDownEvent, Pixels, Render, Role, SharedString, Size,
     Subscription, Task, Window, canvas, div, px,
 };
 
@@ -167,6 +167,9 @@ pub struct Shell {
     pub blackout_switch: Fade,
     /// The kept session is being looked for: nothing to show yet.
     pub starting: bool,
+    /// Assistive technology listens to this draw (`Window::is_a11y_active`): the names only it
+    /// reads are built, never otherwise.
+    pub a11y: bool,
     connector: Option<Arc<dyn Connector>>,
     server: Option<Arc<dyn MediaServer>>,
     pub login: Option<LoginForm>,
@@ -438,6 +441,7 @@ impl Shell {
             window_seen: blackout::Steady::default(),
             blackout_switch,
             starting: true,
+            a11y: false,
             connector: None,
             server: None,
             login: None,
@@ -1113,6 +1117,7 @@ impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.images.new_frame();
         self.cards.new_frame();
+        self.a11y = window.is_a11y_active();
         self.scrolls.clear();
         if window.viewport_size() != self.viewport {
             self.viewport = window.viewport_size();
@@ -1366,6 +1371,8 @@ impl Render for Shell {
                 // A page slides in from the side it comes from, and fades in.
                 _ => div()
                     .id("page")
+                    .role(Role::Main)
+                    .aria_label(screen.name())
                     .size_full()
                     .relative()
                     .child(screens::render(self, screen, window, cx))

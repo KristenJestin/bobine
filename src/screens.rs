@@ -38,8 +38,8 @@ use std::sync::Arc;
 use bobine::provider::{Film, Series};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, Context, Div, ElementId, FontWeight, IntoElement, ObjectFit, RenderImage, Stateful,
-    Window, div, img, px, rgba,
+    AnyElement, Context, Div, ElementId, FontWeight, IntoElement, ObjectFit, RenderImage,
+    SharedString, Stateful, Window, div, img, px, rgba,
 };
 
 use crate::film_page;
@@ -277,8 +277,17 @@ fn series_look(
     }
 }
 
+/// A card's name for assistive technology, "title, year", built only while one listens
+/// (`a11y`).
+fn card_name(a11y: bool, heading: &str, detail: Option<&str>) -> Option<SharedString> {
+    a11y.then(|| match detail {
+        Some(detail) => format!("{heading}, {detail}").into(),
+        None => heading.to_owned().into(),
+    })
+}
+
 /// The card of a film poster: a click opens the film, its layer plays it, puts it in the list
-/// and marks it watched.
+/// and marks it watched. `a11y`: see `card_name`.
 fn film_offer(
     marks: &Marks,
     film: &Film,
@@ -286,6 +295,7 @@ fn film_offer(
     width: f32,
     name: &ElementId,
     with_progress: bool,
+    a11y: bool,
 ) -> Offer {
     let quick = Quick::new(marks, &film.id, false, film.favourite, film.watched);
     let look = film_look(
@@ -303,13 +313,18 @@ fn film_offer(
         play: Play::Target(PlayTarget::Film(film.id.clone())),
         quick: Some(quick),
         draw: Rc::new(move |layer| look.draw(Some(layer))),
+        label: card_name(
+            a11y,
+            &film.title,
+            film.year.map(|year| year.to_string()).as_deref(),
+        ),
     }
 }
 
 /// The card of a series poster: a click opens the series (on its new season, for a card of
 /// one), its layer plays its next episode, puts it in the list and marks all of it watched. A
 /// card of a new season, or of a lone episode, does not know whether its series is in the list
-/// or watched: it has no button for them.
+/// or watched: it has no button for them. `a11y`: see `card_name`.
 fn series_offer(
     marks: &Marks,
     series: &Series,
@@ -317,6 +332,7 @@ fn series_offer(
     width: f32,
     name: &ElementId,
     fresh: bool,
+    a11y: bool,
 ) -> Offer {
     let quick = series
         .favourite
@@ -333,6 +349,7 @@ fn series_offer(
         play: Play::Target(PlayTarget::Series(series.id.clone())),
         quick,
         draw: Rc::new(move |layer| look.draw(Some(layer))),
+        label: card_name(a11y, &series.title, series_page::years(series).as_deref()),
     }
 }
 
@@ -381,7 +398,8 @@ fn film_card(
         let look = film_look(film, image, width, &id, true, with_progress, film.watched);
         return div().id(id).flex_none().child(look.draw(None));
     }
-    let offer = film_offer(&shell.marks, film, image, width, &id, with_progress);
+    let a11y = shell.a11y;
+    let offer = film_offer(&shell.marks, film, image, width, &id, with_progress, a11y);
     card(shell, id, offer, cx)
 }
 
@@ -406,7 +424,7 @@ fn series_card(
 ) -> Stateful<Div> {
     let image = shell.image(series.poster.as_ref(), images::POSTER, cx);
     let id = id.into();
-    let offer = series_offer(&shell.marks, series, image, width, &id, fresh);
+    let offer = series_offer(&shell.marks, series, image, width, &id, fresh, shell.a11y);
     card(shell, id, offer, cx)
 }
 

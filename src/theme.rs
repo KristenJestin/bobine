@@ -5,8 +5,8 @@ use std::time::Instant;
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Div, ElementId, FontWeight, MouseButton, Rgba, SharedString, Stateful, Window,
-    div, px, rgb, rgba,
+    AnyElement, App, Div, ElementId, FontWeight, MouseButton, Rgba, Role, SharedString, Stateful,
+    Window, div, px, rgb, rgba,
 };
 
 use crate::icons::{IconName, icon};
@@ -171,6 +171,7 @@ fn button(
     let selector = id.to_string();
     eased(id, shades, window, cx)
         .debug_selector(move || selector.clone())
+        .role(Role::Button)
         .flex()
         .items_center()
         .justify_center()
@@ -200,10 +201,12 @@ pub fn primary_button(
     window: &mut Window,
     cx: &mut App,
 ) -> Stateful<Div> {
+    let label = label.into();
     button(id, primary_shades(), window, cx)
+        .aria_label(label.clone())
         .text_color(on_brand())
         .children(leading.map(|name| icon(name, BUTTON_ICON)))
-        .child(label.into())
+        .child(label)
 }
 
 /// Outlined, for what comes second.
@@ -237,12 +240,14 @@ pub fn ghost_button_with(
         hover: line(),
         press: rgb(0x2e2e33),
     };
+    let label = label.into();
     button(id, shades, window, cx)
+        .aria_label(label.clone())
         .border_1()
         .border_color(rgb(0x3a3a40))
         .text_color(text())
         .children(leading)
-        .child(label.into())
+        .child(label)
 }
 
 /// The WCAG contrast ratio of two opaque colours, for the tests that hold text to 4.5.

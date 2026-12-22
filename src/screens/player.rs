@@ -9,10 +9,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::{
-    Animation, AnimationExt, App, ClickEvent, Context, Div, FontWeight, IntoElement, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, RenderImage, Rgba, ScrollHandle,
-    Stateful, Transformation, Window, div, img, linear_color_stop, linear_gradient, percentage, px,
-    rgb, rgba, svg,
+    AccessibleAction, Animation, AnimationExt, App, ClickEvent, Context, Div, FontWeight,
+    IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, RenderImage,
+    Rgba, Role, ScrollHandle, Stateful, Toggled, Transformation, Window, div, img,
+    linear_color_stop, linear_gradient, percentage, px, rgb, rgba, svg,
 };
 
 use super::empty_screen;
@@ -114,7 +114,9 @@ pub fn render(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
-    let controls = (shown.controls > 0.).then(|| {
+    // Assistive technology has no pointer to bring them: they are there, unseen, while it
+    // listens.
+    let controls = (shown.controls > 0. || window.is_a11y_active()).then(|| {
         div()
             .absolute()
             .inset_0()
@@ -332,11 +334,13 @@ fn title_bar(
     cx: &mut Context<Shell>,
 ) -> Div {
     let back = round_button("player-back", 36., window, cx)
+        .aria_label("Back")
         .child(icon(IconName::ArrowLeft, 20.))
         .on_click(cx.listener(|shell, _, window, cx| {
             shell.player_back(window, cx);
         }));
     let tracks = text_button("player-tracks", "Audio and subtitles", window, cx)
+        .aria_expanded(session.panel_open())
         .when(session.panel_open(), |button| button.bg(theme::line()))
         .on_click(cx.listener(|shell, _, _, cx| {
             if let Some(playback) = &mut shell.playback {
@@ -377,6 +381,12 @@ fn title_bar(
                     .flex_col()
                     .child(
                         div()
+                            .id("player-title")
+                            .role(Role::Heading)
+                            .aria_level(1)
+                            .when(window.is_a11y_active(), |title| {
+                                title.aria_label(session.title.clone())
+                            })
                             .text_size(px(17.))
                             .font_weight(FontWeight::BOLD)
                             .child(session.title.clone()),
@@ -420,6 +430,7 @@ fn bottom_bar(session: &Session, window: &mut Window, cx: &mut Context<Shell>) -
         }
     };
     let back_10 = text_button("player-back-10", "−10s", window, cx)
+        .aria_label("Back 10 seconds")
         .on_click(cx.listener(skip(-SKIP_SECONDS)));
     let play = play_pause(session.paused, window, cx).on_click(cx.listener(|shell, _, _, cx| {
         if let Some(playback) = &mut shell.playback {
@@ -428,8 +439,11 @@ fn bottom_bar(session: &Session, window: &mut Window, cx: &mut Context<Shell>) -
         cx.notify();
     }));
     let forward_10 = text_button("player-forward-10", "+10s", window, cx)
+        .aria_label("Forward 10 seconds")
         .on_click(cx.listener(skip(SKIP_SECONDS)));
     let gear = round_button("player-settings", 36., window, cx)
+        .aria_label("Settings")
+        .aria_expanded(session.settings_open())
         .when(session.settings_open(), |button| button.bg(theme::line()))
         .child(icon(IconName::Gear, 20.))
         .on_click(cx.listener(|shell, _, _, cx| {
@@ -439,6 +453,8 @@ fn bottom_bar(session: &Session, window: &mut Window, cx: &mut Context<Shell>) -
             cx.notify();
         }));
     let fullscreen = round_button("player-fullscreen", 36., window, cx)
+        .aria_label("Fullscreen")
+        .aria_toggled(Toggled::from(window.is_fullscreen()))
         .child(icon(
             if window.is_fullscreen() {
                 IconName::CornersIn
@@ -457,6 +473,35 @@ fn bottom_bar(session: &Session, window: &mut Window, cx: &mut Context<Shell>) -
     // The segments the server marked: lighter stretches of the bar, cut from the rest by a
     // notch at each end that shows over the played part too.
     let marks = session.segment_marks();
+    // Assistive technology moves the seek bar by steps, or to a time, in seconds.
+    let target = cx.weak_entity();
+    let seek_by = move |seconds: f64| {
+        let target = target.clone();
+        move |_: Option<&gpui_kit::accesskit::ActionData>, _: &mut Window, cx: &mut App| {
+            let moved = |shell: &mut Shell, cx: &mut Context<Shell>| {
+                if let Some(playback) = &mut shell.playback {
+                    playback.session.skip(seconds);
+                }
+                cx.notify();
+            };
+            target.update(cx, moved).ok();
+        }
+    };
+    let target = cx.weak_entity();
+    let seek_to =
+        move |data: Option<&gpui_kit::accesskit::ActionData>, _: &mut Window, cx: &mut App| {
+            let Some(gpui_kit::accesskit::ActionData::NumericValue(seconds)) = data else {
+                return;
+            };
+            let seconds = *seconds;
+            let moved = |shell: &mut Shell, cx: &mut Context<Shell>| {
+                if let Some(playback) = &mut shell.playback {
+                    playback.session.seek_to(seconds);
+                }
+                cx.notify();
+            };
+            target.update(cx, moved).ok();
+        };
     let notches: Vec<f32> = marks
         .iter()
         .flat_map(|(start, width)| [*start, start + width])
@@ -475,6 +520,15 @@ fn bottom_bar(session: &Session, window: &mut Window, cx: &mut Context<Shell>) -
             // A taller strip than the bar, so it is easy to hit.
             div()
                 .id("player-seek")
+                .role(Role::Slider)
+                .aria_label("Seek")
+                .aria_numeric_value(session.position)
+                .aria_min_numeric_value(0.)
+                .aria_max_numeric_value(session.duration)
+                .aria_numeric_value_step(SKIP_SECONDS)
+                .on_a11y_action(AccessibleAction::Increment, seek_by(SKIP_SECONDS))
+                .on_a11y_action(AccessibleAction::Decrement, seek_by(-SKIP_SECONDS))
+                .on_a11y_action(AccessibleAction::SetValue, seek_to)
                 .h(px(15.))
                 .flex()
                 .items_center()
@@ -636,6 +690,7 @@ fn play_pause(paused: bool, window: &mut Window, cx: &mut App) -> Stateful<Div> 
         press: rgb(0xd4d4d8),
     };
     round(theme::eased("player-play-pause", shades, window, cx), 52.)
+        .aria_label(if paused { "Play" } else { "Pause" })
         .text_color(rgb(0x000000))
         .child(icon(
             if paused {
@@ -653,6 +708,7 @@ fn round_button(id: &'static str, side: f32, window: &mut Window, cx: &mut App) 
 
 fn round(button: Stateful<Div>, side: f32) -> Stateful<Div> {
     keeps_clicks(button)
+        .role(Role::Button)
         .size(px(side))
         .flex()
         .items_center()
@@ -668,6 +724,8 @@ fn text_button(
     cx: &mut App,
 ) -> Stateful<Div> {
     keeps_clicks(theme::eased(id, theme::Shades::veil(), window, cx))
+        .role(Role::Button)
+        .aria_label(label)
         .px(px(12.))
         .py(px(8.))
         .rounded(px(theme::RADIUS))
@@ -747,6 +805,8 @@ fn panel(
         .children(subtitles);
     div()
         .id("player-panel")
+        .role(Role::Dialog)
+        .aria_label("Audio and subtitles")
         .absolute()
         .top(px(PANEL_TOP))
         .right(px(EDGE - 16. * (1. - shown)))
@@ -879,6 +939,8 @@ fn settings_menu(
     let bottom = BOTTOM_CONTROLS_HEIGHT + MENU_GAP;
     div()
         .id("player-settings-menu")
+        .role(Role::Menu)
+        .aria_label("Settings")
         .absolute()
         .right(px(EDGE))
         .bottom(px(bottom - 8. * (1. - shown)))
@@ -993,6 +1055,9 @@ fn setting_line(
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
     menu_line(label, open, act, window, cx)
+        .role(Role::MenuItem)
+        .aria_label(label)
+        .when_some(value.clone(), |line, value| line.aria_value(value))
         .justify_between()
         .child(label)
         .child(
@@ -1020,6 +1085,9 @@ fn back_line(
         window,
         cx,
     )
+    .role(Role::MenuItem)
+    .aria_label("Back")
+    .aria_description(title)
     .font_weight(FontWeight::SEMIBOLD)
     .child(icon(IconName::ChevronLeft, 14.))
     .child(title)
@@ -1040,6 +1108,9 @@ fn choice_line(
     act: impl Fn(&mut Shell, &mut Window, &mut Context<Shell>) + 'static,
 ) -> Stateful<Div> {
     menu_line(id, open, act, window, cx)
+        .role(Role::MenuItem)
+        .aria_label(label.clone())
+        .aria_selected(current)
         .child(
             div()
                 .size(px(14.))
@@ -1235,6 +1306,9 @@ fn choices(
                 shades.rest = theme::line();
             }
             theme::eased((group, index), shades, window, cx)
+                .role(Role::MenuItem)
+                .aria_label(choice.label.clone())
+                .aria_selected(choice.current)
                 .px(px(12.))
                 .py(px(9.))
                 .rounded(px(8.))
