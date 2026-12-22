@@ -68,10 +68,10 @@ class GridDiagnosticOnTheEmulatorTest : EmulatorTest() {
                 setting.hwdec.merge(hwdec, 1, Int::plus)
                 view(mpv, "Fit", 1f)
                 val fit = shot()
-                val fitLines = gridLines(fit)
+                val fitLines = gridCount(fit)
                 view(mpv, "Fill", 2f)
                 val zoomed = shot()
-                val zoomedLines = gridLines(zoomed)
+                val zoomedLines = gridCount(zoomed)
                 Log.i("grid", "player $n ${setting.name} hwdec=$hwdec fit=$fitLines zoomed=$zoomedLines")
                 if (fitLines > 1) setting.fitGrids++
                 if (zoomedLines > 1) setting.zoomedGrids++
@@ -191,7 +191,7 @@ class GridDiagnosticOnTheEmulatorTest : EmulatorTest() {
      * black has lighter ground within 6 px on both sides. Lines 1 to 5 px thick; a clean picture,
      * its text and its controls give none.
      */
-    private fun gridLines(shot: Bitmap): Int {
+    private fun gridCount(shot: Bitmap): Int {
         val w = shot.width
         val h = shot.height
         val pixels = IntArray(w * h)
