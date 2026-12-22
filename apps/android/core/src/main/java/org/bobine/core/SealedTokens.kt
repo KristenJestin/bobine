@@ -9,15 +9,20 @@ import android.util.Base64
  */
 class SealedTokens(private val preferences: SharedPreferences, private val sealer: Sealer) {
     fun keep(account: String, token: ByteArray) {
-        android.util.Log.d("SealedTokens", "keep ${String(token)}")
-        preferences.edit().putString(key(account), Base64.encodeToString(token, Base64.NO_WRAP)).commit()
+        val sealed = try {
+            sealer.seal(token)
+        } finally {
+            // The token in clear lives no longer than its sealing.
+            token.fill(0)
+        }
+        preferences.edit().putString(key(account), Base64.encodeToString(sealed, Base64.NO_WRAP)).commit()
     }
 
     fun read(account: String): ByteArray? =
-        preferences.getString(key(account), null)?.let { Base64.decode(it, Base64.NO_WRAP) }
+        preferences.getString(key(account), null)?.let { sealer.open(Base64.decode(it, Base64.NO_WRAP)) }
 
     fun forget(account: String) {
-        key(account)
+        preferences.edit().remove(key(account)).commit()
     }
 
     /** Says what it is, never what it holds. */

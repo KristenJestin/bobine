@@ -36,9 +36,10 @@ impl std::error::Error for MobileError {}
 
 impl From<ProviderError> for MobileError {
     fn from(error: ProviderError) -> MobileError {
-        let _ = error;
-        MobileError::Refused {
-            why: "refused".into(),
+        let why = error.to_string();
+        match error {
+            ProviderError::SessionExpired => MobileError::SignedOut { why },
+            _ => MobileError::Refused { why },
         }
     }
 }
@@ -72,8 +73,8 @@ fn keyring(error: MobileError) -> ProviderError {
 
 impl TokenStore for Vault {
     fn save(&self, account: &str, token: &Token) -> Result<(), ProviderError> {
-        let _ = (account, token);
-        Ok(())
+        let bytes = token.expose_secret().as_bytes().to_vec();
+        self.0.keep(account.to_owned(), bytes).map_err(keyring)
     }
 
     fn load(&self, account: &str) -> Result<Option<Token>, ProviderError> {
@@ -155,10 +156,10 @@ impl Core {
 
     /// Whether a Jellyfin server answers at `address`, and its name.
     pub fn probe(&self, address: String) -> Result<Server, MobileError> {
-        let _ = address;
+        let info = self.connector.probe(&address)?;
         Ok(Server {
-            name: String::new(),
-            version: String::new(),
+            name: info.name,
+            version: info.version,
         })
     }
 
@@ -177,7 +178,10 @@ impl Core {
 
     /// The account of the last start, when the vault still holds its token: no request.
     pub fn restore(&self) -> Result<Option<Account>, MobileError> {
-        Ok(None)
+        let session = self.connector.restore()?;
+        let restored = session.as_deref().map(account);
+        self.set_session(session);
+        Ok(restored)
     }
 
     /// Asks the server for the user's libraries, which it gives only to a token it accepts: who
@@ -188,16 +192,22 @@ impl Core {
                 why: "no one is signed in".into(),
             });
         };
+        session.libraries()?;
         Ok(account(session.as_ref()))
     }
 
     /// Ends the session: the server is told when it can be reached, the token is forgotten.
     pub fn sign_out(&self) -> Result<(), MobileError> {
+        let Some(session) = self.session() else {
+            return Ok(());
+        };
+        self.set_session(None);
+        session.logout()?;
         Ok(())
     }
 
     /// The address of the server signed in, or of the last one: what the sign-in starts from.
     pub fn last_address(&self) -> Option<String> {
-        None
+        self.connector.last_address()
     }
 }

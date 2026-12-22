@@ -77,11 +77,10 @@ impl JellyfinConnector {
         store: Arc<dyn TokenStore>,
         name: String,
     ) -> Result<Self, ProviderError> {
-        let _ = name;
         let account = AccountFile::open(&path)?;
         let device = Device {
             id: account.device_id,
-            name: device_name(),
+            name,
         };
         Ok(Self {
             path,

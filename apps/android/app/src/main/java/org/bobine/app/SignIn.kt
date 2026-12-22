@@ -119,12 +119,13 @@ class SignInModel(
             busy = false
             result.fold(
                 { account ->
+                    password = ""
                     Log.i(TAG, "signed in")
                     onSignedIn(account)
                 },
                 { failure ->
                     Log.i(TAG, "the sign-in was refused")
-                    error = "The sign-in failed: ${failure.javaClass.simpleName}"
+                    error = (failure as? CoreException)?.message ?: "The sign-in failed."
                 },
             )
         }
