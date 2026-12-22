@@ -623,7 +623,6 @@ impl Playing {
         opened: Option<Opened>,
     ) -> Result<Playing, MobileError> {
         let item = local.manifest.item().clone();
-        let _ = (&item, &journal);
         let (title, mut resume, versions, episode, year) = match &local.manifest.title {
             Snapshot::Film(detail) => (
                 detail.film.title.clone(),
@@ -646,15 +645,28 @@ impl Playing {
             .ok_or_else(|| MobileError::Refused {
                 why: "the download does not say which version it holds".into(),
             })?;
-        let session = opened.map(|opened| {
-            resume = opened.resume;
-            // The server's tracks are the viewer's last ones, from any device.
-            if let Some(now) = opened.versions.iter().find(|v| v.id == source.id) {
-                source.default_audio = now.default_audio;
-                source.default_subtitle = now.default_subtitle;
+        let session = match opened {
+            Some(opened) => {
+                resume = opened.resume;
+                // The server's tracks are the viewer's last ones, from any device.
+                if let Some(now) = opened.versions.iter().find(|v| v.id == source.id) {
+                    source.default_audio = now.default_audio;
+                    source.default_subtitle = now.default_subtitle;
+                }
+                Some(opened.session)
             }
-            opened.session
-        });
+            None => {
+                // A journal that cannot be read gives no position: the file plays all the same.
+                let journaled = journal
+                    .plays()
+                    .ok()
+                    .and_then(|plays| plays.into_iter().find(|play| play.item == item));
+                if let Some(play) = journaled {
+                    resume = Some(play.position).filter(|position| !position.is_zero());
+                }
+                None
+            }
+        };
         let online = session.is_some();
         let (heading, line) = heading(&title, year, episode.as_ref(), &source);
         let playback =

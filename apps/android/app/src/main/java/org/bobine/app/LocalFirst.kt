@@ -17,7 +17,7 @@ class LocalFirst(
 ) : ServerPlayer {
     override fun play(item: String, version: String?): ServerPlayback {
         val kept = runCatching { downloads.status(item) }.getOrNull()
-        if (kept != null && kept.state == org.bobine.core.DownloadState.Done && (version == null || version == kept.version)) {
+        if (kept != null && kept.playable && (version == null || version == kept.version)) {
             return downloads.play(item, offline())
         }
         return server?.play(item, version) ?: throw CoreException("This title is not downloaded.")

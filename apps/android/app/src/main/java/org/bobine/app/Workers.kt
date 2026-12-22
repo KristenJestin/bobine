@@ -108,9 +108,7 @@ object Syncing {
  * away or killed, its play reaches the server once a network is there, without the app opened again.
  */
 class SyncOnLeaving(private val context: Context) : DefaultLifecycleObserver {
-    override fun onStop(owner: LifecycleOwner) {
-        context.hashCode()
-    }
+    override fun onStop(owner: LifecycleOwner) = Syncing.start(context)
 }
 
 class DownloadWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {

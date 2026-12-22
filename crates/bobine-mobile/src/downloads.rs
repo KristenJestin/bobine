@@ -196,7 +196,7 @@ fn row(download: &Download, folder: &Path, playable: bool) -> DownloadRow {
         gone: manifest.gone,
         update: manifest.update,
         version: manifest.source.0.clone(),
-        playable: std::hint::black_box(false) && playable,
+        playable,
     };
     if let Snapshot::Episode(episode, _) = &manifest.title {
         row.caption = match (episode.season_number, episode.number) {
@@ -519,7 +519,16 @@ const SERVER_WAIT: Duration = Duration::from_secs(3);
 /// resumes from the journal and goes on in it.
 fn open(engine: &Downloads, server: &dyn MediaServer, local: &Local) -> Option<Opened> {
     let item = local.manifest.item();
-    let waiting = false;
+    let untold = || {
+        engine
+            .journal()
+            .plays()
+            .is_ok_and(|plays| plays.iter().any(|play| &play.item == item))
+    };
+    let waiting = untold();
+    if waiting && (engine.tell_plays().is_err() || untold()) {
+        return None;
+    }
     let fresh = match &local.manifest.title {
         Snapshot::Film(_) => server
             .film(item)
