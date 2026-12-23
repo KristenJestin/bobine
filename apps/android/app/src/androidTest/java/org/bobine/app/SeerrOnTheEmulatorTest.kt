@@ -13,6 +13,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
@@ -71,6 +72,7 @@ class SeerrOnTheEmulatorTest : EmulatorTest() {
                 rule.onNodeWithTag("settings-page").performScrollToNode(hasTestTag("seerr-test"))
                 rule.onNodeWithTag("seerr-address").performTextInput(seerr.address)
                 rule.onNodeWithTag("seerr-key").performTextInput(KEY)
+                rule.onNodeWithTag("seerr-save").performScrollTo()
                 rule.onNodeWithTag("seerr-save").performClick()
                 waitFor("Seerr is not said connected", 20_000) { shown("Connected to Seerr 2.7.3.") }
                 assertEquals("the key's field still holds the key", "", fieldText("seerr-key"))

@@ -17,10 +17,14 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,6 +42,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,7 +52,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -354,11 +361,18 @@ private fun Seerr(model: SeerrSettingsModel) {
         focusedLabelColor = Cream,
         unfocusedLabelColor = Muted,
     )
+    // While a field of the card is typed in, Save and Test stay in sight above the keyboard: again
+    // at each step of the keyboard's rise, the last one once it stands.
+    var typing by remember { mutableStateOf(false) }
+    val buttons = remember { BringIntoViewRequester() }
+    val keyboard = WindowInsets.ime.getBottom(LocalDensity.current)
+    LaunchedEffect(typing, keyboard) { if (typing) buttons.bringIntoView() }
+    val typed = Modifier.onFocusChanged { typing = it.isFocused }
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         OutlinedTextField(
             value = model.address,
             onValueChange = { model.address = it },
-            modifier = Modifier.fillMaxWidth().testTag("seerr-address"),
+            modifier = Modifier.fillMaxWidth().then(typed).testTag("seerr-address"),
             label = { Text("Address") },
             placeholder = { Text("https://seerr.example.org", color = Muted) },
             singleLine = true,
@@ -368,7 +382,7 @@ private fun Seerr(model: SeerrSettingsModel) {
         OutlinedTextField(
             value = model.key,
             onValueChange = { model.key = it },
-            modifier = Modifier.fillMaxWidth().testTag("seerr-key"),
+            modifier = Modifier.fillMaxWidth().then(typed).testTag("seerr-key"),
             label = { Text("API key") },
             placeholder = { Text("Seerr's Settings, General", color = Muted) },
             // A key kept is said saved, never shown.
@@ -379,7 +393,7 @@ private fun Seerr(model: SeerrSettingsModel) {
             keyboardActions = KeyboardActions(onDone = { model.save() }),
             colors = field,
         )
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.bringIntoViewRequester(buttons), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedButton(
                 onClick = { model.save() },
                 enabled = !model.busy,
