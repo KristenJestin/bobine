@@ -16,7 +16,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -43,6 +43,11 @@ import org.junit.rules.TestName
  * run's artefact `android-screens`.
  */
 abstract class EmulatorTest {
+    /**
+     * The `v2` rule runs the app's effects on a `StandardTestDispatcher` (#265): what comes back
+     * from another thread is queued, and the test clock runs it on the main thread, as the app
+     * does. The first rule ran it on the thread it came back on, and recomposed there.
+     */
     @get:Rule
     val rule = createAndroidComposeRule<MainActivity>()
 
