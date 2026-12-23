@@ -4,6 +4,7 @@ import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import java.util.concurrent.CountDownLatch
+import org.bobine.core.LibrarySort
 import org.bobine.core.Opens
 import org.bobine.core.SealedTokens
 import org.junit.Assert.assertEquals
@@ -31,6 +32,7 @@ class BrowseTest {
 
     @Before
     fun signIn() {
+        LibraryAsks.forget()
         preferences.edit().clear().commit()
         core.signIn(ADDRESS, USER, PASSWORD)
     }
@@ -60,16 +62,17 @@ class BrowseTest {
     @Test
     fun a_library_shows_its_posters() {
         val model = LibraryModel(core, FakeCore.FILMS, scope, io)
-        model.more()
-        assertEquals("the first page", LibraryModel.PAGE, model.cards.size)
+        model.need(0)
+        assertEquals("the first page", LibraryModel.PAGE, model.slots.count { it != null })
         assertEquals(130, model.total)
-        assertEquals(listOf("The Quiet Harbour", "Amber Fields", "Copper Sky"), model.cards.take(3).map { it.title })
-        model.more()
-        model.more()
-        assertEquals("every poster, once", 130, model.cards.size)
-        assertEquals("each poster keyed once", 130, model.cards.map { it.key }.toSet().size)
-        model.more()
-        assertEquals("no page is asked past the last", listOf("library 0", "library 60", "library 120"), core.asked)
+        assertEquals(listOf("The Quiet Harbour", "Amber Fields", "Copper Sky"), model.slots.take(3).map { it?.title })
+        model.need(5)
+        model.need(60)
+        model.need(120)
+        assertEquals("every poster, once", 130, model.slots.filterNotNull().map { it.key }.toSet().size)
+        assertTrue("a place is still empty", model.slots.all { it != null })
+        model.need(130)
+        assertEquals("no page is asked twice, nor past the last", listOf("library 0", "library 60", "library 120"), core.asked)
     }
 
     @Test
@@ -148,13 +151,16 @@ class BrowseTest {
     }
 
     @Test
-    fun a_title_added_while_a_library_is_read_shows_once() {
+    fun a_title_added_while_a_library_is_read_never_breaks_the_grid() {
         core.addedAfterFirstPage = true
         val model = LibraryModel(core, FakeCore.FILMS, scope, io)
-        repeat(5) { model.more() }
-        val keys = model.cards.map { it.key }
-        assertEquals("a poster is shown twice: ${keys.groupBy { it }.filter { it.value.size > 1 }.keys}", keys.toSet().size, keys.size)
-        assertEquals("pages follow what the server gave", listOf("library 0", "library 60", "library 120"), core.asked)
+        model.need(0)
+        model.need(60)
+        model.need(120)
+        assertEquals("the count follows the server", 131, model.total)
+        assertEquals(131, model.slots.size)
+        assertTrue("a place is still empty", model.slots.all { it != null })
+        assertEquals(listOf("library 0", "library 60", "library 120"), core.asked)
     }
 
     @Test
@@ -180,10 +186,11 @@ class BrowseTest {
         assertEquals("See all of Recently added opens the library by date added", Page.Shelf(FakeCore.FILMS, newest = true), recent.seeAll)
         val page = recent.seeAll as Page.Shelf
         core.asked.clear()
-        val library = LibraryModel(core, page.library, scope, io, newest = page.newest)
-        library.more()
-        assertEquals("the library is not asked newest first", listOf("recently added 0"), core.asked)
-        assertEquals("the film added last comes first", FakeCore.FILM_CARDS.last().title, library.cards.first().title)
+        val library = LibraryModel(core, page.library, scope, io, LibraryAsks.opening(page))
+        library.need(0)
+        assertEquals("the library is not asked newest first", listOf("library 0 Added"), core.asked)
+        assertEquals("the film added last comes first", FakeCore.FILM_CARDS.last().title, library.slots.first()?.title)
+        assertEquals(LibrarySort.Added, library.ask.sort)
     }
 
     @Test
