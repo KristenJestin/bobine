@@ -1,7 +1,8 @@
 package org.bobine.app
 
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Typography
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
@@ -17,7 +18,8 @@ val Line = Cream.copy(alpha = 0.12f)
 
 /**
  * The lines' height, from each text's own size: Material's 24 sp, made for its 16 sp, set a
- * caption of 12 sp far under its title (#282). A text that sets its own keeps it.
+ * caption of 12 sp far under its title (#282). A text that sets its own keeps it. Given as the
+ * texts' style, not Material's typography, whose text fields mix its sizes with the ones in sp.
  */
 val LINE_HEIGHT = 1.35.em
 
@@ -36,7 +38,7 @@ fun BobineTheme(content: @Composable () -> Unit) {
             surfaceContainer = Raised,
             onSurfaceVariant = Cream.copy(alpha = 0.7f),
         ),
-        typography = Typography().let { it.copy(bodyLarge = it.bodyLarge.copy(lineHeight = LINE_HEIGHT)) },
-        content = content,
-    )
+    ) {
+        ProvideTextStyle(LocalTextStyle.current.copy(lineHeight = LINE_HEIGHT), content)
+    }
 }
