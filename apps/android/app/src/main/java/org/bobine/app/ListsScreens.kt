@@ -1,6 +1,5 @@
 package org.bobine.app
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.horizontalScroll
@@ -97,7 +96,6 @@ internal fun ListsScreen(model: ListsModel, grid: LazyGridState, open: (Page) ->
         onDispose { lifecycle.removeObserver(observer) }
     }
     var sorting by remember { mutableStateOf(false) }
-    BackHandler(enabled = sorting) { sorting = false }
     val scope = rememberCoroutineScope()
     // Another part, or another order: from its top.
     val top = { scope.launch { grid.scrollToItem(0) } }
@@ -115,7 +113,7 @@ internal fun ListsScreen(model: ListsModel, grid: LazyGridState, open: (Page) ->
                 )
             }
             Parts(model.part, show = { model.show(it); top() }, sort = { sorting = true })
-            Text(model.sorted.line, color = Muted, fontSize = 13.sp, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 5.dp).testTag("sorted"))
+            SortedLine(model.sorted.line)
             when (val state = model.state) {
                 Load.Loading -> LoadingGrid()
                 is Load.Failed -> Failure(state) { model.load() }
@@ -143,15 +141,17 @@ internal fun ListsScreen(model: ListsModel, grid: LazyGridState, open: (Page) ->
                 }
             }
         }
-        // The library's sheet for its order (#239).
-        ChoiceSheet(sorting, "SORT BY", close = { sorting = false }) {
-            model.part.sorts().forEach { sort ->
-                Choice(sort.label, model.sorted == sort) {
-                    if (model.sorted != sort) {
-                        model.sortBy(sort)
-                        top()
+        // The library's sheet for its order (#239), the app's one sheet (#301).
+        if (sorting) {
+            Sheet("Sort by", caption = null, tag = "sheet", onDismiss = { sorting = false }) {
+                model.part.sorts().forEach { sort ->
+                    SheetLine(sort.label, null, "choice", chosen = model.sorted == sort) {
+                        if (model.sorted != sort) {
+                            model.sortBy(sort)
+                            top()
+                        }
+                        sorting = false
                     }
-                    sorting = false
                 }
             }
         }
@@ -164,7 +164,7 @@ internal fun ListsScreen(model: ListsModel, grid: LazyGridState, open: (Page) ->
  */
 @Composable
 private fun Parts(shown: ListPart, show: (ListPart) -> Unit, sort: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
             Row(
                 Modifier.clip(CircleShape).background(Raised).padding(3.dp).testTag("parts"),
@@ -193,13 +193,8 @@ private fun Parts(shown: ListPart, show: (ListPart) -> Unit, sort: () -> Unit) {
                 }
             }
         }
-        Spacer(Modifier.width(8.dp))
-        Box(
-            Modifier.size(44.dp).clip(CircleShape).clickable(onClick = sort).testTag("sort"),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(Icons.Sort, contentDescription = "Sort", tint = Muted, modifier = Modifier.size(20.dp))
-        }
+        Spacer(Modifier.width(4.dp))
+        SortButton(sort)
     }
 }
 

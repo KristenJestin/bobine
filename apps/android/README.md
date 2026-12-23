@@ -42,8 +42,10 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     first, a card lower. The order is kept per account in the preferences `home`, by the rows'
     names (a library by its id): a new library comes at the end, one gone is forgotten
     (`HomeOrderTest`, `HomeOrderOnTheEmulatorTest`).
-  - A library's grid (`GridScreens`, `LibraryModel`, #239): the sort, Unwatched, Genre and Decade
-    pills, each asked of the server over the whole library (`Core::library` takes one record), and
+  - A library's grid (`GridScreens`, `LibraryModel`, #239): one line of tools (#301), the filters
+    as chips at the left (Unwatched a switch, Genre and Decade lists, each choice with its cross),
+    the order an icon at the right with its line under it, as on My list; each asked of the server
+    over the whole library (`Core::library` takes one record), and
     the alphabet beside a grid by title, which jumps to a letter's first title, loaded or not: the
     grid keeps each poster at its place in the library. The choices are kept per library while the
     app lives, and in the saved state (`LibraryTest`).

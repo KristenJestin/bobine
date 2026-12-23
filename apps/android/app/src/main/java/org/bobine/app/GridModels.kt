@@ -23,7 +23,12 @@ import org.bobine.core.SeerrCard
 
 /** What each library's grid was left on, its order and filters, for as long as the app lives. */
 /** What the line under a page's tools says of [LibrarySort] (#301). */
-val LibrarySort.line: String get() = label
+val LibrarySort.line: String get() = when (this) {
+    LibrarySort.Added -> ListSort.Added.line
+    LibrarySort.Title -> ListSort.Title.line
+    LibrarySort.Year -> "Newest first"
+    LibrarySort.Rating -> "Best rated first"
+}
 
 object LibraryAsks {
     private val kept = ConcurrentHashMap<String, LibraryAsk>()
