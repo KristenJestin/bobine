@@ -113,10 +113,15 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
                 Header(series.backdrop, series.poster, series.title, listOfNotNull(years(series), series.ageRating).joinToString(" · "), series.rating, back)
                 if (series.genres.isNotEmpty()) Genres(series.genres, LibraryKind.Series, open)
                 series.overview?.let { Paragraph(it) }
-                if (marks != null) {
-                    val inList = marks.shown(series.id, Mark.MyList, series.favourite)
-                    IconAction("My list", if (inList) Icons.Check else Icons.Plus, inList, "my-list", Modifier.padding(horizontal = 10.dp)) {
-                        marks.toggleListed(series.id, series.favourite)
+                if (marks != null || series.trailer != null) {
+                    FlowRow(Modifier.padding(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (marks != null) {
+                            val inList = marks.shown(series.id, Mark.MyList, series.favourite)
+                            IconAction("My list", if (inList) Icons.Check else Icons.Plus, inList, "my-list") {
+                                marks.toggleListed(series.id, series.favourite)
+                            }
+                        }
+                        series.trailer?.let { TrailerAction(series.id, it) }
                     }
                 }
             }

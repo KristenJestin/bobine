@@ -95,8 +95,8 @@ private fun FilmBody(film: FilmPage, model: FilmModel, scroll: ScrollState, open
                 }
             }
             if (marks == null && film.watched) Watched(Modifier.padding(horizontal = 16.dp))
-            // Play first, the main action, the one filled; then My list, Watched and Download, as
-            // on the desktop. On a narrow phone with a large font they wrap, never cut.
+            // Play first, the main action, the one filled; then My list, Watched, Trailer and
+            // Download, as on the desktop. On a narrow phone with a large font they wrap, never cut.
             FlowRow(
                 Modifier.padding(horizontal = 16.dp).testTag("film-actions"),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -119,6 +119,7 @@ private fun FilmBody(film: FilmPage, model: FilmModel, scroll: ScrollState, open
                         marks.toggleWatched(film.id, film.watched)
                     }
                 }
+                film.trailer?.let { TrailerAction(film.id, it, centred) }
                 if (film.downloadable) DownloadButton(Downloadable(film.id, version = film.versions.getOrNull(model.version)?.id), centred, stacked = true)
             }
             film.overview?.let { Paragraph(it) }

@@ -16,6 +16,7 @@ import org.bobine.core.ffi.Opens as FfiOpens
 import org.bobine.core.ffi.Person as FfiPerson
 import org.bobine.core.ffi.Picture as FfiPicture
 import org.bobine.core.ffi.PictureKind as FfiPictureKind
+import org.bobine.core.ffi.Trailer as FfiTrailer
 
 /**
  * The core, over the generated bindings: the app's private folder keeps the account file (nothing
@@ -103,6 +104,7 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
                 cast = cast.map { it.person() },
                 downloadable = downloadable,
                 favourite = favourite,
+                trailer = trailer?.kept(),
             )
         }
     }
@@ -124,6 +126,7 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
                 seasons = seasons.map { SeasonRow(it.id, it.name, it.unwatched.toInt()) },
                 next = next?.episode(),
                 favourite = favourite,
+                trailer = trailer?.kept(),
             )
         }
     }
@@ -177,6 +180,8 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
     override fun accountKey() = core.accountKey()
 
     override fun play(item: String, version: String?, quality: Long?) = RustPlayer(this).play(item, version, quality)
+
+    override fun trailer(item: String) = RustPlayer(this).trailer(item)
 
     override fun toString() = "RustCore"
 
@@ -234,6 +239,11 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
     )
 
     private fun FfiPerson.person() = Person(id, name, role, photo?.picture())
+
+    private fun FfiTrailer.kept(): Trailer = when (this) {
+        is FfiTrailer.Server -> Trailer.Server
+        is FfiTrailer.Web -> Trailer.Web(address)
+    }
 
     private fun FfiEpisode.episode() = EpisodeRow(
         id = id,
@@ -359,6 +369,8 @@ class RefusedCore(private val why: String, private val afresh: () -> BobineCore)
     override fun accountKey() = core?.accountKey()
 
     override fun play(item: String, version: String?, quality: Long?) = (signedIn() as ServerPlayer).play(item, version, quality)
+
+    override fun trailer(item: String) = (signedIn() as ServerPlayer).trailer(item)
 
     override fun toString() = "RefusedCore"
 }
