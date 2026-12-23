@@ -1,5 +1,16 @@
 package org.bobine.app
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.semantics.Role
+import kotlinx.coroutines.launch
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -28,7 +39,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -73,7 +83,10 @@ import org.bobine.core.PlaylistLine
 
 // My list, a playlist, and the sheet "Add to a playlist" (#237).
 
-/** My list: the playlists in a row above, the favourites as a grid of posters, the last added first. */
+/**
+ * My list (#285): its name, the parts `All · Films · Series · Playlists` with the sort at their
+ * right, the line that says the sort, then the part's posters, or its playlists' cards.
+ */
 @Composable
 internal fun ListsScreen(model: ListsModel, grid: LazyGridState, open: (Page) -> Unit, back: (() -> Unit)?) {
     // Asked again each time it shows anew: back from a page, or the app back from another.
@@ -83,32 +96,46 @@ internal fun ListsScreen(model: ListsModel, grid: LazyGridState, open: (Page) ->
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    Column(Modifier.fillMaxSize().background(Ink)) {
-        Bar("My list", back)
-        when (val state = model.state) {
-            Load.Loading -> LoadingGrid()
-            is Load.Failed -> Failure(state) { model.load() }
-            is Load.Ready -> {
-                val cards = model.myList(state.value)
-                LazyVerticalGrid(
+    var sorting by remember { mutableStateOf(false) }
+    BackHandler(enabled = sorting) { sorting = false }
+    val scope = rememberCoroutineScope()
+    // Another part, or another order: from its top.
+    val top = { scope.launch { grid.scrollToItem(0) } }
+    Box(Modifier.fillMaxSize().background(Ink)) {
+        Column(Modifier.fillMaxSize()) {
+            if (back != null) {
+                Bar("My list", back)
+            } else {
+                Text(
+                    "My list",
+                    color = Cream,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                )
+            }
+            Parts(model.part, show = { model.show(it); top() }, sort = { sorting = true })
+            Text(model.sorted.line, color = Muted, fontSize = 13.sp, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 5.dp).testTag("sorted"))
+            when (val state = model.state) {
+                Load.Loading -> LoadingGrid()
+                is Load.Failed -> Failure(state) { model.load() }
+                is Load.Ready -> LazyVerticalGrid(
                     columns = GridCells.Adaptive(108.dp),
                     state = grid,
                     modifier = Modifier.fillMaxSize().testTag("my-list-grid"),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    if (state.value.playlists.isNotEmpty()) {
-                        item(key = "playlists", span = { GridItemSpan(maxLineSpan) }) {
-                            PlaylistsRow(state.value.playlists) { open(Page.Playlist(it.id, it.name)) }
+                    if (model.part == ListPart.Playlists) {
+                        val playlists = model.playlists(state.value)
+                        if (playlists.isEmpty()) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) { EmptyPart(model.part) }
+                        items(playlists, key = { "playlist-${it.id}" }) { playlist ->
+                            PlaylistTile(playlist, Modifier.animateItem()) { open(Page.Playlist(playlist.id, playlist.name)) }
                         }
-                    }
-                    if (cards.isEmpty()) {
-                        item(key = "empty", span = { GridItemSpan(maxLineSpan) }) { EmptyList() }
                     } else {
-                        if (state.value.playlists.isNotEmpty()) {
-                            item(key = "favourites", span = { GridItemSpan(maxLineSpan) }) { Heading("Films and series") }
-                        }
+                        val cards = model.cards(state.value)
+                        if (cards.isEmpty()) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) { EmptyPart(model.part) }
                         items(cards, key = { it.key }) { card ->
                             PosterCard(card, Modifier.animateItem()) { open(card.page()) }
                         }
@@ -116,43 +143,82 @@ internal fun ListsScreen(model: ListsModel, grid: LazyGridState, open: (Page) ->
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun Heading(text: String) {
-    Text(text, color = Cream, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
-}
-
-/** Empty: what My list holds, and how to fill it. */
-@Composable
-private fun EmptyList() {
-    Column(Modifier.fillMaxWidth().padding(vertical = 32.dp).testTag("my-list-empty"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Icon(Icons.Plus, contentDescription = null, tint = Muted, modifier = Modifier.size(28.dp))
-        Text(MY_LIST_EMPTY, color = Cream, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-        Text(MY_LIST_HOW, color = Muted, fontSize = 14.sp, lineHeight = 20.sp)
-    }
-}
-
-@Composable
-private fun PlaylistsRow(playlists: List<PlaylistCard>, onOpen: (PlaylistCard) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Heading("Playlists")
-        // The grid's side padding is the row's: it scrolls to the screen's edges.
-        LazyRow(
-            Modifier.fillMaxWidth().testTag("playlists"),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            items(playlists, key = { it.id }) { playlist -> PlaylistTile(playlist) { onOpen(playlist) } }
+        // The library's sheet for its order (#239).
+        ChoiceSheet(sorting, "SORT BY", close = { sorting = false }) {
+            model.part.sorts().forEach { sort ->
+                Choice(sort.label, model.sorted == sort) {
+                    if (model.sorted != sort) {
+                        model.sortBy(sort)
+                        top()
+                    }
+                    sorting = false
+                }
+            }
         }
     }
 }
 
-/** A playlist's card: the mosaic of its first four posters, its name and its count. */
+/**
+ * The parts of My list in one control, the one shown filled, and the sort at their right. On a
+ * narrow phone with a large font the control scrolls sideways; the sort stays.
+ */
 @Composable
-private fun PlaylistTile(playlist: PlaylistCard, onOpen: () -> Unit) {
+private fun Parts(shown: ListPart, show: (ListPart) -> Unit, sort: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
+            Row(
+                Modifier.clip(CircleShape).background(Raised).padding(3.dp).testTag("parts"),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                ListPart.entries.forEach { part ->
+                    val on = part == shown
+                    val ground by animateColorAsState(if (on) Cream else Raised, tween(200), label = "part")
+                    val ink by animateColorAsState(if (on) Ink else Muted, tween(200), label = "part-ink")
+                    Box(
+                        Modifier.heightIn(min = 34.dp).clip(CircleShape).background(ground)
+                            .selectable(selected = on, role = Role.Tab) { if (!on) show(part) }
+                            .padding(horizontal = 13.dp, vertical = 6.dp)
+                            .testTag("part-${part.name}"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            part.label,
+                            color = ink,
+                            fontSize = 13.sp,
+                            fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Box(
+            Modifier.size(44.dp).clip(CircleShape).clickable(onClick = sort).testTag("sort"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Sort, contentDescription = "Sort", tint = Muted, modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
+/** An empty part: what it holds, and how to fill it. */
+@Composable
+private fun EmptyPart(part: ListPart) {
+    val (what, how) = part.empty()
+    Column(Modifier.fillMaxWidth().padding(vertical = 32.dp).testTag("my-list-empty"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Icon(Icons.Plus, contentDescription = null, tint = Muted, modifier = Modifier.size(28.dp))
+        Text(what, color = Cream, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+        Text(how, color = Muted, fontSize = 14.sp, lineHeight = 20.sp)
+    }
+}
+
+/** A playlist's card, a poster's size: the mosaic of its first four posters, its name and its count. */
+@Composable
+private fun PlaylistTile(playlist: PlaylistCard, modifier: Modifier, onOpen: () -> Unit) {
     Column(
-        Modifier.width(132.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onOpen).testTag("playlist-${playlist.name}"),
+        modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onOpen).testTag("playlist-${playlist.name}"),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp)).background(Raised).border(1.dp, Line, RoundedCornerShape(10.dp))) {

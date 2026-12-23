@@ -1,5 +1,6 @@
 package org.bobine.app
 
+import android.content.Context
 import android.os.Bundle
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -149,6 +150,8 @@ private fun model(
     marks: Marks,
     downloads: Downloads?,
     startDownloads: () -> Unit,
+    /** My list's part and sorts, kept on the phone (#285). */
+    listsChoice: ListsChoice,
     restored: LibraryAsk? = null,
     /** Where the Home's order is kept (#284). */
     layouts: HomeLayouts = MemoryHomeLayouts(),
@@ -159,7 +162,7 @@ private fun model(
     is Page.Film -> FilmModel(core, page.id, scope, marks = marks).apply { load() }
     is Page.Series -> SeriesModel(core, page.id, scope, marks = marks, opening = page.season, toNext = page.toNext).apply { load() }
     Page.Search -> SearchModel(core, scope, marks = marks)
-    Page.Lists -> ListsModel(core, scope, marks = marks).apply { load() }
+    Page.Lists -> ListsModel(core, scope, marks = marks, choice = listsChoice).apply { load() }
     is Page.Playlist -> PlaylistModel(core, page.id, page.name, scope).apply { load() }
     is Page.Person -> PersonModel(core, page.id, scope, marks = marks).apply { load() }
     Page.Collections -> CollectionsModel(core, scope).apply { load() }
@@ -208,8 +211,9 @@ fun Browser(
     val marks = remember(core) { Marks(core, scope) }
     val playlists = remember(core) { Playlists(core, scope) }
     val startDownloads = { Downloading.start(context) }
-    val layouts = remember { SharedHomeLayouts(context.getSharedPreferences(SharedHomeLayouts.NAME, android.content.Context.MODE_PRIVATE)) }
-    val make = { page: Page, restored: LibraryAsk? -> Entry(page, model(page, core, scope, marks, downloads, startDownloads, restored, layouts)) }
+    val listsChoice = remember { SharedListsChoice(context.getSharedPreferences(SharedListsChoice.NAME, Context.MODE_PRIVATE)) }
+    val layouts = remember { SharedHomeLayouts(context.getSharedPreferences(SharedHomeLayouts.NAME, Context.MODE_PRIVATE)) }
+    val make = { page: Page, restored: LibraryAsk? -> Entry(page, model(page, core, scope, marks, downloads, startDownloads, listsChoice, restored, layouts)) }
     // The places outlive the activity (the system closing the app, a change of font size or
     // language) in its saved state, under a key of their own: ids and titles, nothing else.
     val registry = (context as? SavedStateRegistryOwner)?.savedStateRegistry

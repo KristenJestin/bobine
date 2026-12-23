@@ -60,6 +60,10 @@ pub struct Card {
     pub favourite: Option<bool>,
     /// The item ([`Card::key`]) is watched, a series every episode of it: unknown as above.
     pub watched: Option<bool>,
+    /// The year a film came out, a series began; none for an episode.
+    pub year: Option<i32>,
+    /// The title as a library sorts it, without its leading article: `Quiet Harbour`.
+    pub sort_title: String,
     /// Its wide picture, which Continue watching shows: an episode's still, a film's backdrop.
     pub wide: Option<Picture>,
     /// What is left of it once started, under its wide card: `1h 12m left`, an episode's
@@ -701,6 +705,8 @@ pub(crate) fn card_of_film(film: &Film) -> Card {
         progress: progress(film),
         favourite: Some(film.favourite),
         watched: Some(film.watched),
+        year: film.year,
+        sort_title: sort_title(&film.title),
         wide: picture(film.backdrop.as_ref()),
         left: time_left(film),
     }
@@ -718,6 +724,8 @@ pub(crate) fn card_of_series_hit(hit: &SeriesHit) -> Card {
         progress: None,
         favourite: hit.favourite,
         watched: hit.watched,
+        year: hit.year,
+        sort_title: sort_title(&hit.title),
         wide: None,
         left: None,
     }
@@ -743,6 +751,8 @@ pub(crate) fn card_of_series(series: &Series) -> Card {
         progress: None,
         favourite: series.favourite,
         watched: series.watched,
+        year: series.year,
+        sort_title: sort_title(&series.title),
         wide: picture(series.backdrop.as_ref()),
         left: None,
     }
@@ -793,6 +803,8 @@ fn card_of_episode(episode: &Episode) -> Card {
         // The series' list is not the episode's: the episode's card does not say it.
         favourite: None,
         watched: Some(episode.item.watched),
+        year: None,
+        sort_title: sort_title(&episode.series_title),
         wide: picture(
             episode
                 .item
@@ -806,6 +818,19 @@ fn card_of_episode(episode: &Episode) -> Card {
             parts.join(" · ")
         }),
     }
+}
+
+/// `title` as a library sorts it: without a leading `The`, `A` or `An`, as Jellyfin's own sort
+/// names leave them out.
+pub(crate) fn sort_title(title: &str) -> String {
+    ["the ", "a ", "an "]
+        .iter()
+        .find_map(|article| {
+            let start = title.get(..article.len())?;
+            let rest = title[article.len()..].trim_start();
+            (start.eq_ignore_ascii_case(article) && !rest.is_empty()).then(|| rest.to_owned())
+        })
+        .unwrap_or_else(|| title.to_owned())
 }
 
 fn card_of_title(title: &Title) -> Card {
@@ -887,6 +912,22 @@ fn version(source: &MediaSource) -> Version {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_title_sorts_without_its_leading_article() {
+        assert_eq!(sort_title("The Quiet Harbour"), "Quiet Harbour");
+        assert_eq!(sort_title("A Quiet Place"), "Quiet Place");
+        assert_eq!(sort_title("An Owl at Dusk"), "Owl at Dusk");
+        assert_eq!(sort_title("the lowercase"), "lowercase");
+        assert_eq!(
+            sort_title("Theory"),
+            "Theory",
+            "a word that starts as one is kept"
+        );
+        assert_eq!(sort_title("Anchor"), "Anchor");
+        assert_eq!(sort_title("The"), "The", "an article alone is the title");
+        assert_eq!(sort_title("Amber Fields"), "Amber Fields");
+    }
 
     #[test]
     fn a_trailer_of_youtube_or_vimeo_over_https_opens_outside() {

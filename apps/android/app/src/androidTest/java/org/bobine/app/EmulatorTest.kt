@@ -71,6 +71,9 @@ abstract class EmulatorTest {
             .getSharedPreferences(SharedPlayerPrefs.NAME, Context.MODE_PRIVATE)
         preferences.edit().clear().commit()
         SharedPlayerPrefs(preferences).mobileQuality = null
+        // My list opens on All, the last added first (#285).
+        InstrumentationRegistry.getInstrumentation().targetContext
+            .getSharedPreferences(SharedListsChoice.NAME, Context.MODE_PRIVATE).edit().clear().commit()
     }
 
     /** Each test starts with the Home's own order (#284): a test's order stays out of the next. */
