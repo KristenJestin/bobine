@@ -13,6 +13,9 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.AMBER
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.COPPER
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.HARBOUR
@@ -117,12 +120,27 @@ class ListsOnTheEmulatorTest : EmulatorTest() {
     fun a_poster_puts_its_title_in_a_playlist_and_in_a_new_one() {
         FakeServer(ROUTES + LISTS, token = TOKEN).use { server ->
             signIn(server)
-            // The films' row is under the bottom bar until the Home scrolls to it, once the keyboard
-            // of the sign-in is down and the bar shows.
+            // The sign-in's keyboard down, the bar shows; the films' row is under it until the Home
+            // scrolls to it. The poster is pressed once it is whole above the bar.
+            rule.runOnUiThread {
+                val window = rule.activity.window
+                WindowCompat.getInsetsController(window, window.decorView).hide(WindowInsetsCompat.Type.ime())
+            }
             assertTrue("the bar never showed", waitForTag("place-lists"))
-            rule.onNodeWithTag("home").performScrollToNode(hasText("Amber Fields"))
-            rule.onAllNodes(hasText("Amber Fields")).onFirst().performScrollTo()
             idle()
+            rule.onNodeWithTag("home").performScrollToNode(hasText("Amber Fields"))
+            val poster = rule.onAllNodes(hasText("Amber Fields")).onFirst()
+            poster.performScrollTo()
+            idle()
+            val bar = rule.onNodeWithTag("places").fetchSemanticsNode().boundsInWindow
+            repeat(5) {
+                if (poster.fetchSemanticsNode().boundsInWindow.bottom > bar.top) {
+                    rule.onNodeWithTag("home").performTouchInput { swipeUp(startY = centerY, endY = centerY - 300f) }
+                    idle()
+                }
+            }
+            val at = poster.fetchSemanticsNode().boundsInWindow
+            assertTrue("the poster ($at) is not whole above the bar ($bar)", at.top >= 0f && at.bottom <= bar.top)
             longPress("Amber Fields")
             assertTrue("a long press on a poster opened no sheet", waitForTag("actions"))
             tap("Add to a playlist")
