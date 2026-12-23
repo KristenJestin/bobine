@@ -228,7 +228,7 @@ private fun TracksLine(summary: String, onOpen: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Icon(Icons.Play, contentDescription = null, tint = Muted, modifier = Modifier.size(20.dp))
+            Icon(Icons.Subtitles, contentDescription = null, tint = Muted, modifier = Modifier.size(20.dp))
             Column(Modifier.weight(1f)) {
                 Text("Audio and subtitles", color = Cream, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 Text(summary, color = Muted, fontSize = 13.sp)
