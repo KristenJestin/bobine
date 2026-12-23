@@ -395,3 +395,9 @@ fun descriptorUrl(fd: Int) = "fdclose://$fd"
 
 /** The subtitles' size [steps] tenths away from [scale], from half to two and a half times mpv's. */
 fun subtitleScaleBy(scale: Double, steps: Int): Double = ((scale * 10).roundToInt() + steps).coerceIn(5, 25) / 10.0
+
+/** How long a playing film may go without a picture or a word of mpv before [Playback.watch] asks mpv. */
+const val STALL_MS = 10_000L
+
+/** How long [Playback.watch] waits for mpv's answer before the film is taken for stalled. */
+const val ANSWER_MS = 2_000L
