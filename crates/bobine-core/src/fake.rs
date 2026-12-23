@@ -1863,7 +1863,7 @@ impl MediaServer for FakeServer {
         first: Option<usize>,
     ) -> Result<Vec<Playlist>, ProviderError> {
         let mut found = self.playlists(first)?;
-        found.sort_by(|a, b| b.added.cmp(&a.added));
+        found.sort_by_key(|a| std::cmp::Reverse(a.added));
         found.truncate(count);
         Ok(found)
     }
