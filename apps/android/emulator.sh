@@ -155,14 +155,9 @@ step "the instrumentation tests"
 "$adb" install -r "$android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk" >/dev/null
 "$adb" logcat -c
 set +e
-status=0
-for round in 1 2 3 4 5; do
-  echo "TEMP265 round $round" >>"$out/instrument.txt"
-  "$adb" logcat -c
-  timeout 600 "$adb" shell am instrument -w -r -e class org.bobine.app.BrowseFollowUpsOnTheEmulatorTest \
-    org.bobine.app.test/androidx.test.runner.AndroidJUnitRunner >>"$out/instrument.txt" 2>&1 || status=$?
-  "$adb" logcat -d >"$out/logcat-$round.txt" 2>&1 || true
-done
+timeout 1500 "$adb" shell am instrument -w -r org.bobine.app.test/androidx.test.runner.AndroidJUnitRunner \
+  >"$out/instrument.txt" 2>&1
+status=$?
 set -e
 # A test that hangs: where every thread of the app was, Java and native, in the artefact.
 if [ "$status" -eq 124 ]; then

@@ -67,14 +67,7 @@ class BrowseFollowUpsOnTheEmulatorTest : EmulatorTest() {
 
     /** Signs in to [server]. */
     private fun send(server: FakeServer) {
-        if (runCatching { rule.waitUntil(20_000) { tagged("address") } }.isFailure) {
-            val before = screenSays()
-            runCatching { screenshot("timeout") }
-            val afterIdle = runCatching { idle(); tagged("address") }
-            SystemClock.sleep(3_000)
-            val later = runCatching { idle(); tagged("address") }
-            throw AssertionError("TEMP265 no sign-in; before: $before; after idle: $afterIdle; 3 s later: $later; now: ${screenSays()}")
-        }
+        waitFor("no sign-in on the screen", 20_000) { tagged("address") }
         rule.onNodeWithTag("address").performTextClearance()
         rule.onNodeWithTag("address").performTextInput(server.address)
         rule.onNodeWithTag("user").performTextInput(USER)
