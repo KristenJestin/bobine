@@ -364,6 +364,18 @@ class ServerPlayTest {
     }
 
     @Test
+    fun a_quality_chosen_in_the_last_seconds_starts_a_few_seconds_before_the_end() {
+        val server = FakeServerPlayback()
+        val play = play(server)
+        shows(6599.0, duration = 6600.0)
+        play.choose(8_000_000L)
+        server.choice = PlayStep.Reload(6595.0)
+        val step = play.update(playback.tick())
+        assertEquals("the server asked for a place past the end", 6595.0, server.chosen.single().second.position!!, 0.0)
+        assertEquals(PlayStep.Reload(6595.0), step)
+    }
+
+    @Test
     fun a_film_the_server_converts_opens_again_from_where_it_was() {
         val server = FakeServerPlayback()
         val play = play(server)
