@@ -2,6 +2,7 @@ package org.bobine.app
 
 import android.content.Context
 import androidx.activity.compose.setContent
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.onAllNodesWithText
@@ -61,6 +62,15 @@ class ServerStreamsOnTheEmulatorTest : EmulatorTest() {
             converted(server, "/videos/$FILM/master.m3u8")
             waitForSubtitle(SubtitleInk.Yellow, "capped-playing")
             pause()
+            // On a slow runner the film, twenty seconds long, may be at its end by now: nothing would
+            // be left to play at the new quality.
+            while (elapsed() > 12) {
+                val late = elapsed()
+                rule.onNode(hasContentDescription("Back 10 seconds")).performClick()
+                waitFor("Back 10 seconds did not move back from ${clock(late.toDouble())}", 20_000) { elapsed() < late }
+            }
+            // Paused at its end, the press on the button played it again.
+            if (rule.onAllNodes(hasContentDescription("Pause")).fetchSemanticsNodes().isNotEmpty()) pause()
             assertTrue("the line does not say the cap", shown("converted, 8 Mb/s"))
             val at = elapsed()
             assertTrue("the film is still at its start: ${clock(at.toDouble())}", at > 0)
