@@ -110,6 +110,20 @@ impl Downloads {
             .collect()
     }
 
+    /// The viewer left the download of `item` at `position`, or `watched`, at `at`: told to the
+    /// server, it would come back only with the next sync, and a run without the server would
+    /// decide on the play before.
+    pub fn played(
+        &self,
+        item: &ItemId,
+        position: Duration,
+        watched: bool,
+        at: SystemTime,
+    ) -> io::Result<()> {
+        let _ = (item, position, watched, at);
+        Ok(())
+    }
+
     /// Removes the watched downloads not played for `after` at `now`: the ones removed. A
     /// watched one whose last play is unknown counts from `now`, the first time it is seen.
     pub fn remove_watched(&self, after: Duration, now: SystemTime) -> io::Result<Vec<ItemId>> {
@@ -325,6 +339,28 @@ mod tests {
             .unwrap();
 
         assert!(downloads.remove_watched(WEEK, now).unwrap().is_empty());
+        assert_eq!(downloads.list().len(), 1);
+    }
+
+    #[test]
+    fn left_midway_on_the_phone_online_it_stays_on_a_run_without_the_server() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = fake();
+        let (downloads, now) = downloaded(dir.path(), &server);
+        watched_on_the_server(&server, true, Some(now - 30 * DAY));
+        downloads.sync().unwrap();
+        // Started again from its file last night, the server there, left at 20 minutes.
+        downloads
+            .played(&film(), Duration::from_secs(20 * 60), false, now - DAY / 2)
+            .unwrap();
+        server.state.lock().unwrap().unreachable = true;
+
+        assert!(
+            downloads
+                .remove_watched(WEEK, now + 30 * DAY)
+                .unwrap()
+                .is_empty()
+        );
         assert_eq!(downloads.list().len(), 1);
     }
 
