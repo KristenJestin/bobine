@@ -180,8 +180,9 @@ mod tests {
     fn downloaded(dir: &Path, server: &FakeServer) -> (Arc<Downloads>, SystemTime) {
         let downloads =
             Arc::new(Downloads::open(dir, Arc::new(server.clone()), Arc::new(Roomy)).unwrap());
-        // The film of the tests is started: finished first, it is neither watched nor started.
-        watched_on_the_server(server, false, None);
+        // The film of the tests is started: stopped at its start two months ago, it is neither
+        // watched nor started, and its last play is known.
+        watched_on_the_server(server, false, Some(SystemTime::now() - 60 * DAY));
         let film = server.film(&film()).unwrap();
         downloads
             .queue_film(&film, &MediaSourceId("source-4k".into()))
@@ -332,8 +333,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let server = fake();
         let (downloads, _) = downloaded(dir.path(), &server);
-        // Played a month ago, not to its end; marked watched now.
+        // Played a month ago, not to its end, as the phone heard; marked watched now. Jellyfin
+        // keeps the month-old date of a title marked played.
         watched_on_the_server(&server, false, Some(SystemTime::now() - 30 * DAY));
+        downloads.sync().unwrap();
         server.set_watched(&film(), true).unwrap();
         let marked = SystemTime::now();
         downloads.sync().unwrap();
@@ -356,9 +359,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let server = fake();
         let (downloads, now) = downloaded(dir.path(), &server);
-        // Watched, the server says not when.
+        // Watched, the server says not when, in a download kept by a version that did not date
+        // what it saw.
         watched_on_the_server(&server, true, None);
         downloads.sync().unwrap();
+        downloads
+            .update(FILM, |kept| kept.watched_at = None)
+            .unwrap();
         // Not listed before the phone saw it: never a date from the past.
         assert!(downloads.leaving(WEEK).is_empty());
 

@@ -1360,8 +1360,8 @@ impl MediaServer for FakeServer {
             found.watched = watched;
             if watched {
                 found.resume = None;
-                // Like Jellyfin: marked played, it is dated now.
-                found.last_played = Some(std::time::SystemTime::now());
+                // Like Jellyfin's `MarkPlayed`: the last play kept, dated now only when none.
+                found.last_played = found.last_played.or(Some(std::time::SystemTime::now()));
             }
         }
         Ok(())
