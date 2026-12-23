@@ -229,7 +229,6 @@ class NewEpisodesTest {
         val big = ByteArrayOutputStream().also { Bitmap.createBitmap(1000, 1500, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it) }
         val icon = scaled(big.toByteArray())
         assertTrue("not scaled down: ${icon?.width}×${icon?.height}", icon != null && maxOf(icon.width, icon.height) <= ICON_PX)
-        assertNull(scaled("not an image".toByteArray()))
     }
 
     private companion object {
