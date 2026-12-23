@@ -10,6 +10,7 @@ import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.key
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.click
@@ -24,7 +25,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.io.FileNotFoundException
 import java.util.Locale
-import kotlin.math.abs
 import kotlin.concurrent.thread
 import org.junit.After
 import org.junit.Assert.assertTrue
@@ -65,6 +65,9 @@ abstract class EmulatorTest {
 
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
 
+    /** How many films this test opened. */
+    private var openings = 0
+
     /**
      * A film of the test APK's assets (`build/emulator-media`), copied into the app's own folder
      * and opened as a picked one is: the system picker is not driven.
@@ -78,7 +81,9 @@ abstract class EmulatorTest {
             return
         }
         input.use { from -> file.outputStream().use { from.copyTo(it) } }
-        rule.runOnUiThread { rule.activity.setContent { BobineTheme { App(rule.activity.core, start = Uri.fromFile(file)) } } }
+        // A new App each time: setContent keeps the composition, and with it the film closed before.
+        val opening = ++openings
+        rule.runOnUiThread { rule.activity.setContent { key(opening) { BobineTheme { App(rule.activity.core, start = Uri.fromFile(file)) } } } }
         rule.waitForIdle()
     }
 
@@ -314,10 +319,11 @@ abstract class EmulatorTest {
 
     /**
      * The box around the generated films' ground (`0x1f3b5c`, `emulator.sh`) on [shot]: where the
-     * picture is drawn, whatever covers part of it. Null when too little of it shows.
+     * picture is drawn, whatever covers part of it. Its blue is looked for, not its exact colour:
+     * the controls' shade darkens it at the top and the bottom. Null when too little of it shows.
      */
     fun filmGround(shot: Bitmap): Rect? {
-        val ground = inked(shot) { r, g, b -> abs(r - 0x1f) <= 24 && abs(g - 0x3b) <= 24 && abs(b - 0x5c) <= 24 }
+        val ground = inked(shot) { r, g, b -> b > r + 12 && b >= g && b > 20 }
         return ground.box.takeIf { ground.pixels >= MIN_GROUND }
     }
 
