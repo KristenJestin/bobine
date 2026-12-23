@@ -76,11 +76,13 @@ enum class Cover {
 /**
  * What hides the picture: the opening cover until mpv plays ([ready]) and has drawn at the surface's
  * size ([atSize]); once the picture has shown ([revealed]), black while the surface's size changed
- * and mpv has not drawn at it yet. Never a picture stretched by the system.
+ * and mpv has not drawn at it yet. Never a picture stretched by the system, nor a film hidden for
+ * good: a size that still does not match once mpv has played a while ([sizeWaited]) shows the
+ * picture anyway.
  */
-fun cover(ready: Boolean, atSize: Boolean, revealed: Boolean): Cover = when {
+fun cover(ready: Boolean, atSize: Boolean, revealed: Boolean, sizeWaited: Boolean): Cover = when {
     !ready -> Cover.Opening
-    atSize -> Cover.None
+    atSize || sizeWaited -> Cover.None
     revealed -> Cover.Black
     else -> Cover.Opening
 }

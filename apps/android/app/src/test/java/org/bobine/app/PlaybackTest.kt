@@ -109,7 +109,7 @@ class PlaybackTest {
     }
 
     private fun shown(revealed: Boolean = false): Cover = playback.state.value.let { state ->
-        cover(state.picture && state.restarted, state.drawnAtSurfaceSize, revealed)
+        cover(state.picture && state.restarted, state.drawnAtSurfaceSize, revealed, sizeWaited = false)
     }
 
     @Test
@@ -143,7 +143,7 @@ class PlaybackTest {
         assertTrue(playback.state.value.drawnAtSurfaceSize)
         assertEquals(Cover.None, shown())
         // Drawn at its size, but not playing yet: still the cover.
-        assertEquals(Cover.Opening, cover(ready = false, atSize = true, revealed = false))
+        assertEquals(Cover.Opening, cover(ready = false, atSize = true, revealed = false, sizeWaited = false))
     }
 
     @Test
@@ -157,5 +157,14 @@ class PlaybackTest {
         assertEquals(Cover.Black, shown(revealed = true))
         drawnAt(960, 432)
         assertEquals(Cover.None, shown(revealed = true))
+    }
+
+    @Test
+    fun the_cover_never_hides_a_playing_film_for_good() {
+        // mpv plays, but never says it drew at the surface's size: once waited, the picture shows.
+        assertEquals(Cover.None, cover(ready = true, atSize = false, revealed = false, sizeWaited = true))
+        assertEquals(Cover.None, cover(ready = true, atSize = false, revealed = true, sizeWaited = true))
+        // Not before mpv plays.
+        assertEquals(Cover.Opening, cover(ready = false, atSize = false, revealed = false, sizeWaited = true))
     }
 }

@@ -603,8 +603,19 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
                 waited = true
             }
         }
+        val ready = state.picture && (state.restarted || waited)
+        // A size mpv never reports as the surface's (a phone of its own, a return while paused)
+        // never hides the film for good.
+        var sizeWaited by remember { mutableStateOf(false) }
+        LaunchedEffect(ready, state.drawnAtSurfaceSize) {
+            sizeWaited = false
+            if (ready && !state.drawnAtSurfaceSize) {
+                delay(FIRST_PICTURE_WAIT_MS)
+                sizeWaited = true
+            }
+        }
         var revealed by remember { mutableStateOf(false) }
-        val hidden = cover(state.picture && (state.restarted || waited), state.drawnAtSurfaceSize, revealed)
+        val hidden = cover(ready, state.drawnAtSurfaceSize, revealed, sizeWaited)
         LaunchedEffect(hidden) { if (hidden == Cover.None) revealed = true }
         AnimatedVisibility(hidden == Cover.Black && failure == null, enter = fadeIn(tween(0)), exit = fadeOut(tween(150))) {
             Box(Modifier.fillMaxSize().background(Color.Black))
