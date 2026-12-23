@@ -53,7 +53,8 @@ object WatchedRemoval {
 
     /** Once a day with the app closed: a start keeps the run already planned. */
     fun schedule(context: Context) {
-        val request = PeriodicWorkRequestBuilder<WatchedRemovalWorker>(1, TimeUnit.DAYS).build()
+        // The first in a day: the start's run, or the switch's yes, did today's.
+        val request = PeriodicWorkRequestBuilder<WatchedRemovalWorker>(1, TimeUnit.DAYS).setInitialDelay(1, TimeUnit.DAYS).build()
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.KEEP, request)
     }
 
