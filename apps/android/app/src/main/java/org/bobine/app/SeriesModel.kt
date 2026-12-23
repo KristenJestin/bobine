@@ -22,6 +22,8 @@ class SeriesModel(
     private val io: CoroutineContext = Dispatchers.IO,
     /** The marks the page shows over what the server said ([Marks.heard]). */
     private val marks: Marks? = null,
+    /** The season shown first: a notification's, else the next episode's, else the first. */
+    private val opening: String? = null,
 ) {
     var state by mutableStateOf<Load<SeriesPage>>(Load.Loading)
         private set
@@ -36,7 +38,7 @@ class SeriesModel(
             val page = page()
             state = page
             if (page is Load.Ready) {
-                val first = page.value.next?.season ?: page.value.seasons.firstOrNull()?.id
+                val first = opening ?: page.value.next?.season ?: page.value.seasons.firstOrNull()?.id
                 if (first != null) choose(first) else episodes = Load.Ready(emptyList())
             }
         }

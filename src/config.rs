@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+pub use bobine_core::episodes::EpisodesSeen;
+
 /// `$XDG_CONFIG_HOME/bobine/account.toml`, else `~/.config/bobine/account.toml`. A relative
 /// `XDG_CONFIG_HOME` is ignored, as the XDG specification says.
 pub fn account_path(xdg_config_home: Option<OsString>, home: Option<OsString>) -> Option<PathBuf> {
@@ -51,18 +53,6 @@ pub struct Settings {
     /// `episodes_seen`, which held a plain number before and would make the whole file unread.
     /// Last: a table goes after the plain values.
     pub new_episodes_seen: BTreeMap<String, EpisodesSeen>,
-}
-
-/// What a check of new episodes saw, which the next one starts from.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct EpisodesSeen {
-    /// The newest date an episode was added on: ticks of 100 ns since 1970, by the server's
-    /// clock, which the episodes are dated by.
-    pub mark: i64,
-    /// The episodes not played added within `notify::GRACE` of the mark: id, and when added.
-    /// Not `episodes`, a list of ids before, which the dates would make unread.
-    pub added: BTreeMap<String, i64>,
 }
 
 impl Default for Settings {

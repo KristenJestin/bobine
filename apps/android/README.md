@@ -61,6 +61,14 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     server is asked. With the phone's storage missing nothing downloads and the page says so
     (`NoStorage`): never the app's internal folder, where the downloads would look gone. Signing
     out says the downloads stay on the phone and offers to remove them with it (`SignOutModel`).
+  - `NewEpisodes` (#243): the desktop's check of new episodes (`bobine_core::episodes`), run by
+    WorkManager every three hours with the app closed (any network, battery not low) on the
+    session of the last start, what it saw kept per account in `new-episodes.toml` in the app's
+    private folder (`crates/bobine-mobile/src/episodes.rs`). One notification per series, grouped,
+    in the "New episodes" channel: the series' name, what it gained, its poster (the core's bytes,
+    scaled down). A tap opens the series on that season, for the account it was told to only.
+    Signing out, or the server ending the session, cancels the checks. Android 13's permission to
+    notify is asked once, at the first start signed in, unless the Download button asked it.
   - `PlayFromServer(player, PlayRequest(id, version))`: a film or an episode of the server, what a
     page's Play calls (an episode in several versions asks which one first, as a film's pills do). It offers **Resume at 1:12:04** / **From the start**, then plays in
     `PlayerScreen`. The core (`RustPlayer`, `crates/bobine-mobile/src/play.rs`) opens the stream,

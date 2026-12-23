@@ -448,7 +448,7 @@ fn next_cards(
 /// How many films, and how many series, the search shows at most.
 const SEARCH_GROUP: u32 = 30;
 
-fn picture(image: Option<&ImageRef>) -> Option<Picture> {
+pub(crate) fn picture(image: Option<&ImageRef>) -> Option<Picture> {
     image.map(|image| Picture {
         item: image.item.0.clone(),
         kind: match image.kind {

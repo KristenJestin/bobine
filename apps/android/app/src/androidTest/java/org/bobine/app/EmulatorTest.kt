@@ -56,6 +56,16 @@ abstract class EmulatorTest {
             .getSharedPreferences(SharedPlayerPrefs.NAME, Context.MODE_PRIVATE).edit().clear().commit()
     }
 
+    /**
+     * The permission to notify is there: the first start signed in would ask it (#243), and its
+     * dialog would cover the pages the tests drive.
+     */
+    @Before
+    fun allowNotifications() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.uiAutomation.grantRuntimePermission(instrumentation.targetContext.packageName, android.Manifest.permission.POST_NOTIFICATIONS)
+    }
+
     /** The next test starts signed out, as a phone just installed: the token is forgotten. */
     @After
     fun signOut() {
