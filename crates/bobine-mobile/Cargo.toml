@@ -21,6 +21,8 @@ bindgen = ["uniffi/cli", "uniffi/cargo-metadata"]
 
 [dependencies]
 bobine-core = { path = "../bobine-core" }
+# What the checks of new episodes saw, kept as the desktop keeps it.
+toml = "1"
 # The boundary to Kotlin, as in Flottille's app. Its default feature reads `cargo metadata`, which
 # the generator needs and the library does not.
 uniffi = { version = "0.32.2", default-features = false }
