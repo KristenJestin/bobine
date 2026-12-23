@@ -22,6 +22,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
 
 /**
  * The film and the phone around it (#235), with the real app and libmpv: leaving the app while
@@ -41,6 +42,7 @@ class MediaControlsOnTheEmulatorTest : EmulatorTest() {
         settle()
         assertFalse("the controls are drawn in the small window", drawn("player-back") || drawn("play-pause"))
         assertSubtitleInsideTheSmallWindow()
+        assertTheSmallWindowShowsTheFilmsRatio()
         screenshot("small-window")
         // It plays on there: the session says so.
         assertEquals(PlaybackState.STATE_PLAYING, session().playbackState?.state)
@@ -118,6 +120,7 @@ class MediaControlsOnTheEmulatorTest : EmulatorTest() {
     private fun assertSubtitleInsideTheSmallWindow() {
         val until = SystemClock.uptimeMillis() + 30_000
         while (true) {
+            rule.mainClock.advanceTimeByFrame()
             val shot = instrumentation.uiAutomation.takeScreenshot()
             val area = surfaceArea()
             if (shot != null && area != null && area.width() > 0 && area.height() > 0 &&
@@ -137,6 +140,22 @@ class MediaControlsOnTheEmulatorTest : EmulatorTest() {
             assertTrue("no subtitle in the small window in 30 s", SystemClock.uptimeMillis() < until)
             SystemClock.sleep(500)
         }
+    }
+
+    /**
+     * The small window's picture is the film's, 4:3: not one drawn for the full screen, stretched
+     * by the system into the small window (#253).
+     */
+    private fun assertTheSmallWindowShowsTheFilmsRatio() {
+        val shot = instrumentation.uiAutomation.takeScreenshot() ?: error("no screenshot of the small window")
+        val area = surfaceArea() ?: error("no SurfaceView in the small window")
+        val picture = Bitmap.createBitmap(shot, area.left, area.top, area.width(), area.height())
+        val ground = filmGround(picture)
+        val ratio = ground?.let { it.width().toDouble() / it.height() }
+        assertTrue(
+            "the small window shows ${filmGroundSays(picture)} in ${area.width()}×${area.height()}, not the film's 1.33: stretched",
+            ratio != null && abs(ratio - 4.0 / 3) <= 4.0 / 3 * 0.08,
+        )
     }
 
     /** Where the `SurfaceView` mpv draws into is on the screen. */

@@ -2,16 +2,27 @@ package org.bobine.app
 
 import android.content.SharedPreferences
 
-/** What the player keeps from one film to the next: the fit mode and the subtitles' size. */
+/**
+ * What the player keeps from one film to the next: the fit mode and the subtitles' size; and the
+ * quality a film of the server starts at, on Wi-Fi and over mobile data (#244), in bits per
+ * second, null for Original.
+ */
 interface PlayerPrefs {
     var fitMode: FitMode
     var subtitleScale: Double
+    var wifiQuality: Long?
+    var mobileQuality: Long?
 }
+
+/** Over mobile data, 8 Mb/s unless the viewer chose otherwise: a 40 Mb/s file over 4G stops every few seconds. */
+const val MOBILE_DATA_QUALITY = 8_000_000L
 
 /** Kept for this run only: a player with nothing to keep, and the tests. */
 class MemoryPlayerPrefs : PlayerPrefs {
     override var fitMode = FitMode.Fit
     override var subtitleScale = 1.0
+    override var wifiQuality: Long? = null
+    override var mobileQuality: Long? = MOBILE_DATA_QUALITY
 }
 
 /** Kept in the app's preferences `player`. */
@@ -24,10 +35,27 @@ class SharedPlayerPrefs(private val preferences: SharedPreferences) : PlayerPref
         get() = preferences.getFloat(SUBTITLE_SCALE, 1f).toDouble()
         set(value) = preferences.edit().putFloat(SUBTITLE_SCALE, value.toFloat()).apply()
 
+    override var wifiQuality: Long?
+        get() = quality(WIFI_QUALITY, null)
+        set(value) = keep(WIFI_QUALITY, value)
+
+    override var mobileQuality: Long?
+        get() = quality(MOBILE_QUALITY, MOBILE_DATA_QUALITY)
+        set(value) = keep(MOBILE_QUALITY, value)
+
+    /** Never chosen: [default]. Original is kept as 0, apart from a quality never chosen. */
+    private fun quality(key: String, default: Long?): Long? =
+        if (preferences.contains(key)) preferences.getLong(key, ORIGINAL).takeIf { it > 0 } else default
+
+    private fun keep(key: String, quality: Long?) = preferences.edit().putLong(key, quality ?: ORIGINAL).apply()
+
     companion object {
         /** The preferences that hold them. */
         const val NAME = "player"
         private const val FIT_MODE = "fit-mode"
         private const val SUBTITLE_SCALE = "subtitle-scale"
+        private const val WIFI_QUALITY = "quality-wifi"
+        private const val MOBILE_QUALITY = "quality-mobile-data"
+        private const val ORIGINAL = 0L
     }
 }

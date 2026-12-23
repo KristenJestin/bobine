@@ -359,6 +359,8 @@ pub struct MediaSourceInfo {
     pub is_remote: bool,
     /// The file's size in bytes.
     pub size: Option<u64>,
+    /// The file's bits per second.
+    pub bitrate: Option<u64>,
     /// Changes when the file does.
     #[serde(rename = "ETag")]
     pub e_tag: Option<String>,
@@ -831,6 +833,7 @@ impl MediaSourceInfo {
             id: MediaSourceId(self.id),
             name: self.name.unwrap_or_default(),
             container: self.container,
+            bitrate: self.bitrate,
             video,
             audio,
             subtitles,

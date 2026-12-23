@@ -10,8 +10,10 @@ import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.key
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -23,7 +25,9 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.io.FileNotFoundException
+import java.util.Locale
 import kotlin.concurrent.thread
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -41,17 +45,29 @@ import org.junit.rules.TestName
  * run's artefact `android-screens`.
  */
 abstract class EmulatorTest {
+    /**
+     * What the app's effects do after a wait is queued, and the test's clock runs it on the main
+     * thread. The rule's own dispatcher resumes them where the wait ended, on `Dispatchers.IO`'s
+     * threads too, and recomposes there while the main thread composes (#265).
+     */
+    @OptIn(ExperimentalTestApi::class)
     @get:Rule
-    val rule = createAndroidComposeRule<MainActivity>()
+    val rule = createAndroidComposeRule<MainActivity>(StandardTestDispatcher())
 
     @get:Rule
     val test = TestName()
 
-    /** Each test starts with the player's defaults: the app keeps the fit mode a test leaves. */
+    /**
+     * Each test starts with the player's defaults: the app keeps the fit mode a test leaves. Whatever
+     * network the emulator is on, a film of the server starts as its file: a test of the quality
+     * says which it wants.
+     */
     @Before
     fun forgetThePlayerSettings() {
-        InstrumentationRegistry.getInstrumentation().targetContext
-            .getSharedPreferences(SharedPlayerPrefs.NAME, Context.MODE_PRIVATE).edit().clear().commit()
+        val preferences = InstrumentationRegistry.getInstrumentation().targetContext
+            .getSharedPreferences(SharedPlayerPrefs.NAME, Context.MODE_PRIVATE)
+        preferences.edit().clear().commit()
+        SharedPlayerPrefs(preferences).mobileQuality = null
     }
 
     /**
@@ -73,6 +89,9 @@ abstract class EmulatorTest {
 
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
 
+    /** How many films this test opened. */
+    private var openings = 0
+
     /**
      * A film of the test APK's assets (`build/emulator-media`), copied into the app's own folder
      * and opened as a picked one is: the system picker is not driven.
@@ -86,13 +105,21 @@ abstract class EmulatorTest {
             return
         }
         input.use { from -> file.outputStream().use { from.copyTo(it) } }
-        rule.runOnUiThread { rule.activity.setContent { BobineTheme { App(rule.activity.core, start = Uri.fromFile(file)) } } }
+        // A new App each time: setContent keeps the composition, and with it the film closed before.
+        val opening = ++openings
+        rule.runOnUiThread { rule.activity.setContent { key(opening) { BobineTheme { App(rule.activity.core, start = Uri.fromFile(file)) } } } }
+        idle()
+    }
+
+    /** The app did what it could: what was queued runs with the clock's next frame, then it is idle. */
+    fun idle() {
+        rule.mainClock.advanceTimeByFrame()
         rule.waitForIdle()
     }
 
     /** The screen now, kept as `screens/<test>-<step>.png`. */
     fun screenshot(step: String): Bitmap {
-        rule.waitForIdle()
+        idle()
         val shot = instrumentation.uiAutomation.takeScreenshot() ?: error("no screenshot of $step")
         keep(shot, step)
         return shot
@@ -105,7 +132,7 @@ abstract class EmulatorTest {
     fun screenshotAfter(step: String, before: Bitmap, timeoutMs: Long = 10_000): Bitmap {
         val until = SystemClock.uptimeMillis() + timeoutMs
         while (true) {
-            rule.waitForIdle()
+            idle()
             val shot = instrumentation.uiAutomation.takeScreenshot()
             if (shot != null && (!shot.sameAs(before) || SystemClock.uptimeMillis() > until)) {
                 // Let the page's own animations end before it is kept.
@@ -120,7 +147,7 @@ abstract class EmulatorTest {
     fun waitForSubtitle(paint: SubtitleInk, step: String, timeoutMs: Long = 60_000): Bitmap {
         val until = SystemClock.uptimeMillis() + timeoutMs
         while (true) {
-            rule.waitForIdle()
+            idle()
             val shot = instrumentation.uiAutomation.takeScreenshot()
             if (shot != null && inked(shot, paint).pixels >= MIN_INK) {
                 keep(shot, step)
@@ -164,7 +191,10 @@ abstract class EmulatorTest {
     }
 
     /** How many pixels of [paint] the screenshot has, and the box around them. */
-    fun inked(shot: Bitmap, paint: SubtitleInk): Inked {
+    fun inked(shot: Bitmap, paint: SubtitleInk): Inked = inked(shot, paint.matches)
+
+    /** How many pixels the screenshot has that [matches] takes, and the box around them. */
+    fun inked(shot: Bitmap, matches: (Int, Int, Int) -> Boolean): Inked {
         val pixels = IntArray(shot.width * shot.height)
         shot.copy(Bitmap.Config.ARGB_8888, false).getPixels(pixels, 0, shot.width, 0, 0, shot.width, shot.height)
         var count = 0
@@ -174,7 +204,7 @@ abstract class EmulatorTest {
         var bottom = -1
         for (i in pixels.indices) {
             val p = pixels[i]
-            if (!paint.matches(Color.red(p), Color.green(p), Color.blue(p))) continue
+            if (!matches(Color.red(p), Color.green(p), Color.blue(p))) continue
             count++
             val x = i % shot.width
             val y = i / shot.width
@@ -238,7 +268,7 @@ abstract class EmulatorTest {
 
     /** Lets mpv draw what was just asked of it before a screenshot. */
     fun settle() {
-        rule.waitForIdle()
+        idle()
         SystemClock.sleep(1_500)
     }
 
@@ -253,7 +283,7 @@ abstract class EmulatorTest {
         showControls()
         rule.onNodeWithTag("play-pause").performClick()
         runCatching { rule.waitUntil(5_000) { rule.onAllNodes(hasContentDescription("Play")).fetchSemanticsNodes().isNotEmpty() } }
-        rule.waitForIdle()
+        idle()
     }
 
     /** Where the film is, as the controls say it (`0:00:12`), in seconds. */
@@ -266,9 +296,14 @@ abstract class EmulatorTest {
     fun waitFor(what: String, timeoutMs: Long, condition: () -> Boolean) {
         // What was seen is kept: a condition that lasts a few seconds (Skip intro) may be gone
         // when asked again on a slow emulator.
-        val seen = runCatching { rule.waitUntil(timeoutMs) { condition() } }.isSuccess
-        if (!seen) screenshot("timeout")
-        assertTrue(what, seen)
+        // A question the screen could not answer that time is asked again, and said if it never could.
+        var unanswered: Throwable? = null
+        val seen = runCatching {
+            rule.waitUntil(timeoutMs) { runCatching(condition).onFailure { unanswered = it }.getOrDefault(false) }
+        }.isSuccess
+        if (seen) return
+        screenshot("timeout")
+        throw AssertionError(what, unanswered)
     }
 
     /** The settings sheet open: the picture's fit, the speed, the statistics. */
@@ -299,17 +334,38 @@ abstract class EmulatorTest {
         rule.onRoot().performTouchInput { click(Offset(width * 0.3f, height * 0.5f)) }
         runCatching { rule.waitUntil(5_000) { controlsShown() == shown } }
         assertTrue("the controls did not ${if (shown) "show" else "hide"}", controlsShown() == shown)
-        rule.waitForIdle()
+        idle()
     }
 
     /** Kept, and when the player is on the screen, its picture is not drawn under a grid (#226). */
     private fun keep(shot: Bitmap, step: String) {
+        save(shot, step)
+        val lines = gridLines(shot)
+        // A picture stretched by the system (#253) has lines too: what was seen is said.
+        assertTrue("$step: the picture is drawn under a black grid ($lines lines), ${filmGroundSays(shot)}", lines < GRID)
+    }
+
+    /** Kept as `screens/<test>-<step>.png`, checked for nothing. */
+    fun save(shot: Bitmap, step: String) {
         val dir = File(instrumentation.targetContext.getExternalFilesDir(null), "screens")
         dir.mkdirs()
         File(dir, "${test.methodName}-$step.png").outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        val lines = gridLines(shot)
-        assertTrue("$step: the picture is drawn under a black grid ($lines lines)", lines < GRID)
     }
+
+    /**
+     * The box around the generated films' ground (`0x1f3b5c`, `emulator.sh`) on [shot]: where the
+     * picture is drawn, whatever covers part of it. Its blue is looked for, not its exact colour:
+     * the controls' shade darkens it at the top and the bottom. Null when too little of it shows.
+     */
+    fun filmGround(shot: Bitmap): Rect? {
+        val ground = inked(shot) { r, g, b -> b > r + 12 && b >= g && b > 20 }
+        return ground.box.takeIf { ground.pixels >= MIN_GROUND }
+    }
+
+    /** Where the film's ground is and its ratio, said for a failure's message. */
+    fun filmGroundSays(shot: Bitmap): String = filmGround(shot)?.let {
+        "the film's ground at $it, ratio ${String.format(Locale.ROOT, "%.2f", it.width().toDouble() / it.height())}"
+    } ?: "no film's ground on the screen"
 
     /** Where the `SurfaceView` mpv draws into is on the screen. */
     private fun pictureArea(): Rect = findPictureArea() ?: error("no SurfaceView on the screen: is the player open?")
@@ -335,6 +391,9 @@ abstract class EmulatorTest {
     companion object {
         /** Fewer pixels than this is no subtitle: anti-aliasing, a stray pixel. */
         const val MIN_INK = 200
+
+        /** Fewer pixels of the films' ground than this is no picture. */
+        const val MIN_GROUND = 10_000
 
         /** How close to an edge a subtitle's ink may come before it counts as cut. */
         const val EDGE = 1

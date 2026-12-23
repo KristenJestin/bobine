@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.AudioManager
@@ -59,6 +60,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
@@ -93,6 +95,7 @@ import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -133,6 +136,9 @@ private const val CONTROLS_SHOWN_MS = 3000L
 
 /** How long a picture known without mpv saying it plays waits before it shows. */
 private const val FIRST_PICTURE_WAIT_MS = 3000L
+
+/** How long the player waits for the screen to lie down before it makes mpv's surface anyway. */
+private const val TURN_WAIT_MS = 5000L
 
 /** What −10, +10 and a double tap on either half of the picture skip, in seconds. */
 private const val SKIP_SECONDS = 10.0
@@ -220,6 +226,11 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
         }
     }
     var line by remember { mutableStateOf((source as? PlayerSource.Server)?.playback?.line()) }
+    // The quality checked in the settings; a change shows the turning mark over the last picture
+    // until the new stream draws one.
+    val qualities = remember { (source as? PlayerSource.Server)?.playback?.qualities().orEmpty() }
+    var quality by remember { mutableStateOf((source as? PlayerSource.Server)?.playback?.quality()) }
+    var changing by remember { mutableStateOf(false) }
     val thumbs = remember { (source as? PlayerSource.Server)?.let { Thumbs(it.playback) } }
     var failure by remember { mutableStateOf<String?>(null) }
 
@@ -306,6 +317,13 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
                     else -> {
                         server.apply(step)
                         if (step is PlayStep.Reload && source is PlayerSource.Server) line = source.playback.line()
+                        // A quality the core answered: the one checked is the one it plays now, a refused
+                        // one leaving it as it was. The turning mark stays while a new stream loads or
+                        // another choice waits.
+                        if (server.answeredChoice && source is PlayerSource.Server) {
+                            quality = source.playback.quality()
+                            changing = step is PlayStep.Reload || server.choosing
+                        }
                     }
                 }
             }
@@ -332,7 +350,7 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
             }
 
             override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) =
-                player.resize(width, height)
+                playback.resize(width, height)
 
             override fun surfaceDestroyed(holder: SurfaceHolder) {
                 player.setProperty("pause", "yes")
@@ -448,11 +466,23 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         // The picture keeps clear of a camera cutout, so no subtitle ever sits under it.
+        // mpv's surface is made once the screen lies down, at that size: made upright and resized as
+        // the phone turns, mpv went on drawing into a buffer of the upright size, stretched by the
+        // system (#253). A split screen ignores the orientation asked: the surface is made at once
+        // there. A phone that never turns gets it after a few seconds.
+        val lyingDown = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+        var surfaceMade by remember { mutableStateOf(false) }
+        LaunchedEffect(lyingDown) {
+            if (!lyingDown && !activity.isInMultiWindowMode) delay(TURN_WAIT_MS)
+            surfaceMade = true
+        }
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout).onSizeChanged { pictureHeight = it.height }) {
-            AndroidView(
-                factory = { SurfaceView(it).apply { holder.addCallback(surface) } },
-                modifier = Modifier.fillMaxSize(),
-            )
+            if (surfaceMade) {
+                AndroidView(
+                    factory = { SurfaceView(it).apply { holder.addCallback(surface) } },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
         Box(
             Modifier
@@ -571,12 +601,28 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
             enter = slideInVertically(tween(240)) { it } + fadeIn(tween(240)),
             exit = slideOutVertically(tween(200)) { it } + fadeOut(tween(200)),
         ) {
-            SettingsSheet(state = state, playback = playback, stats = stats, onStats = { stats = !stats })
+            SettingsSheet(
+                state = state,
+                playback = playback,
+                stats = stats,
+                onStats = { stats = !stats },
+                qualities = qualities,
+                quality = quality,
+                onQuality = { chosen ->
+                    if (server != null && chosen != quality) {
+                        server.choose(chosen)
+                        changing = true
+                        panel = Panel.None
+                    }
+                },
+            )
         }
 
-        // Until the first picture is drawn, the title over black: nothing mpv draws before it (a
-        // subtitle stretched while the phone turns) is seen. `playback-restart` says mpv plays; a
-        // picture that came without it still shows after a few seconds.
+        // Until the first picture is drawn at the surface's size, the title over black: nothing mpv
+        // draws before it (a picture drawn upright, stretched while the phone turns, #253) is seen.
+        // `playback-restart` says mpv plays; a picture that came without it still shows after a few
+        // seconds. Once the film showed, a change of the surface's size shows black, not a stretched
+        // picture, until mpv draws at the new size.
         var waited by remember { mutableStateOf(false) }
         LaunchedEffect(state.picture) {
             waited = false
@@ -585,9 +631,32 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
                 waited = true
             }
         }
-        val drawn = state.picture && (state.restarted || waited)
-        AnimatedVisibility(!drawn && failure == null, enter = fadeIn(tween(0)), exit = fadeOut(tween(300))) {
+        val ready = state.picture && (state.restarted || waited)
+        // A size mpv never reports as the surface's (a phone of its own, a return while paused)
+        // never hides the film for good.
+        var sizeWaited by remember { mutableStateOf(false) }
+        LaunchedEffect(ready, state.drawnAtSurfaceSize) {
+            sizeWaited = false
+            if (ready && !state.drawnAtSurfaceSize) {
+                delay(FIRST_PICTURE_WAIT_MS)
+                sizeWaited = true
+            }
+        }
+        var revealed by remember { mutableStateOf(false) }
+        LaunchedEffect(ready) {
+            if (ready && server?.choosing != true) changing = false
+        }
+        // A change of quality keeps the last picture, the turning mark over it.
+        val hidden = if (changing) Cover.None else cover(ready, state.drawnAtSurfaceSize, revealed, sizeWaited)
+        LaunchedEffect(hidden) { if (hidden == Cover.None) revealed = true }
+        AnimatedVisibility(hidden == Cover.Black && failure == null, enter = fadeIn(tween(0)), exit = fadeOut(tween(150))) {
+            Box(Modifier.fillMaxSize().background(Color.Black))
+        }
+        AnimatedVisibility(hidden == Cover.Opening && failure == null, enter = fadeIn(tween(0)), exit = fadeOut(tween(300))) {
             PlayerLoading(title, onBack = close)
+        }
+        if (changing && failure == null) {
+            Box(Modifier.fillMaxSize().testTag("quality-changing"), contentAlignment = Alignment.Center) { Spinner() }
         }
         AnimatedVisibility(failure != null, enter = fadeIn(tween(250)), exit = fadeOut(tween(0))) {
             val remove = (source as? PlayerSource.Server)?.onRemove?.takeIf { failure == CANNOT_PLAY_DOWNLOAD }
@@ -958,9 +1027,20 @@ private fun TracksPanel(state: PlayerState, playback: Playback, onAddSubtitle: (
     }
 }
 
-/** The picture's fit and the speed, and the statistics as the last line, from the bottom. */
+/**
+ * The picture's fit, the speed, the quality of a film of the server ([qualities] under Original,
+ * none for a download), and the statistics as the last line, from the bottom.
+ */
 @Composable
-private fun SettingsSheet(state: PlayerState, playback: Playback, stats: Boolean, onStats: () -> Unit) {
+private fun SettingsSheet(
+    state: PlayerState,
+    playback: Playback,
+    stats: Boolean,
+    onStats: () -> Unit,
+    qualities: List<Long> = emptyList(),
+    quality: Long? = null,
+    onQuality: (Long?) -> Unit = {},
+) {
     val shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
     Column(
         Modifier
@@ -986,6 +1066,17 @@ private fun SettingsSheet(state: PlayerState, playback: Playback, stats: Boolean
             SPEEDS.forEach { speed ->
                 val label = (if (speed % 1.0 == 0.0) speed.toInt().toString() else speed.toString()) + "×"
                 Chip(label, abs(state.speed - speed) < 0.001) { playback.setSpeed(speed) }
+            }
+        }
+        if (qualities.isNotEmpty()) {
+            SectionTitle("Quality")
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp).testTag("qualities"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                (listOf<Long?>(null) + qualities).forEach { offered ->
+                    Chip(qualityLabel(offered), offered == quality) { onQuality(offered) }
+                }
             }
         }
         Spacer(Modifier.height(8.dp))
