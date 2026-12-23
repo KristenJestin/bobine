@@ -30,8 +30,8 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     the alphabet beside a grid by title, which jumps to a letter's first title, loaded or not: the
     grid keeps each poster at its place in the library. The choices are kept per library while the
     app lives, and in the saved state (`LibraryTest`).
-  - Marks (#236): My list and Watched beside Play on a film's page, My list and Mark season as
-    watched on a series', and a long press on a poster or an episode opens its sheet of actions
+  - Marks (#236): My list and Watched beside Play on a film's page, My list beside a series' main
+    button and Watched beside its season's pills, and a long press on a poster or an episode opens its sheet of actions
     (`Actions`). `Marks` shows a press at once and asks the core (`setWatched`, `setFavourite`,
     `crates/bobine-mobile/src/marks.rs`); a refusal puts it back and says so at the bottom, a second
     press on its way asks nothing, and a list or a page read after the change has the last word, as
@@ -56,6 +56,13 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     server's own file first, played in the app's player with nothing reported (`Core::trailer`), else
     an `https` page of YouTube or Vimeo, opened by the phone's app for it (`ACTION_VIEW`), never by
     mpv; nothing of the server goes with it.
+  - The title pages, tidier (#258): a series' main button, first in its actions, plays the episode
+    to watch (`Resume S2 · E1`, `Play S1 · E1`, its title under it), or its first again once each
+    is watched (`Play again S1 · E1`, `SeriesPage.again` from the core); opened from a card of an
+    episode or a notification, the page scrolls to that episode once (`SeriesModel.landing`). The
+    season's Watched and Download are icons beside its pills. The rating goes under the facts when
+    their line is full. A film with one version says it in one line, unfolded to its tracks by a
+    tap (`versionLine`).
   - `Images`: an image's bytes are fetched by the core (`BobineCore.image`), the token in a header,
     so the app never holds an image address; they are kept decoded in memory and as files in the
     app's cache, by item, kind, tag and width. `Icons`: the app's few filled icons.
