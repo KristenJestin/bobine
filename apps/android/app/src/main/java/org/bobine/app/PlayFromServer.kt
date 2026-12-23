@@ -45,7 +45,13 @@ private const val SIGNED_OUT = "The server ended the session: sign in again."
  * A film or an episode of the server to play: its id, and the version chosen, if one was. [next]:
  * the episode after the one that ended, whose download plays whatever its version.
  */
-data class PlayRequest(val item: String, val version: String? = null, val next: Boolean = false)
+data class PlayRequest(val item: String, val version: String? = null, val next: Boolean = false, val playlist: List<Queued>? = null)
+
+data class Queued(val id: String, val label: String)
+
+fun PlayRequest.afterThis(): NextEpisode? = null
+
+fun PlayRequest.following(next: NextEpisode): PlayRequest = PlayRequest(next.id, next.version, next = true)
 
 /** Where the opening of a film of the server is. */
 private sealed interface Opening {

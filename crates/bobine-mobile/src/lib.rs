@@ -1,7 +1,7 @@
 //! Bobine's core for the Android app (#147): `bobine-core` behind a coarse boundary the Kotlin app
 //! reaches through UniFFI: what signing in needs (a server's public information, the sign-in
 //! itself, the session of the last start and a call that proves its token still works), then
-//! what the screens browse (`browse`, #194) and mark (`marks`, #236).
+//! what the screens browse (`browse`, #194), mark (`marks`, #236) and list (`lists`, #237).
 //!
 //! The token crosses to Kotlin once, as bytes handed to the app's [`TokenVault`], which seals them
 //! with the Android Keystore at once and keeps only the sealed form. The password is a parameter
@@ -13,6 +13,7 @@ mod browse;
 mod downloads;
 mod episodes;
 mod labels;
+mod lists;
 mod marks;
 mod play;
 
@@ -24,6 +25,7 @@ pub use downloads::{
     DownloadRow, DownloadState, DownloadedTitle, Downloader, DownloadsPage, RunEnd, RunStop,
 };
 pub use episodes::{EpisodesCheck, NewEpisodes};
+pub use lists::{Lists, NewPlaylist, PlaylistCard, PlaylistChoice, PlaylistLine};
 pub use play::{
     FirstTracks, Marked, NextEpisode, PlayerTick, Playing, ServerSubtitle, Step, Stretch,
     Thumbnails,

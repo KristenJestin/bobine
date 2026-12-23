@@ -62,6 +62,27 @@ interface BobineCore {
     /** Puts [id], a film or a series, in the user's list (the server's favourites), or takes it out. */
     fun setFavourite(id: String, favourite: Boolean)
 
+    /** My list, the last added first, and the playlists, each with its first posters (#237). */
+    fun lists(): Lists
+
+    /** The titles of the playlist [id], in its order. */
+    fun playlist(id: String): List<PlaylistLine>
+
+    /** The playlists, each checked when it holds [item] itself: a series goes in as its episodes. */
+    fun playlistChoices(item: String): List<PlaylistChoice>
+
+    /**
+     * Puts [item] at the end of [playlist]: what to tell once a [series] went in as its episodes.
+     * A refusal says why: `You can't change this playlist.`
+     */
+    fun addToPlaylist(playlist: String, item: String, series: Boolean): String?
+
+    /** Makes a playlist named [name] that holds [item]. */
+    fun createPlaylist(name: String, item: String, series: Boolean): NewPlaylist
+
+    /** Takes the title at [entry] out of [playlist]. */
+    fun removeFromPlaylist(playlist: String, entry: String)
+
     /**
      * The bytes of an image, [width] pixels wide at most, fetched by the core with the token in a
      * header: the app never sees an image's address.
