@@ -3,12 +3,15 @@ package org.bobine.app
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
+import android.graphics.Bitmap
+import android.graphics.Rect
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.ui.node.RootForTest
@@ -39,8 +42,8 @@ class MediaControlsOnTheEmulatorTest : EmulatorTest() {
         waitFor("the film did not go into the small window when the app was left", 15_000) { inSmallWindow() }
         settle()
         assertFalse("the controls are drawn in the small window", drawn("player-back") || drawn("play-pause"))
-        val shot = waitForSubtitle(SubtitleInk.Yellow, "small-window")
-        assertSubtitleInside(shot, SubtitleInk.Yellow, "the small window")
+        assertSubtitleInsideTheSmallWindow()
+        screenshot("small-window")
         // It plays on there: the session says so.
         assertEquals(PlaybackState.STATE_PLAYING, session().playbackState?.state)
     }
@@ -110,6 +113,52 @@ class MediaControlsOnTheEmulatorTest : EmulatorTest() {
         else -> null
     }
 
+    /**
+     * The subtitle shows whole inside the small window's picture. Its ink is looked for there
+     * alone: the launcher around it has yellow of its own.
+     */
+    private fun assertSubtitleInsideTheSmallWindow() {
+        val until = SystemClock.uptimeMillis() + 30_000
+        while (true) {
+            val shot = instrumentation.uiAutomation.takeScreenshot()
+            val area = surfaceArea()
+            if (shot != null && area != null && area.width() > 0 && area.height() > 0 &&
+                area.left >= 0 && area.top >= 0 && area.right <= shot.width && area.bottom <= shot.height
+            ) {
+                val picture = Bitmap.createBitmap(shot, area.left, area.top, area.width(), area.height())
+                val ink = inked(picture, SubtitleInk.Yellow)
+                val box = ink.box
+                if (ink.pixels >= SMALL_INK && box != null) {
+                    assertTrue(
+                        "the subtitle $box reaches the edge of the small window's picture ${area.width()}×${area.height()}: it is cut",
+                        box.left > EDGE && box.top > EDGE && box.right < area.width() - EDGE && box.bottom < area.height() - EDGE,
+                    )
+                    return
+                }
+            }
+            assertTrue("no subtitle in the small window in 30 s", SystemClock.uptimeMillis() < until)
+            SystemClock.sleep(500)
+        }
+    }
+
+    /** Where the `SurfaceView` mpv draws into is on the screen. */
+    private fun surfaceArea(): Rect? {
+        var area: Rect? = null
+        rule.runOnUiThread {
+            val surface = surfaceView(rule.activity.window.decorView) ?: return@runOnUiThread
+            val at = IntArray(2)
+            surface.getLocationOnScreen(at)
+            area = Rect(at[0], at[1], at[0] + surface.width, at[1] + surface.height)
+        }
+        return area
+    }
+
+    private fun surfaceView(view: View): SurfaceView? = when (view) {
+        is SurfaceView -> view
+        is ViewGroup -> (0 until view.childCount).firstNotNullOfOrNull { surfaceView(view.getChildAt(it)) }
+        else -> null
+    }
+
     private fun inSmallWindow(): Boolean {
         var shown = false
         rule.runOnUiThread { shown = rule.activity.isInPictureInPictureMode }
@@ -130,5 +179,8 @@ class MediaControlsOnTheEmulatorTest : EmulatorTest() {
 
     private companion object {
         const val FILM_4X3 = "film-4x3-h264.mkv"
+
+        /** The small window's subtitle is small: fewer pixels of ink than full screen. */
+        const val SMALL_INK = 40
     }
 }
