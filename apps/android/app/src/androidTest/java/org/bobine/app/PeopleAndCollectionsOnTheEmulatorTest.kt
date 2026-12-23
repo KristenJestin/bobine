@@ -32,92 +32,90 @@ import org.junit.Test
 class PeopleAndCollectionsOnTheEmulatorTest : EmulatorTest() {
     private fun shown(text: String) = rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
 
-    private fun waitUntil(timeoutMs: Long = 20_000, condition: () -> Boolean): Boolean {
-        runCatching { rule.waitUntil(timeoutMs) { condition() } }
-        return condition()
-    }
+    /** Waits for [condition], or fails saying [what] (with a screenshot of the screen then). */
+    private fun until(what: String, condition: () -> Boolean) = waitFor(what, 20_000, condition)
 
-    private fun waitFor(text: String) = waitUntil { shown(text) }
+    private fun showing(what: String, text: String) = until(what) { shown(text) }
 
     private fun tap(text: String) = rule.onAllNodes(hasText(text)).onFirst().performClick()
 
     private fun back() {
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
-        rule.waitForIdle()
+        idle()
     }
 
     private fun signIn(server: FakeServer) {
-        rule.waitUntil(20_000) { rule.onAllNodes(hasTestTag("address")).fetchSemanticsNodes().isNotEmpty() }
+        until("the sign-in never showed") { tagged("address") }
         rule.onNodeWithTag("address").performTextClearance()
         rule.onNodeWithTag("address").performTextInput(server.address)
         rule.onNodeWithTag("user").performTextInput(USER)
         rule.onNodeWithTag("password").performTextInput(PASSWORD)
         rule.onNodeWithTag("password").performImeAction()
-        assertTrue("the Home never showed", waitFor("Continue watching"))
+        showing("the Home never showed", "Continue watching")
     }
 
     @Test
     fun a_face_a_collection_and_the_collections_open_their_pages() {
         FakeServer(ROUTES + PEOPLE_AND_COLLECTIONS).use { server ->
             signIn(server)
-            assertTrue("the Home's libraries do not end with Collections", waitUntil { tagged("collections") })
+            until("the Home's libraries do not end with Collections") { tagged("collections") }
             val home = screenshot("home")
 
             tap("The Quiet Harbour")
-            assertTrue("the film's page never came", waitFor("4K HDR10"))
-            assertTrue("the film shows no row of its collection", waitUntil { tagged("in-collection") })
+            showing("the film's page never came", "4K HDR10")
+            until("the film shows no row of its collection") { tagged("in-collection") }
             rule.onNodeWithTag("in-collection").performScrollTo()
-            assertTrue("the row does not show the collection's other films", waitFor("Return to the Harbour"))
+            showing("the row does not show the collection's other films", "Return to the Harbour")
             val film = screenshotAfter("film-collection", home)
 
             tap("In this collection")
-            assertTrue("the collection's page never came", waitFor("A lighthouse, a return, and the lights that follow."))
+            showing("the collection's page never came", "A lighthouse, a return, and the lights that follow.")
             assertTrue("the collection's page shows no film", shown("Harbour Lights"))
             val collection = screenshotAfter("collection", film)
             back()
 
-            assertTrue("Back from the collection does not go to the film", waitFor("4K HDR10"))
-            runCatching { rule.onAllNodes(hasText("Tomas Brell")).onFirst().performScrollTo() }
+            // The page is scrolled on its collection's row: the cast's row is brought in first,
+            // then the face in it.
+            showing("Back from the collection does not go to the film", "4K HDR10")
+            rule.onNodeWithTag("cast").performScrollTo()
             tap("Tomas Brell")
-            assertTrue("a tap on a face opens no page", waitUntil { tagged("person-name") })
-            assertTrue("the person's page shows no film", waitFor("Northbound"))
+            until("a tap on a face opens no page") { tagged("person-name") }
+            showing("the person's page shows no film", "Northbound")
             assertTrue("the person's page shows no series", shown("Tidewater") && shown("Series"))
             val person = screenshotAfter("person", collection)
 
             // As after the system closed the app: the person's page is made again from the saved state.
             rule.activityRule.scenario.recreate()
-            assertTrue("the person's page does not come back", waitFor("Northbound") && shown("Tomas Brell"))
+            until("the person's page does not come back") { shown("Northbound") && shown("Tomas Brell") }
             screenshotAfter("person-again", person)
             back()
-            assertTrue("Back from the person does not go to the film", waitFor("4K HDR10"))
+            showing("Back from the person does not go to the film", "4K HDR10")
 
-            runCatching { rule.onNodeWithTag("directors").performScrollTo() }
+            rule.onNodeWithTag("directors").performScrollTo()
             tap("Ines Varga")
-            assertTrue("the director's name opens no page", waitUntil { tagged("person-name") } && waitFor("Northbound"))
+            until("the director's name opens no page") { tagged("person-name") && shown("Northbound") }
             back()
 
             // A genre's pill opens the films' grid on that genre alone, titled with it.
-            assertTrue("Back from the director does not go to the film", waitFor("4K HDR10"))
-            runCatching { rule.onNodeWithTag("genres").performScrollTo() }
+            showing("Back from the director does not go to the film", "4K HDR10")
+            rule.onNodeWithTag("genres").performScrollTo()
             tap("Drama")
-            assertTrue(
-                "a genre's pill does not ask the grid on that genre",
-                waitUntil { server.requests.toList().any { it.contains("ParentId=$FILMS", true) && it.contains("enres=Drama") } },
-            )
-            assertTrue("the genre's grid shows no film", waitFor("Copper Sky"))
+            until("a genre's pill does not ask the grid on that genre") {
+                server.requests.toList().any { it.contains("ParentId=$FILMS", true) && it.contains("enres=Drama") }
+            }
+            showing("the genre's grid shows no film", "Copper Sky")
             screenshotAfter("genre", person)
             back()
             back()
 
-            assertTrue("Back does not go to the Home", waitFor("Continue watching"))
+            showing("Back does not go to the Home", "Continue watching")
             rule.onNodeWithTag("collections").performClick()
-            assertTrue("the grid of collections never came", waitFor("Harbour Trilogy") && shown("Lone Wolves"))
+            until("the grid of collections never came") { shown("Harbour Trilogy") && shown("Lone Wolves") }
             assertTrue("a collection's count of films is not shown", shown("3 films"))
             // Lone Wolves has no picture: its first film's is asked, after the grid shows.
-            assertTrue(
-                "a collection with no picture does not wear its first film's poster",
-                waitUntil { server.requests.toList().any { it.contains("/Items/$GREY_WOLF/Images/Primary") } },
-            )
+            until("a collection with no picture does not wear its first film's poster") {
+                server.requests.toList().any { it.contains("/Items/$GREY_WOLF/Images/Primary") }
+            }
             screenshotAfter("collections", person)
         }
     }
