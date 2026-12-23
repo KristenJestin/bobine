@@ -172,6 +172,16 @@ class MarksTest {
     }
 
     @Test
+    fun a_title_marked_as_watched_leaves_see_all_of_continue_watching_at_once() {
+        val marks = Marks(core, scope, io)
+        val model = RowModel(core, Row.ContinueWatching, scope, io, marks)
+        model.load()
+        assertEquals(listOf("The Quiet Harbour", "Tidewater"), ready(model.shown).map { it.title })
+        assertTrue(marks.toggleWatched(FakeCore.LOW_WATER.key, listed = false))
+        assertEquals("kept until the page is asked again", listOf("The Quiet Harbour"), ready(model.shown).map { it.title })
+    }
+
+    @Test
     fun a_library_or_a_search_read_after_a_press_has_the_last_word() {
         val marks = Marks(core, scope, io)
         assertTrue(marks.toggleWatched("f1", listed = false))

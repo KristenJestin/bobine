@@ -1,5 +1,6 @@
 package org.bobine.app
 
+import kotlinx.coroutines.runBlocking
 import org.bobine.core.NextEpisode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -21,6 +22,18 @@ class UpNextTest {
         clock += 6_500
         assertEquals(following, upNext.take())
         assertNull("played twice", upNext.take())
+    }
+
+    @Test
+    fun in_a_playlist_the_countdown_follows_it_and_is_off_after_the_last_title() = runBlocking {
+        val after = NextEpisode("f2", "Amber Fields")
+        val offered = offeredAtTheEnd(inPlaylist = true, after = after) { following }
+        assertEquals("the series' next episode offered in a playlist", after, offered)
+        upNext.offer(offered!!, byItself = true)
+        clock += UP_NEXT_MS
+        assertEquals(after, upNext.take())
+        assertNull("something offered after the playlist's last title", offeredAtTheEnd(inPlaylist = true, after = null) { following })
+        assertEquals("outside a playlist, the series' next episode", following, offeredAtTheEnd(inPlaylist = false, after = null) { following })
     }
 
     @Test

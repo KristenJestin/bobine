@@ -1108,6 +1108,35 @@ fn a_quality_whose_conversion_does_not_play_falls_back_on_the_file() {
 }
 
 #[test]
+fn a_quality_that_fails_after_another_failed_falls_back_on_the_file_again() {
+    let phone = Phone::new();
+    let playing = phone.play_at(FILM, Some(MOBILE_DATA));
+    playing.begin(0.);
+    assert_eq!(
+        playing.update(PlayerTick {
+            position: Some(42.),
+            ..failed()
+        }),
+        Step::Reload { from: 42. }
+    );
+    // The file plays; another quality is chosen, whose conversion does not play either.
+    playing.update(at(50.));
+    assert_eq!(
+        playing.choose_quality(Some(MOBILE_DATA), at(60.)),
+        Step::Reload { from: 60. }
+    );
+    assert_eq!(
+        playing.update(PlayerTick {
+            position: Some(70.),
+            ..failed()
+        }),
+        Step::Reload { from: 70. }
+    );
+    assert!(playing.url().contains("static=true"), "{}", playing.url());
+    assert_eq!(playing.quality(), None);
+}
+
+#[test]
 fn a_file_that_did_not_play_is_converted_under_a_cap_above_its_bitrate() {
     let phone = Phone::new();
     // 20 Mb/s is above the file's 18: the file itself plays, then does not.

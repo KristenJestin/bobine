@@ -5,6 +5,7 @@ import android.app.Application
 import android.app.NotificationManager
 import android.content.Context
 import android.graphics.Bitmap
+import android.os.Bundle
 import android.os.Looper
 import androidx.core.app.NotificationCompat
 import androidx.work.Configuration
@@ -176,6 +177,15 @@ class NewEpisodesTest {
         core.signIn(ADDRESS, USER, PASSWORD)
         model.load()
         assertEquals("not on the season of the episode", FakeCore.SEASON_1, model.season)
+    }
+
+    @Test
+    fun a_tap_read_again_when_the_system_rebuilds_the_app_opens_nothing() {
+        val tap = EpisodesTap(ACCOUNT, "series-1", FakeCore.SEASON_2)
+        val intent = tap.intent(context)
+        assertEquals(tap, EpisodesTap.opening(intent, savedInstanceState = null))
+        // The system closed the app and rebuilt it: it hands the same intent again, with the saved state.
+        assertNull("the series' page opened a second time", EpisodesTap.opening(intent, Bundle()))
     }
 
     @Test
