@@ -20,6 +20,7 @@ import org.bobine.core.Featured
 import org.bobine.core.Home
 import org.bobine.core.Library
 import org.bobine.core.Opens
+import org.bobine.core.PlaylistCard
 
 /** A list of the Home that is not a library: its See all shows it whole. */
 enum class Row(val heading: String) {
@@ -36,6 +37,8 @@ data class HomeRow(
     val cards: List<Card>,
     val library: Library? = null,
     val row: Row? = null,
+    /** The playlists' row (#294): its cards. */
+    val playlists: List<PlaylistCard> = emptyList(),
     val key: String = library?.let { Slots.library(it.id) } ?: when (row) {
         Row.ContinueWatching -> Slots.CONTINUE_WATCHING
         Row.NextUp -> Slots.NEXT_UP
@@ -63,6 +66,7 @@ fun homeRows(
     slots: List<Slot> = homeSlots(null, home.libraries),
     myList: List<Card> = emptyList(),
     featured: Boolean = false,
+    playlists: List<PlaylistCard> = emptyList(),
 ): List<HomeRow> {
     val shelves = home.recentlyAdded.associateBy { Slots.library(it.library.id) }
     return slots.filter { it.shown }.mapNotNull { slot ->
@@ -198,6 +202,9 @@ class HomeModel(
 
     /** My list's row: a title taken out since the Home was asked has left it at once. */
     val myList: List<Card> get() = listed.filter { marks?.shown(it.key, Mark.MyList, true) != false }
+
+    /** The playlists' row (#294). */
+    val playlists: List<PlaylistCard> get() = emptyList()
 
     /** Edit Home is open. */
     var editing by mutableStateOf(false)

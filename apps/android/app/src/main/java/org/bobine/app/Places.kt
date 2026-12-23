@@ -19,7 +19,7 @@ enum class Place(val first: Page, val label: String) {
  * this one was. A place's pages are made the first time it shows ([opening]), so a place never
  * visited asks nothing of the server.
  */
-class Places<T>(start: Place = Place.Home, private val opening: (Place) -> BackStack<T>) {
+class Places<T>(start: Place = Place.Home, private val pageOf: (T) -> Page, private val opening: (Place) -> BackStack<T>) {
     var current by mutableStateOf(start)
         private set
 
@@ -59,6 +59,19 @@ class Places<T>(start: Place = Place.Home, private val opening: (Place) -> BackS
      * must not ask the server for them. Read it once the place's pages showed.
      */
     val canGoBack: Boolean get() = current != Place.Home || (stacks[current]?.entries?.size ?: 1) > 1
+
+    /** The Downloads (#294), a page over the Home's: from the menu, a notification, or a start with no server. */
+    fun openDownloads(make: () -> T) {
+        current = Place.Downloads
+    }
+
+    /** The server answers again after it was asked: the Home. */
+    fun backOnline() {
+        current = Place.Home
+    }
+
+    /** Whether the page shown needs the server, with none. */
+    fun unreachable(offline: Boolean): Boolean = offline && current != Place.Downloads
 
     /** Back: the page under this one, else the Home. */
     fun back() {

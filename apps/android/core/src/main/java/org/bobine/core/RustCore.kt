@@ -16,6 +16,7 @@ import org.bobine.core.ffi.Opens as FfiOpens
 import org.bobine.core.ffi.Person as FfiPerson
 import org.bobine.core.ffi.Picture as FfiPicture
 import org.bobine.core.ffi.PictureKind as FfiPictureKind
+import org.bobine.core.ffi.PlaylistCard as FfiPlaylistCard
 import org.bobine.core.ffi.SeerrCard as FfiSeerrCard
 import org.bobine.core.ffi.SeerrCheck as FfiSeerrCheck
 import org.bobine.core.ffi.SeerrKind as FfiSeerrKind
@@ -172,12 +173,16 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
         core.lists().let { lists ->
             Lists(
                 myList = lists.myList.map { it.card() },
-                playlists = lists.playlists.map { card -> PlaylistCard(card.id, card.name, card.count.toInt(), card.mosaic.map { it.picture() }, card.added) },
+                playlists = lists.playlists.map { it.card() },
             )
         }
     }
 
     override fun myList() = refused { core.myList().map { it.card() } }
+
+    override fun playlists() = refused { core.playlists().map { it.card() } }
+
+    override fun homePlaylists() = refused { core.homePlaylists().map { it.card() } }
 
     override fun playlist(id: String) = refused {
         core.playlist(id).map { line ->
@@ -283,6 +288,8 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
         },
         tag,
     )
+
+    private fun FfiPlaylistCard.card() = PlaylistCard(id, name, count.toInt(), mosaic.map { it.picture() }, added)
 
     private fun FfiOpens.opens() = when (this) {
         FfiOpens.FILM -> Opens.Film
@@ -481,6 +488,10 @@ class RefusedCore(private val why: String, private val afresh: () -> BobineCore)
     override fun lists() = signedIn().lists()
 
     override fun myList() = signedIn().myList()
+
+    override fun playlists() = signedIn().playlists()
+
+    override fun homePlaylists() = signedIn().homePlaylists()
 
     override fun playlist(id: String) = signedIn().playlist(id)
 

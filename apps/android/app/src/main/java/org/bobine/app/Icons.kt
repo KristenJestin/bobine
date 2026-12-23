@@ -34,6 +34,18 @@ object Icons {
 
     /** My list's place in the bar: a bookmark. */
     val Bookmark = icon("bookmark", "M6 2.5h12a1 1 0 0 1 1 1v18l-7-4.6-7 4.6v-18a1 1 0 0 1 1-1z")
+    /** A favourite (#294): a heart, filled. */
+    val Heart = icon(
+        "heart",
+        "M12 21.4l-1.5-1.3C5.4 15.4 2 12.3 2 8.5 2 5.4 4.4 3 7.5 3c1.7 0 3.4.8 4.5 2.1C13.1 3.8 14.8 3 16.5 3 19.6 3 22 5.4 22 8.5c0 3.8-3.4 6.9-8.5 11.6z",
+    )
+
+    /** Not a favourite: [Heart]'s outline, of [CheckRing]'s stroke. */
+    val HeartOutline = icon(
+        "heart-outline",
+        "M12 21.4l-1.5-1.3C5.4 15.4 2 12.3 2 8.5 2 5.4 4.4 3 7.5 3c1.7 0 3.4.8 4.5 2.1C13.1 3.8 14.8 3 16.5 3 19.6 3 22 5.4 22 8.5c0 3.8-3.4 6.9-8.5 11.6z" +
+            "M12 18.7l.1-.1C16.9 14.3 20 11.4 20 8.5 20 6.5 18.5 5 16.5 5c-1.5 0-3 1-3.6 2.4h-1.9C10.5 6 9 5 7.5 5 5.5 5 4 6.5 4 8.5c0 2.9 3.1 5.8 7.9 10.1z",
+    )
     val Star = icon("star", "M12 2.6l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.5l-5.9 3.1 1.2-6.5-4.8-4.6 6.6-.9z")
     val More = icon(
         "more",

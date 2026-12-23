@@ -55,6 +55,9 @@ enum class ListSort(val label: String, val line: String) {
     Year("Year", "Newest first"),
 }
 
+/** The playlists' sorts: a playlist has no year. */
+val PLAYLIST_SORTS = listOf(ListSort.Added, ListSort.Title)
+
 /** The sorts a part offers: a playlist has no year. */
 fun ListPart.sorts(): List<ListSort> = if (this == ListPart.Playlists) listOf(ListSort.Added, ListSort.Title) else ListSort.entries
 
@@ -309,6 +312,30 @@ class PlaylistModel(
         /** How long Undo is offered. */
         const val UNDO_MS = 5_000L
     }
+}
+
+/** Every playlist, in the order the viewer chose (#294): See all of the Home's row. */
+class PlaylistsModel(
+    private val core: BobineCore,
+    private val scope: CoroutineScope,
+    private val io: CoroutineContext = Dispatchers.IO,
+    private val choice: ListsChoice = MemoryListsChoice(),
+) {
+    var state by mutableStateOf<Load<List<PlaylistCard>>>(Load.Loading)
+        private set
+
+    /** Their sort: by name, or the last made first. */
+    var sorted by mutableStateOf(choice.playlistSort)
+        private set
+
+    /** The playlists, in their order. */
+    val shown: List<PlaylistCard> get() = emptyList()
+
+    fun sortBy(sort: ListSort) {}
+
+    fun load() {}
+
+    fun refresh() {}
 }
 
 /** A line of the sheet "Add to a playlist": [id] is null for a playlist being made. */

@@ -13,6 +13,7 @@ object Slots {
     const val CONTINUE_WATCHING = "continue-watching"
     const val NEXT_UP = "next-up"
     const val MY_LIST = "my-list"
+    const val PLAYLISTS = "playlists"
 
     /** What a library gained lately. */
     fun library(id: String) = "library:$id"

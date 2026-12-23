@@ -183,6 +183,28 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
         )
     }
 
+    /** Every playlist, by name as the server lists them: each made after the one before it. */
+    private fun playlistCards(): List<PlaylistCard> = synchronized(playlists) { playlists.toList() }.mapIndexed { made, (id, playlist) ->
+        PlaylistCard(id, playlist.first, playlist.second.size, playlist.second.mapNotNull { it.picture }.take(4), added = made.toLong())
+    }.sortedBy { it.name }
+
+    override fun playlists(): List<PlaylistCard> {
+        asked += "playlists"
+        signedIn()
+        return playlistCards()
+    }
+
+    /** Held, the Home's playlists answer only once it is let go. */
+    @Volatile
+    var homePlaylistsGate: CountDownLatch? = null
+
+    override fun homePlaylists(): List<PlaylistCard> {
+        asked += "home playlists"
+        signedIn()
+        homePlaylistsGate?.await(10, TimeUnit.SECONDS)
+        return playlistCards().sortedByDescending { it.added }.take(10)
+    }
+
     /** Held, My list answers only once it is let go. */
     var myListGate: CountDownLatch? = null
 

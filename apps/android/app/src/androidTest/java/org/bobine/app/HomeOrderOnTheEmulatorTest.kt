@@ -116,7 +116,7 @@ class HomeOrderOnTheEmulatorTest : EmulatorTest() {
 
     /** The rows of Edit Home, top to bottom. */
     private fun sheetOrder(): List<String> =
-        listOf(Slots.FEATURED, Slots.CONTINUE_WATCHING, Slots.NEXT_UP, Slots.MY_LIST, FILMS_ROW, SERIES_ROW).sortedBy { bounds("slot-$it").top }
+        listOf(Slots.FEATURED, Slots.CONTINUE_WATCHING, Slots.NEXT_UP, Slots.MY_LIST, FILMS_ROW, SERIES_ROW, Slots.PLAYLISTS).sortedBy { bounds("slot-$it").top }
 
     /** TalkBack's action [label] on the row [slot] of Edit Home. */
     private fun talkBack(slot: String, label: String) {
@@ -142,11 +142,12 @@ class HomeOrderOnTheEmulatorTest : EmulatorTest() {
             SystemClock.sleep(1_000)
             screenshot("home")
 
-            // See all of My list opens the My list place, then the Home is there again.
+            // See all of the Favorites opens their place, then the Home is there again.
             rule.onNodeWithTag("home").performScrollToNode(hasTestTag("row-${Slots.MY_LIST}"))
+            assertTrue("the row is not called Favorites", shown("Favorites"))
             rule.onNode(hasText("See all") and hasAnyAncestor(hasTestTag("row-${Slots.MY_LIST}"))).performClick()
-            assertTrue("See all of My list does not open the My list place", waitForTag("parts"))
-            assertFalse("See all of My list opened a page over the Home", tagged("back"))
+            assertTrue("See all of the Favorites does not open their place", waitForTag("parts"))
+            assertFalse("See all of the Favorites opened a page over the Home", tagged("back"))
             rule.onNodeWithTag("place-home").performClick()
             assertTrue("the Home never came back", waitForTag("home"))
             rule.onNodeWithTag("home").performScrollToIndex(0)
@@ -154,7 +155,7 @@ class HomeOrderOnTheEmulatorTest : EmulatorTest() {
             editHome()
             assertEquals(
                 "Edit Home lists the rows in another order",
-                listOf(Slots.FEATURED, Slots.CONTINUE_WATCHING, Slots.NEXT_UP, Slots.MY_LIST, FILMS_ROW, SERIES_ROW),
+                listOf(Slots.FEATURED, Slots.CONTINUE_WATCHING, Slots.NEXT_UP, Slots.MY_LIST, FILMS_ROW, SERIES_ROW, Slots.PLAYLISTS),
                 sheetOrder(),
             )
             screenshot("sheet")
@@ -162,8 +163,9 @@ class HomeOrderOnTheEmulatorTest : EmulatorTest() {
             rule.onNodeWithTag("show-$SERIES_ROW").assertIsDisplayed().performClick()
             rule.onNodeWithTag("show-$SERIES_ROW").assertIsOff().performClick()
             rule.onNodeWithTag("show-$SERIES_ROW").assertIsOn()
+            rule.onNodeWithTag("show-${Slots.PLAYLISTS}").assertIsDisplayed()
 
-            // Recently added in Films dragged by its handle above Next up and My list.
+            // Recently added in Films dragged by its handle above Next up and the Favorites.
             rule.onNodeWithTag("grip-$FILMS_ROW", useUnmergedTree = true).performTouchInput {
                 val row = 52.dp.toPx()
                 down(center)
@@ -175,7 +177,7 @@ class HomeOrderOnTheEmulatorTest : EmulatorTest() {
             idle()
             assertEquals(
                 "the row dragged did not move two rows up",
-                listOf(Slots.FEATURED, Slots.CONTINUE_WATCHING, FILMS_ROW, Slots.NEXT_UP, Slots.MY_LIST, SERIES_ROW),
+                listOf(Slots.FEATURED, Slots.CONTINUE_WATCHING, FILMS_ROW, Slots.NEXT_UP, Slots.MY_LIST, SERIES_ROW, Slots.PLAYLISTS),
                 sheetOrder(),
             )
 
@@ -185,7 +187,7 @@ class HomeOrderOnTheEmulatorTest : EmulatorTest() {
             talkBack(Slots.FEATURED, "Move up")
             assertEquals(
                 "TalkBack's actions did not move the rows",
-                listOf(Slots.FEATURED, Slots.CONTINUE_WATCHING, FILMS_ROW, Slots.MY_LIST, Slots.NEXT_UP, SERIES_ROW),
+                listOf(Slots.FEATURED, Slots.CONTINUE_WATCHING, FILMS_ROW, Slots.MY_LIST, Slots.NEXT_UP, SERIES_ROW, Slots.PLAYLISTS),
                 sheetOrder(),
             )
             val first = rule.onNodeWithTag("slot-${Slots.FEATURED}").fetchSemanticsNode().config[SemanticsActions.CustomActions]
@@ -203,7 +205,7 @@ class HomeOrderOnTheEmulatorTest : EmulatorTest() {
             screenshot("featured-first")
             rule.onNodeWithTag("home").performScrollToNode(hasTestTag("row-${Slots.MY_LIST}"))
             assertFalse("Next up, hidden, still shows", tagged("row-${Slots.NEXT_UP}"))
-            assertTrue("Recently added in Films is not above My list", bounds("row-$FILMS_ROW").top < bounds("row-${Slots.MY_LIST}").top)
+            assertTrue("Recently added in Films is not above the Favorites", bounds("row-$FILMS_ROW").top < bounds("row-${Slots.MY_LIST}").top)
 
             // The featured picture lower: a card among the rows.
             editHome()
@@ -225,7 +227,7 @@ class HomeOrderOnTheEmulatorTest : EmulatorTest() {
 
             // Every row hidden: Edit Home is still in reach, and brings one back.
             editHome()
-            listOf(Slots.FEATURED, Slots.CONTINUE_WATCHING, FILMS_ROW, Slots.MY_LIST, SERIES_ROW).forEach {
+            listOf(Slots.FEATURED, Slots.CONTINUE_WATCHING, FILMS_ROW, Slots.MY_LIST, SERIES_ROW, Slots.PLAYLISTS).forEach {
                 rule.onNodeWithTag("show-$it").performClick()
             }
             idle()

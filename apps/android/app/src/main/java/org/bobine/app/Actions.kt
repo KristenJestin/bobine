@@ -171,6 +171,12 @@ internal fun PosterSheet(card: Card, marks: Marks, onOpen: () -> Unit, onAddToPl
     ActionSheet(card.title, card.caption, actions, onDismiss)
 }
 
+/** What the long press offers for a favourite, [now] one or not (#294). */
+internal fun favoriteAction(now: Boolean): String = if (now) "Remove from My list" else "Add to My list"
+
+/** The mark of Favorite on a title's page: on, or not. */
+internal fun favoriteIcon(on: Boolean): ImageVector = if (on) Icons.Check else Icons.Plus
+
 /**
  * An action of a title's page under Play: an icon over its name. [on], for one that is on or off
  * (My list, Watched), is said to the accessibility services as a switch, and drawn brighter on.

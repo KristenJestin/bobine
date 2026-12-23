@@ -98,6 +98,9 @@ sealed interface Page {
 
     data class Playlist(val id: String, val name: String) : Page
 
+    /** Every playlist, with its sort (#294): See all of the Home's row. */
+    data object Playlists : Page
+
     /** A person's page, their films and series (#240): the [name] and the [photo] are the face's. */
     data class Person(val id: String, val name: String, val photo: Picture? = null) : Page
 
@@ -164,6 +167,7 @@ private fun model(
     Page.Search -> SearchModel(core, scope, marks = marks)
     Page.Lists -> ListsModel(core, scope, marks = marks, choice = listsChoice).apply { load() }
     is Page.Playlist -> PlaylistModel(core, page.id, page.name, scope).apply { load() }
+    Page.Playlists -> null
     is Page.Person -> PersonModel(core, page.id, scope, marks = marks).apply { load() }
     Page.Collections -> CollectionsModel(core, scope).apply { load() }
     is Page.Collection -> CollectionModel(core, page.id, scope, marks = marks).apply { load() }
@@ -219,7 +223,7 @@ fun Browser(
     val registry = (context as? SavedStateRegistryOwner)?.savedStateRegistry
     val places = remember {
         val kept = placesOf(registry?.takeIf { it.isRestored }?.consumeRestoredStateForKey(SAVED_PAGES))
-        Places(startingPlace(offline, kept?.current)) { place ->
+        Places(startingPlace(offline, kept?.current), { entry: Entry -> entry.page }) { place ->
             val pages = kept?.pages?.get(place).orEmpty()
             BackStack(make(place.first, null), pages.drop(1).map { make(it.page, it.ask) })
         }
@@ -372,6 +376,7 @@ private fun Pages(
             Page.Search -> (entry.model as SearchModel).let { SearchScreen(it, it.grid, open, back.takeUnless { first }) }
             Page.Lists -> ListsScreen(entry.model as ListsModel, entry.grid, open, back.takeUnless { first })
             is Page.Playlist -> PlaylistScreen(entry.model as PlaylistModel, entry.list, open, back)
+            Page.Playlists -> {}
             is Page.Person -> PersonScreen(entry.model as PersonModel, page, entry.grid, open, back)
             Page.Collections -> CollectionsScreen(entry.model as CollectionsModel, entry.grid, open, back)
             is Page.Collection -> CollectionScreen(entry.model as CollectionModel, page, entry.scroll, open, back)
@@ -452,6 +457,7 @@ internal fun saved(pages: List<Kept>): Bundle = Bundle().apply {
                     Page.Search -> bundleOf("page" to "search")
                     Page.Lists -> bundleOf("page" to "lists")
                     is Page.Playlist -> bundleOf("page" to "playlist", "id" to page.id, "name" to page.name)
+                    Page.Playlists -> bundleOf("page" to "playlists")
                     is Page.Person -> bundleOf(
                         "page" to "person",
                         "id" to page.id,

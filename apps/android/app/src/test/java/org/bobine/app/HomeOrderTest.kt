@@ -45,7 +45,7 @@ class HomeOrderTest {
     private fun HomeModel.rows(): List<HomeRow> {
         val home = (state as? Load.Ready)?.value
         assertTrue("not loaded: $state", home != null)
-        return homeRows(home!!, slots = slots, myList = myList, featured = featuring.shown != null)
+        return homeRows(home!!, slots = slots, myList = myList, featured = featuring.shown != null, playlists = playlists)
     }
 
     private fun HomeModel.headings() = rows().map { it.heading }
@@ -101,7 +101,7 @@ class HomeOrderTest {
     fun a_row_moved_stays_where_it_was_put() {
         val model = home()
         model.move(Slots.library(FakeCore.FILMS.id), 0)
-        val moved = listOf("Recently added in Films", "Continue watching", "Next up")
+        val moved = listOf("Recently added in Films", "Continue watching", "Next up", "Playlists")
         assertEquals("the Home does not show the row moved at once", moved, model.headings())
         // The app closed, then opened again.
         assertEquals("the order was not kept", moved, home().headings())
@@ -111,13 +111,13 @@ class HomeOrderTest {
     fun a_hidden_row_leaves_the_home_and_comes_back() {
         val model = home()
         model.show(Slots.CONTINUE_WATCHING, false)
-        assertEquals("the hidden row is still there", listOf("Next up", "Recently added in Films"), model.headings())
+        assertEquals("the hidden row is still there", listOf("Next up", "Recently added in Films", "Playlists"), model.headings())
         assertEquals("Edit Home lost the hidden row's place", Slots.CONTINUE_WATCHING, model.slots[1].key)
-        assertEquals("hidden is not kept", listOf("Next up", "Recently added in Films"), home().headings())
+        assertEquals("hidden is not kept", listOf("Next up", "Recently added in Films", "Playlists"), home().headings())
         model.show(Slots.CONTINUE_WATCHING, true)
         assertEquals(
             "the row does not come back at its place",
-            listOf("Continue watching", "Next up", "Recently added in Films"),
+            listOf("Continue watching", "Next up", "Recently added in Films", "Playlists"),
             model.headings(),
         )
     }
@@ -126,9 +126,9 @@ class HomeOrderTest {
     fun a_row_can_be_moved_without_dragging() {
         val model = home()
         model.moveBy(Slots.NEXT_UP, -1)
-        assertEquals("Move up did not move it", listOf("Next up", "Continue watching", "Recently added in Films"), model.headings())
+        assertEquals("Move up did not move it", listOf("Next up", "Continue watching", "Recently added in Films", "Playlists"), model.headings())
         model.moveBy(Slots.NEXT_UP, 1)
-        assertEquals("Move down did not move it", listOf("Continue watching", "Next up", "Recently added in Films"), model.headings())
+        assertEquals("Move down did not move it", listOf("Continue watching", "Next up", "Recently added in Films", "Playlists"), model.headings())
         model.moveBy(Slots.FEATURED, -1)
         assertEquals("the first row went past the top", Slots.FEATURED, model.slots.first().key)
         val last = model.slots.last().key
@@ -147,7 +147,7 @@ class HomeOrderTest {
         model.move(Slots.FEATURED, 2)
         assertEquals(
             "the featured picture is not shown lower",
-            listOf(Slots.CONTINUE_WATCHING, Slots.NEXT_UP, Slots.FEATURED, Slots.library(FakeCore.FILMS.id)),
+            listOf(Slots.CONTINUE_WATCHING, Slots.NEXT_UP, Slots.FEATURED, Slots.library(FakeCore.FILMS.id), Slots.PLAYLISTS),
             model.rows().map { it.key },
         )
         // A server with no featured title: nothing shows in its place.
@@ -165,11 +165,12 @@ class HomeOrderTest {
         val now = homeSlots(chosen, listOf(FakeCore.FILMS, FakeCore.SERIES))
         assertEquals(
             "the order is broken",
-            listOf(Slots.library(FakeCore.SERIES.id), Slots.NEXT_UP, Slots.FEATURED, Slots.CONTINUE_WATCHING, Slots.MY_LIST, Slots.library(FakeCore.FILMS.id)),
+            listOf(Slots.library(FakeCore.SERIES.id), Slots.NEXT_UP, Slots.FEATURED, Slots.CONTINUE_WATCHING, Slots.MY_LIST, Slots.library(FakeCore.FILMS.id), Slots.PLAYLISTS),
             now.map { it.key },
         )
-        assertTrue("the new library is hidden", now.last().shown)
-        assertEquals("Recently added in Films", now.last().label)
+        val films = now.single { it.key == Slots.library(FakeCore.FILMS.id) }
+        assertTrue("the new library is hidden", films.shown)
+        assertEquals("Recently added in Films", films.label)
         assertEquals("the library gone is not forgotten", setOf(Slots.MY_LIST), now.layout().hidden)
         assertFalse("the library gone is not forgotten", gone in now.layout().order)
     }
@@ -179,7 +180,7 @@ class HomeOrderTest {
         val model = home()
         model.slots.forEach { model.show(it.key, false) }
         assertTrue("a row hidden still shows", model.rows().isEmpty())
-        assertEquals("Edit Home lost a row", 6, model.slots.size)
+        assertEquals("Edit Home lost a row", 7, model.slots.size)
         assertTrue("a row is still shown", model.slots.none { it.shown })
         model.show(Slots.NEXT_UP, true)
         assertEquals("a row cannot be shown again", listOf("Next up"), model.headings())
@@ -192,14 +193,14 @@ class HomeOrderTest {
         val theirs = home()
         assertEquals(
             "another account took Zoe's order",
-            listOf("Continue watching", "Next up", "Recently added in Films"),
+            listOf("Continue watching", "Next up", "Recently added in Films", "Playlists"),
             theirs.headings(),
         )
         theirs.show(Slots.CONTINUE_WATCHING, false)
         core.account = ZOE
         assertEquals(
             "Zoe's order is not hers",
-            listOf("Next up", "Continue watching", "Recently added in Films"),
+            listOf("Next up", "Continue watching", "Recently added in Films", "Playlists"),
             home().headings(),
         )
     }
@@ -208,16 +209,94 @@ class HomeOrderTest {
     fun my_list_on_the_home_follows_the_changes_made_on_a_page() {
         val marks = Marks(core, scope, io)
         val model = home(marks)
-        assertFalse("an empty My list shows", Slots.MY_LIST in model.rows().map { it.key })
-        // Put in My list on Copper Sky's page, then back on the Home.
+        assertFalse("empty Favorites show", Slots.MY_LIST in model.rows().map { it.key })
+        // Put in the Favorites on Copper Sky's page, then back on the Home.
         assertTrue(marks.toggleListed("f3", listed = false))
         model.refresh()
         val row = model.rows().singleOrNull { it.key == Slots.MY_LIST }
-        assertEquals("My list on the Home does not show the title added", listOf("Copper Sky"), row?.cards?.map { it.title })
-        assertEquals("See all of My list does not open it", Page.Lists, row?.seeAll)
+        assertEquals("the Favorites on the Home do not show the title added", listOf("Copper Sky"), row?.cards?.map { it.title })
+        assertEquals("Favorites", row?.heading)
+        assertEquals("See all of the Favorites does not open them", Page.Lists, row?.seeAll)
         // Taken out on its page: it leaves the Home at once.
         assertTrue(marks.toggleListed("f3", listed = true))
         assertFalse("a title taken out stays", Slots.MY_LIST in model.rows().map { it.key })
+    }
+
+    @Test
+    fun the_playlists_show_on_the_home_last_at_first() {
+        val model = home()
+        val row = model.rows().last()
+        assertEquals("the playlists are not the last row", Slots.PLAYLISTS, row.key)
+        assertEquals("Playlists", row.heading)
+        assertEquals("not the last made first", listOf("Watchlist", "Rainy Sundays"), row.playlists.map { it.name })
+        assertEquals("See all does not open every playlist", Page.Playlists, row.seeAll)
+        assertEquals("Edit Home has no playlists", Slot(Slots.PLAYLISTS, "Playlists", true), model.slots.last())
+        assertTrue("the Home asked every playlist: ${core.asked}", "playlists" !in core.asked && "lists" !in core.asked)
+    }
+
+    @Test
+    fun the_playlists_move_and_hide_from_edit_home_like_the_others() {
+        val model = home()
+        model.move(Slots.PLAYLISTS, 0)
+        assertEquals("the playlists were not moved", Slots.PLAYLISTS, model.rows().first().key)
+        assertEquals("their place was not kept", Slots.PLAYLISTS, home().rows().first().key)
+        model.show(Slots.PLAYLISTS, false)
+        assertTrue("hidden, the playlists still show", model.rows().none { it.key == Slots.PLAYLISTS })
+        core.asked.clear()
+        home().refresh()
+        assertFalse("hidden, the playlists were asked: ${core.asked}", "home playlists" in core.asked)
+        model.show(Slots.PLAYLISTS, true)
+        assertEquals("shown again, the playlists do not come back at their place", Slots.PLAYLISTS, model.rows().first().key)
+    }
+
+    @Test
+    fun with_no_playlist_the_home_has_no_row_of_them() {
+        core.playlists.clear()
+        val model = home()
+        assertTrue("an empty row of playlists shows", model.rows().none { it.key == Slots.PLAYLISTS })
+        assertEquals("Edit Home lost the playlists", Slots.PLAYLISTS, model.slots.last().key)
+    }
+
+    @Test
+    fun an_order_chosen_before_stays_and_my_list_keeps_its_place_under_its_new_name() {
+        // Kept by the version before (#284): My list moved first and hidden.
+        val chosen = HomeLayout(
+            listOf(Slots.MY_LIST, Slots.NEXT_UP, Slots.CONTINUE_WATCHING, Slots.FEATURED, Slots.library(FakeCore.FILMS.id)),
+            hidden = setOf(Slots.MY_LIST),
+        )
+        kept.edit().clear().commit()
+        SharedHomeLayouts(kept).keep(ZOE, chosen)
+        val slots = home().slots
+        assertEquals(
+            "the order chosen is lost, or the playlists are not at the end",
+            listOf(Slots.MY_LIST, Slots.NEXT_UP, Slots.CONTINUE_WATCHING, Slots.FEATURED, Slots.library(FakeCore.FILMS.id), Slots.library(FakeCore.SERIES.id), Slots.PLAYLISTS),
+            slots.map { it.key },
+        )
+        assertEquals("My list is not called Favorites", "Favorites", slots.first().label)
+        assertFalse("My list lost its switch", slots.first().shown)
+        assertTrue("the playlists are hidden", slots.last().shown)
+    }
+
+    @Test
+    fun a_slow_list_of_playlists_never_holds_the_home_back() {
+        val threads = CoroutineScope(Dispatchers.Default)
+        val gate = CountDownLatch(1).also { core.homePlaylistsGate = it }
+        try {
+            val model = HomeModel(core, threads, Dispatchers.IO, layouts = SharedHomeLayouts(kept), myListWait = 200).apply { load() }
+            waitUntil("the rows show without waiting for the playlists", within = 3_000) { model.state is Load.Ready }
+            assertTrue("late playlists showed", model.playlists.isEmpty())
+            gate.countDown()
+            waitUntil("the playlists answer") { core.asked.count { it == "home playlists" } == 1 }
+            Thread.sleep(200)
+            assertTrue("late playlists pushed the rows", model.playlists.isEmpty())
+            core.homePlaylistsGate = null
+            model.refresh()
+            waitUntil("the playlists show the next time the Home shows") { model.playlists.map { it.name } == listOf("Watchlist", "Rainy Sundays") }
+        } finally {
+            gate.countDown()
+            core.homePlaylistsGate = null
+            threads.cancel()
+        }
     }
 
     private fun waitUntil(what: String, within: Long = 5_000, condition: () -> Boolean) {
