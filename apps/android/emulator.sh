@@ -155,7 +155,7 @@ step "the instrumentation tests"
 "$adb" install -r "$android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk" >/dev/null
 "$adb" logcat -c
 set +e
-timeout 1500 "$adb" shell am instrument -w -r -e class org.bobine.app.EachStreamOnTheEmulatorTest org.bobine.app.test/androidx.test.runner.AndroidJUnitRunner \
+timeout 1500 "$adb" shell am instrument -w -r org.bobine.app.test/androidx.test.runner.AndroidJUnitRunner \
   >"$out/instrument.txt" 2>&1
 status=$?
 set -e
