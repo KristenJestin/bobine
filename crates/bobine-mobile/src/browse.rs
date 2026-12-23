@@ -675,10 +675,11 @@ fn minutes(runtime: Option<Duration>) -> Option<u32> {
     runtime.map(|runtime| (runtime.as_secs() / 60) as u32)
 }
 
-/// How far into a film or an episode the viewer is, when they started it and did not finish.
+/// How far into a film or an episode the viewer is, when they started it and did not finish: a
+/// title watched before and started again has both its watched mark and its progress.
 pub(crate) fn progress(film: &Film) -> Option<f32> {
     let (resume, runtime) = (film.resume?, film.runtime?);
-    if film.watched || runtime.is_zero() {
+    if runtime.is_zero() {
         return None;
     }
     Some((resume.as_secs_f32() / runtime.as_secs_f32()).clamp(0., 1.))
@@ -911,5 +912,22 @@ mod tests {
     #[test]
     fn a_title_without_a_trailer_offers_none() {
         assert_eq!(trailer(&trailers(false, None)), None);
+    }
+
+    #[test]
+    fn a_watched_film_started_again_keeps_its_progress() {
+        let film = Film {
+            id: ItemId("f1".into()),
+            title: "Invented Film".into(),
+            year: None,
+            community_rating: None,
+            runtime: Some(Duration::from_secs(7_200)),
+            watched: true,
+            resume: Some(Duration::from_secs(1_800)),
+            favourite: false,
+            poster: None,
+            backdrop: None,
+        };
+        assert_eq!(progress(&film), Some(0.25));
     }
 }

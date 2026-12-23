@@ -100,12 +100,12 @@ class SeriesModel(
 
 /**
  * The words of a series' main button for [episode]: `Resume S2 · E1`, `Play S1 · E1`, or
- * `Play again S1 · E1` when it is watched; as the desktop's `play_label`.
+ * `Play again S1 · E1` when it is watched and not started again; as the desktop's `play_label`.
  */
 internal fun seriesPlayLabel(episode: EpisodeRow): String {
     val play = when {
-        episode.watched -> "Play again"
         episode.progress != null -> "Resume"
+        episode.watched -> "Play again"
         else -> "Play"
     }
     val place = episode.place()
