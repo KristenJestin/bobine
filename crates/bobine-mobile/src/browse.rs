@@ -55,6 +55,11 @@ pub struct Card {
     pub poster: Option<Picture>,
     /// How much of it was watched, from 0 to 1, when it was started and not finished.
     pub progress: Option<f32>,
+    /// The item ([`Card::key`]) is in the user's list: unknown for an episode, and for a series
+    /// handed through one of its seasons, whose list says nothing of it.
+    pub favourite: Option<bool>,
+    /// The item ([`Card::key`]) is watched, a series every episode of it: unknown as above.
+    pub watched: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -166,6 +171,8 @@ pub struct FilmPage {
     pub backdrop: Option<Picture>,
     pub progress: Option<f32>,
     pub watched: bool,
+    /// In the user's list.
+    pub favourite: bool,
     pub versions: Vec<Version>,
     pub cast: Vec<Person>,
     /// The server lets the user download it: its page shows Download (#149).
@@ -211,6 +218,8 @@ pub struct SeriesPage {
     pub poster: Option<Picture>,
     pub backdrop: Option<Picture>,
     pub cast: Vec<Person>,
+    /// In the user's list.
+    pub favourite: bool,
     pub seasons: Vec<SeasonRow>,
     /// The episode the user would watch next; none when every one is watched.
     pub next: Option<EpisodeRow>,
@@ -410,6 +419,7 @@ impl Core {
             backdrop: picture(film.backdrop.as_ref()),
             progress: progress(film),
             watched: film.watched,
+            favourite: detail.favourite,
             versions: detail.versions.iter().map(version).collect(),
             cast: detail.cast.iter().map(person).collect(),
             downloadable: detail.downloadable,
@@ -435,6 +445,7 @@ impl Core {
             poster: picture(series.poster.as_ref()),
             backdrop: picture(series.backdrop.as_ref()),
             cast: detail.cast.iter().map(person).collect(),
+            favourite: detail.favourite,
             seasons: seasons
                 .into_iter()
                 .map(|season| SeasonRow {
@@ -467,6 +478,8 @@ impl Core {
             caption: hit.year.map(|year| year.to_string()),
             poster: picture(hit.poster.as_ref()),
             progress: None,
+            favourite: hit.favourite,
+            watched: hit.watched,
         });
         Ok(films.chain(series).collect())
     }
@@ -544,6 +557,8 @@ fn card_of_film(film: &Film) -> Card {
         caption: film.year.map(|year| year.to_string()),
         poster: picture(film.poster.as_ref()),
         progress: progress(film),
+        favourite: Some(film.favourite),
+        watched: Some(film.watched),
     }
 }
 
@@ -565,6 +580,8 @@ fn card_of_series(series: &Series) -> Card {
             .or(years),
         poster: picture(series.poster.as_ref()),
         progress: None,
+        favourite: series.favourite,
+        watched: series.watched,
     }
 }
 
@@ -591,6 +608,9 @@ fn card_of_episode(episode: &Episode) -> Card {
                 .or(episode.item.poster.as_ref()),
         ),
         progress: progress(&episode.item),
+        // The series' list is not the episode's: the episode's card does not say it.
+        favourite: None,
+        watched: Some(episode.item.watched),
     }
 }
 

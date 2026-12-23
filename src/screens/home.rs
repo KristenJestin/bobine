@@ -3,6 +3,7 @@
 //! what each library gained. Each row scrolls sideways and has its "See all". The page scrolls
 //! up and down, and the wheel goes to the row under the pointer when it is over one.
 
+use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
@@ -11,8 +12,8 @@ use bobine::provider::{Feature, ImageRef, ItemId, LibraryKind, Title};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     Animation, AnimationExt, AnyElement, App, Context, Div, FontWeight, IntoElement, ObjectFit,
-    Render, RenderImage, Role, ScrollHandle, SharedString, Stateful, WeakEntity, Window, div, img,
-    linear_color_stop, linear_gradient, px, relative, rgba,
+    Render, RenderImage, Role, ScrollHandle, SharedString, Stateful, WeakEntity, Window, canvas,
+    div, img, linear_color_stop, linear_gradient, px, relative, rgba,
 };
 
 use super::card::{Offer, Open, Play};
@@ -41,6 +42,8 @@ const GAP: f32 = 16.;
 /// The left of the header's text, after the design.
 const HERO_INSET: f32 = 150.;
 const HERO_TEXT_WIDTH: f32 = 560.;
+/// How far over the header's foot its text ends.
+const TEXT_BOTTOM: f32 = 72.;
 /// Where the header's picture is drawn, for the way into the player.
 const HERO: &str = "hero";
 /// The space between two rows, and under the heading of a row.
@@ -397,6 +400,9 @@ pub fn pill(why: &'static str) -> Div {
 pub struct HeroView {
     shell: WeakEntity<Shell>,
     logos: hero::Logos,
+    /// How tall the text of the title on show was last drawn: where its top is, for the fade
+    /// under the bar.
+    text_height: Rc<Cell<f32>>,
 }
 
 impl HeroView {
@@ -404,6 +410,7 @@ impl HeroView {
         Self {
             shell,
             logos: hero::Logos::default(),
+            text_height: Rc::default(),
         }
     }
 
@@ -452,6 +459,7 @@ impl Render for HeroView {
                     .collect(),
                 font: shell.font(),
                 pictures: shell.pictures.clone(),
+                scrolled: -f32::from(shell.home.scroll.offset().y),
             };
             (features, frame)
         };
@@ -461,6 +469,7 @@ impl Render for HeroView {
             frame,
             target: &target,
             logos: &mut self.logos,
+            text_height: self.text_height.clone(),
         };
         view.hero(&features, height, window, cx).into_any_element()
     }
@@ -480,6 +489,8 @@ struct Frame {
     font: Option<SharedString>,
     /// Where the header says its picture is drawn.
     pictures: crate::curtain::Drawn,
+    /// How far the Home is scrolled down.
+    scrolled: f32,
 }
 
 /// One draw of the header: it holds what it read of the shell, and writes nothing to it.
@@ -488,6 +499,7 @@ struct Draw<'a> {
     /// Where the clicks go.
     target: &'a WeakEntity<Shell>,
     logos: &'a mut hero::Logos,
+    text_height: Rc<Cell<f32>>,
 }
 
 impl Draw<'_> {
@@ -503,6 +515,10 @@ impl Draw<'_> {
             window.request_animation_frame();
         }
         let (text_out, text_in) = hero::text_levels(blend.level);
+        // The text fades out as the page takes it up to the floating bar.
+        let rest = height - TEXT_BOTTOM - self.text_height.get();
+        let under_bar = hero::text_under_bar(rest, self.frame.scrolled);
+        let (text_out, text_in) = (text_out * under_bar, text_in * under_bar);
 
         let leaving = blend.leaving.filter(|at| *at < features.len());
         let backdrop = |at: usize, level: f32| {
@@ -524,7 +540,7 @@ impl Draw<'_> {
             );
         }
         layers.push(
-            self.slide_text(features, current, text_in, true, window, cx)
+            self.slide_text(features, current, text_in, under_bar > 0., window, cx)
                 .into_any_element(),
         );
 
@@ -611,10 +627,11 @@ impl Draw<'_> {
                 })
             });
         let busy = self.frame.busy;
+        let measured = self.text_height.clone();
         div()
             .absolute()
             .left(px(HERO_INSET))
-            .bottom(px(72.))
+            .bottom(px(TEXT_BOTTOM))
             .w(px(HERO_TEXT_WIDTH))
             .opacity(level)
             .flex()
@@ -645,6 +662,16 @@ impl Draw<'_> {
                     .child(play)
                     .child(more),
             )
+            .when(at == self.frame.current, |text| {
+                text.child(
+                    canvas(
+                        move |bounds, _, _| measured.set(f32::from(bounds.size.height)),
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .size_full(),
+                )
+            })
     }
 
     /// The logo, at the size it fits in the room given, once it is here, taking over from the

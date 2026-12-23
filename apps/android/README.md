@@ -30,6 +30,12 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     the alphabet beside a grid by title, which jumps to a letter's first title, loaded or not: the
     grid keeps each poster at its place in the library. The choices are kept per library while the
     app lives, and in the saved state (`LibraryTest`).
+  - Marks (#236): My list and Watched beside Play on a film's page, My list and Mark season as
+    watched on a series', and a long press on a poster or an episode opens its sheet of actions
+    (`Actions`). `Marks` shows a press at once and asks the core (`setWatched`, `setFavourite`,
+    `crates/bobine-mobile/src/marks.rs`); a refusal puts it back and says so at the bottom, a second
+    press on its way asks nothing, and a list or a page read after the change has the last word, as
+    the desktop's posters do (`MarksTest`).
   - `Images`: an image's bytes are fetched by the core (`BobineCore.image`), the token in a header,
     so the app never holds an image address; they are kept decoded in memory and as files in the
     app's cache, by item, kind, tag and width. `Icons`: the app's few filled icons.

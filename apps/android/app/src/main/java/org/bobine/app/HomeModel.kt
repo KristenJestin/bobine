@@ -27,10 +27,15 @@ data class HomeRow(val heading: String, val cards: List<Card>, val library: Libr
     val seeAll: Page get() = library?.let { Page.Shelf(it, newest = true) } ?: Page.All(row ?: Row.ContinueWatching)
 }
 
-/** The Home's rows, in order: the empty ones left out. */
-fun homeRows(home: Home): List<HomeRow> = buildList {
-    if (home.continueWatching.isNotEmpty()) add(HomeRow(Row.ContinueWatching.heading, home.continueWatching, row = Row.ContinueWatching))
-    if (home.nextUp.isNotEmpty()) add(HomeRow(Row.NextUp.heading, home.nextUp, row = Row.NextUp))
+/**
+ * The Home's rows, in order: the empty ones left out. A title shown [watched] (marked since the
+ * Home was asked) has left Continue watching and Next up.
+ */
+fun homeRows(home: Home, watched: (Card) -> Boolean = { false }): List<HomeRow> = buildList {
+    val watching = home.continueWatching.filterNot(watched)
+    val next = home.nextUp.filterNot(watched)
+    if (watching.isNotEmpty()) add(HomeRow(Row.ContinueWatching.heading, watching, row = Row.ContinueWatching))
+    if (next.isNotEmpty()) add(HomeRow(Row.NextUp.heading, next, row = Row.NextUp))
     home.recentlyAdded.filter { it.cards.isNotEmpty() }.forEach { shelf ->
         add(HomeRow("Recently added in ${shelf.library.name}", shelf.cards, shelf.library))
     }
@@ -63,6 +68,8 @@ class HomeModel(
     private val core: BobineCore,
     private val scope: CoroutineScope,
     private val io: CoroutineContext = Dispatchers.IO,
+    /** The marks the posters show over what the server said ([Marks.heard]). */
+    private val marks: Marks? = null,
 ) {
     var state by mutableStateOf<Load<Home>>(Load.Loading)
         private set
@@ -74,7 +81,7 @@ class HomeModel(
 
     fun load() {
         state = Load.Loading
-        scope.launch { state = loaded(io) { core.home() } }
+        scope.launch { state = asked() }
     }
 
     /**
@@ -86,9 +93,18 @@ class HomeModel(
         if (state !is Load.Ready || refreshing?.isActive == true) return
         pulled = pull
         refreshing = scope.launch {
-            val now = loaded(io) { core.home() }
+            val now = asked()
             if (now is Load.Ready || (now is Load.Failed && now.signedOut)) state = now
             pulled = false
+        }
+    }
+
+    private suspend fun asked(): Load<Home> {
+        val at = marks?.stamp() ?: 0L
+        return loaded(io) { core.home() }.also { home ->
+            if (home is Load.Ready) {
+                with(home.value) { marks?.heardCards(at, continueWatching + nextUp + recentlyAdded.flatMap { it.cards }) }
+            }
         }
     }
 }

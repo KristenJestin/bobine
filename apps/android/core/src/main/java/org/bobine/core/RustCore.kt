@@ -101,6 +101,7 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
                 versions = versions.map { Version(it.id, it.name, it.audio, it.subtitles) },
                 cast = cast.map { it.person() },
                 downloadable = downloadable,
+                favourite = favourite,
             )
         }
     }
@@ -121,6 +122,7 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
                 cast = cast.map { it.person() },
                 seasons = seasons.map { SeasonRow(it.id, it.name, it.unwatched.toInt()) },
                 next = next?.episode(),
+                favourite = favourite,
             )
         }
     }
@@ -128,6 +130,10 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
     override fun episodes(series: String, season: String) = refused { core.episodes(series, season).map { it.episode() } }
 
     override fun search(query: String) = refused { core.search(query).map { it.card() } }
+
+    override fun setWatched(id: String, watched: Boolean) = refused { core.setWatched(id, watched) }
+
+    override fun setFavourite(id: String, favourite: Boolean) = refused { core.setFavourite(id, favourite) }
 
     override fun image(picture: Picture, width: Int) = refused {
         val kind = when (picture.kind) {
@@ -182,6 +188,8 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
         caption = caption,
         poster = poster?.picture(),
         progress = progress,
+        favourite = favourite,
+        watched = watched,
     )
 
     private fun FfiLibrary.library() = Library(
@@ -297,6 +305,10 @@ class RefusedCore(private val why: String, private val afresh: () -> BobineCore)
     override fun episodes(series: String, season: String) = signedIn().episodes(series, season)
 
     override fun search(query: String) = signedIn().search(query)
+
+    override fun setWatched(id: String, watched: Boolean) = signedIn().setWatched(id, watched)
+
+    override fun setFavourite(id: String, favourite: Boolean) = signedIn().setFavourite(id, favourite)
 
     override fun image(picture: Picture, width: Int) = signedIn().image(picture, width)
 
