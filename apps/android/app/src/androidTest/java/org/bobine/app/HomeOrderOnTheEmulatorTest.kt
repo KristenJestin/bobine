@@ -13,6 +13,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -155,6 +158,10 @@ class HomeOrderOnTheEmulatorTest : EmulatorTest() {
                 sheetOrder(),
             )
             screenshot("sheet")
+            // Open whole: the last row's switch is in sight, and pressed.
+            rule.onNodeWithTag("show-$SERIES_ROW").assertIsDisplayed().performClick()
+            rule.onNodeWithTag("show-$SERIES_ROW").assertIsOff().performClick()
+            rule.onNodeWithTag("show-$SERIES_ROW").assertIsOn()
 
             // Recently added in Films dragged by its handle above Next up and My list.
             rule.onNodeWithTag("grip-$FILMS_ROW", useUnmergedTree = true).performTouchInput {
