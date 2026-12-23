@@ -62,7 +62,7 @@ class RustPlayer(private val core: RustCore) : ServerPlayer {
         override fun finish(tick: Tick) = playing.finish(tick.ffi())
 
         override fun nextEpisode(position: Double, duration: Double) =
-            playing.nextEpisode(position, duration)?.let { NextEpisode(it.id, it.label) }
+            playing.nextEpisode(position, duration)?.let { NextEpisode(it.id, it.label, it.version) }
 
         override fun toString() = "RustPlayback"
 
