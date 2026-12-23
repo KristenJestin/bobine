@@ -81,7 +81,7 @@ class MpvLibCore(context: Context, fontsConf: File, header: String?, authorities
     override fun destroy() = lib.destroy()
 
     private fun format(property: String): Int = when (property) {
-        "pause", "eof-reached" -> MpvFormat.MPV_FORMAT_FLAG
+        "pause", "eof-reached", "paused-for-cache" -> MpvFormat.MPV_FORMAT_FLAG
         "time-pos", "duration" -> MpvFormat.MPV_FORMAT_DOUBLE
         "hwdec-current", "video-format" -> MpvFormat.MPV_FORMAT_STRING
         "track-list" -> MpvFormat.MPV_FORMAT_NONE
@@ -98,9 +98,14 @@ class MpvLibCore(context: Context, fontsConf: File, header: String?, authorities
  * in the order they were made, and the main thread waits for it only to let go of the surface,
  * [letGoMs] at most. The binding has no `_async` calls.
  */
-class LibMpv(private val core: MpvCore, private val letGoMs: Long = LET_GO_MS) : Mpv {
-    constructor(context: Context, fontsConf: File, header: String? = null, authorities: File? = null) :
-        this(MpvLibCore(context, fontsConf, header, authorities))
+class LibMpv(
+    private val core: MpvCore,
+    private val letGoMs: Long = LET_GO_MS,
+    /** The decoders mpv may use (`hwdec`): `no` for the software one, once the phone's stalled (#268). */
+    private val hwdec: String = MpvOptions.HWDEC,
+) : Mpv {
+    constructor(context: Context, fontsConf: File, header: String? = null, authorities: File? = null, hwdec: String = MpvOptions.HWDEC) :
+        this(MpvLibCore(context, fontsConf, header, authorities), hwdec = hwdec)
 
     /** Read and written on `mpv-calls` alone. */
     private var attached = false
@@ -168,7 +173,7 @@ class LibMpv(private val core: MpvCore, private val letGoMs: Long = LET_GO_MS) :
         core.attachSurface(surface)
         core.setOption("force-window", "yes")
         core.setProperty("vo", "gpu")
-        core.setProperty("hwdec", MpvOptions.HWDEC)
+        core.setProperty("hwdec", hwdec)
         attached = true
     }
 
@@ -203,6 +208,15 @@ class LibMpv(private val core: MpvCore, private val letGoMs: Long = LET_GO_MS) :
             destroyed = true
             false
         }
+    }
+
+    /**
+     * mpv is [givenUp] at once, without waiting for it: its core stalled ([Watch]), and the film
+     * goes on with another.
+     */
+    fun abandon() {
+        givenUp = true
+        destroyed = true
     }
 
     /**

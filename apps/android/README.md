@@ -65,6 +65,11 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     main thread's calls go in order to a thread of their own (`mpv-calls`), the tracks are read
     there, and the main thread waits only for mpv to let go of the surface, two seconds at most;
     past that the player is given up, the server told where the film stopped, and the film closes.
+    A playing film with neither a picture nor a word of mpv for ten seconds, whose mpv then does
+    not answer a question within two seconds (one waiting for a slow server answers at once), has a
+    stalled decoder (#268): it goes on where it was, paused if the viewer paused it, with a new mpv
+    on a new surface, decoding in software; a second
+    stall says "This film stopped playing.", whose Try again starts over with the phone's decoder.
   - `MpvOptions`: every option the app sets on mpv, and why: the renderer and the hardware decoder,
     the scalers (bilinear: no table of weights, #226), the subtitles kept on the screen, the fit
     modes, the fonts.
