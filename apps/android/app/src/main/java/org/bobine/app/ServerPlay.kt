@@ -7,6 +7,9 @@ import org.bobine.core.ServerPlayback
 import org.bobine.core.StretchKind
 import org.bobine.core.Tick
 
+/** How far before the end a stream chosen in a film's last seconds opens. */
+const val BEFORE_THE_END_S = 5.0
+
 /** Where a film of the server can start: `Resume at 1:12:04`, or from the start. */
 data class StartChoice(val label: String, val at: Double)
 
@@ -65,11 +68,15 @@ class ServerPlay(private val playback: Playback, val server: ServerPlayback) {
         answeredChoice = chosen != null
         if (chosen == null) return server.update(tick)
         asked = null
-        val step = server.chooseQuality(chosen.quality, tick)
+        val step = server.chooseQuality(chosen.quality, tick.copy(position = tick.position?.let { beforeTheEnd(it, tick.duration) }))
         // The viewer may have sought while the server answered: the new stream opens where the film is now.
         val now = playback.state.value
-        return if (step is PlayStep.Reload && now.positionKnown) PlayStep.Reload(now.position) else step
+        return if (step is PlayStep.Reload && now.positionKnown) PlayStep.Reload(beforeTheEnd(now.position, now.duration)) else step
     }
+
+    /** A new stream opened at the very end would end at once, or be asked past it: it opens a few seconds before. */
+    private fun beforeTheEnd(position: Double, duration: Double): Double =
+        if (duration > BEFORE_THE_END_S) position.coerceAtMost(duration - BEFORE_THE_END_S) else position
 
     /** The last [update] answered a quality chosen: what the core plays may have changed. */
     @Volatile var answeredChoice = false
