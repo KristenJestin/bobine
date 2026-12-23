@@ -55,6 +55,8 @@ class LibraryModel(
     private val scope: CoroutineScope,
     private val io: CoroutineContext = Dispatchers.IO,
     ask: LibraryAsk = LibraryAsk(),
+    /** The marks the posters show over what the server said ([Marks.heard]). */
+    private val marks: Marks? = null,
 ) {
     /** The order and the filters shown; [change] changes them. */
     var ask by mutableStateOf(ask.copy(letter = null))
@@ -152,8 +154,10 @@ class LibraryModel(
         jobs.removeAll { it.isCompleted }
         val job = scope.launch {
             try {
+                val at = marks?.stamp() ?: 0L
                 when (val page = loaded(io) { core.library(library, asked, start, PAGE) }) {
                     is Load.Ready -> if (mine == generation) {
+                        marks?.heardCards(at, page.value.cards)
                         place(page.value)
                         if (jump) target = page.value.start.coerceAtMost(maxOf(0, page.value.total - 1))
                     }
@@ -189,6 +193,8 @@ class SearchModel(
     private val scope: CoroutineScope,
     private val io: CoroutineContext = Dispatchers.IO,
     private val pause: Long = 300,
+    /** The marks the posters show over what the server said ([Marks.heard]). */
+    private val marks: Marks? = null,
 ) {
     var query by mutableStateOf("")
         private set
@@ -213,7 +219,9 @@ class SearchModel(
         asking = scope.launch {
             delay(pause)
             results = Load.Loading
+            val at = marks?.stamp() ?: 0L
             val found = loaded(io) { core.search(typed) }
+            if (found is Load.Ready) marks?.heardCards(at, found.value)
             if (query.trim() == typed) {
                 results = found
                 // New results start at the top, not where the last ones were left.
