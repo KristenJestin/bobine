@@ -84,7 +84,8 @@ class TidyPagesOnTheEmulatorTest : EmulatorTest() {
                     Box(Modifier.fillMaxSize().background(Ink)) {
                         Box(Modifier.width(NARROW.dp).fillMaxHeight()) {
                             CompositionLocalProvider(LocalDensity provides Density(density.density, LARGEST_FONT)) {
-                                App(rule.activity.core)
+                                // With the phone's downloads, as the real start: Download shows.
+                                App(rule.activity.core, Phone.downloads(rule.activity))
                             }
                         }
                     }
@@ -212,7 +213,8 @@ class TidyPagesOnTheEmulatorTest : EmulatorTest() {
             runCatching { rule.onNodeWithTag("home").performScrollToNode(hasText("S2 · E10 · ${TIDES[9]}")) }
             assertTrue("the Home has no Next up", waitFor("S2 · E10 · ${TIDES[9]}"))
             tap("S2 · E10 · ${TIDES[9]}")
-            assertTrue("the series' page never showed", waitForTag("series") && waitFor("Season 2"))
+            // Scrolled to the tenth episode, the seasons' line may be out of the list.
+            assertTrue("the series' page never showed", waitForTag("series"))
             val there = waitUntil(10_000) {
                 rule.onAllNodes(hasText("10. ${TIDES[9]}")).fetchSemanticsNodes().any { node ->
                     val root = rule.onNodeWithTag("series").fetchSemanticsNode().boundsInRoot
