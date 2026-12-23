@@ -2,7 +2,9 @@ package org.bobine.app
 
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.bobine.core.CoreException
+import org.bobine.core.DownloadRow
 import org.bobine.core.Downloads
 import org.bobine.core.EpisodeRow
 import org.bobine.core.ServerPlayback
@@ -40,4 +42,9 @@ class LocalFirst(
 }
 
 /** Whether Play on [episode] asks which version plays: in several versions, and none on the phone. */
-internal suspend fun asksVersion(episode: EpisodeRow, downloads: Downloads?, io: CoroutineContext = Dispatchers.IO): Boolean = episode.versions.size > 1
+internal suspend fun asksVersion(episode: EpisodeRow, downloads: Downloads?, io: CoroutineContext = Dispatchers.IO): Boolean =
+    episode.versions.size > 1 && downloads?.onPhone(episode.id, io) == null
+
+/** The download of [id] whose file is whole on the phone: what [LocalFirst] plays. Read on [io]: it is local, never on the main thread. */
+internal suspend fun Downloads.onPhone(id: String, io: CoroutineContext): DownloadRow? =
+    runCatching { withContext(io) { status(id) } }.getOrNull()?.takeIf { it.playable }
