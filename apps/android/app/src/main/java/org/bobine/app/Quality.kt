@@ -19,8 +19,7 @@ class PhoneMetered(context: Context) : Metered {
 }
 
 /** The quality a film of the server starts at, in bits per second (null: Original): the one kept for the network it starts on. */
-fun startingQuality(prefs: PlayerPrefs, metered: Boolean): Long? = null
+fun startingQuality(prefs: PlayerPrefs, metered: Boolean): Long? = if (metered) prefs.mobileQuality else prefs.wifiQuality
 
 /** `Original`, `8 Mb/s`, as the core says it on the title's line: every cap offered is whole megabits. */
-fun qualityLabel(quality: Long?): String = ""
-
+fun qualityLabel(quality: Long?): String = if (quality == null) "Original" else "${quality / 1_000_000} Mb/s"

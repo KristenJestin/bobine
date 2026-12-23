@@ -59,6 +59,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
@@ -220,6 +221,11 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
         }
     }
     var line by remember { mutableStateOf((source as? PlayerSource.Server)?.playback?.line()) }
+    // The quality checked in the settings; a change shows the turning mark over the last picture
+    // until the new stream draws one.
+    val qualities = remember { (source as? PlayerSource.Server)?.playback?.qualities().orEmpty() }
+    var quality by remember { mutableStateOf((source as? PlayerSource.Server)?.playback?.quality()) }
+    var changing by remember { mutableStateOf(false) }
     val thumbs = remember { (source as? PlayerSource.Server)?.let { Thumbs(it.playback) } }
     var failure by remember { mutableStateOf<String?>(null) }
 
@@ -306,6 +312,11 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
                     else -> {
                         server.apply(step)
                         if (step is PlayStep.Reload && source is PlayerSource.Server) line = source.playback.line()
+                        // A quality the core answered: the one it plays now. Refused, the film plays on.
+                        if (changing && !server.choosing && source is PlayerSource.Server) {
+                            quality = source.playback.quality()
+                            if (step !is PlayStep.Reload) changing = false
+                        }
                     }
                 }
             }
@@ -571,7 +582,22 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
             enter = slideInVertically(tween(240)) { it } + fadeIn(tween(240)),
             exit = slideOutVertically(tween(200)) { it } + fadeOut(tween(200)),
         ) {
-            SettingsSheet(state = state, playback = playback, stats = stats, onStats = { stats = !stats })
+            SettingsSheet(
+                state = state,
+                playback = playback,
+                stats = stats,
+                onStats = { stats = !stats },
+                qualities = qualities,
+                quality = quality,
+                onQuality = { chosen ->
+                    if (server != null && chosen != quality) {
+                        server.choose(chosen)
+                        quality = chosen
+                        changing = true
+                        panel = Panel.None
+                    }
+                },
+            )
         }
 
         // Until the first picture is drawn, the title over black: nothing mpv draws before it (a
@@ -586,8 +612,15 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
             }
         }
         val drawn = state.picture && (state.restarted || waited)
-        AnimatedVisibility(!drawn && failure == null, enter = fadeIn(tween(0)), exit = fadeOut(tween(300))) {
+        LaunchedEffect(drawn) {
+            if (drawn) changing = false
+        }
+        // A change of quality keeps the last picture, the turning mark over it.
+        AnimatedVisibility(!drawn && failure == null && !changing, enter = fadeIn(tween(0)), exit = fadeOut(tween(300))) {
             PlayerLoading(title, onBack = close)
+        }
+        if (changing && failure == null) {
+            Box(Modifier.fillMaxSize().testTag("quality-changing"), contentAlignment = Alignment.Center) { Spinner() }
         }
         AnimatedVisibility(failure != null, enter = fadeIn(tween(250)), exit = fadeOut(tween(0))) {
             val remove = (source as? PlayerSource.Server)?.onRemove?.takeIf { failure == CANNOT_PLAY_DOWNLOAD }
@@ -958,9 +991,20 @@ private fun TracksPanel(state: PlayerState, playback: Playback, onAddSubtitle: (
     }
 }
 
-/** The picture's fit and the speed, and the statistics as the last line, from the bottom. */
+/**
+ * The picture's fit, the speed, the quality of a film of the server ([qualities] under Original,
+ * none for a download), and the statistics as the last line, from the bottom.
+ */
 @Composable
-private fun SettingsSheet(state: PlayerState, playback: Playback, stats: Boolean, onStats: () -> Unit) {
+private fun SettingsSheet(
+    state: PlayerState,
+    playback: Playback,
+    stats: Boolean,
+    onStats: () -> Unit,
+    qualities: List<Long> = emptyList(),
+    quality: Long? = null,
+    onQuality: (Long?) -> Unit = {},
+) {
     val shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
     Column(
         Modifier
@@ -986,6 +1030,17 @@ private fun SettingsSheet(state: PlayerState, playback: Playback, stats: Boolean
             SPEEDS.forEach { speed ->
                 val label = (if (speed % 1.0 == 0.0) speed.toInt().toString() else speed.toString()) + "×"
                 Chip(label, abs(state.speed - speed) < 0.001) { playback.setSpeed(speed) }
+            }
+        }
+        if (qualities.isNotEmpty()) {
+            SectionTitle("Quality")
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp).testTag("qualities"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                (listOf<Long?>(null) + qualities).forEach { offered ->
+                    Chip(qualityLabel(offered), offered == quality) { onQuality(offered) }
+                }
             }
         }
         Spacer(Modifier.height(8.dp))

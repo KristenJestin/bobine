@@ -12,12 +12,17 @@ pub const CAPS: [u64; 8] = [
 /// Original); none when the file itself plays. A file already under the cap is not converted for
 /// nothing; one whose bitrate the server did not say is, the cap being what the viewer can take.
 pub fn conversion_cap(cap: Option<u64>, bitrate: Option<u64>) -> Option<u64> {
-    let _ = bitrate;
-    cap
+    let cap = cap?;
+    match bitrate {
+        Some(bits) if bits <= cap => None,
+        _ => Some(cap),
+    }
 }
 
 /// `Original`, `8 Mb/s`: every cap offered is whole megabits.
 pub fn label(cap: Option<u64>) -> String {
-    let _ = cap;
-    String::new()
+    match cap {
+        None => "Original".into(),
+        Some(bits) => format!("{} Mb/s", bits / 1_000_000),
+    }
 }

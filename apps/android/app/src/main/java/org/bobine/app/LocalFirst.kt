@@ -21,7 +21,7 @@ class LocalFirst(
         if (kept != null && kept.playable && (version == null || version == kept.version)) {
             return downloads.play(item, offline())
         }
-        return server?.play(item, version) ?: throw CoreException("This title is not downloaded.")
+        return server?.play(item, version, quality) ?: throw CoreException("This title is not downloaded.")
     }
 
     override fun playNext(item: String, version: String?, quality: Long?): ServerPlayback {

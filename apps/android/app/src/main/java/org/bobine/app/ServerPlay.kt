@@ -50,17 +50,20 @@ class ServerPlay(private val playback: Playback, val server: ServerPlayback) {
      * the tick, so no tick of the stream left reaches the playback that replaces it.
      */
     fun choose(quality: Long?) {
+        asked = Asked(quality)
     }
 
     /** A quality was chosen that the core was not asked for yet. */
-    val choosing: Boolean get() = false
+    val choosing: Boolean get() = asked != null
 
     /**
      * Blocks: hands the core what the player sees, as [Playback.tick] read it; or the quality chosen,
      * from there, with the tracks it shows.
      */
     fun update(tick: Tick): PlayStep {
-        return server.update(tick)
+        val chosen = asked ?: return server.update(tick)
+        asked = null
+        return server.chooseQuality(chosen.quality, tick)
     }
 
     /** What the player does once the core answered [update]. */
