@@ -75,6 +75,14 @@ pub struct State {
     /// What Seerr's download tracker holds for a title, by TMDb id: `downloadStatus` and
     /// `downloadStatus4k` as they are in its media info once the title reached Radarr or Sonarr.
     pub queue: Vec<(u64, Value)>,
+    /// Every route answers a web page instead of Seerr's JSON.
+    pub nonsense: bool,
+    /// These paths answer 500, the others as usual.
+    pub failing_paths: Vec<String>,
+    /// A title's page answers 500 once the title was requested.
+    pub failing_once_requested: bool,
+    /// The viewer asked for Northern Line twice: an older request of its third season too.
+    pub asked_twice: bool,
 }
 
 pub struct FakeSeerr {
@@ -315,9 +323,9 @@ fn tv_details(state: &State, id: u64) -> Option<Value> {
     Some(details)
 }
 
-fn requests(seen: &Seen) -> Value {
+fn requests(state: &State, seen: &Seen) -> Value {
     let by: u32 = seen.param("requestedBy").map_or(0, |b| b.parse().unwrap());
-    let results = if by == VIEWER {
+    let mut results = if by == VIEWER {
         json!([
             {
                 "id": 40,
@@ -337,6 +345,16 @@ fn requests(seen: &Seen) -> Value {
     } else {
         json!([])
     };
+    if by == VIEWER && state.asked_twice {
+        let older = json!({
+            "id": 38,
+            "status": 3,
+            "type": "tv",
+            "media": { "tmdbId": NORTHERN_LINE, "mediaType": "tv", "status": 4 },
+            "seasons": [{ "seasonNumber": 3, "status": 3 }],
+        });
+        results.as_array_mut().unwrap().insert(1, older);
+    }
     let count = results.as_array().unwrap().len();
     json!({
         "pageInfo": { "pages": 1, "pageSize": 20, "results": count, "page": 1 },
@@ -360,6 +378,12 @@ fn refused() -> Answer {
 fn answer(state: &mut State, seen: &Seen) -> Answer {
     if state.not_seerr {
         return Answer::Json(404, json!({ "error": "not here" }));
+    }
+    if state.nonsense {
+        return Answer::Bytes(b"<html><body>Nothing to see</body></html>".to_vec());
+    }
+    if state.failing_paths.contains(&seen.path) {
+        return Answer::Json(500, json!({ "message": "Something went wrong" }));
     }
     if let Some(elsewhere) = &state.redirect_to {
         return Answer::Redirect(format!("{elsewhere}{}", seen.path));
@@ -435,7 +459,10 @@ fn answer(state: &mut State, seen: &Seen) -> Answer {
             Answer::Json(200, page(series))
         }
         ("GET", ["movie" | "tv", _])
-            if number(1).is_some_and(|id| state.failing_titles.contains(&id)) =>
+            if number(1).is_some_and(|id| {
+                state.failing_titles.contains(&id)
+                    || (state.failing_once_requested && state.requested.contains(&id))
+            }) =>
         {
             Answer::Json(500, json!({ "message": "Something went wrong" }))
         }
@@ -469,7 +496,7 @@ fn answer(state: &mut State, seen: &Seen) -> Answer {
                 }),
             )
         }
-        ("GET", ["request"]) => Answer::Json(200, requests(seen)),
+        ("GET", ["request"]) => Answer::Json(200, requests(state, seen)),
         ("POST", ["request"]) => {
             let body = seen.json();
             let id = body["mediaId"].as_u64().unwrap();
@@ -538,6 +565,10 @@ impl FakeSeerr {
             movie_quota: None,
             requested: Vec::new(),
             queue: Vec::new(),
+            nonsense: false,
+            failing_paths: Vec::new(),
+            failing_once_requested: false,
+            asked_twice: false,
         }));
         let thread = {
             let server = Arc::clone(&server);

@@ -12,6 +12,9 @@ use tiny_http::{Header, Response, Server};
 pub const USER: &str = "zoe";
 pub const PASSWORD: &str = "correct horse battery staple";
 pub const USER_ID: &str = "0f1e2d3c4b5a69788796a5b4c3d2e1f0";
+/// A second user of the same server, with the same password: another account.
+pub const OTHER_USER: &str = "noor";
+pub const OTHER_USER_ID: &str = "7a6b5c4d3e2f10f0e1d2c3b4a5968778";
 pub const SERVER_ID: &str = "a1b2c3d4e5f60718293a4b5c6d7e8f90";
 pub const TOKEN: &str = "fa4e70ce0b5e4f2c9d1a7b3e8c6d2f10";
 pub const FILMS_LIBRARY: &str = "11111111111111111111111111111111";
@@ -688,6 +691,12 @@ fn answer(state: &State, seen: &Seen) -> Answer {
             let body = seen.json();
             return if body["Username"] == USER && body["Pw"] == PASSWORD {
                 Answer::Json(200, fixture("authenticate_by_name"))
+            } else if body["Username"] == OTHER_USER && body["Pw"] == PASSWORD {
+                let mut other = fixture("authenticate_by_name");
+                other["User"]["Name"] = json!(OTHER_USER);
+                other["User"]["Id"] = json!(OTHER_USER_ID);
+                other["SessionInfo"]["UserId"] = json!(OTHER_USER_ID);
+                Answer::Json(200, other)
             } else {
                 Answer::Json(401, json!("Error processing request."))
             };
