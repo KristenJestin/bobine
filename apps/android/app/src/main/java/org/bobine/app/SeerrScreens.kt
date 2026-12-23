@@ -180,7 +180,8 @@ internal fun RequestScreen(model: RequestModel, title: String, scroll: ScrollSta
 @Composable
 private fun RequestBody(page: SeerrTitle, model: RequestModel, scroll: ScrollState, open: (Page) -> Unit, back: () -> Unit) {
     Column(
-        Modifier.fillMaxSize().verticalScroll(scroll).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 24.dp).testTag("request-page"),
+        Modifier.fillMaxSize().statusBarShade { scroll.canScrollBackward }.verticalScroll(scroll).windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(bottom = 24.dp).testTag("request-page"),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         TitleHeader(

@@ -104,7 +104,8 @@ internal fun CollectionScreen(model: CollectionModel, page: Page.Collection, scr
 @Composable
 private fun CollectionBody(collection: CollectionPage, scroll: ScrollState, open: (Page) -> Unit, back: () -> Unit) {
     Column(
-        Modifier.fillMaxSize().verticalScroll(scroll).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 24.dp).testTag("collection"),
+        Modifier.fillMaxSize().statusBarShade { scroll.canScrollBackward }.verticalScroll(scroll).windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(bottom = 24.dp).testTag("collection"),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Box(Modifier.fillMaxWidth()) {

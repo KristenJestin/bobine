@@ -85,7 +85,8 @@ internal fun FilmScreen(model: FilmModel, scroll: ScrollState, open: (Page) -> U
 @Composable
 private fun FilmBody(film: FilmPage, model: FilmModel, scroll: ScrollState, open: (Page) -> Unit, back: () -> Unit) {
     Column(
-        Modifier.fillMaxSize().verticalScroll(scroll).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 24.dp).testTag("film"),
+        Modifier.fillMaxSize().statusBarShade { scroll.canScrollBackward }.verticalScroll(scroll).windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(bottom = 24.dp).testTag("film"),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         Header(film.backdrop, film.poster, film.title, facts(film.year, film.minutes, film.ageRating), film.rating, back)
