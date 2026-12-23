@@ -11,8 +11,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.core.view.ViewCompat
@@ -146,19 +144,20 @@ class ListsOnTheEmulatorTest : EmulatorTest() {
             }
             assertTrue("the bar never showed", waitForTag("place-lists"))
             idle()
-            rule.onNodeWithTag("home").performScrollToNode(hasText("Amber Fields"))
+            // The row is composed ahead of the list's end, not placed: its poster's bounds are empty
+            // there, and the scrolls to a node stop at once. The Home is swiped until it shows.
             val poster = rule.onAllNodes(hasText("Amber Fields")).onFirst()
-            poster.performScrollTo()
-            idle()
             val bar = rule.onNodeWithTag("places").fetchSemanticsNode().boundsInWindow
-            repeat(5) {
-                if (poster.fetchSemanticsNode().boundsInWindow.bottom > bar.top) {
-                    rule.onNodeWithTag("home").performTouchInput { swipeUp(startY = centerY, endY = centerY - 300f) }
+            fun whole() = rule.onAllNodes(hasText("Amber Fields")).fetchSemanticsNodes().firstOrNull()?.boundsInWindow
+                ?.let { it.width > 0f && it.height > 0f && it.top >= 0f && it.bottom <= bar.top } == true
+            repeat(8) {
+                if (!whole()) {
+                    rule.onNodeWithTag("home").performTouchInput { swipeUp(startY = centerY, endY = centerY - 400f) }
                     idle()
                 }
             }
             val at = poster.fetchSemanticsNode().boundsInWindow
-            assertTrue("the poster ($at) is not whole above the bar ($bar)", at.top >= 0f && at.bottom <= bar.top)
+            assertTrue("the poster ($at) is not whole above the bar ($bar)", whole())
             screenshot("before-press")
             val before = pressState()
             longPress("Amber Fields")
