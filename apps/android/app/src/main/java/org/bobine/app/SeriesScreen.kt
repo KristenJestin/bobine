@@ -94,11 +94,11 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
     val scope = rememberCoroutineScope()
     // An episode in several versions asks which one plays, as the film page's pills do.
     var choosing by remember { mutableStateOf<EpisodeRow?>(null) }
+    // A downloaded one plays its file, in the version kept: nothing to choose (#295).
+    val downloads = LocalDownloads.current
     val start: (EpisodeRow) -> Unit = { episode ->
-        if (episode.versions.size > 1) {
-            choosing = episode
-        } else {
-            play(PlayRequest(episode.id))
+        scope.launch {
+            if (asksVersion(episode, downloads)) choosing = episode else play(PlayRequest(episode.id))
         }
     }
     choosing?.let { episode ->
