@@ -366,6 +366,10 @@ class ListsOnTheEmulatorTest : EmulatorTest() {
             signIn(server)
             openMyList()
             assertTrue("the Favorites empty say nothing", waitFor(MY_LIST_EMPTY))
+            assertTrue(
+                "the Favorites empty show no heart",
+                rule.onAllNodes(hasTestTag("empty-heart"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty(),
+            )
             SystemClock.sleep(800)
             screenshot("favorites-empty")
         }

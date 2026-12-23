@@ -1,5 +1,6 @@
 package org.bobine.app
 
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.horizontalScroll
@@ -126,7 +127,7 @@ internal fun ListsScreen(model: ListsModel, grid: LazyGridState, open: (Page) ->
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     val cards = model.cards(state.value)
-                    if (cards.isEmpty()) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) { EmptyPart(model.part.empty()) }
+                    if (cards.isEmpty()) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) { EmptyPart(model.part.empty(), Icons.HeartOutline, "empty-heart") }
                     items(cards, key = { it.key }) { card ->
                         PosterCard(card, Modifier.animateItem()) { open(card.page()) }
                     }
@@ -185,7 +186,7 @@ internal fun PlaylistsScreen(model: PlaylistsModel, grid: LazyGridState, open: (
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     val playlists = model.shown
-                    if (playlists.isEmpty()) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) { EmptyPart(PLAYLISTS_EMPTY to PLAYLISTS_HOW) }
+                    if (playlists.isEmpty()) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) { EmptyPart(PLAYLISTS_EMPTY to PLAYLISTS_HOW, Icons.Plus, "empty-plus") }
                     items(playlists, key = { it.id }) { playlist ->
                         PlaylistTile(playlist, Modifier.animateItem()) { open(Page.Playlist(playlist.id, playlist.name)) }
                     }
@@ -248,12 +249,12 @@ private fun Parts(shown: ListPart, show: (ListPart) -> Unit, sort: () -> Unit) {
     }
 }
 
-/** An empty page: what it holds, and how to fill it. */
+/** An empty page: its [mark] (the Favorites' heart, the playlists' plus), what it holds, and how to fill it. */
 @Composable
-private fun EmptyPart(words: Pair<String, String>) {
+private fun EmptyPart(words: Pair<String, String>, mark: ImageVector, tag: String) {
     val (what, how) = words
     Column(Modifier.fillMaxWidth().padding(vertical = 32.dp).testTag("my-list-empty"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Icon(Icons.Plus, contentDescription = null, tint = Muted, modifier = Modifier.size(28.dp))
+        Icon(mark, contentDescription = null, tint = Muted, modifier = Modifier.size(28.dp).testTag(tag))
         Text(what, color = Cream, fontSize = 16.sp, fontWeight = FontWeight.Medium)
         Text(how, color = Muted, fontSize = 14.sp, lineHeight = 20.sp)
     }
