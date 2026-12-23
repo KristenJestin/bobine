@@ -763,14 +763,17 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
 }
 
 /**
- * What the screen does for the stream mpv plays: [onLoaded] once it is loaded (the server's subtitle
- * files are added to it), [onReady] once it is ready. Ready is its first picture drawn: mpv said it
- * plays (`playback-restart`), or a picture that came without it has shown for a few seconds.
+ * What the screen does once for each stream mpv plays: [onLoaded] once it is loaded (the server's
+ * subtitle files are added to it), [onReady] once it is ready. Ready is its first picture drawn: mpv
+ * said it plays (`playback-restart`), or a picture that came without it has shown for a few seconds.
+ * Each effect follows the count of streams opened too: a stream that loads and plays between two
+ * frames is never seen not loaded nor not ready (#280).
  */
 @Composable
 fun eachStream(state: PlayerState, onLoaded: suspend () -> Unit, onReady: () -> Unit): Boolean {
-    var waited by remember { mutableStateOf(false) }
-    LaunchedEffect(state.picture) {
+    // The wait of the stream before does not count for this one.
+    var waited by remember(state.opened) { mutableStateOf(false) }
+    LaunchedEffect(state.opened, state.picture) {
         waited = false
         if (state.picture) {
             delay(FIRST_PICTURE_WAIT_MS)
@@ -778,10 +781,10 @@ fun eachStream(state: PlayerState, onLoaded: suspend () -> Unit, onReady: () -> 
         }
     }
     val ready = state.picture && (state.restarted || waited)
-    LaunchedEffect(state.loaded) {
+    LaunchedEffect(state.opened, state.loaded) {
         if (state.loaded) onLoaded()
     }
-    LaunchedEffect(ready) {
+    LaunchedEffect(state.opened, ready) {
         if (ready) onReady()
     }
     return ready

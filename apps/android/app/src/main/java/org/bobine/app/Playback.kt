@@ -182,6 +182,7 @@ class Playback(
     fun open(uri: Uri, start: Double = 0.0) {
         applyKept()
         heardAt = now()
+        current.update { it.copy(opened = it.opened + 1) }
         if (start > 0) mpv.setProperty("start", MpvOptions.number(start))
         mpv.command("loadfile", descriptorUrl(documents.open(uri)))
     }
@@ -214,7 +215,10 @@ class Playback(
         )
         starting = false
         current.update {
-            it.copy(loaded = false, positionKnown = false, ended = false, failed = false, picture = false, restarted = false, position = start)
+            it.copy(
+                opened = it.opened + 1, loaded = false, positionKnown = false, ended = false, failed = false, picture = false,
+                restarted = false, position = start,
+            )
         }
         mpv.setProperty("start", MpvOptions.number(start))
         mpv.command("loadfile", stream.url)
