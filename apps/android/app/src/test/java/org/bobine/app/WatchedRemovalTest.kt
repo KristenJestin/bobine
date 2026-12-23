@@ -181,6 +181,14 @@ class WatchedRemovalTest {
     }
 
     @Test
+    fun the_question_says_the_download_goes_from_this_phone() {
+        assertEquals(
+            "A watched download goes from this phone once nothing has played it for 7 days, here or on another device. It can be downloaded again.",
+            turnOnSays(7),
+        )
+    }
+
+    @Test
     fun the_downloads_page_says_when_a_watched_one_goes() {
         fill()
         assertEquals("Removed in 3 days", removedIn(3))
