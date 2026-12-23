@@ -175,6 +175,8 @@ class BottomBarOnTheEmulatorTest : EmulatorTest() {
             // Each place kept its page: the Home its film, the search its results.
             rule.onNodeWithTag("place-search").performClick()
             assertTrue("the search lost its results", waitForText("Harbour Lights"))
+            // Each tap on Search opens the keyboard (#300), which hides the bar.
+            keyboardDown()
             rule.onNodeWithTag("place-home").performClick()
             assertTrue("the Home lost the film's page", waitForText("4K HDR10"))
             // A second tap goes back to the Home's first page; Back from another place, to the Home.
@@ -203,6 +205,7 @@ class BottomBarOnTheEmulatorTest : EmulatorTest() {
             assertTrue("the search lost its results in landscape", waitForText("Harbour Lights"))
             SystemClock.sleep(800)
             screenshot("search-landscape")
+            keyboardDown()
             rule.onNodeWithTag("place-downloads").performClick()
             assertTrue(waitForTag("downloads-title"))
             SystemClock.sleep(800)
