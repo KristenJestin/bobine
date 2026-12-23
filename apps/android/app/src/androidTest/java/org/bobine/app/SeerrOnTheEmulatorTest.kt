@@ -295,6 +295,8 @@ class SeerrOnTheEmulatorTest : EmulatorTest() {
                     "/api/v1/user" to """{"pageInfo":{"pages":1,"pageSize":100,"results":2,"page":1},"results":[""" +
                         """{"id":1,"displayName":"Owner","jellyfinUserId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","permissions":2},""" +
                         """{"id":2,"displayName":"$USER","jellyfinUserId":"$USER_ID","permissions":1056}]}""",
+                    // The viewer's rights, read again at each page.
+                    "/api/v1/user/2" to """{"id":2,"displayName":"$USER","jellyfinUserId":"$USER_ID","permissions":1056}""",
                 )
             } else {
                 emptyMap()
