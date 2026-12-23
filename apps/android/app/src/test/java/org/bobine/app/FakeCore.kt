@@ -13,7 +13,10 @@ import org.bobine.core.EpisodeRow
 import org.bobine.core.FilmPage
 import org.bobine.core.Home
 import org.bobine.core.Library
+import org.bobine.core.LibraryAsk
+import org.bobine.core.LibraryChoices
 import org.bobine.core.LibraryKind
+import org.bobine.core.LibrarySort
 import org.bobine.core.Lists
 import org.bobine.core.NewPlaylist
 import org.bobine.core.Opens
@@ -209,23 +212,53 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
         return NEXT_UP
     }
 
-    override fun recentlyAdded(library: Library, start: Int, limit: Int): Posters {
-        asked += "recently added $start"
+    /** When set, a library asked under a genre waits until it opens: a slow answer. */
+    @Volatile
+    var libraryGate: CountDownLatch? = null
+
+    /**
+     * A library's posters as a server gives them, filtered over the whole library: a film of an even
+     * number is a drama, an odd one a mystery; every fifth one was watched. By title they come in
+     * the list's order, five titles under each letter from A.
+     */
+    override fun library(library: Library, ask: LibraryAsk, start: Int, limit: Int): Posters {
+        val asking = listOfNotNull(
+            ask.sort.takeIf { it != LibrarySort.Title }?.name,
+            ask.genre,
+            ask.decade?.let { "${it}s" },
+            "unwatched".takeIf { ask.unwatched },
+            ask.letter?.let { "letter $it" },
+        )
+        asked += (listOf("library $start") + asking).joinToString(" ")
         signedIn()
-        val all = if (library.kind == LibraryKind.Films) FILM_CARDS.reversed() else SERIES_CARDS.reversed()
-        return Posters(all.drop(start).take(limit), all.size)
+        if (ask.genre != null) libraryGate?.await(5, TimeUnit.SECONDS)
+        val whole = if (library.kind == LibraryKind.Films) FILM_CARDS else SERIES_CARDS
+        if (addedAfterFirstPage && start > 0 && ask == LibraryAsk()) {
+            // Every title moved one place down: the last of the first page comes again.
+            val now = listOf(film(0, "An Added Film", 2025)) + whole
+            return Posters(now.drop(start).take(limit), now.size, start)
+        }
+        val all = whole
+            .filter { ask.genre == null || genreOf(it) == ask.genre }
+            .filter { card -> ask.decade?.let { yearOf(card) / 10 * 10 == it } ?: true }
+            .filter { !ask.unwatched || !watched(it) }
+            .let { cards ->
+                when (ask.sort) {
+                    LibrarySort.Title -> cards
+                    LibrarySort.Added -> cards.reversed()
+                    LibrarySort.Year -> cards.sortedByDescending(::yearOf)
+                    LibrarySort.Rating -> cards.sortedByDescending(::ratingOf)
+                }
+            }
+        val from = ask.letter?.let { if (it == '#') 0 else minOf((it - 'A') * 5, all.size) } ?: start
+        return Posters(all.drop(from).take(limit), all.size, from)
     }
 
-    override fun library(library: Library, start: Int, limit: Int): Posters {
-        asked += "library $start"
+    override fun libraryChoices(library: Library): LibraryChoices {
+        asked += "choices"
         signedIn()
-        val all = if (library.kind == LibraryKind.Films) FILM_CARDS else SERIES_CARDS
-        if (addedAfterFirstPage && start > 0) {
-            // Every title moved one place down: the last of the first page comes again.
-            val now = listOf(film(0, "An Added Film", 2025)) + all
-            return Posters(now.drop(start).take(limit), now.size)
-        }
-        return Posters(all.drop(start).take(limit), all.size)
+        val whole = if (library.kind == LibraryKind.Films) FILM_CARDS else SERIES_CARDS
+        return LibraryChoices(whole.map(::genreOf).distinct().sorted(), whole.map { yearOf(it) / 10 * 10 }.distinct().sortedDescending())
     }
 
     override fun film(id: String): FilmPage {
@@ -311,6 +344,17 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
     }
 
     companion object {
+        private fun number(card: Card) = card.key.drop(1).toInt()
+
+        fun genreOf(card: Card) = if (number(card) % 2 == 0) "Drama" else "Mystery"
+
+        fun yearOf(card: Card) = card.caption!!.take(4).toInt()
+
+        fun watched(card: Card) = number(card) % 5 == 0
+
+        /** Its rating, out of 100: a shuffle of the list's order. */
+        fun ratingOf(card: Card) = number(card) * 37 % 100
+
         val FILMS = Library("11111111111111111111111111111111", "Films", LibraryKind.Films)
         val SERIES = Library("22222222222222222222222222222222", "Series", LibraryKind.Series)
         const val SEASON_1 = "5e000000000000000000000000000001"

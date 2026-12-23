@@ -2,15 +2,11 @@
 //! sorted, and the alphabet jump. They are asked of the server, over the whole library, never
 //! over the pages already loaded; this file only says what to ask.
 
-use bobine::provider::{FilmQuery, FilmSort, Filters};
+use bobine::provider::{FilmQuery, Filters};
+
+pub use bobine_core::library::{LETTERS, Sort, decade_label};
 
 use crate::grid::PAGE;
-
-/// The alphabet bar: `#` for titles that do not start with a letter, then A to Z.
-pub const LETTERS: [char; 27] = [
-    '#', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R',
-    'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
-];
 
 /// Where a letter stands on the bar, from the top.
 pub fn letter_index(letter: char) -> Option<usize> {
@@ -21,40 +17,6 @@ pub fn letter_index(letter: char) -> Option<usize> {
 /// the bar: all of it on the spot, none a letter away, so that it moves from one to the other.
 pub fn letter_weight(position: f32, index: usize) -> f32 {
     (1. - (position - index as f32).abs()).clamp(0., 1.)
-}
-
-/// How a grid is ordered. Each way has the direction that suits it: the newest, the best rated
-/// first, the titles from A to Z.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Sort {
-    #[default]
-    Added,
-    Title,
-    Year,
-    Rating,
-}
-
-impl Sort {
-    pub const ALL: [Sort; 4] = [Sort::Added, Sort::Title, Sort::Year, Sort::Rating];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Sort::Added => "Date added",
-            Sort::Title => "Title",
-            Sort::Year => "Release year",
-            Sort::Rating => "Rating",
-        }
-    }
-
-    /// What the server sorts by, and whether it goes down.
-    fn order(self) -> (FilmSort, bool) {
-        match self {
-            Sort::Added => (FilmSort::DateAdded, true),
-            Sort::Title => (FilmSort::Title, false),
-            Sort::Year => (FilmSort::ReleaseYear, true),
-            Sort::Rating => (FilmSort::Rating, true),
-        }
-    }
 }
 
 /// What a library grid shows now. Kept for as long as the program runs, one per library.
@@ -100,11 +62,6 @@ impl Tools {
     }
 }
 
-/// `2010s`.
-pub fn decade_label(decade: i32) -> String {
-    format!("{decade}s")
-}
-
 /// The letter a title is listed under: its first letter without accent (`É` is `E`), or `#`.
 pub fn letter_of(title: &str) -> char {
     let first = title.trim_start().chars().next().and_then(plain);
@@ -143,7 +100,7 @@ fn plain(letter: char) -> Option<char> {
 mod tests {
     use super::*;
     use crate::fake::{FILMS_LIBRARY, FakeServer};
-    use bobine::provider::{ItemId, MediaServer, Page, Series};
+    use bobine::provider::{FilmSort, ItemId, MediaServer, Page, Series};
 
     fn titles(page: &Page<Series>) -> Vec<&str> {
         page.items.iter().map(|s| s.title.as_str()).collect()
@@ -197,12 +154,6 @@ mod tests {
         assert_eq!(ask(Sort::Title), (FilmSort::Title, false));
         assert_eq!(ask(Sort::Year), (FilmSort::ReleaseYear, true));
         assert_eq!(ask(Sort::Rating), (FilmSort::Rating, true));
-    }
-
-    #[test]
-    fn the_sorts_are_named_in_english() {
-        let names: Vec<_> = Sort::ALL.iter().map(|s| s.label()).collect();
-        assert_eq!(names, ["Date added", "Title", "Release year", "Rating"]);
     }
 
     #[test]
@@ -260,14 +211,6 @@ mod tests {
     }
 
     #[test]
-    fn the_bar_goes_from_hash_to_z() {
-        assert_eq!(LETTERS[0], '#');
-        assert_eq!(LETTERS[1], 'A');
-        assert_eq!(LETTERS[26], 'Z');
-        assert_eq!(LETTERS.len(), 27);
-    }
-
-    #[test]
     fn a_letter_is_found_by_counting_the_titles_before_it_under_the_same_filters() {
         let tools = Tools {
             filters: Filters {
@@ -291,11 +234,6 @@ mod tests {
             ..Tools::default()
         };
         assert_eq!(tools.letter_query('#'), None);
-    }
-
-    #[test]
-    fn a_decade_reads_in_english() {
-        assert_eq!(decade_label(2010), "2010s");
     }
 
     #[test]

@@ -8,6 +8,7 @@ pub mod episodes;
 pub mod fake;
 pub mod images;
 pub mod jellyfin;
+pub mod library;
 pub mod playlists;
 pub mod provider;
 pub mod reports;

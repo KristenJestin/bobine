@@ -8,6 +8,8 @@ import org.bobine.core.ffi.MobileException
 import org.bobine.core.ffi.TokenVault
 import org.bobine.core.ffi.Card as FfiCard
 import org.bobine.core.ffi.EpisodeRow as FfiEpisode
+import org.bobine.core.ffi.LibraryAsk as FfiLibraryAsk
+import org.bobine.core.ffi.LibrarySort as FfiLibrarySort
 import org.bobine.core.ffi.MediaLibrary as FfiLibrary
 import org.bobine.core.ffi.LibraryKind as FfiLibraryKind
 import org.bobine.core.ffi.Opens as FfiOpens
@@ -52,17 +54,28 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
 
     override fun nextUp() = refused { core.nextUp().map { it.card() } }
 
-    override fun library(library: Library, start: Int, limit: Int) = refused {
-        core.library(library.id, library.kind.ffi(), start.toUInt(), limit.toUInt()).let { page ->
-            Posters(page.cards.map { it.card() }, page.total.toInt())
+    override fun library(library: Library, ask: LibraryAsk, start: Int, limit: Int) = refused {
+        core.library(library.id, library.kind.ffi(), ask.ffi(), start.toUInt(), limit.toUInt()).let { page ->
+            Posters(page.cards.map { it.card() }, page.total.toInt(), page.start.toInt())
         }
     }
 
-    override fun recentlyAdded(library: Library, start: Int, limit: Int) = refused {
-        core.recentlyAdded(library.id, library.kind.ffi(), start.toUInt(), limit.toUInt()).let { page ->
-            Posters(page.cards.map { it.card() }, page.total.toInt())
-        }
+    override fun libraryChoices(library: Library) = refused {
+        core.libraryChoices(library.id).let { LibraryChoices(it.genres, it.decades) }
     }
+
+    private fun LibraryAsk.ffi() = FfiLibraryAsk(
+        sort = when (sort) {
+            LibrarySort.Added -> FfiLibrarySort.ADDED
+            LibrarySort.Title -> FfiLibrarySort.TITLE
+            LibrarySort.Year -> FfiLibrarySort.YEAR
+            LibrarySort.Rating -> FfiLibrarySort.RATING
+        },
+        unwatched = unwatched,
+        genre = genre,
+        decade = decade,
+        letter = letter?.toString(),
+    )
 
     private fun LibraryKind.ffi() = when (this) {
         LibraryKind.Films -> FfiLibraryKind.FILMS
@@ -329,9 +342,9 @@ class RefusedCore(private val why: String, private val afresh: () -> BobineCore)
 
     override fun nextUp() = signedIn().nextUp()
 
-    override fun library(library: Library, start: Int, limit: Int) = signedIn().library(library, start, limit)
+    override fun library(library: Library, ask: LibraryAsk, start: Int, limit: Int) = signedIn().library(library, ask, start, limit)
 
-    override fun recentlyAdded(library: Library, start: Int, limit: Int) = signedIn().recentlyAdded(library, start, limit)
+    override fun libraryChoices(library: Library) = signedIn().libraryChoices(library)
 
     override fun film(id: String) = signedIn().film(id)
 
