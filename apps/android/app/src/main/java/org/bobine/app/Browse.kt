@@ -58,6 +58,8 @@ sealed interface Page {
     data class Series(val id: String) : Page
 
     data object Search : Page
+
+    data object Settings : Page
 }
 
 /** A page on the stack, with its model and where it was scrolled, kept while it is under another. */
@@ -80,6 +82,8 @@ private fun model(page: Page, core: BobineCore, scope: CoroutineScope, marks: Ma
     is Page.Film -> FilmModel(core, page.id, scope, marks = marks).apply { load() }
     is Page.Series -> SeriesModel(core, page.id, scope, marks = marks).apply { load() }
     Page.Search -> SearchModel(core, scope)
+    // Made by its screen, with the downloads it shows.
+    Page.Settings -> null
 }
 
 /**
@@ -164,6 +168,7 @@ fun Browser(
                     is Page.Film -> FilmScreen(entry.model as FilmModel, entry.scroll, back)
                     is Page.Series -> SeriesScreen(entry.model as SeriesModel, entry.list, back)
                     Page.Search -> (entry.model as SearchModel).let { SearchScreen(it, it.grid, open, back) }
+                    Page.Settings -> SettingsScreen(core, account, entry.scroll, back)
                 }
             }
             MarkFailure(marks, Modifier.align(Alignment.BottomCenter))
@@ -192,6 +197,7 @@ private fun saved(pages: List<Page>): Bundle = Bundle().apply {
                     is Page.Film -> bundleOf("page" to "film", "id" to page.id)
                     is Page.Series -> bundleOf("page" to "series", "id" to page.id)
                     Page.Search -> bundleOf("page" to "search")
+                    Page.Settings -> bundleOf("page" to "settings")
                 }
             },
         ),
@@ -212,6 +218,7 @@ private fun pagesOf(saved: Bundle?): List<Page> =
                 "film" -> Page.Film(page.getString("id")!!)
                 "series" -> Page.Series(page.getString("id")!!)
                 "search" -> Page.Search
+                "settings" -> Page.Settings
                 else -> null
             }
         }.getOrNull()

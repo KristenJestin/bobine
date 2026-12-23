@@ -367,6 +367,8 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
     LaunchedEffect(state.loaded, state.paused, state.ended, state.width, state.height, failure) {
         smallWindow.update(keepsInSmallWindow(state, failure != null), state.width, state.height)
     }
+    // A marked intro skipped by itself when the settings say so, as its button skips it.
+    LaunchedEffect(state.position) { server?.skipByItself(state.position) }
 
     var controls by remember { mutableStateOf(true) }
     var stats by remember { mutableStateOf(false) }
@@ -523,7 +525,14 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
             var next by remember { mutableStateOf<NextEpisode?>(null) }
             // Gone again once the film plays on: a seek back from the end.
             LaunchedEffect(state.ended) {
-                next = if (state.ended) runCatching { withContext(Dispatchers.IO) { server.nextAtTheEnd() } }.getOrNull() else null
+                val found = if (state.ended) runCatching { withContext(Dispatchers.IO) { server.nextAtTheEnd() } }.getOrNull() else null
+                // Played with no tap when the settings say so, in the small window too, where nothing is drawn.
+                if (found != null && server.nextByItself) {
+                    leave()
+                    source.onNext(found)
+                } else {
+                    next = found
+                }
             }
             next?.takeUnless { inSmallWindow }?.let { episode ->
                 Offer("Next: ${episode.label}", offers) {
@@ -1055,7 +1064,7 @@ private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Switch(on: Boolean) {
+internal fun Switch(on: Boolean) {
     val knob by animateFloatAsState(if (on) 1f else 0f, tween(180), label = "switch")
     Canvas(Modifier.size(width = 40.dp, height = 24.dp)) {
         val track = if (on) Cream else Color.White.copy(alpha = 0.25f)

@@ -80,7 +80,7 @@ internal fun HomeScreen(
             IconButton(onClick = { open(Page.Search) }, modifier = Modifier.testTag("search")) {
                 Icon(Icons.Search, contentDescription = "Search", tint = Cream)
             }
-            Menu(account, onOpenFile, onSignOut)
+            Menu(account, onOpenFile, { open(Page.Settings) }, onSignOut)
         }
         // Asked again each time the Home shows anew: back from a page, or the app back from
         // another (the observer is told the activity's state at once, then each change).
@@ -126,7 +126,7 @@ internal fun HomeScreen(
 }
 
 @Composable
-private fun Menu(account: Account, onOpenFile: () -> Unit, onSignOut: () -> Unit) {
+private fun Menu(account: Account, onOpenFile: () -> Unit, onSettings: () -> Unit, onSignOut: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }, modifier = Modifier.testTag("menu")) {
@@ -143,6 +143,11 @@ private fun Menu(account: Account, onOpenFile: () -> Unit, onSignOut: () -> Unit
             LocalOpenDownloads.current?.let { go ->
                 DropdownMenuItem(text = { Text("Downloads", color = Cream) }, onClick = { open = false; go() }, modifier = Modifier.testTag("downloads-page"))
             }
+            DropdownMenuItem(
+                text = { Text("Settings", color = Cream) },
+                onClick = { open = false; onSettings() },
+                modifier = Modifier.testTag("settings-menu"),
+            )
             DropdownMenuItem(
                 text = { Text("Sign out", color = Cream) },
                 onClick = { open = false; onSignOut() },

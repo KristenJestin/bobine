@@ -36,28 +36,48 @@ import org.bobine.core.RunEnd
 import org.bobine.core.Stop
 
 /**
- * The downloads run by WorkManager, one at a time, on an unmetered network only (Wi-Fi), so a
- * 20 GB film never goes over mobile data: when the system stops the work (the Wi-Fi is gone, a
- * time limit), the transfer stops with it. The work outlives the app: killed, it starts again and
- * the core resumes the file from its last byte. A network loss is a retry, which waits for the
- * network again.
+ * The downloads run by WorkManager, one at a time, on an unmetered network only (Wi-Fi) unless the
+ * settings say any network ([wifiOnly]), so a 20 GB film never goes over mobile data unasked: when
+ * the system stops the work (the Wi-Fi is gone, a time limit), the transfer stops with it. The work
+ * outlives the app: killed, it starts again and the core resumes the file from its last byte. A
+ * network loss is a retry, which waits for the network again.
  */
 object Downloading {
     const val WORK = "downloads"
+
+    /** The preferences that hold [wifiOnly]. */
     const val PREFS = "downloads"
+    private const val WIFI_ONLY = "wifi-only"
 
-    fun wifiOnly(context: Context): Boolean = true
+    /** Whether the downloads wait for Wi-Fi: "Only on Wi-Fi" of the settings, on at first. */
+    fun wifiOnly(context: Context): Boolean = prefs(context).getBoolean(WIFI_ONLY, true)
 
-    @Suppress("UNUSED_PARAMETER")
-    suspend fun setWifiOnly(context: Context, on: Boolean, downloads: Downloads, io: CoroutineDispatcher = Dispatchers.IO) {}
+    /**
+     * Keeps "Only on Wi-Fi" and makes the queue follow it at once. Turned off, a queue that waited
+     * for Wi-Fi starts on any network. Turned on, a download running stops, its part kept, and the
+     * queue waits for Wi-Fi: replaced, the work is stopped as the system stops it.
+     */
+    suspend fun setWifiOnly(context: Context, on: Boolean, downloads: Downloads, io: CoroutineDispatcher = Dispatchers.IO) {
+        withContext(io) { prefs(context).edit().putBoolean(WIFI_ONLY, on).commit() }
+        if (!queued(downloads, io)) return
+        if (on) {
+            WorkManager.getInstance(context).enqueueUniqueWork(WORK, ExistingWorkPolicy.REPLACE, request(context))
+        } else {
+            start(context)
+        }
+    }
 
-    /** Runs the queue once an unmetered network is there: after a download is queued or resumed. */
+    /** Runs the queue once its network is there: after a download is queued or resumed. */
     fun start(context: Context) {
-        val request = OneTimeWorkRequestBuilder<DownloadWorker>()
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).build())
+        WorkManager.getInstance(context).startOnce(WORK, request(context))
+    }
+
+    private fun request(context: Context): OneTimeWorkRequest {
+        val network = if (wifiOnly(context)) NetworkType.UNMETERED else NetworkType.CONNECTED
+        return OneTimeWorkRequestBuilder<DownloadWorker>()
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(network).build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .build()
-        WorkManager.getInstance(context).startOnce(WORK, request)
     }
 
     /**
@@ -65,11 +85,15 @@ object Downloading {
      * a queue whose work ended (signed out, a session not found in time) starts again.
      */
     suspend fun startIfQueued(context: Context, downloads: Downloads, io: CoroutineDispatcher = Dispatchers.IO) {
-        val waiting = runCatching {
-            withContext(io) { downloads.page().rows.any { it.state == DownloadState.Queued || it.state == DownloadState.Downloading } }
-        }
-        if (waiting.getOrDefault(false)) start(context)
+        if (queued(downloads, io)) start(context)
     }
+
+    /** Whether a download waits in the queue or runs. */
+    private suspend fun queued(downloads: Downloads, io: CoroutineDispatcher): Boolean = runCatching {
+        withContext(io) { downloads.page().rows.any { it.state == DownloadState.Queued || it.state == DownloadState.Downloading } }
+    }.getOrDefault(false)
+
+    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     /** Stops the queue, signing out: the download running stays queued, its part kept. */
     fun stop(context: Context) {
