@@ -40,6 +40,11 @@ class TitlePagesTest {
         assertEquals("2h left", timeLeft(150, 0.2f))
         assertEquals("1h 1m left", timeLeft(120, 0.495f))
         assertEquals("1m left", timeLeft(52, 0.999f))
+        // The words of the core's `time_left` (browse.rs) for the Home, for the same times left of 200 min.
+        assertEquals("2h left", timeLeft(200, 0.4f))
+        assertEquals("1h 30m left", timeLeft(200, 0.55f))
+        assertEquals("40m left", timeLeft(200, 0.8f))
+        assertEquals("2m left", timeLeft(200, 1f - 61f / 60f / 200f))
         assertNull(timeLeft(141, null))
         assertNull(timeLeft(null, 0.5f))
     }

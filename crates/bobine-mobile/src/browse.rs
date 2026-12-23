@@ -1034,4 +1034,28 @@ mod tests {
         assert_eq!(time_left(&film).as_deref(), Some("1h 30m left"));
         assert_eq!(card_of_film(&film).left.as_deref(), Some("1h 30m left"));
     }
+
+    #[test]
+    fn the_time_left_is_said_as_the_page_says_it() {
+        // The film's page says the same words (`timeLeft`, FilmModel.kt): its test has these four.
+        let left = |seconds: u64| {
+            let film = Film {
+                id: ItemId("f1".into()),
+                title: "Invented Film".into(),
+                year: None,
+                community_rating: None,
+                runtime: Some(Duration::from_secs(12_000)),
+                watched: false,
+                resume: Some(Duration::from_secs(12_000 - seconds)),
+                favourite: false,
+                poster: None,
+                backdrop: None,
+            };
+            time_left(&film)
+        };
+        assert_eq!(left(120 * 60).as_deref(), Some("2h left"));
+        assert_eq!(left(90 * 60).as_deref(), Some("1h 30m left"));
+        assert_eq!(left(40 * 60).as_deref(), Some("40m left"));
+        assert_eq!(left(61).as_deref(), Some("2m left"));
+    }
 }
