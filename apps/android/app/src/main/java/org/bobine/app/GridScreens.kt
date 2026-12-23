@@ -1,6 +1,5 @@
 package org.bobine.app
 
-import androidx.compose.animation.AnimatedContent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -403,10 +402,12 @@ internal fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
 internal fun CardsScreen(model: RowModel, grid: LazyGridState, open: (Page) -> Unit, back: () -> Unit) {
     Column(Modifier.fillMaxSize().background(Ink)) {
         Bar(model.row.heading, back)
-        when (val state = model.shown) {
-            Load.Loading -> LoadingGrid()
-            is Load.Failed -> Failure(state) { model.load() }
-            is Load.Ready -> if (state.value.isEmpty()) Quiet("Nothing here any more.") else PosterGrid(state.value, grid, open)
+        Arriving(model.shown) { state ->
+            when (state) {
+                Load.Loading -> LoadingGrid()
+                is Load.Failed -> Failure(state) { model.load() }
+                is Load.Ready -> if (state.value.isEmpty()) Quiet("Nothing here any more.") else PosterGrid(state.value, grid, open)
+            }
         }
     }
 }
@@ -452,7 +453,7 @@ internal fun SearchScreen(model: SearchModel, grid: LazyGridState, open: (Page) 
                 ),
             )
         }
-        AnimatedContent(model.results, contentKey = { it?.javaClass }, label = "results") { results ->
+        Arriving(model.results) { results ->
             when (results) {
                 null -> Quiet("Search the server's films and series by their title.")
                 Load.Loading -> LoadingGrid()

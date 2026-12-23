@@ -1,6 +1,5 @@
 package org.bobine.app
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -35,9 +34,9 @@ import org.bobine.core.PersonPage
 internal fun PersonScreen(model: PersonModel, page: Page.Person, grid: LazyGridState, open: (Page) -> Unit, back: () -> Unit) {
     Column(Modifier.fillMaxSize().background(Ink)) {
         Bar("", back)
-        AnimatedContent(model.state, contentKey = { it.javaClass }, label = "person") { state ->
+        Arriving(model.state) { state ->
             when (state) {
-                Load.Loading -> Column { Face(page); LoadingGrid() }
+                Load.Loading -> Column { Face(page); LoadingGrid(heading = true) }
                 is Load.Failed -> Column { Face(page); Failure(state) { model.load() } }
                 is Load.Ready -> Titles(page, state.value, grid, open)
             }

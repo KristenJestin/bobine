@@ -1,6 +1,5 @@
 package org.bobine.app
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -166,9 +165,9 @@ internal fun NotOnYourServer(cards: List<SeerrCard>, open: (Page) -> Unit) {
 /** A title's page: what it is, its state, and Request; Open in library once the server holds it. */
 @Composable
 internal fun RequestScreen(model: RequestModel, title: String, scroll: ScrollState, open: (Page) -> Unit, back: () -> Unit) {
-    AnimatedContent(model.state, contentKey = { it.javaClass }, label = "request", modifier = Modifier.fillMaxSize().background(Ink)) { state ->
+    Arriving(model.state, Modifier.fillMaxSize().background(Ink)) { state ->
         when (state) {
-            Load.Loading -> Column { Bar(title, back); LoadingGrid() }
+            Load.Loading -> TitlePlaceholder(back, title)
             is Load.Failed -> Column { Bar(title, back); Failure(state) { model.load() } }
             is Load.Ready -> RequestBody(state.value, model, scroll, open, back)
         }

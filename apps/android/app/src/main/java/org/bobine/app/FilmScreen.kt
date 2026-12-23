@@ -1,6 +1,5 @@
 package org.bobine.app
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -75,9 +74,9 @@ internal fun Section(heading: String, aside: (@Composable () -> Unit)? = null, c
 
 @Composable
 internal fun FilmScreen(model: FilmModel, scroll: ScrollState, open: (Page) -> Unit, back: () -> Unit) {
-    AnimatedContent(model.state, contentKey = { it.javaClass }, label = "film", modifier = Modifier.fillMaxSize().background(Ink)) { state ->
+    Arriving(model.state, Modifier.fillMaxSize().background(Ink)) { state ->
         when (state) {
-            Load.Loading -> Column { Bar("", back); LoadingGrid() }
+            Load.Loading -> TitlePlaceholder(back)
             is Load.Failed -> Column { Bar("", back); Failure(state) { model.load() } }
             is Load.Ready -> FilmBody(state.value, model, scroll, open, back)
         }

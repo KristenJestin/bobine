@@ -1,5 +1,6 @@
 package org.bobine.app
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -8,8 +9,12 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.using
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -32,6 +37,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -58,9 +67,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bobine.core.Card
+import kotlinx.coroutines.delay
 import org.bobine.core.Opens
 
 /**
@@ -180,14 +191,107 @@ internal fun BackButton(back: () -> Unit, modifier: Modifier = Modifier) {
     }
 }
 
+/** How long a page's content takes to come over its placeholders (#300). */
+internal const val ARRIVING_MS = 180
+
+/**
+ * How long a page waits for its content before it shows placeholders (#300): longer than its slide
+ * (320 ms), so what comes while the page enters shows none.
+ */
+internal const val PLACEHOLDERS_AFTER_MS = 400L
+
+/**
+ * What a page shows of [state], and its changes (#300), the one transition every page shares: the
+ * new content comes in a short cross-fade over the one before, nothing grows or slides. Each is
+ * drawn on the ground, and the one before stays whole under the new one until it is in: what both
+ * show at the same place (a person's photo and name) does not blink. The system's setting that
+ * turns animations off reaches Compose's clock, which then makes the fade nothing.
+ */
 @Composable
-internal fun LoadingGrid() {
+internal fun <S : Load<*>?> Arriving(state: S, modifier: Modifier = Modifier, content: @Composable (S) -> Unit) {
+    AnimatedContent(
+        targetState = state,
+        modifier = modifier,
+        transitionSpec = { fadeIn(tween(ARRIVING_MS)) togetherWith fadeOut(snap(ARRIVING_MS)) using null },
+        contentKey = { it?.javaClass },
+        label = "arriving",
+    ) { shown ->
+        Box(Modifier.fillMaxSize().background(Ink)) { content(shown) }
+    }
+}
+
+/**
+ * Placeholders, breathing, once the page waited [PLACEHOLDERS_AFTER_MS] for its content (#300):
+ * content that comes sooner shows none.
+ */
+@Composable
+internal fun Placeholders(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    var late by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(PLACEHOLDERS_AFTER_MS)
+        late = true
+    }
+    if (!late) return
     val breathing = rememberInfiniteTransition(label = "loading")
     val alpha by breathing.animateFloat(0.35f, 0.8f, infiniteRepeatable(tween(800), RepeatMode.Reverse), label = "alpha")
-    Column(Modifier.fillMaxSize().padding(16.dp).alpha(alpha), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        repeat(3) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                repeat(3) { Box(Modifier.weight(1f).aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp)).background(Raised)) }
+    Box(modifier.alpha(alpha).testTag("placeholder")) { content() }
+}
+
+/**
+ * Posters on their way, as [PosterGrid] lays them out (#300); [heading] over them when the page's
+ * titles come under one (a person's Films).
+ */
+@Composable
+internal fun LoadingGrid(heading: Boolean = false) {
+    Placeholders(Modifier.fillMaxSize()) {
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(108.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            userScrollEnabled = false,
+        ) {
+            if (heading) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Box(Modifier.padding(top = 10.dp).width(72.dp).height(18.dp).clip(RoundedCornerShape(6.dp)).background(Raised))
+                }
+            }
+            items(12) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp)).background(Raised))
+                    Box(Modifier.fillMaxWidth(0.7f).height(12.dp).clip(RoundedCornerShape(6.dp)).background(Raised))
+                }
+            }
+        }
+    }
+}
+
+/**
+ * A title's page on its way (#300): the shape of its top ([TitleHeader], or [picture] when the page
+ * has another), Play and the actions; Back at once, and the [title] when the page knew it.
+ */
+@Composable
+internal fun TitlePlaceholder(back: () -> Unit, title: String = "", picture: Modifier = Modifier.height(titleHeaderHeight())) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+        Box(Modifier.fillMaxWidth().then(picture).testTag("title-placeholder")) {
+            Placeholders(Modifier.matchParentSize()) { Box(Modifier.fillMaxSize().background(Raised)) }
+            BackButton(back, Modifier.statusBarsPadding().padding(4.dp).clip(CircleShape).background(Ink.copy(alpha = 0.55f)))
+            if (title.isNotEmpty()) {
+                Text(
+                    title,
+                    color = Cream,
+                    fontSize = 25.sp,
+                    fontWeight = FontWeight.Bold,
+                    lineHeight = 28.sp,
+                    modifier = Modifier.align(Alignment.BottomStart).padding(horizontal = 16.dp).padding(bottom = 8.dp),
+                )
+            }
+        }
+        Placeholders(Modifier.padding(horizontal = 16.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.fillMaxWidth().height(48.dp).clip(CircleShape).background(Raised))
+                Box(Modifier.fillMaxWidth().height(58.dp).clip(RoundedCornerShape(12.dp)).background(Raised))
             }
         }
     }
@@ -242,11 +346,9 @@ internal fun TitleHeader(
     backdrop: @Composable (Modifier) -> Unit,
     under: @Composable () -> Unit = {},
 ) {
-    // About 310 dp high on a phone 360 dp wide; less when the screen is low (landscape).
-    val screen = LocalConfiguration.current
-    val height = minOf(screen.screenWidthDp * 310f / 360f, screen.screenHeightDp * 0.55f, 420f).dp
+    val height = titleHeaderHeight()
     val line = listOfNotNull(facts.ifEmpty { null }, rating?.let { "★\u00A0%.1f".format(java.util.Locale.US, it) }).joinToString(" · ")
-    Box(Modifier.fillMaxWidth().heightIn(min = height)) {
+    Box(Modifier.fillMaxWidth().heightIn(min = height).testTag("title-header")) {
         Box(Modifier.matchParentSize()) {
             backdrop(Modifier.fillMaxSize())
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Ink.copy(alpha = 0.1f), 0.98f to Ink)))
@@ -261,6 +363,13 @@ internal fun TitleHeader(
             under()
         }
     }
+}
+
+/** How high a title's top is: about 310 dp on a phone 360 dp wide; less when the screen is low (landscape). */
+@Composable
+internal fun titleHeaderHeight(): Dp {
+    val screen = LocalConfiguration.current
+    return minOf(screen.screenWidthDp * 310f / 360f, screen.screenHeightDp * 0.55f, 420f).dp
 }
 
 @Composable
