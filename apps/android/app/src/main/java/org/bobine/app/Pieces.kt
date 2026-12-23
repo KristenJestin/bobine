@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -151,9 +152,11 @@ internal fun Quiet(line: String) {
 internal fun Pill(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val ground by animateColorAsState(if (selected) Cream else Raised, tween(200), label = "pill")
     val ink by animateColorAsState(if (selected) Ink else Cream, tween(200), label = "pill-ink")
+    // Its height was its line's: the tighter lines leave it as it was (#282).
     Box(
         modifier.clip(CircleShape).background(ground).border(1.dp, Line, CircleShape).clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .heightIn(min = 40.dp).padding(horizontal = 14.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
     ) {
         Text(label, color = ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
     }
