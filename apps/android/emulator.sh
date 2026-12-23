@@ -168,7 +168,7 @@ fi
 "$adb" pull /sdcard/Android/data/org.bobine.app/files/screens "$out/" >/dev/null 2>&1 ||
   echo "::warning::no screenshot to pull"
 grep -E 'INSTRUMENTATION_STATUS: (test|stack)=|OK \(|FAILURES|Tests run|INSTRUMENTATION_CODE|shortMsg' \
-  "$out/instrument.txt" | head -80
+  "$out/instrument.txt" | tail -80
 ls "$out/screens" 2>/dev/null || true
 step "done"
 grep -q '^OK (' "$out/instrument.txt"
