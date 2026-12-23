@@ -74,7 +74,9 @@ object Icons {
     /** Add: a playlist, a title to one. */
     val Plus = icon("plus", "M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7z")
     val Play = icon("play", "M8 4.5v15l12-7.5z")
-    val StartOver = Play
+
+    /** Start over (#308): an arrow that turns back to its start, of [CheckRing]'s stroke. */
+    val StartOver = icon("start-over", "M12 6V2.5L7 7l5 4.5V8a5.5 5.5 0 1 1-5.5 5.5h-2a7.5 7.5 0 1 0 7.5-7.5z")
     val Pause = icon("pause", "M6 4.5h4.5v15H6zM13.5 4.5H18v15h-4.5z")
 
     /** Audio and subtitles: a caption box. */

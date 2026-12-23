@@ -37,8 +37,7 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     cross-fade while seen, or with a sideways swipe (`HomeTopTest`).
   - The Home's order (#284, `HomeLayout`, `EditHome`): Continue watching first by default, in wide
     cards (the episode's still or the film's backdrop, the time left: `Card.wide`, `Card.left`
-    from the core), whose round play button plays from where the viewer stopped without asking
-    (`PlayRequest.resume`) and whose picture and name open the title's page (#294); then Next up, Favorites, each library's Recently added and the
+    from the core), whose round play button plays from where the viewer stopped without asking and whose picture and name open the title's page (#294); then Next up, Favorites, each library's Recently added and the
     playlists (#294: the ten made last, `Core::home_playlists`; See all lists them all with their sort). Edit Home, at
     the bottom of the Home and in the Settings, moves a row by its handle (or TalkBack's Move up and
     Move down) and hides it; the featured picture is one of the rows, hidden at first, on top when
@@ -145,7 +144,8 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     Signing out, or the server ending the session, cancels the checks. Android 13's permission to
     notify is asked once, at the first start signed in, unless the Download button asked it.
   - `PlayFromServer(player, PlayRequest(id, version))`: a film or an episode of the server, what a
-    page's Play calls (an episode in several versions asks which one first, as a film's pills do). It offers **Resume at 1:12:04** / **From the start**, then plays in
+    page's Play calls (an episode in several versions asks which one first, as a film's pills do). It starts where the server says the viewer stopped, never asked (#308), from the start for
+    `PlayRequest.fromStart` (a film's Start over, the long press's Play from the start), then plays in
     `PlayerScreen`. The core (`RustPlayer`, `crates/bobine-mobile/src/play.rs`) opens the stream,
     direct play first and the server's conversion once when the file does not play (the embedded
     subtitle shown asked of it, as on the desktop), and decides every report from what the player

@@ -116,15 +116,15 @@ private fun FilmBody(film: FilmPage, model: FilmModel, scroll: ScrollState, open
                 }
             }
             if (marks == null && film.watched) Watched()
+            val play = LocalPlay.current
             if (version != null) {
-                val play = LocalPlay.current
-                // Resume or From the start is asked once the server said where the viewer stopped.
+                // Resume plays from where the server says the viewer stopped, never asked (#308).
                 PlayButton(if (progress != null) "Resume" else "Play", Modifier.fillMaxWidth().testTag("play")) {
                     play(PlayRequest(film.id, version.id))
                 }
             }
-            // Favorite, Watched, Trailer and Download, as on the desktop, in equal columns; an
-            // action the film has not leaves no hole.
+            // Favorite, Watched, Start over (in progress, #308), Trailer and Download, as on the
+            // desktop, in equal columns; an action the film has not leaves no hole.
             Row(Modifier.fillMaxWidth().testTag("film-actions")) {
                 val column = Modifier.weight(1f)
                 if (marks != null) {
@@ -133,6 +133,11 @@ private fun FilmBody(film: FilmPage, model: FilmModel, scroll: ScrollState, open
                     }
                     IconAction("Watched", watchedIcon(watched), watched, "watched", column) {
                         marks.toggleWatched(film.id, film.watched)
+                    }
+                }
+                if (version != null && progress != null) {
+                    IconAction("Start over", Icons.StartOver, null, "start-over", column) {
+                        play(PlayRequest(film.id, version.id, fromStart = true))
                     }
                 }
                 film.trailer?.let { TrailerAction(film.id, it, column) }

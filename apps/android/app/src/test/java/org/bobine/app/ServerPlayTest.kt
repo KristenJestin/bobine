@@ -84,9 +84,8 @@ class ServerPlayTest {
     }
 
     @Test
-    fun a_film_started_elsewhere_offers_to_resume() {
-        assertEquals(listOf(StartChoice("Resume at 1:12:04", 4324.0), StartChoice("From the start", 0.0)), startChoices(4324.0))
-        assertEquals(emptyList<StartChoice>(), startChoices(null))
+    fun a_film_started_elsewhere_resumes() {
+        assertEquals(4324.0, startAt(4324.0, fromStart = false), 0.0)
 
         val server = FakeServerPlayback(resumeAt = 4324.0)
         play(server, at = 4324.0)

@@ -136,8 +136,8 @@ internal fun SheetLine(start: String, end: String?, tag: String, chosen: Boolean
 }
 
 /**
- * A poster's actions (Home, grids, search): Open; Play or Resume, but for a series' card, which
- * has no one thing to play; Favorites and Watched, when its list says them; Add to a playlist, the
+ * A poster's actions (Home, grids, search): Open; Play or Resume and Play from the start, but for
+ * a series' card, which has no one thing to play; Favorites and Watched, when its list says them; Add to a playlist, the
  * film, the series or the episode (#237).
  */
 @Composable
@@ -149,10 +149,7 @@ internal fun PosterSheet(card: Card, marks: Marks, onOpen: () -> Unit, onAddToPl
     val playable = card.opens == Opens.Film || card.key != card.id
     val actions = buildList {
         add(Action("Open", Icons.Forward, "action-open", onOpen))
-        if (playable) {
-            val resumes = marks.progress(card) != null
-            add(Action(if (resumes) "Resume" else "Play", Icons.Play, "action-play") { play(PlayRequest(card.key)) })
-        }
+        if (playable) addAll(playActions(resumes = marks.progress(card) != null) { play(PlayRequest(card.key, fromStart = it)) })
         inList?.let { now ->
             add(
                 Action(favoriteAction(now), favoriteIcon(now), "action-my-list") {
@@ -172,8 +169,14 @@ internal fun PosterSheet(card: Card, marks: Marks, onOpen: () -> Unit, onAddToPl
     ActionSheet(card.title, card.caption, actions, onDismiss)
 }
 
-internal fun playActions(resumes: Boolean, play: (fromStart: Boolean) -> Unit): List<Action> =
-    listOf(Action(if (resumes) "Resume" else "Play", Icons.Play, "action-play") { play(false) })
+/**
+ * What a long press offers to play: Play, or Resume for a title in progress, then Play from the
+ * start beside it (#308). [play] is told whether it starts from the start.
+ */
+internal fun playActions(resumes: Boolean, play: (fromStart: Boolean) -> Unit): List<Action> = buildList {
+    add(Action(if (resumes) "Resume" else "Play", Icons.Play, "action-play") { play(false) })
+    if (resumes) add(Action("Play from the start", Icons.StartOver, "action-start-over") { play(true) })
+}
 
 /** What the long press offers for a favourite, [now] one or not (#294). */
 internal fun favoriteAction(now: Boolean): String = if (now) "Remove from Favorites" else "Add to Favorites"
