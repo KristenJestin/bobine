@@ -89,7 +89,7 @@ class PlayerGesturesOnTheEmulatorTest : EmulatorTest() {
         }
 
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
-        rule.waitForIdle()
+        idle()
         waitFor("the phone's own brightness did not come back when the player closed", 5_000) {
             brightness() == WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
         }

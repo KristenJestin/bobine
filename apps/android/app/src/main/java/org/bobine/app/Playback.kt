@@ -43,7 +43,49 @@ data class PlayerState(
     val seeks: Long = 0,
     /** The playback speed, 1 for the film's own. */
     val speed: Double = 1.0,
-)
+    /** The surface's size, as mpv is told it (`android-surface-size`). */
+    val surfaceWidth: Long = 0,
+    val surfaceHeight: Long = 0,
+    /**
+     * The size mpv last drew at (`osd-width`, `osd-height`: set as it draws a picture). It is the
+     * size mpv was told, not proof of the buffer's: see the surface's making in `PlayerScreen`.
+     */
+    val drawnWidth: Long = 0,
+    val drawnHeight: Long = 0,
+) {
+    /**
+     * mpv's last picture was drawn at the size the surface has now. Until then the system stretches
+     * a picture drawn for the old size over the new one (the phone turned, #253).
+     */
+    val drawnAtSurfaceSize: Boolean
+        get() = surfaceWidth > 0 && drawnWidth == surfaceWidth && drawnHeight == surfaceHeight
+}
+
+/** What hides mpv's surface. */
+enum class Cover {
+    /** The title and the turning mark over black: the film is opening. */
+    Opening,
+
+    /** Black, for the moment mpv takes to draw at the surface's new size. */
+    Black,
+
+    /** Nothing: the picture shows. */
+    None,
+}
+
+/**
+ * What hides the picture: the opening cover until mpv plays ([ready]) and has drawn at the surface's
+ * size ([atSize]); once the picture has shown ([revealed]), black while the surface's size changed
+ * and mpv has not drawn at it yet. Never a picture stretched by the system, nor a film hidden for
+ * good: a size that still does not match once mpv has played a while ([sizeWaited]) shows the
+ * picture anyway.
+ */
+fun cover(ready: Boolean, atSize: Boolean, revealed: Boolean, sizeWaited: Boolean): Cover = when {
+    !ready -> Cover.Opening
+    atSize || sizeWaited -> Cover.None
+    revealed -> Cover.Black
+    else -> Cover.Opening
+}
 
 /** mpv's events, as `mpv_event_id` numbers them (client.h). */
 object MpvEvent {
@@ -57,6 +99,7 @@ object MpvEvent {
 val observedProperties = listOf(
     "pause", "time-pos", "duration", "track-list", "hwdec-current", "video-format",
     "video-params/w", "video-params/h", "frame-drop-count", "decoder-frame-drop-count", "eof-reached",
+    "osd-width", "osd-height",
 )
 
 /**
@@ -160,6 +203,12 @@ class Playback(private val mpv: Mpv, private val documents: Documents, private v
             }
             MpvEvent.END_FILE -> if (starting && !current.value.loaded) current.update { it.copy(failed = true) }
         }
+    }
+
+    /** The surface's size: mpv is told, the surface does not say it itself (`android-surface-size`). */
+    fun resize(width: Int, height: Int) {
+        mpv.setProperty("android-surface-size", "${width}x$height")
+        current.update { it.copy(surfaceWidth = width.toLong(), surfaceHeight = height.toLong()) }
     }
 
     /**
@@ -287,6 +336,8 @@ class Playback(private val mpv: Mpv, private val documents: Documents, private v
             "video-params/h" -> current.update { it.copy(height = value as? Long ?: 0) }
             "frame-drop-count" -> current.update { it.copy(droppedFrames = value as? Long ?: 0) }
             "decoder-frame-drop-count" -> current.update { it.copy(decoderDroppedFrames = value as? Long ?: 0) }
+            "osd-width" -> current.update { it.copy(drawnWidth = value as? Long ?: 0) }
+            "osd-height" -> current.update { it.copy(drawnHeight = value as? Long ?: 0) }
         }
     }
 

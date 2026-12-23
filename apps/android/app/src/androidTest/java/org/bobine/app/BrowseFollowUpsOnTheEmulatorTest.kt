@@ -62,7 +62,7 @@ class BrowseFollowUpsOnTheEmulatorTest : EmulatorTest() {
 
     private fun back() {
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
-        rule.waitForIdle()
+        idle()
     }
 
     /** Signs in to [server]. */
