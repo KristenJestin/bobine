@@ -8,11 +8,13 @@ mod history;
 mod keyring;
 mod secret;
 mod trickplay;
+mod versions;
 
 pub use history::{HistorySource, LocalTime, Play, WatchHistory, Watched, WatchedKind};
 pub use keyring::TokenStore;
 pub use secret::{StreamUrl, Token};
 pub use trickplay::{Cell, Trickplay, WANTED_WIDTH};
+pub use versions::{definition, kept_version};
 
 #[cfg(test)]
 pub use keyring::MemoryStore;

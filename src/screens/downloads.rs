@@ -12,7 +12,7 @@ use gpui_kit::{
 };
 
 use super::home_list::page_under_the_bar;
-use super::{CONTENT_WIDTH, note, picture, row_heading};
+use super::{note, picture, row_heading};
 use crate::downloads::{Download, Halt, Snapshot, State};
 use crate::grid::MARGIN;
 use crate::icons::{IconName, icon};
@@ -268,7 +268,6 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                 div()
                     .px(px(MARGIN))
                     .pb(px(64.))
-                    .max_w(px(CONTENT_WIDTH + 2. * MARGIN))
                     .flex()
                     .flex_col()
                     .gap(px(6.))

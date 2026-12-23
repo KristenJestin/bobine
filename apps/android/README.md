@@ -25,6 +25,12 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     film, a series, the search), each sliding over the one it came from; `Models` holds what each
     page asks of the core and shows, tested against the fake core (`BrowseTest`). The core answers
     records (ids, titles, image keys), never the token or an address.
+  - Marks (#236): My list and Watched beside Play on a film's page, My list and Mark season as
+    watched on a series', and a long press on a poster or an episode opens its sheet of actions
+    (`Actions`). `Marks` shows a press at once and asks the core (`setWatched`, `setFavourite`,
+    `crates/bobine-mobile/src/marks.rs`); a refusal puts it back and says so at the bottom, a second
+    press on its way asks nothing, and a list or a page read after the change has the last word, as
+    the desktop's posters do (`MarksTest`).
   - `Images`: an image's bytes are fetched by the core (`BobineCore.image`), the token in a header,
     so the app never holds an image address; they are kept decoded in memory and as files in the
     app's cache, by item, kind, tag and width. `Icons`: the app's few filled icons.
@@ -72,6 +78,12 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     verified for that server, written for it as a PEM file before the player opens (`Authorities`):
     never the whole store, which FFmpeg's mbedTLS refuses when one authority does not parse. The fit mode and the subtitles' size are kept from one film to
     the next (`PlayerPrefs`).
+  - The phone around the film (#235): `MediaControls` is what a focus change, unplugged headphones
+    or a key do to the player (tested over the fake mpv); `PlayerMedia` takes the audio focus as a
+    film's, hears the headphones go, and keeps Android's own `MediaSession` (title, line, the
+    poster's pixels from the core, length, position) with the notification that carries it to the
+    lock screen and the shade; `SmallWindow` keeps a playing film in picture in picture when the
+    app is left, and closing it leaves the film as Back does.
 - The debug APK is signed with `app/debug.keystore`, kept in the repository (debug only, public by
   nature, its password `android`): two debug builds of CI install over each other, downloads kept.
   It signs nothing that is released.

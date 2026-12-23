@@ -78,11 +78,45 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
     var searchGate: CountDownLatch? = null
     private val searches = AtomicInteger()
 
+    /** What the screens marked, in order: `watched f1 true`, `favourite s1 false`. */
+    val marked: MutableList<String> = Collections.synchronizedList(mutableListOf())
+
+    /** Marked watched, or not, since the start: a season's episodes with it. */
+    val watchedNow: MutableMap<String, Boolean> = Collections.synchronizedMap(mutableMapOf())
+
+    /** In My list. */
+    val favourites: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
+
+    /** The server refuses the marks. */
+    @Volatile
+    var marksFail = false
+
+    /** When set, a mark waits for it: a request on its way. */
+    @Volatile
+    var markGate: CountDownLatch? = null
+
+    override fun setWatched(id: String, watched: Boolean) {
+        markGate?.await(5, TimeUnit.SECONDS)
+        marked += "watched $id $watched"
+        signedIn()
+        if (marksFail) throw CoreException("the server cannot be reached: timed out", unreachable = true)
+        (EPISODES[id]?.map { it.id } ?: listOf(id)).forEach { watchedNow[it] = watched }
+    }
+
+    override fun setFavourite(id: String, favourite: Boolean) {
+        markGate?.await(5, TimeUnit.SECONDS)
+        marked += "favourite $id $favourite"
+        signedIn()
+        if (marksFail) throw CoreException("the server cannot be reached: timed out", unreachable = true)
+        if (favourite) favourites += id else favourites -= id
+    }
+
     override fun home(): Home {
         asked += "home"
         signedIn()
         return Home(
-            continueWatching = listOf(QUIET_HARBOUR.copy(progress = 0.18f), LOW_WATER),
+            // A title watched leaves Continue watching, as on the server.
+            continueWatching = listOf(QUIET_HARBOUR.copy(progress = 0.18f), LOW_WATER).filterNot { watchedNow[it.key] == true },
             nextUp = listOf(GLASS_ORCHARD),
             recentlyAdded = listOf(Shelf(FILMS, FILM_CARDS.take(3)), Shelf(SERIES, emptyList())),
             libraries = listOf(FILMS, SERIES),
@@ -136,12 +170,13 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
             poster = Picture(id, PictureKind.Primary, "poster-qh"),
             backdrop = Picture(id, PictureKind.Backdrop, "backdrop-qh"),
             progress = filmProgress,
-            watched = filmWatched,
+            watched = watchedNow[id] ?: filmWatched,
             versions = listOf(
                 Version("v4k", "4K HDR10", listOf("English · TrueHD 7.1", "French · AC-3 5.1"), listOf("English · SRT", "French · PGS · forced")),
                 Version("v1080", "1080p", listOf("English · AAC 2.0"), emptyList()),
             ),
             cast = listOf(Person("p2", "Tomas Brell", "Keeper", null), Person("p3", "Lena Sato", null, null)),
+            favourite = id in favourites,
         )
     }
 
@@ -162,6 +197,7 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
             cast = emptyList(),
             seasons = listOf(SeasonRow(SEASON_1, "Season 1", 0), SeasonRow(SEASON_2, "Season 2", 2)),
             next = EPISODES.getValue(SEASON_2).first(),
+            favourite = id in favourites,
         )
     }
 
@@ -172,7 +208,7 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
             failEpisodesOnce = false
             throw CoreException("the server cannot be reached: timed out")
         }
-        return EPISODES[season].orEmpty()
+        return EPISODES[season].orEmpty().map { it.copy(watched = watchedNow[it.id] ?: it.watched) }
     }
 
     override fun search(query: String): List<Card> {
@@ -207,7 +243,7 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
         const val SEASON_2 = "5e000000000000000000000000000002"
 
         fun film(n: Int, title: String, year: Int) =
-            Card("f$n", Opens.Film, "f$n", title, "$year", Picture("f$n", PictureKind.Primary, "poster-$n"), null)
+            Card("f$n", Opens.Film, "f$n", title, "$year", Picture("f$n", PictureKind.Primary, "poster-$n"), null, favourite = false, watched = false)
 
         private fun series(n: Int, title: String, years: String) =
             Card("s$n", Opens.Series, "s$n", title, years, Picture("s$n", PictureKind.Primary, "poster-s$n"), null)
@@ -217,7 +253,7 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
             (4..130).map { film(it, "Invented Film $it", 1950 + it % 70) }
         val QUIET_HARBOUR = FILM_CARDS.first()
         val SERIES_CARDS = listOf(series(1, "Tidewater", "2021–2024"), series(2, "Glass Orchard", "2023"), series(3, "Harbour Lights", "2016"))
-        val LOW_WATER = Card("e21", Opens.Series, "s1", "Tidewater", "S2 · E1 · Low Water", null, 0.23f)
+        val LOW_WATER = Card("e21", Opens.Series, "s1", "Tidewater", "S2 · E1 · Low Water", null, 0.23f, watched = false)
         val GLASS_ORCHARD = Card("e31", Opens.Series, "s2", "Glass Orchard", "S1 · E4 · The Long Table", null, null)
 
         /** Next up whole: more than the Home's row shows. */

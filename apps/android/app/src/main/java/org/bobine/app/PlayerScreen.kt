@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.AudioManager
 import android.net.Uri
 import android.provider.Settings
@@ -12,6 +14,7 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.WindowManager
 import android.widget.Toast
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -148,6 +151,9 @@ private val CONTROLS_OUT = tween<Float>(400)
 /** The panels' ground, as the desktop's: near black, a little see-through. */
 private val PanelGround = Color(0xF20E0E10)
 
+/** How long the session waits after a change before it says where the film is: mpv lands a seek. */
+private const val SESSION_SETTLES_MS = 300L
+
 /** How often the player tells the core what it sees: the core decides what the server is told. */
 private const val UPDATE_EVERY_MS = 1000L
 
@@ -263,6 +269,26 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
     }
     BackHandler(onBack = close)
 
+    // The phone around the film (#235): calls, headphones, the lock screen, the small window.
+    val mediaControls = remember { MediaControls(playback) }
+    val media = remember { PlayerMedia(context.applicationContext, mediaControls) }
+    val smallWindow = remember { SmallWindow(activity as ComponentActivity, media::smallWindowActions) { close() } }
+    DisposableEffect(media) {
+        smallWindow.start()
+        onDispose {
+            smallWindow.stop()
+            media.release()
+        }
+    }
+    val inSmallWindow = smallWindow.shown
+    var poster by remember { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(source) {
+        val served = source as? PlayerSource.Server ?: return@LaunchedEffect
+        poster = withContext(Dispatchers.IO) {
+            runCatching { served.playback.poster() }.getOrNull()?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+        }
+    }
+
     if (server != null) {
         LaunchedEffect(server) {
             launch { runCatching { withContext(Dispatchers.IO) { server.loadMarked() } } }
@@ -334,6 +360,18 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
     LaunchedEffect(state.failed) {
         if (state.failed && source is PlayerSource.File) failure = "This file cannot be played."
     }
+    // Playing takes the audio focus; a film the viewer plays again is theirs, not a call's.
+    LaunchedEffect(state.paused) {
+        mediaControls.onPaused(state.paused)
+        if (!state.paused) media.takeFocus()
+    }
+    LaunchedEffect(state.paused, state.ended, state.duration, state.speed, state.seeks, line, poster) {
+        delay(SESSION_SETTLES_MS)
+        media.show(nowPlaying(title, line, playback.state.value), poster)
+    }
+    LaunchedEffect(state.loaded, state.paused, state.ended, state.width, state.height, failure) {
+        smallWindow.update(keepsInSmallWindow(state, failure != null), state.width, state.height)
+    }
 
     var controls by remember { mutableStateOf(true) }
     var stats by remember { mutableStateOf(false) }
@@ -344,6 +382,14 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
         if (controls && !state.paused && panel == Panel.None && scrub == null) {
             delay(CONTROLS_SHOWN_MS)
             controls = false
+        }
+    }
+    // The small window shows the picture and its subtitles alone.
+    LaunchedEffect(inSmallWindow) {
+        if (inSmallWindow) {
+            controls = false
+            panel = Panel.None
+            scrub = null
         }
     }
     // Back closes an open panel before the player.
@@ -452,7 +498,7 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
                 },
         )
         SkipMark(skipShown, skippedForward)
-        AnimatedVisibility(controls, enter = fadeIn(CONTROLS_IN), exit = fadeOut(CONTROLS_OUT)) {
+        if (!inSmallWindow) AnimatedVisibility(controls, enter = fadeIn(CONTROLS_IN), exit = fadeOut(CONTROLS_OUT)) {
             Controls(
                 title = title,
                 line = line,
@@ -482,7 +528,7 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
             layout(placed.width, placed.height) { placed.place(0, -lift.roundToInt()) }
         }
         // Not while the seek bar is dragged: the thumbnail above the finger shows there.
-        val skip = if (scrub == null) server?.skip(state.position) else null
+        val skip = if (scrub == null && !inSmallWindow) server?.skip(state.position) else null
         if (skip != null) {
             Offer(skip.label, offers) { server?.skipNow() }
         }
@@ -495,14 +541,14 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
             LaunchedEffect(state.ended) {
                 next = if (state.ended) runCatching { withContext(Dispatchers.IO) { server.nextAtTheEnd() } }.getOrNull() else null
             }
-            next?.let { episode ->
+            next?.takeUnless { inSmallWindow }?.let { episode ->
                 Offer("Next: ${episode.label}", offers) {
                     leave()
                     source.onNext(episode)
                 }
             }
         }
-        if (stats) {
+        if (stats && !inSmallWindow) {
             Stats(state, Modifier.align(Alignment.CenterStart).windowInsetsPadding(safe).padding(16.dp))
         }
         AnimatedVisibility(
@@ -519,7 +565,7 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
             Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { panel = Panel.None } })
         }
         AnimatedVisibility(
-            panel == Panel.Tracks,
+            panel == Panel.Tracks && !inSmallWindow,
             modifier = Modifier.align(Alignment.CenterEnd),
             enter = slideInHorizontally(tween(220)) { it / 3 } + fadeIn(tween(220)),
             exit = slideOutHorizontally(tween(180)) { it / 3 } + fadeOut(tween(180)),
@@ -536,7 +582,7 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
             )
         }
         AnimatedVisibility(
-            panel == Panel.Settings,
+            panel == Panel.Settings && !inSmallWindow,
             modifier = Modifier.align(Alignment.BottomCenter),
             enter = slideInVertically(tween(240)) { it } + fadeIn(tween(240)),
             exit = slideOutVertically(tween(200)) { it } + fadeOut(tween(200)),

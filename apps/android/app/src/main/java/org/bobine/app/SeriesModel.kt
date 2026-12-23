@@ -1,0 +1,77 @@
+package org.bobine.app
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import org.bobine.core.BobineCore
+import org.bobine.core.EpisodeRow
+import org.bobine.core.SeriesPage
+
+/**
+ * A series' page: its seasons, the episodes of the one chosen. It opens on the season of the
+ * episode to watch next, else on the first.
+ */
+class SeriesModel(
+    private val core: BobineCore,
+    val id: String,
+    private val scope: CoroutineScope,
+    private val io: CoroutineContext = Dispatchers.IO,
+    /** The marks the page shows over what the server said ([Marks.heard]). */
+    private val marks: Marks? = null,
+) {
+    var state by mutableStateOf<Load<SeriesPage>>(Load.Loading)
+        private set
+    var season by mutableStateOf<String?>(null)
+        private set
+    var episodes by mutableStateOf<Load<List<EpisodeRow>>>(Load.Loading)
+        private set
+
+    fun load() {
+        state = Load.Loading
+        scope.launch {
+            val page = page()
+            state = page
+            if (page is Load.Ready) {
+                val first = page.value.next?.season ?: page.value.seasons.firstOrNull()?.id
+                if (first != null) choose(first) else episodes = Load.Ready(emptyList())
+            }
+        }
+    }
+
+    /** Asked again, back from the player: the page stays as it is until the server answers. */
+    fun refresh() {
+        scope.launch {
+            (page() as? Load.Ready)?.let { state = it }
+            val shown = season ?: return@launch
+            val found = episodesOf(shown)
+            if (found is Load.Ready && season == shown) episodes = found
+        }
+    }
+
+    /** Shows [season]'s episodes; the season shown is asked again only after it failed. */
+    fun choose(season: String) {
+        if (season == this.season && episodes !is Load.Failed) return
+        this.season = season
+        episodes = Load.Loading
+        scope.launch {
+            val found = episodesOf(season)
+            if (this@SeriesModel.season == season) episodes = found
+        }
+    }
+
+    private suspend fun page(): Load<SeriesPage> {
+        val at = marks?.stamp() ?: 0L
+        return loaded(io) { core.series(id) }.also { if (it is Load.Ready) marks?.heard(at, listOf(id)) }
+    }
+
+    private suspend fun episodesOf(season: String): Load<List<EpisodeRow>> {
+        val at = marks?.stamp() ?: 0L
+        return loaded(io) { core.episodes(id, season) }.also { found ->
+            if (found is Load.Ready) marks?.heard(at, found.value.map { it.id })
+        }
+    }
+}

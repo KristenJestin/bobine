@@ -242,6 +242,10 @@ class Playback(private val mpv: Mpv, private val documents: Documents, private v
 
     fun togglePause() = mpv.setProperty("pause", if (current.value.paused) "no" else "yes")
 
+    fun play() = mpv.setProperty("pause", "no")
+
+    fun pause() = mpv.setProperty("pause", "yes")
+
     fun seek(seconds: Double) {
         current.update { it.copy(seeks = it.seeks + 1) }
         seekingTo = seconds

@@ -1,0 +1,264 @@
+package org.bobine.app
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.bobine.core.EpisodeRow
+import org.bobine.core.Version
+import org.bobine.core.SeriesPage
+
+@Composable
+internal fun SeriesScreen(model: SeriesModel, list: LazyListState, back: () -> Unit) {
+    AnimatedContent(model.state, contentKey = { it.javaClass }, label = "series", modifier = Modifier.fillMaxSize().background(Ink)) { state ->
+        when (state) {
+            Load.Loading -> Column { Bar("", back); LoadingGrid() }
+            is Load.Failed -> Column { Bar("", back); Failure(state) { model.load() } }
+            is Load.Ready -> SeriesBody(state.value, model, list, back)
+        }
+    }
+}
+
+private fun years(series: SeriesPage): String? = when {
+    series.year == null -> null
+    series.endYear != null && series.endYear != series.year -> "${series.year}–${series.endYear}"
+    else -> "${series.year}"
+}
+
+/** `S2 · E1`. */
+private fun EpisodeRow.place(): String = listOfNotNull(seasonNumber?.let { "S$it" }, number?.let { "E$it" }).joinToString(" · ")
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListState, back: () -> Unit) {
+    val seen = remember { mutableSetOf<Any>() }
+    val play = LocalPlay.current
+    val marks = LocalMarks.current
+    // The sheet's actions outlive it: a download it queues is not cancelled as it closes.
+    val scope = rememberCoroutineScope()
+    // An episode in several versions asks which one plays, as the film page's pills do.
+    var choosing by remember { mutableStateOf<EpisodeRow?>(null) }
+    val start: (EpisodeRow) -> Unit = { episode ->
+        if (episode.versions.size > 1) {
+            choosing = episode
+        } else {
+            play(PlayRequest(episode.id))
+        }
+    }
+    choosing?.let { episode ->
+        VersionChoice(episode, onChoose = { version -> choosing = null; play(PlayRequest(episode.id, version.id)) }, onDismiss = { choosing = null })
+    }
+    // A long press on an episode: its actions.
+    var acting by remember { mutableStateOf<EpisodeRow?>(null) }
+    acting?.let { episode -> EpisodeSheet(episode, marks, scope, onPlay = { start(episode) }, onDismiss = { acting = null }) }
+    LazyColumn(
+        state = list,
+        modifier = Modifier.fillMaxSize().testTag("series"),
+        contentPadding = PaddingValues(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        item(key = "header") {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Header(series.backdrop, series.poster, series.title, listOfNotNull(years(series), series.ageRating).joinToString(" · "), series.rating, back)
+                if (series.genres.isNotEmpty()) Text(series.genres.joinToString(", "), color = Muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
+                series.overview?.let { Paragraph(it) }
+                if (marks != null) {
+                    val inList = marks.shown(series.id, Mark.MyList, series.favourite)
+                    IconAction("My list", if (inList) Icons.Check else Icons.Plus, inList, "my-list", Modifier.padding(horizontal = 10.dp)) {
+                        marks.toggleListed(series.id, series.favourite)
+                    }
+                }
+            }
+        }
+        series.next?.let { next ->
+            item(key = "next") {
+                Column(
+                    Modifier.fillMaxWidth().clickable { start(next) }.padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(if (next.progress != null) "Continue" else "Up next", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text("${next.place()} · ${next.title}", color = Cream, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.testTag("next"))
+                }
+            }
+        }
+        item(key = "seasons") {
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(series.seasons, key = { it.id }) { season ->
+                    Pill(season.name, selected = season.id == model.season) { model.choose(season.id) }
+                }
+            }
+        }
+        model.season?.let { season ->
+            item(key = "season-actions") {
+                FlowRow(
+                    Modifier.padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (marks != null) SeasonWatched(season, model.episodes, marks)
+                    DownloadSeason(series.id, season)
+                }
+            }
+        }
+        when (val episodes = model.episodes) {
+            Load.Loading -> item(key = "loading") { LoadingGrid() }
+            is Load.Failed -> item(key = "failed") { Failure(episodes) { model.season?.let { model.choose(it) } } }
+            is Load.Ready -> {
+                if (episodes.value.isEmpty()) item(key = "none") { Quiet("No episode in this season.") }
+                itemsIndexed(episodes.value, key = { _, row -> row.id }) { at, episode ->
+                    Appearing(episode.id, at, seen, Modifier.animateItem()) {
+                        val watched = marks?.shown(episode.id, Mark.Watched, episode.watched) ?: episode.watched
+                        Episode(episode, next = episode.id == series.next?.id, watched = watched, onLongPress = { acting = episode }) { start(episode) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Which version of [episode] plays: the film page's pills, one per version. */
+@Composable
+private fun VersionChoice(episode: EpisodeRow, onChoose: (Version) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Which version?") },
+        text = {
+            // Landscape leaves the dialog little height: four versions or more scroll.
+            Column(Modifier.verticalScroll(rememberScrollState()).testTag("episode-versions"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(listOf(episode.place(), episode.title).filter { it.isNotEmpty() }.joinToString(" · "), color = Muted, fontSize = 13.sp)
+                episode.versions.forEach { version ->
+                    Pill(version.name, selected = false, Modifier.testTag("episode-version")) { onChoose(version) }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = Cream) } },
+        containerColor = Raised,
+        titleContentColor = Cream,
+        textContentColor = Muted,
+    )
+}
+
+/** Mark season as watched, or as unwatched when each of its episodes shown is. */
+@Composable
+private fun SeasonWatched(season: String, episodes: Load<List<EpisodeRow>>, marks: Marks) {
+    val shown = (episodes as? Load.Ready)?.value.orEmpty()
+    OutlinedButton(
+        onClick = { marks.toggleSeason(season, shown) },
+        enabled = shown.isNotEmpty(),
+        modifier = Modifier.testTag("season-watched"),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = Cream),
+    ) { Text(if (marks.allWatched(shown)) "Mark season as unwatched" else "Mark season as watched") }
+}
+
+/** An episode's actions: Play, Mark as watched or unwatched, Download when it may be. */
+@Composable
+private fun EpisodeSheet(episode: EpisodeRow, marks: Marks?, scope: CoroutineScope, onPlay: () -> Unit, onDismiss: () -> Unit) {
+    val downloads = LocalDownloads.current
+    val context = LocalContext.current
+    val actions = buildList {
+        add(Action("Play", Icons.Play, "action-play", onPlay))
+        if (marks != null) {
+            val watched = marks.shown(episode.id, Mark.Watched, episode.watched)
+            add(
+                Action(if (watched) "Mark as unwatched" else "Mark as watched", if (watched) Icons.CheckRing else Icons.Check, "action-watched") {
+                    marks.toggleWatched(episode.id, episode.watched)
+                },
+            )
+        }
+        if (downloads != null && episode.downloadable) {
+            add(
+                Action("Download", Icons.Download, "action-download") {
+                    scope.launch {
+                        runCatching { withContext(Dispatchers.IO) { downloads.downloadEpisode(episode.id, null) } }
+                            .onSuccess { Downloading.start(context) }
+                    }
+                },
+            )
+        }
+    }
+    ActionSheet(listOf(episode.place(), episode.title).filter { it.isNotEmpty() }.joinToString(" · "), null, actions, onDismiss)
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Episode(episode: EpisodeRow, next: Boolean, watched: Boolean, onLongPress: () -> Unit, onPlay: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().combinedClickable(onLongClick = onLongPress, onClick = onPlay).padding(horizontal = 16.dp).testTag("episode"),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.width(STILL_WIDTH).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).border(1.dp, if (next) Cream else Line, RoundedCornerShape(8.dp))) {
+            ServerImage(episode.still, Images.STILL, Modifier.fillMaxSize())
+            episode.progress?.takeUnless { watched }?.let { Progress(it, Modifier.align(Alignment.BottomCenter).padding(6.dp)) }
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                listOfNotNull(episode.number?.let { "$it." }, episode.title).joinToString(" "),
+                color = Cream,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                episode.minutes?.let { Text("${it}m", color = Muted, fontSize = 12.sp) }
+                if (next) Text("Next", color = Cream, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                if (watched) Icon(Icons.Check, contentDescription = "Watched", tint = Muted, modifier = Modifier.size(14.dp))
+            }
+            episode.overview?.let { Text(it, color = Muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            if (episode.downloadable) DownloadButton(Downloadable(episode.id, episode = true))
+        }
+    }
+}
+
+private val STILL_WIDTH: Dp = 132.dp

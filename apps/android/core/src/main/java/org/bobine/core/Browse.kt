@@ -25,6 +25,13 @@ data class Card(
     val poster: Picture?,
     /** From 0 to 1, when it was started and not finished. */
     val progress: Float?,
+    /**
+     * The item ([key]) is in the user's list: unknown (null) for an episode, and for a series
+     * handed through one of its seasons.
+     */
+    val favourite: Boolean? = null,
+    /** The item ([key]) is watched, a series every episode of it: unknown (null) as above. */
+    val watched: Boolean? = null,
 )
 
 enum class LibraryKind { Films, Series }
@@ -65,6 +72,8 @@ data class FilmPage(
     val watched: Boolean,
     val versions: List<Version>,
     val cast: List<Person>,
+    /** In the user's list. */
+    val favourite: Boolean = false,
     /** The server lets the user download it: the page shows Download (#149). */
     val downloadable: Boolean = false,
 )
@@ -102,4 +111,6 @@ data class SeriesPage(
     val seasons: List<SeasonRow>,
     /** The episode to watch next; none when every one is watched. */
     val next: EpisodeRow?,
+    /** In the user's list. */
+    val favourite: Boolean = false,
 )

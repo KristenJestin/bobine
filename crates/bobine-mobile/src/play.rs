@@ -14,9 +14,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
 use bobine_core::downloads::{Downloads, Journal, Local, Snapshot};
+use bobine_core::images;
 use bobine_core::provider::{
-    Episode, ItemId, MediaServer, MediaSource, PlayMethod, PlaySessionId, Playback, PlaybackReport,
-    ProviderError, SegmentKind, StreamUrl, Title, TranscodeRequest, Trickplay, following,
+    Episode, ImageRef, ItemId, MediaServer, MediaSource, PlayMethod, PlaySessionId, Playback,
+    PlaybackReport, ProviderError, SegmentKind, StreamUrl, Title, TranscodeRequest, Trickplay,
+    following, kept_version,
 };
 use bobine_core::reports::{Playhead, Reporting, To, reached_the_end, wait};
 
@@ -200,6 +202,8 @@ pub struct Playing {
     /// The title over the player, and the line under it but for how it plays.
     heading: String,
     line: Vec<String>,
+    /// What the phone's media controls show: the film's poster, or the series' for an episode.
+    poster: Option<ImageRef>,
     resume: Option<f64>,
     episode: Option<Episode>,
     source: MediaSource,
@@ -237,25 +241,40 @@ impl Core {
     pub fn play(&self, item: String, version: Option<String>) -> Result<Arc<Playing>, MobileError> {
         let server = self.signed_in()?;
         let id = ItemId(item);
-        let (title, resume, versions, episode, year) = match server.title(&id).map_err(opening)? {
-            Title::Film(_) => {
-                let detail = server.film(&id).map_err(opening)?;
-                let film = detail.film;
-                (film.title, film.resume, detail.versions, None, film.year)
-            }
-            Title::Episode(episode) => (
-                episode_title(&episode),
-                episode.item.resume,
-                episode.versions.clone(),
-                Some(episode),
-                None,
-            ),
-            Title::Series(_) => {
-                return Err(MobileError::Refused {
-                    why: "a series is played by one of its episodes".into(),
-                });
-            }
-        };
+        let (title, resume, versions, episode, year, poster) =
+            match server.title(&id).map_err(opening)? {
+                Title::Film(_) => {
+                    let detail = server.film(&id).map_err(opening)?;
+                    let film = detail.film;
+                    (
+                        film.title,
+                        film.resume,
+                        detail.versions,
+                        None,
+                        film.year,
+                        film.poster,
+                    )
+                }
+                Title::Episode(episode) => {
+                    let poster = episode
+                        .series_poster
+                        .clone()
+                        .or_else(|| episode.item.poster.clone());
+                    (
+                        episode_title(&episode),
+                        episode.item.resume,
+                        episode.versions.clone(),
+                        Some(episode),
+                        None,
+                        poster,
+                    )
+                }
+                Title::Series(_) => {
+                    return Err(MobileError::Refused {
+                        why: "a series is played by one of its episodes".into(),
+                    });
+                }
+            };
         let source = match &version {
             Some(wanted) => versions.into_iter().find(|v| &v.id.0 == wanted),
             None => versions.into_iter().next(),
@@ -294,6 +313,7 @@ impl Core {
             title,
             heading,
             line,
+            poster,
             resume: resume.map(|r| r.as_secs_f64()).filter(|r| *r > 0.),
             episode,
             source,
@@ -387,6 +407,17 @@ impl Playing {
         Ok(self
             .server
             .trickplay_tile(&film, &self.source.id, &trickplay, tile)?)
+    }
+
+    /// Blocks: the poster, a JPEG, for the phone's media controls (the lock screen, the
+    /// notification shade): the server's, fetched with the token in a header, or a download's,
+    /// kept in its folder. None when there is none or it cannot be had.
+    pub fn poster(&self) -> Option<Vec<u8>> {
+        let poster = self.poster.as_ref()?;
+        match &self.reach {
+            Reach::Download { local, .. } => local.image(poster, images::POSTER).ok(),
+            Reach::Server => self.server.image(poster, images::POSTER).ok(),
+        }
     }
 
     /// Where the viewer stopped last time, on any device, in seconds: what Resume offers.
@@ -711,20 +742,23 @@ impl Playing {
     ) -> Result<Playing, MobileError> {
         let journal = downloads.journal();
         let item = local.manifest.item().clone();
-        let (title, mut resume, versions, episode, year) = match &local.manifest.title {
+        // The poster kept with the download: the film's, or the series'.
+        let (title, mut resume, versions, episode, year, poster) = match &local.manifest.title {
             Snapshot::Film(detail) => (
                 detail.film.title.clone(),
                 detail.film.resume,
                 detail.versions.clone(),
                 None,
                 detail.film.year,
+                detail.film.poster.clone(),
             ),
-            Snapshot::Episode(episode, _) => (
+            Snapshot::Episode(episode, series) => (
                 episode_title(episode),
                 episode.item.resume,
                 episode.versions.clone(),
                 Some((**episode).clone()),
                 None,
+                series.series.poster.clone(),
             ),
         };
         let mut source = versions
@@ -773,6 +807,7 @@ impl Playing {
             title,
             heading,
             line,
+            poster,
             resume: resume.map(|r| r.as_secs_f64()).filter(|r| *r > 0.),
             episode,
             source,
@@ -942,19 +977,6 @@ fn opening(error: ProviderError) -> MobileError {
         },
         error => error.into(),
     }
-}
-
-/// The version of the next episode that goes on with `playing`, among its `versions`: the one of
-/// the same name, else one of the same definition (`4K`, `1080p`), else the server's first.
-fn kept_version<'a>(playing: &MediaSource, versions: &'a [MediaSource]) -> Option<&'a MediaSource> {
-    let definition = labels::definition(playing);
-    versions
-        .iter()
-        .find(|v| v.name == playing.name)
-        .or_else(|| {
-            definition.and_then(|d| versions.iter().find(|v| labels::definition(v) == Some(d)))
-        })
-        .or(versions.first())
 }
 
 /// `S2 · E2 · Bell Tower`.
@@ -1142,50 +1164,16 @@ mod tests {
         silence.join().unwrap();
     }
 
-    /// A version `name` of a picture `width` by `height`, SDR.
-    fn version(name: &str, width: u32, height: u32) -> MediaSource {
-        let mut source = bobine_core::fake::versions().remove(1);
-        source.id = bobine_core::provider::MediaSourceId(format!("{name} {width}x{height}"));
-        source.name = name.into();
-        let video = source.video.as_mut().unwrap();
-        (video.width, video.height) = (Some(width), Some(height));
-        source
-    }
-
     #[test]
-    fn the_next_episode_keeps_the_version_of_the_same_name() {
-        let playing = version("2160p", 3840, 2160);
-        let next = [version("Remux", 3840, 2160), version("2160p", 3840, 2160)];
-        assert_eq!(
-            kept_version(&playing, &next).map(|v| &v.name[..]),
-            Some("2160p")
-        );
-    }
-
-    #[test]
-    fn without_its_name_the_next_episode_keeps_the_definition() {
-        let mut playing = version("Tidewater S02E01 - 4K", 3840, 1600);
-        playing.video.as_mut().unwrap().range = bobine_core::provider::VideoRange::Hdr10;
-        let next = [
-            version("Tidewater S02E02 - 1080p", 1920, 1080),
-            version("Tidewater S02E02 - 4K", 3840, 2160),
-        ];
-        assert_eq!(
-            kept_version(&playing, &next).map(|v| &v.name[..]),
-            Some("Tidewater S02E02 - 4K"),
-            "the 4K playing is not followed by the 4K"
-        );
-    }
-
-    #[test]
-    fn with_neither_the_next_episode_plays_the_servers_first() {
-        let playing = version("Tidewater S02E01 - 720p", 1280, 720);
-        let next = [version("1080p", 1920, 1080), version("2160p", 3840, 2160)];
-        assert_eq!(
-            kept_version(&playing, &next).map(|v| &v.name[..]),
-            Some("1080p")
-        );
-        assert_eq!(kept_version(&playing, &[]), None);
+    fn a_download_shows_the_poster_kept_with_it_offline() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = FakeServer::new(1, true);
+        let downloads = downloaded(dir.path(), &server, &["series-0-s1-e1"]);
+        let asked = server.asked().len();
+        let playing = play_download(&server, &downloads, "series-0-s1-e1", false);
+        let poster = playing.poster().expect("the download has no poster");
+        assert!(!poster.is_empty());
+        assert_eq!(server.asked().len(), asked, "the server was asked");
     }
 
     #[test]
