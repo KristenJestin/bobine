@@ -127,6 +127,7 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
                 next = next?.episode(),
                 favourite = favourite,
                 trailer = trailer?.kept(),
+                again = again?.episode(),
             )
         }
     }
