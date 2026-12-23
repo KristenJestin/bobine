@@ -53,6 +53,7 @@ import org.bobine.core.Director
 import org.bobine.core.FilmPage
 import org.bobine.core.LibraryKind
 import org.bobine.core.Person
+import org.bobine.core.Track
 import org.bobine.core.Version
 
 /** A section of a page: its [heading], [aside] at its right (under it when the line is full), then [content]. */
@@ -250,15 +251,9 @@ private fun TracksSheet(versions: List<Version>, chosen: Int, onChoose: (Int) ->
             }
         }
         SheetHeading("Audio")
-        version.audio.ifEmpty { listOf("None") }.forEach { track ->
-            val (language, format) = trackSides(track)
-            SheetLine(language, format, "track")
-        }
+        version.audio.ifEmpty { listOf(Track("None", "")) }.forEach { SheetLine(it.language, it.format, "track") }
         SheetHeading("Subtitles")
-        version.subtitles.ifEmpty { listOf("None") }.forEach { track ->
-            val (language, format) = trackSides(track)
-            SheetLine(language, format, "track")
-        }
+        version.subtitles.ifEmpty { listOf(Track("None", "")) }.forEach { SheetLine(it.language, it.format, "track") }
     }
 }
 

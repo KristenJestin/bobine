@@ -65,7 +65,7 @@ class FilmModel(
 internal fun tracksLine(version: Version, several: Boolean): String {
     val audio = when (version.audio.size) {
         0 -> null
-        1 -> trackSides(version.audio.first()).let { (language, format) -> format.ifEmpty { language } }
+        1 -> version.audio.first().let { it.format.ifEmpty { it.language } }
         else -> "${version.audio.size} audio tracks"
     }
     val subtitles = when (version.subtitles.size) {
@@ -75,13 +75,6 @@ internal fun tracksLine(version: Version, several: Boolean): String {
     }
     return listOfNotNull(version.name.takeIf { several }, audio, subtitles).joinToString(" · ")
 }
-
-/**
- * A track's language, left in the sheet, and its format, right: `English` and `TrueHD 7.1`. The
- * core names a track language first (`labels.rs`); one it names otherwise is said whole, left.
- */
-internal fun trackSides(label: String): Pair<String, String> =
-    if (" · " in label) label.substringBefore(" · ") to label.substringAfter(" · ") else label to ""
 
 /** The facts under a film's title: `2014 · 2h 21m · PG-13 · 4K`, the version named when it is the only one. */
 internal fun filmFacts(year: Int?, minutes: Int?, ageRating: String?, versions: List<Version>): String =

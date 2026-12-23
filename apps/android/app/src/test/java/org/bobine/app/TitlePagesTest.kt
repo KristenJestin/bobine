@@ -1,5 +1,6 @@
 package org.bobine.app
 
+import org.bobine.core.Track
 import org.bobine.core.Version
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -7,17 +8,18 @@ import org.junit.Test
 
 /** The film's and the series' pages laid out anew (#283): the words their lines and sheets say. */
 class TitlePagesTest {
-    private val one = Version("v1080", "1080p", listOf("English · AAC 5.1"), listOf("English · SRT", "French · SRT"))
+    private val english = Track("English", "SRT")
+    private val one = Version("v1080", "1080p", listOf(Track("English", "AAC 5.1")), listOf(english, Track("French", "SRT")))
 
     @Test
     fun the_tracks_open_in_a_sheet_from_one_line() {
         assertEquals("AAC 5.1 · 2 subtitles", tracksLine(one, several = false))
-        assertEquals("AAC 5.1 · 1 subtitle", tracksLine(one.copy(subtitles = listOf("English · SRT")), several = false))
+        assertEquals("AAC 5.1 · 1 subtitle", tracksLine(one.copy(subtitles = listOf(english)), several = false))
         assertEquals("AAC 5.1 · No subtitles", tracksLine(one.copy(subtitles = emptyList()), several = false))
-        assertEquals("2 audio tracks · 2 subtitles", tracksLine(one.copy(audio = listOf("English · AAC 5.1", "French · AC-3 5.1")), several = false))
+        assertEquals("2 audio tracks · 2 subtitles", tracksLine(one.copy(audio = listOf(Track("English", "AAC 5.1"), Track("French", "AC-3 5.1"))), several = false))
         assertEquals("No subtitles", tracksLine(one.copy(audio = emptyList(), subtitles = emptyList()), several = false))
-        // A track without a language is said whole.
-        assertEquals("AAC 5.1 · 2 subtitles", tracksLine(one.copy(audio = listOf("AAC 5.1")), several = false))
+        // A track without a format says its language.
+        assertEquals("French · 2 subtitles", tracksLine(one.copy(audio = listOf(Track("French", ""))), several = false))
     }
 
     @Test
@@ -28,13 +30,6 @@ class TitlePagesTest {
         assertEquals("2014 · 2h 21m · PG-13 · 1080p", filmFacts(2014, 141, "PG-13", listOf(one)))
         assertEquals("2014 · 2h 21m · PG-13", filmFacts(2014, 141, "PG-13", listOf(one, one.copy(id = "v4k", name = "4K HDR10"))))
         assertEquals("2014", filmFacts(2014, null, null, emptyList()))
-    }
-
-    @Test
-    fun a_track_shows_its_language_left_and_its_format_right() {
-        assertEquals("English" to "TrueHD 7.1", trackSides("English · TrueHD 7.1"))
-        assertEquals("French" to "SRT · forced", trackSides("French · SRT · forced"))
-        assertEquals("Track 3" to "", trackSides("Track 3"))
     }
 
     @Test

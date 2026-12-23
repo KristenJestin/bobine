@@ -171,13 +171,13 @@ pub struct Director {
 }
 
 /// One version of a film or an episode, named as the desktop names it (`4K HDR10`), with its
-/// tracks (`English · TrueHD 7.1`, `French · SRT · forced`).
+/// tracks, each its language and its format (`English`, `TrueHD 7.1`).
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct Version {
     pub id: String,
     pub name: String,
-    pub audio: Vec<String>,
-    pub subtitles: Vec<String>,
+    pub audio: Vec<labels::TrackLabel>,
+    pub subtitles: Vec<labels::TrackLabel>,
 }
 
 /// The trailer a page offers (#245).
@@ -840,8 +840,8 @@ fn version(source: &MediaSource) -> Version {
     Version {
         id: source.id.0.clone(),
         name: labels::version(source),
-        audio: labels::audios(&source.audio),
-        subtitles: labels::subtitles(&source.subtitles),
+        audio: labels::audio_parts(&source.audio),
+        subtitles: labels::subtitle_parts(&source.subtitles),
     }
 }
 

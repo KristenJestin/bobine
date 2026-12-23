@@ -108,7 +108,7 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
                 backdrop = backdrop?.picture(),
                 progress = progress,
                 watched = watched,
-                versions = versions.map { Version(it.id, it.name, it.audio, it.subtitles) },
+                versions = versions.map { Version(it.id, it.name, it.audio.tracks(), it.subtitles.tracks()) },
                 cast = cast.map { it.person() },
                 downloadable = downloadable,
                 favourite = favourite,
@@ -365,7 +365,7 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
         progress = progress,
         watched = watched,
         downloadable = downloadable,
-        versions = versions.map { Version(it.id, it.name, it.audio, it.subtitles) },
+        versions = versions.map { Version(it.id, it.name, it.audio.tracks(), it.subtitles.tracks()) },
     )
 
     private fun <T> refused(call: () -> T): T = try {
@@ -516,3 +516,5 @@ class RefusedCore(private val why: String, private val afresh: () -> BobineCore)
 
     override fun toString() = "RefusedCore"
 }
+
+private fun List<org.bobine.core.ffi.TrackLabel>.tracks() = map { Track(it.language, it.format) }

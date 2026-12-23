@@ -225,17 +225,27 @@ fn a_film_page_holds_its_versions_tracks_and_cast() {
 
     let versions: Vec<&str> = film.versions.iter().map(|v| v.name.as_str()).collect();
     assert_eq!(versions, ["4K HDR10", "1080p"]);
+    let said = |tracks: &[bobine_mobile::TrackLabel]| -> Vec<(String, String)> {
+        tracks
+            .iter()
+            .map(|track| (track.language.clone(), track.format.clone()))
+            .collect()
+    };
+    let pair = |language: &str, format: &str| (language.to_string(), format.to_string());
     assert_eq!(
-        film.versions[0].audio,
-        ["English · TrueHD 7.1 · English Atmos", "French · AC-3 5.1"]
+        said(&film.versions[0].audio),
+        [
+            pair("English", "TrueHD 7.1 · English Atmos"),
+            pair("French", "AC-3 5.1")
+        ]
     );
     assert_eq!(
-        film.versions[0].subtitles,
+        said(&film.versions[0].subtitles),
         [
-            "English · SRT",
-            "French · PGS · forced",
-            "Spanish · SRT · external file",
-            "German · ASS · forced · external file",
+            pair("English", "SRT"),
+            pair("French", "PGS · forced"),
+            pair("Spanish", "SRT · external file"),
+            pair("German", "ASS · forced · external file"),
         ]
     );
     let cast: Vec<(&str, Option<&str>)> = film

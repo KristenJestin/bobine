@@ -32,6 +32,7 @@ pub use downloads::{
     DownloadRow, DownloadState, DownloadedTitle, Downloader, DownloadsPage, RunEnd, RunStop,
 };
 pub use episodes::{EpisodesCheck, NewEpisodes};
+pub use labels::TrackLabel;
 pub use lists::{Lists, NewPlaylist, PlaylistCard, PlaylistChoice, PlaylistLine};
 pub use people::PersonPage;
 pub use play::{
