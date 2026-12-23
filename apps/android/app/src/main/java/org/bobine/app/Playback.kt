@@ -27,6 +27,11 @@ data class PlayerState(
     val height: Long = 0,
     val droppedFrames: Long = 0,
     val decoderDroppedFrames: Long = 0,
+    /**
+     * How many files were opened: what runs once for each stream (#280) depends on it, since one
+     * that loads and plays between two frames is never seen not [loaded].
+     */
+    val opened: Int = 0,
     /** The file is loaded (mpv's `file-loaded`). */
     val loaded: Boolean = false,
     /** mpv said where the film is. */
@@ -177,6 +182,7 @@ class Playback(
     fun open(uri: Uri, start: Double = 0.0) {
         applyKept()
         heardAt = now()
+        current.update { it.copy(opened = it.opened + 1) }
         if (start > 0) mpv.setProperty("start", MpvOptions.number(start))
         mpv.command("loadfile", descriptorUrl(documents.open(uri)))
     }
@@ -209,7 +215,10 @@ class Playback(
         )
         starting = false
         current.update {
-            it.copy(loaded = false, positionKnown = false, ended = false, failed = false, picture = false, restarted = false, position = start)
+            it.copy(
+                opened = it.opened + 1, loaded = false, positionKnown = false, ended = false, failed = false, picture = false,
+                restarted = false, position = start,
+            )
         }
         mpv.setProperty("start", MpvOptions.number(start))
         mpv.command("loadfile", stream.url)

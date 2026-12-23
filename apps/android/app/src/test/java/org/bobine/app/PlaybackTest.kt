@@ -180,6 +180,23 @@ class PlaybackTest {
     }
 
     @Test
+    fun each_stream_opened_is_counted() {
+        playback.open(film)
+        assertEquals(1, playback.state.value.opened)
+        playback.openStream(Stream("http://server.test/8", null), 0.0, emptyList())
+        playback.onEvent(MpvEvent.START_FILE)
+        playback.onEvent(MpvEvent.FILE_LOADED)
+        plays()
+        // Another quality, loaded and playing before the screen's next frame: only the count says
+        // it is another stream.
+        playback.openStream(Stream("http://server.test/4", null), 10.0, emptyList())
+        playback.onEvent(MpvEvent.START_FILE)
+        playback.onEvent(MpvEvent.FILE_LOADED)
+        plays()
+        assertEquals(3, playback.state.value.opened)
+    }
+
+    @Test
     fun the_cover_never_hides_a_playing_film_for_good() {
         // mpv plays, but never says it drew at the surface's size: once waited, the picture shows.
         assertEquals(Cover.None, cover(ready = true, atSize = false, revealed = false, sizeWaited = true))
