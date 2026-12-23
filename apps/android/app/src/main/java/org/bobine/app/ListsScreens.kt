@@ -168,11 +168,8 @@ internal fun PlaylistsScreen(model: PlaylistsModel, grid: LazyGridState, open: (
     val scope = rememberCoroutineScope()
     Box(Modifier.fillMaxSize().background(Ink).testTag("playlists-page")) {
         Column(Modifier.fillMaxSize()) {
-            Bar("Playlists", back)
-            // No filter: the order's icon alone at the right, its line under it (#301).
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), horizontalArrangement = Arrangement.End) {
-                SortButton { sorting = true }
-            }
+            // No filter: the order's icon alone, at the right of the bar, its line under it (#301).
+            Bar("Playlists", back) { SortButton { sorting = true } }
             SortedLine(model.sorted.line)
             when (val state = model.state) {
                 Load.Loading -> LoadingGrid()
