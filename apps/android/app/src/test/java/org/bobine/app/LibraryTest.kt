@@ -50,6 +50,17 @@ class LibraryTest {
     }
 
     @Test
+    fun the_order_opens_from_its_icon_and_the_line_says_it() {
+        // The line under the tools (#301), the same words as My list's.
+        assertEquals(
+            listOf("Last added first", "Title, A to Z", "Newest first", "Best rated first"),
+            LibrarySort.entries.map { it.line },
+        )
+        assertEquals(ListSort.Title.line, LibrarySort.Title.line)
+        assertEquals(ListSort.Added.line, LibrarySort.Added.line)
+    }
+
+    @Test
     fun sorting_by_rating_asks_the_server_the_best_rated_first() {
         val model = films()
         model.change(model.ask.copy(sort = LibrarySort.Rating))

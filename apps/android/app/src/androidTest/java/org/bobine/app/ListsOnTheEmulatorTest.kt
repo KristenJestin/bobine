@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.hasText
@@ -268,11 +269,18 @@ class ListsOnTheEmulatorTest : EmulatorTest() {
             rule.onNodeWithTag("sort").performClick()
             assertTrue("the playlists' sort opens no sheet", waitForTag("sheet") && waitFor("Last added"))
             assertTrue("a playlist offers a year", exactly("Year") == 0)
+            assertTrue(
+                "the playlists' sort is not the app's sheet, its order checked (#301)",
+                rule.onAllNodes(hasContentDescription("Chosen") and hasAnyAncestor(hasTestTag("sheet"))).fetchSemanticsNodes().size == 1,
+            )
             SystemClock.sleep(600)
             screenshot("playlists-sort")
             tap("Title")
             assertTrue("the sheet stays", waitUntil(5_000) { rule.onAllNodes(hasTestTag("sheet")).fetchSemanticsNodes().isEmpty() })
-            assertTrue("the playlists' page does not say the sort", waitFor("A to Z"))
+            assertTrue(
+                "the playlists' page does not say the sort as the Favorites do",
+                waitUntil { rule.onAllNodes(hasTestTag("sorted") and hasText("Title, A to Z")).fetchSemanticsNodes().isNotEmpty() },
+            )
             SystemClock.sleep(600)
             screenshot("playlists-page")
             back()
@@ -358,6 +366,10 @@ class ListsOnTheEmulatorTest : EmulatorTest() {
             signIn(server)
             openMyList()
             assertTrue("the Favorites empty say nothing", waitFor(MY_LIST_EMPTY))
+            assertTrue(
+                "the Favorites empty show no heart",
+                rule.onAllNodes(hasTestTag("empty-heart"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty(),
+            )
             SystemClock.sleep(800)
             screenshot("favorites-empty")
         }
