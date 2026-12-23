@@ -27,6 +27,7 @@ fun startWithoutAsking(resumeAt: Double?, resume: Boolean): Double? {
     val choices = startChoices(resumeAt)
     return when {
         choices.isEmpty() -> 0.0
+        resume -> choices.first().at
         else -> null
     }
 }

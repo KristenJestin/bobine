@@ -46,7 +46,7 @@ data class HomeRow(
         get() = library?.let { Page.Shelf(it, newest = true) } ?: if (key == Slots.MY_LIST) Page.Lists else Page.All(row ?: Row.ContinueWatching)
 
     /** Continue watching: wide cards, the picture playing from where the viewer stopped (#284). */
-    val wide: Boolean get() = false
+    val wide: Boolean get() = key == Slots.CONTINUE_WATCHING
 
     /** The featured picture, a row like the others: no cards of its own. */
     val featured: Boolean get() = key == Slots.FEATURED
@@ -307,7 +307,7 @@ class HomeModel(
      * asking; a series' own card (no episode to play) opens its page.
      */
     fun resume(card: Card, play: (PlayRequest) -> Unit, open: (Page) -> Unit) {
-        if (card.opens == Opens.Series && card.key == card.id) open(card.page()) else play(PlayRequest(card.key))
+        if (card.opens == Opens.Series && card.key == card.id) open(card.page()) else play(PlayRequest(card.key, resume = true))
     }
 
     /** Whether Seerr is set up, from what the core keeps: no request. */
@@ -318,7 +318,7 @@ class HomeModel(
     private suspend fun asked(): Load<Home> {
         val at = marks?.stamp() ?: 0L
         // My list beside the rows: when it cannot be had, the Home shows without it.
-        val list = scope.async { null as List<Card>? }
+        val list = scope.async { runCatching { withContext(io) { core.lists().myList } }.getOrNull() }
         return loaded(io) { core.home() }.also { home ->
             val mine = list.await()
             if (home is Load.Ready) {

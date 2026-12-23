@@ -700,8 +700,8 @@ pub(crate) fn card_of_film(film: &Film) -> Card {
         progress: progress(film),
         favourite: Some(film.favourite),
         watched: Some(film.watched),
-        wide: None,
-        left: None,
+        wide: picture(film.backdrop.as_ref()),
+        left: time_left(film),
     }
 }
 
@@ -742,18 +742,37 @@ pub(crate) fn card_of_series(series: &Series) -> Card {
         progress: None,
         favourite: series.favourite,
         watched: series.watched,
-        wide: None,
+        wide: picture(series.backdrop.as_ref()),
         left: None,
     }
 }
 
 /// `S2 · E1 · Low Water`.
 pub(crate) fn episode_caption(episode: &Episode) -> String {
+    let mut parts = place(episode);
+    parts.push(episode.item.title.clone());
+    parts.join(" · ")
+}
+
+/// `S2`, `E1`: where an episode stands in its series, what the server says of it.
+fn place(episode: &Episode) -> Vec<String> {
     let mut parts = Vec::new();
     parts.extend(episode.season_number.map(|n| format!("S{n}")));
     parts.extend(episode.number.map(|n| format!("E{n}")));
-    parts.push(episode.item.title.clone());
-    parts.join(" · ")
+    parts
+}
+
+/// `1h 12m left`, `18m left`, `2h left`: what is left of a film or an episode started and not
+/// finished, a minute begun counted whole, so that it never says `0m`.
+pub(crate) fn time_left(film: &Film) -> Option<String> {
+    progress(film)?;
+    let left = film.runtime?.saturating_sub(film.resume?);
+    let minutes = left.as_secs().div_ceil(60).max(1);
+    Some(match (minutes / 60, minutes % 60) {
+        (0, minutes) => format!("{minutes}m left"),
+        (hours, 0) => format!("{hours}h left"),
+        (hours, minutes) => format!("{hours}h {minutes}m left"),
+    })
 }
 
 fn card_of_episode(episode: &Episode) -> Card {
@@ -773,8 +792,18 @@ fn card_of_episode(episode: &Episode) -> Card {
         // The series' list is not the episode's: the episode's card does not say it.
         favourite: None,
         watched: Some(episode.item.watched),
-        wide: None,
-        left: None,
+        wide: picture(
+            episode
+                .item
+                .poster
+                .as_ref()
+                .or(episode.item.backdrop.as_ref()),
+        ),
+        left: time_left(&episode.item).map(|left| {
+            let mut parts = place(episode);
+            parts.push(left);
+            parts.join(" · ")
+        }),
     }
 }
 

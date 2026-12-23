@@ -37,7 +37,7 @@ fun homeSlots(kept: HomeLayout?, libraries: List<Library>): List<Slot> {
         Slots.MY_LIST to "My list",
     )
     libraries.forEach { known[Slots.library(it.id)] = "Recently added in ${it.name}" }
-    val layout = HomeLayout(emptyList(), setOf(Slots.FEATURED))
+    val layout = kept ?: HomeLayout(emptyList(), setOf(Slots.FEATURED))
     val order = layout.order.filter { it in known }.distinct() + known.keys.filterNot { it in layout.order }
     return order.map { Slot(it, known.getValue(it), it !in layout.hidden) }
 }
