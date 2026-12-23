@@ -15,9 +15,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -113,24 +115,38 @@ class DownloadButtonModel(
 
     /** Resumes a paused or failed download. */
     fun goOn() {
-    }
-
-    /** Removes the download, or stops it on its way; refused while [playing] is this title. */
-    fun remove(playing: String?) {
-    }
-
-    /** What a tap does once the title has a download: a paused or failed one goes on. */
-    fun tap() {
-        when (row?.state) {
-            is DownloadState.Paused, is DownloadState.Failed -> scope.launch {
-                refusal = null
-                runCatching { withContext(io) { downloads.resume(title.id) } }
-                    .onSuccess { startWorker() }
-                    .onFailure { refusal = it.message ?: "The download could not resume." }
-                refresh()
-            }
-            else -> Unit
+        choosing = false
+        scope.launch {
+            refusal = null
+            runCatching { withContext(io) { downloads.resume(title.id) } }
+                .onSuccess { startWorker() }
+                .onFailure { refusal = it.message ?: "The download could not resume." }
+            refresh()
         }
+    }
+
+    /**
+     * Removes the download, or stops it on its way, its part deleted: the button says Download at
+     * once. Refused while [playing] is this title; a refusal says why and leaves it as it was.
+     */
+    fun remove(playing: String?) {
+        choosing = false
+        if (playing == title.id) {
+            refusal = PLAYING_REFUSAL
+            return
+        }
+        scope.launch {
+            refusal = null
+            runCatching { withContext(io) { downloads.remove(title.id) } }
+                .onSuccess { row = null }
+                .onFailure { refusal = it.message ?: "The download could not be removed." }
+            refresh()
+        }
+    }
+
+    /** What a tap does once the title has a download: the sheet of what is on the phone (#298). */
+    fun tap() {
+        if (row != null) choosing = true
     }
 
     fun download() {
@@ -192,6 +208,36 @@ fun DownloadButton(title: Downloadable, modifier: Modifier = Modifier) {
         }
         DownloadWhy(model)
     }
+    DownloadChoices(model)
+}
+
+/**
+ * The sheet a press on a title's download opens (#298): what is on the phone (its version, its
+ * size, or how far it came), then Remove, Cancel, or Resume.
+ */
+@Composable
+private fun DownloadChoices(model: DownloadButtonModel) {
+    val row = model.row
+    if (!model.choosing || row == null) return
+    val playing = LocalPlaying.current
+    val heading = when (row.state) {
+        DownloadState.Done -> "On this phone"
+        DownloadState.Queued, DownloadState.Downloading -> "Downloading"
+        is DownloadState.Paused -> "Paused"
+        is DownloadState.Failed -> "Download failed"
+    }
+    Sheet(heading, null, "download-choices", onDismiss = model::dismiss) {
+        val (version, weight) = onPhone(row)
+        SheetLine(version, if (row.state == DownloadState.Done) weight else said(row), "download-on-phone")
+        downloadChoices(row).forEach { (label, choice) ->
+            SheetLine(label, null, choice.tag) {
+                when (choice) {
+                    DownloadChoice.GO_ON -> model.goOn()
+                    DownloadChoice.CANCEL, DownloadChoice.REMOVE -> model.remove(playing)
+                }
+            }
+        }
+    }
 }
 
 /**
@@ -208,6 +254,7 @@ internal fun EpisodeDownloadMark(model: DownloadButtonModel, press: () -> Unit) 
     ) {
         DownloadMark(model.row, ink = if (model.row?.state == DownloadState.Done) Cream else Muted)
     }
+    DownloadChoices(model)
 }
 
 /** Why a download was refused, or why it stopped (paused for lack of room, what failed). */
@@ -272,6 +319,9 @@ fun DownloadSeries(series: String, seasons: List<SeasonRow>, modifier: Modifier 
             )
         }
     }
+    val onPhone = remember(series) { SeriesDownloadsModel(downloads, series, scope) }
+    val playing = LocalPlaying.current
+    LaunchedEffect(open) { if (open) onPhone.refresh() }
     IconAction("Download", Icons.Download, null, "download", modifier) { open = true }
     if (open) {
         Sheet("Download", null, "download-sheet", onDismiss = { open = false }) {
@@ -279,7 +329,29 @@ fun DownloadSeries(series: String, seasons: List<SeasonRow>, modifier: Modifier 
             seasons.forEach { season ->
                 SheetLine(season.name, seasonCount(season.episodes), "download-season") { queue { downloads.downloadSeason(series, season.id) } }
             }
+            // What is on the phone, a season at a time (#298).
+            if (onPhone.seasons.isNotEmpty()) SheetHeading("On this phone")
+            onPhone.seasons.forEach { season ->
+                SheetLine("Remove ${season.name}", season.said, "remove-season") {
+                    open = false
+                    onPhone.askRemove(season)
+                }
+            }
         }
+    }
+    if (onPhone.removing != null) {
+        AlertDialog(
+            onDismissRequest = onPhone::keep,
+            title = { Text(onPhone.question) },
+            text = { Text("Their files are deleted from the phone. They can be downloaded again from here.") },
+            confirmButton = {
+                TextButton(onClick = { onPhone.confirmRemove(playing, says) }, modifier = Modifier.testTag("remove-season-confirm")) { Text("Remove", color = Danger) }
+            },
+            dismissButton = { TextButton(onClick = onPhone::keep) { Text("Keep", color = Cream) } },
+            containerColor = Raised,
+            titleContentColor = Cream,
+            textContentColor = Muted,
+        )
     }
 }
 
@@ -287,20 +359,36 @@ fun DownloadSeries(series: String, seasons: List<SeasonRow>, modifier: Modifier 
 enum class DownloadChoice(val tag: String) { GO_ON("download-go-on"), CANCEL("download-cancel"), REMOVE("download-remove") }
 
 /** What a removal says while its title plays. */
-const val PLAYING_REFUSAL = ""
+const val PLAYING_REFUSAL = "This title is playing: close it to remove it."
 
-/** What is on the phone of [row]: its version, and its size. */
-fun onPhone(row: DownloadRow): Pair<String, String> = "" to ""
+/** What a download weighs on the phone: its file once whole, else what came of it. */
+private fun onPhoneWeight(row: DownloadRow): Long = if (row.state == DownloadState.Done) row.size ?: row.received else row.received
+
+/** What is on the phone of [row]: the version downloaded, and its size. */
+fun onPhone(row: DownloadRow): Pair<String, String> = (row.versionName ?: "This version") to size(onPhoneWeight(row))
 
 /** The lines of the sheet of [row]'s download, with their words. */
-fun downloadChoices(row: DownloadRow): List<Pair<String, DownloadChoice>> = emptyList()
+fun downloadChoices(row: DownloadRow): List<Pair<String, DownloadChoice>> {
+    val remove = "Remove from this phone" to DownloadChoice.REMOVE
+    return when (row.state) {
+        DownloadState.Done -> listOf(remove)
+        DownloadState.Queued, DownloadState.Downloading -> listOf("Cancel the download" to DownloadChoice.CANCEL)
+        is DownloadState.Paused -> listOf("Resume" to DownloadChoice.GO_ON, remove)
+        is DownloadState.Failed -> listOf("Try again" to DownloadChoice.GO_ON, remove)
+    }
+}
 
 /** A season's downloads on the phone, as a series' Download sheet says them (#298). */
 data class SeasonOnPhone(val name: String, val rows: List<DownloadRow>) {
+    val weight: Long
+        get() = rows.sumOf { onPhoneWeight(it) }
+
     /** `2 episodes · 2.8 GB`. */
     val said: String
-        get() = ""
+        get() = "${episodes(rows.size)} · ${size(weight)}"
 }
+
+private fun episodes(count: Int) = if (count == 1) "1 episode" else "$count episodes"
 
 /**
  * What a series' Download sheet says is on the phone, by season, and the removal of a season's
@@ -318,20 +406,45 @@ class SeriesDownloadsModel(
         private set
 
     suspend fun refresh() {
+        runCatching { withContext(io) { downloads.page() } }.onSuccess { page ->
+            seasons = page.rows.filter { it.series == series }
+                .groupBy { it.season }
+                .toSortedMap(nullsLast<Int>())
+                .map { (season, rows) -> SeasonOnPhone(season?.let { "Season $it" } ?: "Other episodes", rows) }
+        }
     }
 
     fun askRemove(season: SeasonOnPhone) {
+        removing = season
     }
 
     fun keep() {
         removing = null
     }
 
-    /** `Remove 2 episodes of Season 2?` */
+    /** `Remove 2 episodes of Season 2? They take 2.8 GB.` */
     val question: String
-        get() = ""
+        get() = removing?.let { season ->
+            val they = if (season.rows.size == 1) "It takes" else "They take"
+            "Remove ${episodes(season.rows.size)} of ${season.name}? $they ${size(season.weight)}."
+        }.orEmpty()
 
+    /**
+     * Removes each download of the season asked, at once; none while one of them is [playing]. A
+     * removal refused stops there and [says] why; else it says how many went.
+     */
     fun confirmRemove(playing: String?, says: (String) -> Unit) {
+        val season = removing ?: return
+        removing = null
+        if (season.rows.any { it.id == playing }) {
+            says("An episode of ${season.name} is playing: close it to remove the season.")
+            return
+        }
+        scope.launch {
+            val done = runCatching { withContext(io) { season.rows.forEach { downloads.remove(it.id) } } }
+            says(done.fold({ "${episodes(season.rows.size)} removed." }, { it.message ?: "The downloads could not be removed." }))
+            refresh()
+        }
     }
 }
 
