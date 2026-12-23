@@ -1,6 +1,7 @@
 package org.bobine.app
 
 import android.net.Uri
+import org.bobine.core.Stream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -157,6 +158,25 @@ class PlaybackTest {
         assertEquals(Cover.Black, shown(revealed = true))
         drawnAt(960, 432)
         assertEquals(Cover.None, shown(revealed = true))
+    }
+
+    @Test
+    fun a_new_quality_as_wide_as_the_one_before_shows_its_picture() {
+        playback.openStream(Stream("http://server.test/8", null), 0.0, emptyList())
+        playback.onEvent(MpvEvent.START_FILE)
+        playback.onEvent(MpvEvent.FILE_LOADED)
+        plays()
+        // Another stream of the same film: mpv says a property only when it changed, and this one
+        // came so fast that the width never did.
+        playback.openStream(Stream("http://server.test/4", null), 10.0, emptyList())
+        // The end of the stream before, late: not the new one's picture.
+        playback.onEvent(MpvEvent.PLAYBACK_RESTART)
+        assertFalse(playback.state.value.picture)
+        playback.onEvent(MpvEvent.START_FILE)
+        playback.onEvent(MpvEvent.FILE_LOADED)
+        assertFalse(playback.state.value.picture)
+        playback.onEvent(MpvEvent.PLAYBACK_RESTART)
+        assertTrue("the turning mark stays over a film that plays", playback.state.value.picture)
     }
 
     @Test
