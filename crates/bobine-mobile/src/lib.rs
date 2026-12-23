@@ -20,8 +20,9 @@ mod people;
 mod play;
 
 pub use browse::{
-    Card, Director, EpisodeRow, FilmPage, Home, LibraryKind, MediaLibrary, Opens, Person, Picture,
-    PictureKind, Posters, SeasonRow, SeriesPage, Shelf, Version,
+    Card, Director, EpisodeRow, FilmPage, Home, LibraryAsk, LibraryChoices, LibraryKind,
+    LibrarySort, MediaLibrary, Opens, Person, Picture, PictureKind, Posters, SeasonRow, SeriesPage,
+    Shelf, Version,
 };
 pub use collections::{CollectionCard, CollectionPage, CollectionRow};
 pub use downloads::{

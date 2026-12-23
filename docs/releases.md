@@ -234,6 +234,10 @@ secrets the job signs nothing and says so in a notice, and the beta or the relea
 APK, its notes saying why: a debug-signed APK is never attached, it would block every later
 update on the phone. An alpha carries none.
 
+**The app reads that name** (#242, `apps/android/app/.../Update.kt`): a beta's or a release's build
+finds its next version in the releases' list and installs its `bobine-<version>.apk`, once checked
+as signed by the same key; an asset renamed, or missing, is a version no phone is offered.
+
 **One key, for good.** Android installs an update only when it is signed with the same key as the
 installed app: a new key means uninstalling first, which erases what the app keeps (its
 downloaded films, #149). The key made once below is kept and never replaced.

@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- The app installs its next version, the viewer confirming it (#242, Update.kt). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:allowBackup="false"
@@ -32,6 +34,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- What Android's installer says of the next version: no other app can send it. -->
+        <receiver
+            android:name=".InstallStatus"
+            android:exported="false" />
         <!-- WorkManager's foreground service, as a data sync: what a download is. -->
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"

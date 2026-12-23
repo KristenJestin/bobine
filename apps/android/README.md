@@ -25,6 +25,11 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     film, a series, the search), each sliding over the one it came from; `Models` holds what each
     page asks of the core and shows, tested against the fake core (`BrowseTest`). The core answers
     records (ids, titles, image keys), never the token or an address.
+  - A library's grid (`GridScreens`, `LibraryModel`, #239): the sort, Unwatched, Genre and Decade
+    pills, each asked of the server over the whole library (`Core::library` takes one record), and
+    the alphabet beside a grid by title, which jumps to a letter's first title, loaded or not: the
+    grid keeps each poster at its place in the library. The choices are kept per library while the
+    app lives, and in the saved state (`LibraryTest`).
   - Marks (#236): My list and Watched beside Play on a film's page, My list and Mark season as
     watched on a series', and a long press on a poster or an episode opens its sheet of actions
     (`Actions`). `Marks` shows a press at once and asks the core (`setWatched`, `setFavourite`,
@@ -93,6 +98,12 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     verified for that server, written for it as a PEM file before the player opens (`Authorities`):
     never the whole store, which FFmpeg's mbedTLS refuses when one authority does not parse. The fit mode and the subtitles' size are kept from one film to
     the next (`PlayerPrefs`).
+  - `Update` (#242): the app offers its next version. A release's or a beta's build, on a phone
+    (never a debug build or an emulator), reads the public releases on GitHub at a start (at most
+    once in six hours) or when asked, with its own `HttpsURLConnection` (no account, nothing of the
+    server's client, redirects followed by hand to GitHub's hosts only). Its card on the Home
+    downloads the APK into the cache, checks its package, its version code and its signers against
+    the installed app's (`PackageManager`, SHA-256), then hands it to `PackageInstaller`, which asks.
   - The phone around the film (#235): `MediaControls` is what a focus change, unplugged headphones
     or a key do to the player (tested over the fake mpv); `PlayerMedia` takes the audio focus as a
     film's, hears the headphones go, and keeps Android's own `MediaSession` (title, line, the
