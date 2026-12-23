@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.percentOffset
@@ -43,6 +44,8 @@ class LibraryToolsOnTheEmulatorTest : EmulatorTest() {
 
     private fun signIn(server: FakeServer): Boolean {
         rule.waitUntil(20_000) { tagged("address") }
+        // The field holds the last test's server.
+        rule.onNodeWithTag("address").performTextClearance()
         rule.onNodeWithTag("address").performTextInput(server.address)
         rule.onNodeWithTag("user").performTextInput(USER)
         rule.onNodeWithTag("password").performTextInput(PASSWORD)
