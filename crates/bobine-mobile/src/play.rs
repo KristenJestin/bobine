@@ -18,7 +18,7 @@ use bobine_core::images;
 use bobine_core::provider::{
     Episode, ImageRef, ItemId, MediaServer, MediaSource, PlayMethod, PlaySessionId, Playback,
     PlaybackReport, ProviderError, SegmentKind, StreamUrl, Title, TranscodeRequest, Trickplay,
-    following,
+    following, kept_version,
 };
 use bobine_core::reports::{Playhead, Reporting, To, reached_the_end, wait};
 
@@ -150,6 +150,8 @@ pub struct NextEpisode {
     pub id: String,
     /// `S2 · E2 · Bell Tower`.
     pub label: String,
+    /// The version to play ([`kept_version`]); none when the server named none of it.
+    pub version: Option<String>,
 }
 
 /// How the server cut the version playing into trickplay thumbnails: `columns` by `rows` of them,
@@ -698,6 +700,7 @@ impl Playing {
         let offered = |next: Episode| NextEpisode {
             id: next.item.id.0.clone(),
             label: episode_label(&next),
+            version: kept_version(&self.source, &next.versions).map(|v| v.id.0.clone()),
         };
         let downloaded = match &self.reach {
             // Offline, nothing is asked of the server: the next one is a download.

@@ -23,5 +23,11 @@ class LocalFirst(
         return server?.play(item, version) ?: throw CoreException("This title is not downloaded.")
     }
 
+    override fun playNext(item: String, version: String?): ServerPlayback {
+        val kept = runCatching { downloads.status(item) }.getOrNull()
+        if (kept != null && kept.playable) return downloads.play(item, offline())
+        return play(item, version)
+    }
+
     override fun toString() = "LocalFirst"
 }

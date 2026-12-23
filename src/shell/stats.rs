@@ -167,6 +167,31 @@ mod tests {
         assert_eq!(screen(&window, cx), Screen::Home);
     }
 
+    /// A poster of the most watched has its title under it, as the other cards do, inside the
+    /// row: a title without a poster is never left unnamed.
+    #[gpui_kit::test]
+    fn a_most_watched_title_says_its_name(cx: &mut TestAppContext) {
+        let history = fake::watch_history(HistorySource::PlayedItems, NOW);
+        let (_server, window) = start(history, cx);
+        window
+            .update(cx, |shell, _, cx| shell.open_stats(cx))
+            .unwrap();
+        let mut visual = drawn(&window, cx);
+        let rows = ["stats-movies", "stats-series"].map(|row| {
+            visual
+                .debug_bounds(row)
+                .unwrap_or_else(|| panic!("{row} was not drawn"))
+        });
+        let caption = visual
+            .debug_bounds("card-caption")
+            .expect("a caption under a poster");
+        assert!(
+            rows.iter()
+                .any(|row| caption.top() > row.top() && caption.bottom() <= row.bottom()),
+            "the caption {caption:?} is not under a poster of the rows {rows:?}"
+        );
+    }
+
     #[gpui_kit::test]
     fn without_the_plugin_the_played_items_are_used_and_the_page_says_so(cx: &mut TestAppContext) {
         let history = fake::watch_history(HistorySource::PlayedItems, NOW);

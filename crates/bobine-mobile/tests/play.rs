@@ -265,9 +265,34 @@ fn the_next_episode_is_offered_at_the_end() {
         Some(NextEpisode {
             id: "e0000000000000000000000000000022".into(),
             label: "S2 · E2 · Bell Tower".into(),
+            version: None,
         })
     );
     assert_eq!(phone.play(FILM).next_episode(6598., 6600.), None);
+}
+
+#[test]
+fn the_next_episode_keeps_the_version() {
+    let phone = Phone::new();
+    phone.fake.state.lock().unwrap().episode_versions =
+        vec![("1080p", 1920, 1080), ("2160p", 3840, 2160)];
+    // The second version of the episode, as the series page's choice plays it.
+    let playing = phone
+        .core
+        .play(
+            EPISODE.into(),
+            Some("5a000000000000000000000000002101".into()),
+        )
+        .unwrap();
+    let next = playing
+        .next_episode(2875., 2880.)
+        .expect("the next one offered");
+    assert_eq!(next.id, "e0000000000000000000000000000022");
+    assert_eq!(
+        next.version.as_deref(),
+        Some("5a000000000000000000000000002201"),
+        "the next episode does not keep the 2160p version playing"
+    );
 }
 
 #[test]
@@ -534,6 +559,7 @@ fn the_last_episode_of_a_season_offers_the_next_season() {
         Some(NextEpisode {
             id: LATER_SEASON_EPISODE.into(),
             label: "S3 · E1 · Slack Tide".into(),
+            version: None,
         }),
         "the last episode of season 2 does not offer the first of season 3"
     );

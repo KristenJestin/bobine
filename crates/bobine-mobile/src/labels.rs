@@ -2,20 +2,13 @@
 //! `src/player/tracks.rs`): `4K HDR10`, `English · TrueHD 7.1`, `French · SRT · forced`. The
 //! desktop's functions live in its own crate, over mpv's tracks; these are the few the phone needs.
 
-use bobine_core::provider::{AudioTrack, MediaSource, SubtitleTrack, VideoRange};
+use bobine_core::provider::{AudioTrack, MediaSource, SubtitleTrack, VideoRange, definition};
 
 /// `4K HDR10`, `1080p`: what tells two versions apart; the file's name when the picture's size
 /// is unknown.
 pub fn version(source: &MediaSource) -> String {
-    let Some(video) = &source.video else {
+    let (Some(video), Some(resolution)) = (&source.video, definition(source)) else {
         return source.name.clone();
-    };
-    let resolution = match (video.width.unwrap_or(0), video.height.unwrap_or(0)) {
-        (0, 0) => return source.name.clone(),
-        (w, h) if w >= 3200 || h >= 2000 => "4K",
-        (w, h) if w >= 1800 || h >= 1000 => "1080p",
-        (w, h) if w >= 1200 || h >= 700 => "720p",
-        _ => "SD",
     };
     let range = match video.range {
         VideoRange::Hdr10 => " HDR10",

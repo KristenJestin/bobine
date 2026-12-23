@@ -1128,6 +1128,35 @@ mod tests {
         assert_eq!((next.audio, next.subtitle), (Some(1), Some(5)));
     }
 
+    /// Watching a series in 1080p, the next episode starts in 1080p, not the server's first
+    /// version (4K): the same name, else the same definition, else the first.
+    #[test]
+    fn the_next_episode_keeps_the_version_playing() {
+        let server = FakeServer::new(1, true);
+        let (played, mut after) = (with_tracks(&server, 4), with_tracks(&server, 5));
+        let mut chosen = Choices::new(&played.versions);
+        chosen.choose_version(&played.versions, 1);
+        // The card at the end, or a play from the page.
+        let next = choices_for(None, None, &after, &chosen.carried());
+        assert_eq!(next.version, 1, "the 1080p of the same name");
+        // The main button once the page is back.
+        let next = choices_after(
+            Some(&played),
+            Some(chosen.clone()),
+            Some(&after),
+            &chosen.carried(),
+        );
+        assert_eq!(next.unwrap().version, 1);
+        // Named otherwise, the episode after keeps the definition.
+        after.versions[1].name = "Episode 5 - 1080p".into();
+        let next = choices_for(None, None, &after, &chosen.carried());
+        assert_eq!(next.version, 1, "the 1080p of another name");
+        // Neither: the server's first.
+        after.versions.remove(1);
+        let next = choices_for(None, None, &after, &chosen.carried());
+        assert_eq!(next.version, 0);
+    }
+
     #[test]
     fn the_next_episode_without_that_language_takes_the_servers_indexes() {
         let server = FakeServer::new(1, true);
