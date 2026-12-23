@@ -43,6 +43,12 @@ object Icons {
     )
     val Check = icon("check", "M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20zm-1.4 13.6l-4-4 1.4-1.4 2.6 2.6 5.4-5.4 1.4 1.4z")
 
+    /** A switch that is on, before its word: [Check]'s mark alone. */
+    val Tick = icon("tick", "M9.5 17.6l-5.6-5.6 1.5-1.5 4.1 4.1 9.1-9.1 1.5 1.5z")
+
+    /** Takes one choice away: a cross, without [Clear]'s disc. */
+    val Cross = icon("cross", "M6.4 5L12 10.6 17.6 5 19 6.4 13.4 12 19 17.6 17.6 19 12 13.4 6.4 19 5 17.6 10.6 12 5 6.4z")
+
     /** Not watched yet: [Check]'s mark in a ring, not filled. */
     val CheckRing = icon(
         "check-ring",
