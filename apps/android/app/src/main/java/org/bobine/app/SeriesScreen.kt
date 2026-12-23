@@ -1,6 +1,9 @@
 package org.bobine.app
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -34,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -155,21 +159,23 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
             }
         }
         item(key = "seasons") {
-            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(series.seasons, key = { it.id }) { season ->
-                    Pill(season.name, selected = season.id == model.season) { model.choose(season.id) }
+            // What Download said of the season shown, under the line.
+            var said by remember(model.season) { mutableStateOf<String?>(null) }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                // The season's actions, icons with short names, at the right of its pills.
+                Row(Modifier.padding(end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    LazyRow(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(series.seasons, key = { it.id }) { season ->
+                            Pill(season.name, selected = season.id == model.season) { model.choose(season.id) }
+                        }
+                    }
+                    model.season?.let { season ->
+                        if (marks != null) SeasonWatched(season, model.episodes, marks)
+                        DownloadSeason(series.id, season) { said = it }
+                    }
                 }
-            }
-        }
-        model.season?.let { season ->
-            item(key = "season-actions") {
-                FlowRow(
-                    Modifier.padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (marks != null) SeasonWatched(season, model.episodes, marks)
-                    DownloadSeason(series.id, season)
+                AnimatedVisibility(said != null, enter = fadeIn(), exit = fadeOut()) {
+                    Text(said.orEmpty(), color = Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp))
                 }
             }
         }
@@ -213,16 +219,17 @@ private fun VersionChoice(episode: EpisodeRow, onChoose: (Version) -> Unit, onDi
     )
 }
 
-/** Mark season as watched, or as unwatched when each of its episodes shown is. */
+/**
+ * Watched, for the season: on when each of its episodes shown is; a press marks them all as
+ * watched, or as unwatched when on. Faint, and doing nothing, until the episodes are there.
+ */
 @Composable
 private fun SeasonWatched(season: String, episodes: Load<List<EpisodeRow>>, marks: Marks) {
     val shown = (episodes as? Load.Ready)?.value.orEmpty()
-    OutlinedButton(
-        onClick = { marks.toggleSeason(season, shown) },
-        enabled = shown.isNotEmpty(),
-        modifier = Modifier.testTag("season-watched"),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = Cream),
-    ) { Text(if (marks.allWatched(shown)) "Mark season as unwatched" else "Mark season as watched") }
+    val all = shown.isNotEmpty() && marks.allWatched(shown)
+    IconAction("Watched", if (all) Icons.Check else Icons.CheckRing, all, "season-watched", Modifier.alpha(if (shown.isEmpty()) 0.4f else 1f)) {
+        if (shown.isNotEmpty()) marks.toggleSeason(season, shown)
+    }
 }
 
 /** An episode's actions: Play, Mark as watched or unwatched, Download when it may be, Add to a playlist. */
