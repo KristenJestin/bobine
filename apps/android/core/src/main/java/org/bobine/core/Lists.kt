@@ -1,13 +1,10 @@
 package org.bobine.core
 
 /**
- * A playlist as My list shows it (#237): [mosaic], the posters of its first titles, four at most;
+ * A playlist as its card shows it (#237, #294): [mosaic], the posters of its first titles, four at most;
  * [added], when it was made, in ticks of the server's clock (#285).
  */
 data class PlaylistCard(val id: String, val name: String, val count: Int, val mosaic: List<Picture>, val added: Long? = null)
-
-/** The page of My list: the playlists above, the favourites under them, the last added first. */
-data class Lists(val myList: List<Card>, val playlists: List<PlaylistCard>)
 
 /**
  * One title of a playlist: [entry] is its place (what is taken out), [id] what plays, [page] the

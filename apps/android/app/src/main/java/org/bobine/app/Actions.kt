@@ -137,7 +137,7 @@ internal fun SheetLine(start: String, end: String?, tag: String, chosen: Boolean
 
 /**
  * A poster's actions (Home, grids, search): Open; Play or Resume, but for a series' card, which
- * has no one thing to play; My list and Watched, when its list says them; Add to a playlist, the
+ * has no one thing to play; Favorites and Watched, when its list says them; Add to a playlist, the
  * film, the series or the episode (#237).
  */
 @Composable
@@ -155,7 +155,7 @@ internal fun PosterSheet(card: Card, marks: Marks, onOpen: () -> Unit, onAddToPl
         }
         inList?.let { now ->
             add(
-                Action(if (now) "Remove from My list" else "Add to My list", if (now) Icons.Check else Icons.Plus, "action-my-list") {
+                Action(favoriteAction(now), favoriteIcon(now), "action-my-list") {
                     marks.toggleListed(card.key, card.favourite == true)
                 },
             )
@@ -173,10 +173,10 @@ internal fun PosterSheet(card: Card, marks: Marks, onOpen: () -> Unit, onAddToPl
 }
 
 /** What the long press offers for a favourite, [now] one or not (#294). */
-internal fun favoriteAction(now: Boolean): String = if (now) "Remove from My list" else "Add to My list"
+internal fun favoriteAction(now: Boolean): String = if (now) "Remove from Favorites" else "Add to Favorites"
 
 /** The mark of Favorite on a title's page: on, or not. */
-internal fun favoriteIcon(on: Boolean): ImageVector = if (on) Icons.Check else Icons.Plus
+internal fun favoriteIcon(on: Boolean): ImageVector = if (on) Icons.Heart else Icons.HeartOutline
 
 /** The mark of Watched: on, or not. */
 internal fun watchedIcon(on: Boolean): ImageVector = if (on) Icons.Check else Icons.CheckRing
@@ -189,7 +189,7 @@ internal fun downloadMark(state: DownloadState?): ImageVector = if (state == Dow
 
 /**
  * An action of a title's page under Play: an icon over its name. [on], for one that is on or off
- * (My list, Watched), is said to the accessibility services as a switch, and drawn brighter on.
+ * (Favorite, Watched), is said to the accessibility services as a switch, and drawn brighter on.
  */
 @Composable
 internal fun IconAction(label: String, icon: ImageVector, on: Boolean?, tag: String, modifier: Modifier = Modifier, onClick: () -> Unit) {

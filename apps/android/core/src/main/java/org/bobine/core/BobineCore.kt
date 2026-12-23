@@ -83,10 +83,7 @@ interface BobineCore {
     /** Puts [id], a film or a series, in the user's list (the server's favourites), or takes it out. */
     fun setFavourite(id: String, favourite: Boolean)
 
-    /** My list, the last added first, and the playlists, each with its first posters (#237). */
-    fun lists(): Lists
-
-    /** My list alone, the last added first: one request, for the Home's row (#284). */
+    /** The favourites alone, the last added first: one request (#284). */
     fun myList(): List<Card>
 
     /** Every playlist, by name, each with its first posters: the page of the playlists (#294). */

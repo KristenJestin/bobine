@@ -107,7 +107,7 @@ internal fun HomeScreen(
     // leaves Continue watching at once (#286).
     val marks = LocalMarks.current
     val rows = (state as? Load.Ready)?.value?.let { home ->
-        homeRows(home, marks, model.slots, model.myList, featured = featuring.shown != null)
+        homeRows(home, marks, model.slots, model.myList, featured = featuring.shown != null, playlists = model.playlists)
     }.orEmpty()
     // The featured picture first: under the status bar, the mark and the menu over it, as before
     // (#238); lower, a card among the rows.
@@ -120,7 +120,9 @@ internal fun HomeScreen(
     DisposableEffect(featuring) { onDispose { featuring.seen = false } }
     LaunchedEffect(featuring) { featuring.turn() }
     val play = LocalPlay.current
-    val menu: @Composable () -> Unit = { Menu(account, onOpenFile, { open(Page.Settings) }, onSignOut) }
+    // The Downloads only when the phone can keep some.
+    val downloads = LocalDownloads.current?.let { { open(Page.Downloads) } }
+    val menu: @Composable () -> Unit = { Menu(account, downloads, onOpenFile, { open(Page.Settings) }, onSignOut) }
     if (model.editing) EditHomeSheet(model) { model.editing = false }
     Column(Modifier.fillMaxSize().background(Ink)) {
         // No featured picture on top: the rows start at the top, under the mark, as before (#238).
@@ -173,6 +175,7 @@ internal fun HomeScreen(
                         Appearing(row.key, at, seen, Modifier.animateItem()) {
                             when {
                                 row.featured -> FeaturedCard(row.heading, featuring) { title -> open(title.page()) }
+                                row.key == Slots.PLAYLISTS -> PlaylistsRow(row, open) { open(row.seeAll) }
                                 row.wide -> WideRow(row, open, { card -> model.resume(card, play, open) }) { open(row.seeAll) }
                                 else -> ShelfRow(row, open) { open(row.seeAll) }
                             }
@@ -214,8 +217,9 @@ private fun Featured.page(): Page = when (opens) {
     Opens.Series -> Page.Series(id)
 }
 
+/** The menu: the Downloads ([onDownloads], #294), Open a file, Settings, Sign out. */
 @Composable
-private fun Menu(account: Account, onOpenFile: () -> Unit, onSettings: () -> Unit, onSignOut: () -> Unit) {
+private fun Menu(account: Account, onDownloads: (() -> Unit)?, onOpenFile: () -> Unit, onSettings: () -> Unit, onSignOut: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }, modifier = Modifier.testTag("menu")) {
@@ -228,6 +232,13 @@ private fun Menu(account: Account, onOpenFile: () -> Unit, onSettings: () -> Uni
                 fontSize = 12.sp,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
+            if (onDownloads != null) {
+                DropdownMenuItem(
+                    text = { Text("Downloads", color = Cream) },
+                    onClick = { open = false; onDownloads() },
+                    modifier = Modifier.testTag("menu-downloads"),
+                )
+            }
             DropdownMenuItem(text = { Text("Open a file", color = Cream) }, onClick = { open = false; onOpenFile() })
             DropdownMenuItem(
                 text = { Text("Settings", color = Cream) },
@@ -245,7 +256,7 @@ private fun Menu(account: Account, onOpenFile: () -> Unit, onSettings: () -> Uni
 
 /**
  * The libraries as pills: each opens its page; then Collections, when the server has some, and
- * Discover once Seerr is set up (#246). My list is in the bar (#238).
+ * Discover once Seerr is set up (#246). The Favorites are in the bar (#238).
  */
 @Composable
 private fun Libraries(
@@ -277,6 +288,19 @@ private fun ShelfRow(row: HomeRow, open: (Page) -> Unit, seeAll: () -> Unit) {
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(row.cards, key = { it.key }) { card ->
                 PosterCard(card, Modifier.width(POSTER_WIDTH).animateItem()) { open(card.page()) }
+            }
+        }
+    }
+}
+
+/** The playlists (#294): the ten made last, See all opening every one. */
+@Composable
+private fun PlaylistsRow(row: HomeRow, open: (Page) -> Unit, seeAll: () -> Unit) {
+    Column(Modifier.testTag("row-${row.key}"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        RowHeading(row.heading, seeAll)
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(row.playlists, key = { it.id }) { playlist ->
+                PlaylistTile(playlist, Modifier.width(POSTER_WIDTH).animateItem()) { open(Page.Playlist(playlist.id, playlist.name)) }
             }
         }
     }

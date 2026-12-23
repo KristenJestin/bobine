@@ -169,15 +169,6 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
 
     override fun setFavourite(id: String, favourite: Boolean) = refused { core.setFavourite(id, favourite) }
 
-    override fun lists() = refused {
-        core.lists().let { lists ->
-            Lists(
-                myList = lists.myList.map { it.card() },
-                playlists = lists.playlists.map { it.card() },
-            )
-        }
-    }
-
     override fun myList() = refused { core.myList().map { it.card() } }
 
     override fun playlists() = refused { core.playlists().map { it.card() } }
@@ -484,8 +475,6 @@ class RefusedCore(private val why: String, private val afresh: () -> BobineCore)
     override fun setWatched(id: String, watched: Boolean) = signedIn().setWatched(id, watched)
 
     override fun setFavourite(id: String, favourite: Boolean) = signedIn().setFavourite(id, favourite)
-
-    override fun lists() = signedIn().lists()
 
     override fun myList() = signedIn().myList()
 

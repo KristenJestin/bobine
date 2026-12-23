@@ -153,7 +153,7 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
                     if (series.genres.isNotEmpty()) Genres(series.genres, LibraryKind.Series, open)
                 }
                 // The episode to watch, else the first again once every one is watched: the page's
-                // one large button, then My list, Trailer and Download on one line (#283).
+                // one large button, then Favorite, Trailer and Download on one line (#283).
                 Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     val main = series.next ?: series.again
                     main?.let { episode ->
@@ -167,7 +167,7 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
                         val column = Modifier.weight(1f)
                         if (marks != null) {
                             val inList = marks.shown(series.id, Mark.MyList, series.favourite)
-                            IconAction("My list", if (inList) Icons.Check else Icons.Plus, inList, "my-list", column) {
+                            IconAction("Favorite", favoriteIcon(inList), inList, "my-list", column) {
                                 marks.toggleListed(series.id, series.favourite)
                             }
                         }

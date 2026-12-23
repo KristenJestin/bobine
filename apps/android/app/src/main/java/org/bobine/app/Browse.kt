@@ -93,7 +93,7 @@ sealed interface Page {
 
     data object Search : Page
 
-    /** My list, and the playlists above it (#237). */
+    /** The Favorites (#237, #294). */
     data object Lists : Page
 
     data class Playlist(val id: String, val name: String) : Page
@@ -112,7 +112,7 @@ sealed interface Page {
 
     data object Settings : Page
 
-    /** The downloads on the phone (#149): a place of the bar (#238). */
+    /** The downloads on the phone (#149): a page over the Home's, from its menu (#294). */
     data object Downloads : Page
 
     /** Seerr's rows and the viewer's requests (#246): opened from the Home's pills once Seerr is set up. */
@@ -122,8 +122,18 @@ sealed interface Page {
     data class Request(val kind: SeerrKind, val tmdb: Long, val title: String) : Page
 }
 
-/** A page on the stack, with its model and where it was scrolled, kept while it is under another. */
-private class Entry(val page: Page, val model: Any?) {
+/**
+ * A page on the stack, with its model and where it was scrolled, kept while it is under another.
+ * The model is made the first time it is asked: the Home under the Downloads opened with no
+ * server asks the server nothing.
+ */
+private class Entry(val page: Page, val restored: LibraryAsk?, make: () -> Any?) {
+    private val making = lazy(make)
+    val model: Any? by making
+
+    /** The model when it was made already; none otherwise. */
+    val made: Any? get() = if (making.isInitialized()) making.value else null
+
     val list = LazyListState()
     val grid = LazyGridState()
     val scroll = ScrollState(0)
@@ -153,7 +163,7 @@ private fun model(
     marks: Marks,
     downloads: Downloads?,
     startDownloads: () -> Unit,
-    /** My list's part and sorts, kept on the phone (#285). */
+    /** The Favorites' part and sorts, and the playlists' sort, kept on the phone (#285, #294). */
     listsChoice: ListsChoice,
     restored: LibraryAsk? = null,
     /** Where the Home's order is kept (#284). */
@@ -167,7 +177,7 @@ private fun model(
     Page.Search -> SearchModel(core, scope, marks = marks)
     Page.Lists -> ListsModel(core, scope, marks = marks, choice = listsChoice).apply { load() }
     is Page.Playlist -> PlaylistModel(core, page.id, page.name, scope).apply { load() }
-    Page.Playlists -> null
+    Page.Playlists -> PlaylistsModel(core, scope, choice = listsChoice).apply { load() }
     is Page.Person -> PersonModel(core, page.id, scope, marks = marks).apply { load() }
     Page.Collections -> CollectionsModel(core, scope).apply { load() }
     is Page.Collection -> CollectionModel(core, page.id, scope, marks = marks).apply { load() }
@@ -182,11 +192,11 @@ private fun model(
 private data class Shown(val place: Place, val entries: List<Entry>)
 
 /**
- * Signed in: the places of the bottom bar (#238), the Home, the search, My list and the downloads,
- * each with its own pages, each page sliding over the one it came from and back. The phone's back
- * gesture goes back a page, then to the Home, then out of the app. [offline]: the server cannot be
- * reached, the app opens on the downloads and the other places say so, with [onRetry]; [asking]
- * while the start still waits for its answer.
+ * Signed in: the places of the bottom bar (#238), the Home, the search and the Favorites, each with
+ * its own pages, each page sliding over the one it came from and back; the downloads are a page over
+ * the Home's (#294). The phone's back gesture goes back a page, then to the Home, then out of the
+ * app. [offline]: the server cannot be reached, the app opens on the downloads and the other pages
+ * say so, with [onRetry]; [asking] while the start still waits for its answer.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -202,6 +212,9 @@ fun Browser(
     /** A notification of new episodes tapped, until it is opened ([onTapped]). */
     tap: EpisodesTap? = null,
     onTapped: () -> Unit = {},
+    /** A notification of the downloads tapped, until they are opened ([onDownloadsTapped]). */
+    downloadsTap: Boolean = false,
+    onDownloadsTapped: () -> Unit = {},
     downloads: Downloads? = null,
     offline: Boolean = false,
     asking: Boolean = false,
@@ -217,21 +230,26 @@ fun Browser(
     val startDownloads = { Downloading.start(context) }
     val listsChoice = remember { SharedListsChoice(context.getSharedPreferences(SharedListsChoice.NAME, Context.MODE_PRIVATE)) }
     val layouts = remember { SharedHomeLayouts(context.getSharedPreferences(SharedHomeLayouts.NAME, Context.MODE_PRIVATE)) }
-    val make = { page: Page, restored: LibraryAsk? -> Entry(page, model(page, core, scope, marks, downloads, startDownloads, listsChoice, restored, layouts)) }
+    val make = { page: Page, restored: LibraryAsk? ->
+        Entry(page, restored) { model(page, core, scope, marks, downloads, startDownloads, listsChoice, restored, layouts) }
+    }
     // The places outlive the activity (the system closing the app, a change of font size or
     // language) in its saved state, under a key of their own: ids and titles, nothing else.
     val registry = (context as? SavedStateRegistryOwner)?.savedStateRegistry
     val places = remember {
         val kept = placesOf(registry?.takeIf { it.isRestored }?.consumeRestoredStateForKey(SAVED_PAGES))
-        Places(startingPlace(offline, kept?.current), { entry: Entry -> entry.page }) { place ->
+        Places(kept?.current ?: Place.Home, { entry: Entry -> entry.page }) { place ->
             val pages = kept?.pages?.get(place).orEmpty()
             BackStack(make(place.first, null), pages.drop(1).map { make(it.page, it.ask) })
+        }.apply {
+            // With no server, the app opens on the downloads, the Home under them.
+            if (offline && downloads != null) openDownloads { make(Page.Downloads, null) }
         }
     }
     DisposableEffect(registry) {
         registry?.unregisterSavedStateProvider(SAVED_PAGES)
         registry?.registerSavedStateProvider(SAVED_PAGES) {
-            savedPlaces(places.current, places.opened().mapValues { (_, entries) -> entries.map { Kept(it.page, (it.model as? LibraryModel)?.ask) } })
+            savedPlaces(places.current, places.opened().mapValues { (_, entries) -> entries.map { Kept(it.page, (it.made as? LibraryModel)?.ask ?: it.restored) } })
         }
         onDispose { registry?.unregisterSavedStateProvider(SAVED_PAGES) }
     }
@@ -239,29 +257,37 @@ fun Browser(
     // every few seconds), the place stays as it is, and works again.
     var wasAsking by remember { mutableStateOf(asking) }
     LaunchedEffect(offline, asking) {
-        if (homeOnReturn(asked = wasAsking, offline = offline)) places.go(Place.Home)
+        if (homeOnReturn(asked = wasAsking, offline = offline)) places.backOnline()
         wasAsking = asking
     }
     // Try again pressed, and the server answers: the Home.
     val retry: (() -> Unit)? = onRetry?.let { ask ->
         {
-            scope.launch { if (ask()) places.go(Place.Home) }
+            scope.launch { if (ask()) places.backOnline() }
             Unit
         }
     }
     // The pages shown, made here, before Back is asked about them: a place the saved state brought
     // back holds them before anything showed them. With no server, only the downloads show.
     val place = places.current
-    val shown = if (offline && place != Place.Downloads) null else places.stack(place).entries
+    val shown = if (places.unreachable(offline)) null else places.stack(place).entries
     BackHandler(enabled = places.canGoBack) { places.back() }
     val open: (Page) -> Unit = { page ->
         val pages = places.stack()
         when {
-            // See all of My list on the Home (#284): the My list place, not a page over the Home.
+            // See all of the Favorites on the Home (#284): their place, not a page over the Home.
             page == Page.Lists -> places.go(Place.Lists)
+            // From the Home's menu, or its Downloads button with no server (#294).
+            page == Page.Downloads -> places.openDownloads { make(page, null) }
             // A double tap on a poster opens its page once.
             pages.entries.last().page != page -> pages.push(make(page, null))
         }
+    }
+    // A notification of the downloads: the downloads, over the Home.
+    LaunchedEffect(downloadsTap) {
+        if (!downloadsTap) return@LaunchedEffect
+        if (downloads != null) places.openDownloads { make(Page.Downloads, null) }
+        onDownloadsTapped()
     }
     // The series on the season of its new episode, for the account it was told to only.
     LaunchedEffect(tap) {
@@ -275,7 +301,7 @@ fun Browser(
     // Back from the player: the progress and the watched mark are the server's again.
     LaunchedEffect(played) {
         if (played > 0) {
-            when (val model = places.opened(places.current)?.entries?.last()?.model) {
+            when (val model = places.opened(places.current)?.entries?.last()?.made) {
                 is FilmModel -> model.refresh()
                 is SeriesModel -> model.refresh()
                 is PlaylistModel -> model.refresh()
@@ -287,13 +313,12 @@ fun Browser(
         if (places.tops == 0) return@LaunchedEffect
         val first = places.opened(places.current)?.entries?.first() ?: return@LaunchedEffect
         when (first.page) {
-            Page.Home, Page.Downloads -> first.list.animateScrollToItem(0)
+            Page.Home -> first.list.animateScrollToItem(0)
             Page.Lists -> first.grid.animateScrollToItem(0)
-            Page.Search -> (first.model as? SearchModel)?.grid?.animateScrollToItem(0)
+            Page.Search -> (first.made as? SearchModel)?.grid?.animateScrollToItem(0)
             else -> {}
         }
     }
-    val bar = barPlaces(downloads != null)
     // The keyboard takes the bar's place: the search's results end above it.
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     CompositionLocalProvider(
@@ -302,7 +327,7 @@ fun Browser(
         LocalPlay provides onPlay,
         LocalMarks provides marks,
         LocalPlaylists provides playlists,
-        LocalLibraries provides ((places.opened(Place.Home)?.entries?.first()?.model as? HomeModel)?.state as? Load.Ready)?.value?.libraries.orEmpty(),
+        LocalLibraries provides ((places.opened(Place.Home)?.entries?.first()?.made as? HomeModel)?.state as? Load.Ready)?.value?.libraries.orEmpty(),
     ) {
         Column(Modifier.fillMaxSize().background(Ink)) {
             Box(
@@ -311,21 +336,18 @@ fun Browser(
                     // not. On a side, in landscape, the pages still keep clear of it themselves.
                     .then(if (typing) Modifier else Modifier.consumeWindowInsets(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))),
             ) {
-                // With no server, only the downloads show; the other places say why.
+                // With no server, only the downloads show; the other pages say why, and lead there.
                 if (shown == null) {
-                    Unreachable(asking, retry)
+                    Unreachable(asking, retry, onDownloads = { open(Page.Downloads) }.takeIf { downloads != null })
                 } else {
                     Pages(Shown(place, shown), places, account, core, open, onOpenFile, onSignOut, offline, asking, retry, onPlay)
                 }
                 MarkFailure(marks, Modifier.align(Alignment.BottomCenter))
             }
-            if (!typing) PlacesBar(bar, places.current) { places.tap(it) }
+            if (!typing) PlacesBar(Place.entries, places.current) { places.tap(it) }
         }
     }
 }
-
-/** The places of the bar: the downloads only when the phone can keep some. */
-private fun barPlaces(downloads: Boolean): List<Place> = Place.entries.filter { downloads || it != Place.Downloads }
 
 /** The pages of the place shown: another place fades in, a page slides over the one it came from. */
 @Composable
@@ -376,11 +398,11 @@ private fun Pages(
             Page.Search -> (entry.model as SearchModel).let { SearchScreen(it, it.grid, open, back.takeUnless { first }) }
             Page.Lists -> ListsScreen(entry.model as ListsModel, entry.grid, open, back.takeUnless { first })
             is Page.Playlist -> PlaylistScreen(entry.model as PlaylistModel, entry.list, open, back)
-            Page.Playlists -> {}
+            Page.Playlists -> PlaylistsScreen(entry.model as PlaylistsModel, entry.grid, open, back)
             is Page.Person -> PersonScreen(entry.model as PersonModel, page, entry.grid, open, back)
             Page.Collections -> CollectionsScreen(entry.model as CollectionsModel, entry.grid, open, back)
             is Page.Collection -> CollectionScreen(entry.model as CollectionModel, page, entry.scroll, open, back)
-            Page.Settings -> SettingsScreen(core, account, entry.scroll, back, places.opened(Place.Home)?.entries?.first()?.model as? HomeModel)
+            Page.Settings -> SettingsScreen(core, account, entry.scroll, back, places.opened(Place.Home)?.entries?.first()?.made as? HomeModel)
             Page.Discover -> DiscoverScreen(entry.model as DiscoverModel, entry.list, open, back)
             is Page.Request -> RequestScreen(entry.model as RequestModel, page.title, entry.scroll, open, back)
             Page.Downloads -> (entry.model as? DownloadsModel)?.let { model ->
@@ -388,7 +410,7 @@ private fun Pages(
                     model,
                     offline = offline,
                     asking = asking,
-                    onBack = null,
+                    onBack = back,
                     onRetry = onRetry.takeIf { offline && !asking },
                     onPlay = { onPlay(PlayRequest(it)) },
                     list = entry.list,
@@ -398,9 +420,12 @@ private fun Pages(
     }
 }
 
-/** A place that needs the server, with none: why, and Try again ([onRetry]); [asking] while the start waits for it. */
+/**
+ * A page that needs the server, with none: why, Try again ([onRetry]) and the Downloads
+ * ([onDownloads], when the phone keeps some); [asking] while the start waits for it.
+ */
 @Composable
-private fun Unreachable(asking: Boolean, onRetry: (() -> Unit)?) {
+private fun Unreachable(asking: Boolean, onRetry: (() -> Unit)?, onDownloads: (() -> Unit)?) {
     Column(
         Modifier.fillMaxSize().statusBarsPadding().padding(24.dp).testTag("unreachable"),
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
@@ -420,6 +445,7 @@ private fun Unreachable(asking: Boolean, onRetry: (() -> Unit)?) {
             textAlign = TextAlign.Center,
         )
         if (!asking && onRetry != null) Pill("Try again", selected = false, Modifier.testTag("unreachable-retry"), onClick = onRetry)
+        if (onDownloads != null) Pill("Downloads", selected = false, Modifier.testTag("unreachable-downloads"), onClick = onDownloads)
     }
 }
 
@@ -503,6 +529,7 @@ internal fun pagesOf(saved: Bundle?): List<Kept> =
                 "series" -> Kept(Page.Series(page.getString("id")!!, page.getString("season")))
                 "search" -> Kept(Page.Search)
                 "lists" -> Kept(Page.Lists)
+                "playlists" -> Kept(Page.Playlists)
                 "playlist" -> Kept(Page.Playlist(page.getString("id")!!, page.getString("name")!!))
                 "person" -> Kept(
                     Page.Person(
