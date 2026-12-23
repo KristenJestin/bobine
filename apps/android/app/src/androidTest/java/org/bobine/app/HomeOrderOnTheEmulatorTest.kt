@@ -13,8 +13,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.and
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
@@ -137,6 +139,15 @@ class HomeOrderOnTheEmulatorTest : EmulatorTest() {
             assertTrue("Next up is above Continue watching", bounds("row-${Slots.CONTINUE_WATCHING}").top < bounds("row-${Slots.NEXT_UP}").top)
             SystemClock.sleep(1_000)
             screenshot("home")
+
+            // See all of My list opens the My list place, then the Home is there again.
+            rule.onNodeWithTag("home").performScrollToNode(hasTestTag("row-${Slots.MY_LIST}"))
+            rule.onNode(hasText("See all") and hasAnyAncestor(hasTestTag("row-${Slots.MY_LIST}"))).performClick()
+            assertTrue("See all of My list does not open the My list place", waitForTag("parts"))
+            assertFalse("See all of My list opened a page over the Home", tagged("back"))
+            rule.onNodeWithTag("place-home").performClick()
+            assertTrue("the Home never came back", waitForTag("home"))
+            rule.onNodeWithTag("home").performScrollToIndex(0)
 
             editHome()
             assertEquals(

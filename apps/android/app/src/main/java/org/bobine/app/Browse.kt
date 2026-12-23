@@ -252,8 +252,12 @@ fun Browser(
     BackHandler(enabled = places.canGoBack) { places.back() }
     val open: (Page) -> Unit = { page ->
         val pages = places.stack()
-        // A double tap on a poster opens its page once.
-        if (pages.entries.last().page != page) pages.push(make(page, null))
+        when {
+            // See all of My list on the Home (#284): the My list place, not a page over the Home.
+            page == Page.Lists -> places.go(Place.Lists)
+            // A double tap on a poster opens its page once.
+            pages.entries.last().page != page -> pages.push(make(page, null))
+        }
     }
     // The series on the season of its new episode, for the account it was told to only.
     LaunchedEffect(tap) {
