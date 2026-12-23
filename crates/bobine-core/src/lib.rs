@@ -11,6 +11,7 @@ pub mod jellyfin;
 pub mod library;
 pub mod playlists;
 pub mod provider;
+pub mod quality;
 pub mod reports;
 pub mod requests;
 pub mod seerr;

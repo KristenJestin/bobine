@@ -1,5 +1,6 @@
 package org.bobine.app
 
+import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -82,7 +83,8 @@ private sealed interface Opening {
  * offers to resume or to start again; the end of an episode offers the next, which plays here (in a
  * playlist, the title after it). A
  * server out of reach offers to try again; one that no longer accepts the token calls [onSignedOut]
- * with why.
+ * with why. A title starts at the quality kept for the network it starts on ([metered]: mobile
+ * data's, else Wi-Fi's).
  */
 @Composable
 fun PlayFromServer(
@@ -91,12 +93,13 @@ fun PlayFromServer(
     onClose: () -> Unit,
     onRemove: ((String) -> Unit)? = null,
     onSignedOut: (String) -> Unit = {},
+    metered: Metered? = null,
 ) {
     var playing by remember { mutableStateOf(request) }
     // Each try opens the title again, as the first did.
     var tries by remember { mutableIntStateOf(0) }
     key(playing, tries) {
-        OpenAndPlay(player, playing, onClose, onNext = { playing = playing.following(it) }, onRemove, onRetry = { tries++ }, onSignedOut)
+        OpenAndPlay(player, playing, onClose, onNext = { playing = playing.following(it) }, onRemove, onRetry = { tries++ }, onSignedOut, metered)
     }
 }
 
@@ -109,15 +112,18 @@ private fun OpenAndPlay(
     onRemove: ((String) -> Unit)?,
     onRetry: () -> Unit,
     onSignedOut: (String) -> Unit,
+    metered: Metered?,
 ) {
     val context = LocalContext.current
     var opening by remember { mutableStateOf<Opening>(Opening.Asking) }
     LaunchedEffect(request) {
         val opened = runCatching {
             withContext(Dispatchers.IO) {
+                val prefs = SharedPlayerPrefs(context.getSharedPreferences(SharedPlayerPrefs.NAME, Context.MODE_PRIVATE))
+                val quality = startingQuality(prefs, (metered ?: PhoneMetered(context)).now())
                 val playback = when {
-                    request.next -> player.playNext(request.item, request.version)
-                    else -> player.play(request.item, request.version)
+                    request.next -> player.playNext(request.item, request.version, quality)
+                    else -> player.play(request.item, request.version, quality)
                 }
                 val pem = Authorities.forStream(playback.stream().url)
                 val authorities = pem?.let { File(context.filesDir, Authorities.FILE).apply { writeText(it) } }

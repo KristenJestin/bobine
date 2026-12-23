@@ -40,8 +40,40 @@ class ServerPlay(private val playback: Playback, val server: ServerPlayback) {
         marked = server.marked()
     }
 
-    /** Blocks: hands the core what the player sees, as [Playback.tick] read it. */
-    fun update(tick: Tick): PlayStep = server.update(tick)
+    /** The quality the viewer chose, until the next [update] asks the core for it. */
+    private class Asked(val quality: Long?)
+
+    @Volatile private var asked: Asked? = null
+
+    /**
+     * The viewer chose [quality] (null: Original): the next [update] asks the core for it in place of
+     * the tick, so no tick of the stream left reaches the playback that replaces it.
+     */
+    fun choose(quality: Long?) {
+        asked = Asked(quality)
+    }
+
+    /** A quality was chosen that the core was not asked for yet. */
+    val choosing: Boolean get() = asked != null
+
+    /**
+     * Blocks: hands the core what the player sees, as [Playback.tick] read it; or the quality chosen,
+     * from there, with the tracks it shows.
+     */
+    fun update(tick: Tick): PlayStep {
+        val chosen = asked
+        answeredChoice = chosen != null
+        if (chosen == null) return server.update(tick)
+        asked = null
+        val step = server.chooseQuality(chosen.quality, tick)
+        // The viewer may have sought while the server answered: the new stream opens where the film is now.
+        val now = playback.state.value
+        return if (step is PlayStep.Reload && now.positionKnown) PlayStep.Reload(now.position) else step
+    }
+
+    /** The last [update] answered a quality chosen: what the core plays may have changed. */
+    @Volatile var answeredChoice = false
+        private set
 
     /** What the player does once the core answered [update]. */
     fun apply(step: PlayStep) {
