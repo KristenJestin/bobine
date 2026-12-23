@@ -248,48 +248,53 @@ impl Core {
     /// The Home: Continue watching, Next up, what each library gained, and the libraries.
     pub fn home(&self) -> Result<Home, MobileError> {
         let session = self.signed_in()?;
-        let continue_watching: Vec<Card> = session
-            .continue_watching()?
-            .iter()
-            .map(card_of_title)
-            .collect();
-        let next_up = next_cards(session.as_ref(), &continue_watching, HOME_ROW)?;
-        let libraries: Vec<MediaLibrary> = session
-            .libraries()?
-            .into_iter()
-            .filter_map(|library| {
-                let kind = match library.kind {
-                    provider::LibraryKind::Films => LibraryKind::Films,
-                    provider::LibraryKind::Series => LibraryKind::Series,
-                    provider::LibraryKind::Other => return None,
-                };
-                Some(MediaLibrary {
-                    id: library.id.0,
-                    name: library.name,
-                    kind,
-                })
-            })
-            .collect();
-        let mut recently_added = Vec::new();
-        for library in &libraries {
-            let cards: Vec<Card> = session
-                .latest(&ItemId(library.id.clone()), HOME_ROW)?
+        // Whether the server has collections is asked beside the rows, never after them: the
+        // Home is not one request slower for its Collections pill.
+        std::thread::scope(|scope| -> Result<Home, MobileError> {
+            let asked = scope.spawn(|| session.collections().is_ok_and(|found| !found.is_empty()));
+            let continue_watching: Vec<Card> = session
+                .continue_watching()?
                 .iter()
                 .map(card_of_title)
                 .collect();
-            if !cards.is_empty() {
-                recently_added.push(Shelf {
-                    library: library.clone(),
-                    cards,
-                });
+            let next_up = next_cards(session.as_ref(), &continue_watching, HOME_ROW)?;
+            let libraries: Vec<MediaLibrary> = session
+                .libraries()?
+                .into_iter()
+                .filter_map(|library| {
+                    let kind = match library.kind {
+                        provider::LibraryKind::Films => LibraryKind::Films,
+                        provider::LibraryKind::Series => LibraryKind::Series,
+                        provider::LibraryKind::Other => return None,
+                    };
+                    Some(MediaLibrary {
+                        id: library.id.0,
+                        name: library.name,
+                        kind,
+                    })
+                })
+                .collect();
+            let mut recently_added = Vec::new();
+            for library in &libraries {
+                let cards: Vec<Card> = session
+                    .latest(&ItemId(library.id.clone()), HOME_ROW)?
+                    .iter()
+                    .map(card_of_title)
+                    .collect();
+                if !cards.is_empty() {
+                    recently_added.push(Shelf {
+                        library: library.clone(),
+                        cards,
+                    });
+                }
             }
-        }
-        Ok(Home {
-            continue_watching,
-            next_up,
-            recently_added,
-            libraries,
-            collections: session.collections().is_ok_and(|found| !found.is_empty()),
+            Ok(Home {
+                continue_watching,
+                next_up,
+                recently_added,
+                libraries,
+                collections: asked.join().unwrap_or(false),
+            })
         })
     }
 
