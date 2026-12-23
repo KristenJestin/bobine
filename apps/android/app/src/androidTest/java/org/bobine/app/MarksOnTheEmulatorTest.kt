@@ -150,9 +150,13 @@ class MarksOnTheEmulatorTest : EmulatorTest() {
             assertTrue("the server was not told", sent(server, "POST /UserPlayedItems/$BELL_TOWER"))
 
             runCatching { rule.onNodeWithTag("series").performScrollToNode(hasTestTag("season-watched")) }
-            assertTrue("no Mark season as watched", waitFor("Mark season as watched"))
+            assertTrue("the season has no Watched", waitForTag("season-watched"))
+            rule.onNodeWithTag("season-watched").assertIsOff()
             rule.onNodeWithTag("season-watched").performClick()
-            assertTrue("the season does not show each episode watched", waitUntil(5_000) { shown("Mark season as unwatched") })
+            assertTrue(
+                "the season does not show each episode watched",
+                waitUntil(5_000) { runCatching { rule.onNodeWithTag("season-watched").assertIsOn() }.isSuccess },
+            )
             assertTrue("the server was not told of the season", sent(server, "POST /UserPlayedItems/$SEASON_2"))
             SystemClock.sleep(600)
             screenshot("season-watched")

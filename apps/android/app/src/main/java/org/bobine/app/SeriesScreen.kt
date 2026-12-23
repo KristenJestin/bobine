@@ -1,11 +1,14 @@
 package org.bobine.app
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -29,12 +32,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -50,6 +56,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -77,7 +84,7 @@ private fun years(series: SeriesPage): String? = when {
 }
 
 /** `S2 · E1`. */
-private fun EpisodeRow.place(): String = listOfNotNull(seasonNumber?.let { "S$it" }, number?.let { "E$it" }).joinToString(" · ")
+internal fun EpisodeRow.place(): String = listOfNotNull(seasonNumber?.let { "S$it" }, number?.let { "E$it" }).joinToString(" · ")
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -118,6 +125,23 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
             adding = null
         }
     }
+    // Opened for the episode to watch: the page goes to it once, the item above it at the top,
+    // unless it is already in view or the viewer scrolled first. Never again: not after a refresh.
+    model.landing?.let { aim ->
+        LaunchedEffect(aim) {
+            try {
+                // The episodes just came: their first layout.
+                withFrameNanos {}
+                val at = (model.episodes as? Load.Ready)?.value?.indexOfFirst { it.id == aim } ?: -1
+                val untouched = !list.isScrollInProgress && list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0
+                val layout = list.layoutInfo
+                val inView = layout.visibleItemsInfo.any { it.key == aim && it.offset + it.size <= layout.viewportEndOffset }
+                if (at >= 0 && untouched && !inView) list.animateScrollToItem(SEASONS_ITEM + at)
+            } finally {
+                model.landed()
+            }
+        }
+    }
     LazyColumn(
         state = list,
         modifier = Modifier.fillMaxSize().testTag("series"),
@@ -129,46 +153,67 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
                 Header(series.backdrop, series.poster, series.title, listOfNotNull(years(series), series.ageRating).joinToString(" · "), series.rating, back)
                 if (series.genres.isNotEmpty()) Genres(series.genres, LibraryKind.Series, open)
                 series.overview?.let { Paragraph(it) }
-                if (marks != null || series.trailer != null) {
-                    FlowRow(Modifier.padding(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // The episode to watch, else the first again once every one is watched: the main
+                // action, filled, first in the line as on the film's page and the desktop.
+                val main = series.next ?: series.again
+                if (main != null || marks != null || series.trailer != null) {
+                    FlowRow(
+                        Modifier.padding(horizontal = 16.dp).testTag("series-actions"),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        val centred = Modifier.align(Alignment.CenterVertically)
+                        main?.let { episode ->
+                            PlayButton(seriesPlayLabel(episode), centred.testTag("play"), detail = episode.title.ifEmpty { null }) {
+                                start(episode)
+                            }
+                        }
                         if (marks != null) {
                             val inList = marks.shown(series.id, Mark.MyList, series.favourite)
-                            IconAction("My list", if (inList) Icons.Check else Icons.Plus, inList, "my-list") {
+                            IconAction("My list", if (inList) Icons.Check else Icons.Plus, inList, "my-list", centred) {
                                 marks.toggleListed(series.id, series.favourite)
                             }
                         }
-                        series.trailer?.let { TrailerAction(series.id, it) }
+                        series.trailer?.let { TrailerAction(series.id, it, centred) }
                     }
                 }
             }
         }
-        series.next?.let { next ->
-            item(key = "next") {
-                Column(
-                    Modifier.fillMaxWidth().clickable { start(next) }.padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(if (next.progress != null) "Continue" else "Up next", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    Text("${next.place()} · ${next.title}", color = Cream, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.testTag("next"))
-                }
-            }
-        }
+        // At SEASONS_ITEM, the episodes right after it.
         item(key = "seasons") {
-            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(series.seasons, key = { it.id }) { season ->
-                    Pill(season.name, selected = season.id == model.season) { model.choose(season.id) }
+            // What Download said of the season shown, under the line.
+            var said by remember(model.season) { mutableStateOf<String?>(null) }
+            val seasons: @Composable (Modifier) -> Unit = { modifier ->
+                LazyRow(modifier, contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(series.seasons, key = { it.id }) { season ->
+                        Pill(season.name, selected = season.id == model.season) { model.choose(season.id) }
+                    }
                 }
             }
-        }
-        model.season?.let { season ->
-            item(key = "season-actions") {
-                FlowRow(
-                    Modifier.padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+            val actions: @Composable () -> Unit = {
+                model.season?.let { season ->
                     if (marks != null) SeasonWatched(season, model.episodes, marks)
-                    DownloadSeason(series.id, season)
+                    DownloadSeason(series.id, season) { said = it }
+                }
+            }
+            BoxWithConstraints {
+                // The season's actions, icons with short names, at the right of its pills; under
+                // them when the line is short for the font (a narrow phone, a large font), so the
+                // pills keep their room.
+                val beside = maxWidth / LocalDensity.current.fontScale >= ROOM_BESIDE
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (beside) {
+                        Row(Modifier.padding(end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            seasons(Modifier.weight(1f))
+                            actions()
+                        }
+                    } else {
+                        seasons(Modifier)
+                        Row(Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) { actions() }
+                    }
+                    AnimatedVisibility(said != null, enter = fadeIn(), exit = fadeOut()) {
+                        Text(said.orEmpty(), color = Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp))
+                    }
                 }
             }
         }
@@ -212,16 +257,17 @@ private fun VersionChoice(episode: EpisodeRow, onChoose: (Version) -> Unit, onDi
     )
 }
 
-/** Mark season as watched, or as unwatched when each of its episodes shown is. */
+/**
+ * Watched, for the season: on when each of its episodes shown is; a press marks them all as
+ * watched, or as unwatched when on. Faint, and doing nothing, until the episodes are there.
+ */
 @Composable
 private fun SeasonWatched(season: String, episodes: Load<List<EpisodeRow>>, marks: Marks) {
     val shown = (episodes as? Load.Ready)?.value.orEmpty()
-    OutlinedButton(
-        onClick = { marks.toggleSeason(season, shown) },
-        enabled = shown.isNotEmpty(),
-        modifier = Modifier.testTag("season-watched"),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = Cream),
-    ) { Text(if (marks.allWatched(shown)) "Mark season as unwatched" else "Mark season as watched") }
+    val all = shown.isNotEmpty() && marks.allWatched(shown)
+    IconAction("Watched", if (all) Icons.Check else Icons.CheckRing, all, "season-watched", Modifier.alpha(if (shown.isEmpty()) 0.4f else 1f)) {
+        if (shown.isNotEmpty()) marks.toggleSeason(season, shown)
+    }
 }
 
 /** An episode's actions: Play, Mark as watched or unwatched, Download when it may be, Add to a playlist. */
@@ -293,3 +339,9 @@ private fun Episode(episode: EpisodeRow, next: Boolean, watched: Boolean, onLong
 }
 
 private val STILL_WIDTH: Dp = 132.dp
+
+/** The index of the seasons' line in a series' page: the header comes first, the episodes after it. */
+private const val SEASONS_ITEM = 1
+
+/** The width, at the phone's own font size, under which the season's actions go under its pills. */
+private val ROOM_BESIDE: Dp = 240.dp

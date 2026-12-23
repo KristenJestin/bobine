@@ -244,6 +244,9 @@ pub struct SeriesPage {
     pub seasons: Vec<SeasonRow>,
     /// The episode the user would watch next; none when every one is watched.
     pub next: Option<EpisodeRow>,
+    /// When the server names no next episode (every one watched, mostly), the series' first: the
+    /// main button plays it, `Play again` when it is watched.
+    pub again: Option<EpisodeRow>,
     pub trailer: Option<Trailer>,
 }
 
@@ -461,6 +464,14 @@ impl Core {
         let detail = session.series_detail(&id)?;
         let seasons = session.seasons(&id)?;
         let next = session.next_up(&id)?;
+        // Every episode watched: Play again starts the series over, asked only then; a season
+        // that cannot be listed leaves the button out, never the page.
+        let again = match next {
+            Some(_) => None,
+            None => first_episode(session.as_ref(), &id, &seasons)
+                .ok()
+                .flatten(),
+        };
         let series = &detail.series;
         Ok(SeriesPage {
             id: series.id.0.clone(),
@@ -484,6 +495,7 @@ impl Core {
                 })
                 .collect(),
             next: next.as_ref().map(episode_row),
+            again: again.as_ref().map(episode_row),
             trailer: trailer(&detail.trailers),
         })
     }
@@ -695,6 +707,25 @@ fn card_of_title(title: &Title) -> Card {
         Title::Series(series) => card_of_series(series),
         Title::Episode(episode) => card_of_episode(episode),
     }
+}
+
+/// The series' first episode: of its first season numbered from 1, the specials (season 0, or a
+/// season with no number) last, as the desktop's `series_page::next_to_play`; a season with no
+/// episode on the server is passed over.
+fn first_episode(
+    session: &dyn MediaServer,
+    series: &ItemId,
+    seasons: &[provider::Season],
+) -> Result<Option<Episode>, MobileError> {
+    let (numbered, others): (Vec<_>, Vec<_>) = seasons
+        .iter()
+        .partition(|season| season.number.is_some_and(|n| n >= 1));
+    for season in numbered.into_iter().chain(others) {
+        if let Some(first) = session.episodes(series, &season.id)?.into_iter().next() {
+            return Ok(Some(first));
+        }
+    }
+    Ok(None)
 }
 
 fn episode_row(episode: &Episode) -> EpisodeRow {

@@ -58,6 +58,9 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
     var filmProgress: Float? = 0.18f
     var filmWatched = false
 
+    /** Every episode of the series is watched: nothing next, its first episode to play again. */
+    var seriesWatched = false
+
     override fun probe(address: String) = Server("Lighthouse", "10.10.7")
 
     override fun signIn(address: String, user: String, password: String): Account {
@@ -309,8 +312,9 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
             backdrop = null,
             cast = emptyList(),
             seasons = listOf(SeasonRow(SEASON_1, "Season 1", 0), SeasonRow(SEASON_2, "Season 2", 2)),
-            next = EPISODES.getValue(SEASON_2).first(),
+            next = if (seriesWatched) null else EPISODES.getValue(SEASON_2).first(),
             favourite = id in favourites,
+            again = if (seriesWatched) EPISODES.getValue(SEASON_1).first() else null,
         )
     }
 

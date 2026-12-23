@@ -213,33 +213,25 @@ private fun DownloadMark(row: DownloadRow?) {
 }
 
 /**
- * Download season, beside a series' seasons: queues each of its episodes that can be downloaded,
- * when the phone has room for them all, and says how many, or why not.
+ * Download, beside a series' seasons: queues each of the season's episodes that can be downloaded,
+ * when the phone has room for them all, and [says] how many, or why not.
  */
 @Composable
-fun DownloadSeason(series: String, season: String, modifier: Modifier = Modifier) {
+fun DownloadSeason(series: String, season: String, modifier: Modifier = Modifier, says: (String) -> Unit) {
     val downloads = LocalDownloads.current ?: return
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var said by remember(season) { mutableStateOf<String?>(null) }
-    Column(modifier) {
-        OutlinedButton(
-            onClick = {
-                scope.launch {
-                    said = runCatching { withContext(Dispatchers.IO) { downloads.downloadSeason(series, season) } }.fold(
-                        { queued ->
-                            if (queued > 0) Downloading.start(context)
-                            if (queued == 1) "1 episode queued." else "$queued episodes queued."
-                        },
-                        { it.message ?: "The download was refused." },
-                    )
-                }
-            },
-            modifier = Modifier.testTag("download-season"),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = Cream),
-        ) { Text("Download season") }
-        AnimatedVisibility(said != null, enter = fadeIn(), exit = fadeOut()) {
-            Text(said.orEmpty(), color = Muted, fontSize = 12.sp)
+    IconAction("Download", Icons.Download, null, "download-season", modifier) {
+        scope.launch {
+            says(
+                runCatching { withContext(Dispatchers.IO) { downloads.downloadSeason(series, season) } }.fold(
+                    { queued ->
+                        if (queued > 0) Downloading.start(context)
+                        if (queued == 1) "1 episode queued." else "$queued episodes queued."
+                    },
+                    { it.message ?: "The download was refused." },
+                ),
+            )
         }
     }
 }
