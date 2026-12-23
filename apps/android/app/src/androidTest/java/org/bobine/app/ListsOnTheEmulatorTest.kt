@@ -10,6 +10,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.AMBER
@@ -116,8 +117,12 @@ class ListsOnTheEmulatorTest : EmulatorTest() {
     fun a_poster_puts_its_title_in_a_playlist_and_in_a_new_one() {
         FakeServer(ROUTES + LISTS, token = TOKEN).use { server ->
             signIn(server)
-            // The films' row is under the bottom bar until the Home scrolls to it.
+            // The films' row is under the bottom bar until the Home scrolls to it, once the keyboard
+            // of the sign-in is down and the bar shows.
+            assertTrue("the bar never showed", waitForTag("place-lists"))
             rule.onNodeWithTag("home").performScrollToNode(hasText("Amber Fields"))
+            rule.onAllNodes(hasText("Amber Fields")).onFirst().performScrollTo()
+            idle()
             longPress("Amber Fields")
             assertTrue("a long press on a poster opened no sheet", waitForTag("actions"))
             tap("Add to a playlist")
