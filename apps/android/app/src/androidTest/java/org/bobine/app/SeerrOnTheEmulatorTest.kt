@@ -173,6 +173,8 @@ class SeerrOnTheEmulatorTest : EmulatorTest() {
             "/Items?HasTmdbId=true" to
                 """{"Items":[{"Id":"f0000000000000000000000000000001","Name":"The Lighthouse Keeper","Type":"Movie","ProviderIds":{"Tmdb":"$HELD"}}]}""",
             "/Items?SearchTerm=*" to """{"Items":[],"TotalRecordCount":0}""",
+            // The search asks for people too.
+            "/Persons" to """{"Items":[],"TotalRecordCount":0}""",
         )
 
         fun title(id: Int, kind: String, name: String, date: String, status: Int?): String {
