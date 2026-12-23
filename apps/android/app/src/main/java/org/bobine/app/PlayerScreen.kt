@@ -184,6 +184,9 @@ sealed interface PlayerSource {
         val onRetry: (() -> Unit)? = null,
         /** The server no longer accepts the token. */
         val onSignedOut: () -> Unit = {},
+        /** Played through a playlist: its end offers [after], the title after it, and nothing after the last. */
+        val inPlaylist: Boolean = false,
+        val after: NextEpisode? = null,
     ) : PlayerSource
 }
 
@@ -523,7 +526,11 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
             var next by remember { mutableStateOf<NextEpisode?>(null) }
             // Gone again once the film plays on: a seek back from the end.
             LaunchedEffect(state.ended) {
-                next = if (state.ended) runCatching { withContext(Dispatchers.IO) { server.nextAtTheEnd() } }.getOrNull() else null
+                next = when {
+                    !state.ended -> null
+                    source.inPlaylist -> source.after
+                    else -> runCatching { withContext(Dispatchers.IO) { server.nextAtTheEnd() } }.getOrNull()
+                }
             }
             next?.takeUnless { inSmallWindow }?.let { episode ->
                 Offer("Next: ${episode.label}", offers) {

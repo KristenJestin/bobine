@@ -43,15 +43,26 @@ private const val SIGNED_OUT = "The server ended the session: sign in again."
 
 /**
  * A film or an episode of the server to play: its id, and the version chosen, if one was. [next]:
- * the episode after the one that ended, whose download plays whatever its version.
+ * the episode after the one that ended, whose download plays whatever its version. [playlist]: it
+ * is played through a playlist (#237), and these titles come after it, in order; none after the
+ * last.
  */
 data class PlayRequest(val item: String, val version: String? = null, val next: Boolean = false, val playlist: List<Queued>? = null)
 
+/** A title of a playlist that plays after the one before: its id, and what Next says of it. */
 data class Queued(val id: String, val label: String)
 
-fun PlayRequest.afterThis(): NextEpisode? = null
+/**
+ * What the end of [this] offers in its playlist: the title after it, nothing after the last; null
+ * outside a playlist, where the series' next episode is offered.
+ */
+fun PlayRequest.afterThis(): NextEpisode? = playlist?.firstOrNull()?.let { NextEpisode(it.id, it.label) }
 
-fun PlayRequest.following(next: NextEpisode): PlayRequest = PlayRequest(next.id, next.version, next = true)
+/** What plays once Next was pressed at the end of [this]: in a playlist, the title after it. */
+fun PlayRequest.following(next: NextEpisode): PlayRequest = when (playlist) {
+    null -> PlayRequest(next.id, next.version, next = true)
+    else -> PlayRequest(next.id, playlist = playlist.drop(1))
+}
 
 /** Where the opening of a film of the server is. */
 private sealed interface Opening {
@@ -68,7 +79,8 @@ private sealed interface Opening {
 
 /**
  * Plays [request] from the server: what a film or an episode page calls. A title started elsewhere
- * offers to resume or to start again; the end of an episode offers the next, which plays here. A
+ * offers to resume or to start again; the end of an episode offers the next, which plays here (in a
+ * playlist, the title after it). A
  * server out of reach offers to try again; one that no longer accepts the token calls [onSignedOut]
  * with why.
  */
@@ -84,7 +96,7 @@ fun PlayFromServer(
     // Each try opens the title again, as the first did.
     var tries by remember { mutableIntStateOf(0) }
     key(playing, tries) {
-        OpenAndPlay(player, playing, onClose, onNext = { playing = PlayRequest(it.id, it.version, next = true) }, onRemove, onRetry = { tries++ }, onSignedOut)
+        OpenAndPlay(player, playing, onClose, onNext = { playing = playing.following(it) }, onRemove, onRetry = { tries++ }, onSignedOut)
     }
 }
 
@@ -135,6 +147,8 @@ private fun OpenAndPlay(
                 now.authorities,
                 onRetry = onRetry,
                 onSignedOut = { onSignedOut(SIGNED_OUT) },
+                inPlaylist = request.playlist != null,
+                after = request.afterThis(),
             ),
             onClose,
         )

@@ -36,6 +36,15 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     `crates/bobine-mobile/src/marks.rs`); a refusal puts it back and says so at the bottom, a second
     press on its way asks nothing, and a list or a page read after the change has the last word, as
     the desktop's posters do (`MarksTest`).
+  - Lists (#237): My list, a pill of the Home, shows the playlists in a row (each the mosaic of its
+    first four posters, its name, its count) above the favourites, the last added first (Jellyfin
+    dates no favourite: the last added to the server first). A playlist's page lists its titles in
+    order; Play all plays them one after the other from the first not finished (`PlayRequest`'s
+    `playlist`: the player's Next offers the title after, nothing after the last); a long press
+    takes a title out at once, and the server is asked only once Undo has passed. "Add to a
+    playlist", in a poster's and an episode's sheet, checks the playlists that hold the title and
+    makes a new one. The words and rules are the desktop's (`bobine_core::playlists`,
+    `crates/bobine-mobile/src/lists.rs`); `ListsTest` tests the screens' state.
   - `Images`: an image's bytes are fetched by the core (`BobineCore.image`), the token in a header,
     so the app never holds an image address; they are kept decoded in memory and as files in the
     app's cache, by item, kind, tag and width. `Icons`: the app's few filled icons.

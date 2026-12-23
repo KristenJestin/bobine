@@ -7,7 +7,14 @@
 //! Showing a change at once, Undo, the next title played: that is the app's own small state
 //! (`ListsModels.kt`).
 
-use crate::browse::{Card, Opens, Picture};
+use bobine_core::playlists;
+use bobine_core::provider::{
+    EntryId, Favourite, ItemId, Playlist, PlaylistEntry, ProviderError, Title,
+};
+
+use crate::browse::{
+    Card, Opens, Picture, card_of_film, card_of_series, episode_caption, picture, progress,
+};
 use crate::{Core, MobileError};
 
 /// A playlist as the row of My list shows it.
@@ -73,57 +80,152 @@ pub struct NewPlaylist {
 impl Core {
     /// My list, the last added first, and the playlists, each with its first posters.
     pub fn lists(&self) -> Result<Lists, MobileError> {
-        self.signed_in()?;
-        Ok(Lists {
-            my_list: Vec::new(),
-            playlists: Vec::new(),
-        })
+        let session = self.signed_in()?;
+        let my_list = session
+            .favourites_by_date_added()?
+            .iter()
+            .map(|favourite| match favourite {
+                Favourite::Film(film) => card_of_film(film),
+                Favourite::Series(series) => card_of_series(series),
+            })
+            .collect();
+        let playlists = session
+            .playlists(Some(playlists::MOSAIC))?
+            .iter()
+            .map(playlist_card)
+            .collect();
+        Ok(Lists { my_list, playlists })
     }
 
     /// The titles of the playlist `id`, in its order.
-    pub fn playlist(&self, _id: String) -> Result<Vec<PlaylistLine>, MobileError> {
-        self.signed_in()?;
-        Ok(Vec::new())
+    pub fn playlist(&self, id: String) -> Result<Vec<PlaylistLine>, MobileError> {
+        let entries = self.signed_in()?.playlist(&ItemId(id))?;
+        Ok(entries.iter().map(line).collect())
     }
 
-    /// The playlists, each checked when it holds `item` itself.
-    pub fn playlist_choices(&self, _item: String) -> Result<Vec<PlaylistChoice>, MobileError> {
-        self.signed_in()?;
-        Ok(Vec::new())
+    /// The playlists, each checked when it holds `item` itself (a series is never held: it goes
+    /// in as its episodes).
+    pub fn playlist_choices(&self, item: String) -> Result<Vec<PlaylistChoice>, MobileError> {
+        let item = ItemId(item);
+        let found = self.signed_in()?.playlists(None)?;
+        Ok(found
+            .into_iter()
+            .map(|playlist| PlaylistChoice {
+                holds: playlists::holds(&playlist.entries, &item),
+                id: playlist.id.0,
+                name: playlist.name,
+            })
+            .collect())
     }
 
-    /// Puts `item` at the end of `playlist`.
+    /// Puts `item` at the end of `playlist`: what to tell once a `series` went in as its
+    /// episodes. A refusal says why, as the desktop does.
     pub fn add_to_playlist(
         &self,
-        _playlist: String,
-        _item: String,
-        _series: bool,
+        playlist: String,
+        item: String,
+        series: bool,
     ) -> Result<Option<String>, MobileError> {
-        self.signed_in()?;
-        Ok(None)
+        let count = self
+            .signed_in()?
+            .add_to_playlist(&ItemId(playlist), &ItemId(item))
+            .map_err(changed)?;
+        Ok(playlists::added(series, count))
     }
 
     /// Makes a playlist named `name` that holds `item`.
     pub fn create_playlist(
         &self,
-        _name: String,
-        _item: String,
-        _series: bool,
+        name: String,
+        item: String,
+        series: bool,
     ) -> Result<NewPlaylist, MobileError> {
-        self.signed_in()?;
+        let (id, count) = self
+            .signed_in()?
+            .create_playlist(name.trim(), &ItemId(item))
+            .map_err(changed)?;
         Ok(NewPlaylist {
-            id: String::new(),
-            told: None,
+            id: id.0,
+            told: playlists::added(series, count),
         })
     }
 
     /// Takes the title at `entry` out of `playlist`.
-    pub fn remove_from_playlist(
-        &self,
-        _playlist: String,
-        _entry: String,
-    ) -> Result<(), MobileError> {
-        self.signed_in()?;
-        Ok(())
+    pub fn remove_from_playlist(&self, playlist: String, entry: String) -> Result<(), MobileError> {
+        self.signed_in()?
+            .remove_from_playlist(&ItemId(playlist), &EntryId(entry))
+            .map_err(changed)
+    }
+}
+
+/// A change of a playlist refused, said as the desktop says it; a session ended stays one.
+fn changed(error: ProviderError) -> MobileError {
+    match error {
+        ProviderError::SessionExpired => error.into(),
+        _ => MobileError::Refused {
+            why: playlists::refusal(&error).into(),
+        },
+    }
+}
+
+fn playlist_card(playlist: &Playlist) -> PlaylistCard {
+    PlaylistCard {
+        id: playlist.id.0.clone(),
+        name: playlist.name.clone(),
+        count: playlist.count as u32,
+        mosaic: playlists::playlist_mosaic(&playlist.entries)
+            .iter()
+            .filter_map(|poster| picture(Some(poster)))
+            .collect(),
+    }
+}
+
+fn line(entry: &PlaylistEntry) -> PlaylistLine {
+    let entry_id = entry.id.0.clone();
+    match &entry.title {
+        Title::Film(film) => PlaylistLine {
+            entry: entry_id,
+            id: film.id.0.clone(),
+            opens: Opens::Film,
+            page: film.id.0.clone(),
+            season: None,
+            title: film.title.clone(),
+            caption: film.year.map(|year| year.to_string()).unwrap_or_default(),
+            picture: picture(film.poster.as_ref()),
+            progress: progress(film),
+            watched: film.watched,
+        },
+        Title::Episode(episode) => PlaylistLine {
+            entry: entry_id,
+            id: episode.item.id.0.clone(),
+            opens: Opens::Series,
+            page: episode.series.0.clone(),
+            season: Some(episode.season.0.clone()),
+            title: episode.series_title.clone(),
+            caption: episode_caption(episode),
+            picture: picture(
+                episode
+                    .item
+                    .poster
+                    .as_ref()
+                    .or(episode.series_poster.as_ref()),
+            ),
+            progress: progress(&episode.item),
+            watched: episode.item.watched,
+        },
+        // A series goes in a playlist as its episodes: one is not expected here, and opens its
+        // page.
+        Title::Series(series) => PlaylistLine {
+            entry: entry_id,
+            id: series.id.0.clone(),
+            opens: Opens::Series,
+            page: series.id.0.clone(),
+            season: None,
+            title: series.title.clone(),
+            caption: "Series".into(),
+            picture: picture(series.poster.as_ref()),
+            progress: None,
+            watched: series.watched.unwrap_or(false),
+        },
     }
 }

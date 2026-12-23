@@ -110,7 +110,7 @@ internal fun HomeScreen(
                     contentPadding = PaddingValues(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(24.dp),
                 ) {
-                    item(key = "libraries") { Libraries(state.value.libraries) { open(Page.Shelf(it)) } }
+                    item(key = "libraries") { Libraries(state.value.libraries, onLists = { open(Page.Lists) }) { open(Page.Shelf(it)) } }
                     // A library's row by its id: two libraries may share a name.
                     itemsIndexed(rows, key = { _, row -> row.library?.id ?: row.heading }) { at, row ->
                         Appearing(row.library?.id ?: row.heading, at, seen, Modifier.animateItem()) {
@@ -154,10 +154,11 @@ private fun Menu(account: Account, onOpenFile: () -> Unit, onSignOut: () -> Unit
     }
 }
 
-/** The libraries, as pills: each opens its grid. */
+/** My list, then the libraries, as pills: each opens its page. */
 @Composable
-private fun Libraries(libraries: List<Library>, onOpen: (Library) -> Unit) {
+private fun Libraries(libraries: List<Library>, onLists: () -> Unit, onOpen: (Library) -> Unit) {
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        item(key = "my-list") { Pill("My list", selected = false, Modifier.testTag("my-list-page"), onClick = onLists) }
         items(libraries, key = { it.id }) { library ->
             Pill(library.name, selected = false, Modifier.testTag("library-${library.name}")) { onOpen(library) }
         }
