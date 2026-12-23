@@ -653,6 +653,9 @@ pub struct Playlist {
     pub entries: Vec<PlaylistEntry>,
     /// How many entries it holds.
     pub count: usize,
+    /// When it was made: ticks of 100 ns since 1970, by the server's clock; none when the server
+    /// does not say.
+    pub added: Option<i64>,
 }
 
 /// One place in a playlist: a title may be in it twice, so the place is what is taken out.

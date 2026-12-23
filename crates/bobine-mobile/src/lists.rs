@@ -27,6 +27,9 @@ pub struct PlaylistCard {
     /// The posters of its first titles that have one, four at most: an episode shows its
     /// series'.
     pub mosaic: Vec<Picture>,
+    /// When it was made, in ticks of the server's clock: the last made first, when the viewer
+    /// sorts them so (#285).
+    pub added: Option<i64>,
 }
 
 /// The page of My list: the playlists above, the favourites under them.
@@ -177,6 +180,7 @@ fn playlist_card(playlist: &Playlist) -> PlaylistCard {
             .iter()
             .filter_map(|poster| picture(Some(poster)))
             .collect(),
+        added: None,
     }
 }
 

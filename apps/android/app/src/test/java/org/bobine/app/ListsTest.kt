@@ -6,7 +6,9 @@ import kotlinx.coroutines.Dispatchers
 import org.bobine.app.FakeCore.Companion.RAINY
 import org.bobine.app.FakeCore.Companion.RAINY_SUNDAYS
 import org.bobine.app.FakeCore.Companion.WATCHLIST
+import org.bobine.core.Card
 import org.bobine.core.NextEpisode
+import org.bobine.core.Opens
 import org.bobine.core.SealedTokens
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -51,9 +53,15 @@ class ListsTest {
         }
     }
 
-    private fun lists(marks: Marks? = null) = ListsModel(core, scope, io, marks).apply { load() }
+    private fun lists(marks: Marks? = null, choice: ListsChoice = MemoryListsChoice()) =
+        ListsModel(core, scope, io, marks, choice).apply { load() }
 
     private fun keys(model: ListsModel) = model.myList(ready(model.state)).map { it.key }
+
+    /** The cards of the part shown, in its order. */
+    private fun shown(model: ListsModel) = model.cards(ready(model.state)).map { it.key }
+
+    private fun playlistNames(model: ListsModel) = model.playlists(ready(model.state)).map { it.name }
 
     @Test
     fun my_list_shows_the_favourites_the_last_added_first() {
@@ -84,6 +92,129 @@ class ListsTest {
         val model = lists(marks)
         marks.toggleListed("f1", listed = true)
         assertEquals(listOf("f2"), keys(model))
+    }
+
+    @Test
+    fun films_and_series_show_apart() {
+        listOf("f2", "s1", "f3", "s2").forEach { core.setFavourite(it, true) }
+        val model = lists()
+        assertEquals("All, at first", ListPart.All, model.part)
+        assertEquals(listOf("s2", "f3", "s1", "f2"), shown(model))
+        model.show(ListPart.Films)
+        assertEquals(listOf("f3", "f2"), shown(model))
+        model.show(ListPart.Series)
+        assertEquals(listOf("s2", "s1"), shown(model))
+        model.show(ListPart.Playlists)
+        assertEquals("the playlists as cards, the last made first", listOf("Watchlist", "Rainy Sundays"), playlistNames(model))
+        model.show(ListPart.All)
+        assertEquals("both again", listOf("s2", "f3", "s1", "f2"), shown(model))
+    }
+
+    @Test
+    fun the_list_is_sorted() {
+        listOf("f1", "f2", "s1", "f3").forEach { core.setFavourite(it, true) }
+        val model = lists()
+        assertEquals(ListSort.Added, model.sorted)
+        assertEquals("Last added first", model.sorted.line)
+        assertEquals(listOf("f3", "s1", "f2", "f1"), shown(model))
+
+        model.sortBy(ListSort.Title)
+        assertEquals("A to Z", model.sorted.line)
+        // Amber Fields, Copper Sky, (The) Quiet Harbour, Tidewater.
+        assertEquals(listOf("f2", "f3", "f1", "s1"), shown(model))
+
+        model.sortBy(ListSort.Year)
+        assertEquals("Newest first", model.sorted.line)
+        // 2021, 2011, 1998, 1987.
+        assertEquals(listOf("s1", "f2", "f1", "f3"), shown(model))
+        model.show(ListPart.Films)
+        assertEquals("a part keeps the sort", listOf("f2", "f1", "f3"), shown(model))
+    }
+
+    @Test
+    fun titles_sort_without_their_leading_article_as_in_a_library() {
+        fun card(key: String, title: String, sortTitle: String?) = Card(key, Opens.Film, key, title, null, null, null, sortTitle = sortTitle)
+        val cards = listOf(
+            card("f1", "The Quiet Harbour", "Quiet Harbour"),
+            card("f2", "Rainy Sundays", "Rainy Sundays"),
+            card("f3", "amber fields", "amber fields"),
+            card("f4", "Bramble Line", null),
+        )
+        assertEquals(
+            "the article left out, the case ignored, the title when the core gave no sort title",
+            listOf("f3", "f4", "f1", "f2"),
+            arranged(cards, ListPart.All, ListSort.Title).map { it.key },
+        )
+    }
+
+    @Test
+    fun the_choice_is_kept() {
+        val kept = context.getSharedPreferences(SharedListsChoice.NAME, Context.MODE_PRIVATE)
+        kept.edit().clear().commit()
+        val first = lists(choice = SharedListsChoice(kept))
+        first.show(ListPart.Playlists)
+        first.sortBy(ListSort.Title)
+        first.show(ListPart.Series)
+        first.sortBy(ListSort.Year)
+
+        // The page opened again, or the app started again: a new model over what the phone keeps.
+        val again = lists(choice = SharedListsChoice(context.getSharedPreferences(SharedListsChoice.NAME, Context.MODE_PRIVATE)))
+        assertEquals(ListPart.Series, again.part)
+        assertEquals(ListSort.Year, again.sorted)
+        again.show(ListPart.Playlists)
+        assertEquals("the playlists keep theirs", ListSort.Title, again.sorted)
+    }
+
+    @Test
+    fun an_empty_part_says_so() {
+        core.setFavourite("s1", true)
+        core.playlists.clear()
+        val model = lists()
+        model.show(ListPart.Films)
+        assertTrue(shown(model).isEmpty())
+        assertEquals(FILMS_EMPTY to FILMS_HOW, model.part.empty())
+        assertEquals("No film in My list yet.", FILMS_EMPTY)
+        assertTrue("says how to add one: $FILMS_HOW", "Add to My list" in FILMS_HOW)
+        model.show(ListPart.Series)
+        assertEquals(SERIES_EMPTY to SERIES_HOW, model.part.empty())
+        model.show(ListPart.Playlists)
+        assertTrue(playlistNames(model).isEmpty())
+        assertEquals(PLAYLISTS_EMPTY to PLAYLISTS_HOW, model.part.empty())
+        assertEquals("No playlist yet.", PLAYLISTS_EMPTY)
+        assertTrue("says how to make one: $PLAYLISTS_HOW", "New playlist" in PLAYLISTS_HOW)
+        model.show(ListPart.All)
+        assertEquals(MY_LIST_EMPTY to MY_LIST_HOW, model.part.empty())
+    }
+
+    @Test
+    fun a_title_taken_out_leaves_the_part_shown_at_once() {
+        listOf("f1", "f2", "s1").forEach { core.setFavourite(it, true) }
+        val marks = Marks(core, scope, io)
+        val model = lists(marks)
+        model.show(ListPart.Films)
+        assertEquals(listOf("f2", "f1"), shown(model))
+        marks.toggleListed("f1", listed = true)
+        assertEquals(listOf("f2"), shown(model))
+        assertEquals("the part stays", ListPart.Films, model.part)
+    }
+
+    @Test
+    fun next_to_the_sort_the_playlists_sort_by_name_or_last_added() {
+        val model = lists()
+        model.show(ListPart.Playlists)
+        assertEquals("no year for a playlist", listOf(ListSort.Added, ListSort.Title), model.part.sorts())
+        assertEquals(ListSort.entries, ListPart.Films.sorts())
+        assertEquals("Last added first", model.sorted.line)
+        assertEquals(listOf("Watchlist", "Rainy Sundays"), playlistNames(model))
+
+        model.sortBy(ListSort.Year)
+        assertEquals("the year does not apply: nothing changes", ListSort.Added, model.sorted)
+        model.sortBy(ListSort.Title)
+        assertEquals("A to Z", model.sorted.line)
+        assertEquals(listOf("Rainy Sundays", "Watchlist"), playlistNames(model))
+
+        model.show(ListPart.All)
+        assertEquals("the films and series keep their own", ListSort.Added, model.sorted)
     }
 
     @Test

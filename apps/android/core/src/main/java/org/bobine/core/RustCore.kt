@@ -172,7 +172,7 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
         core.lists().let { lists ->
             Lists(
                 myList = lists.myList.map { it.card() },
-                playlists = lists.playlists.map { card -> PlaylistCard(card.id, card.name, card.count.toInt(), card.mosaic.map { it.picture() }) },
+                playlists = lists.playlists.map { card -> PlaylistCard(card.id, card.name, card.count.toInt(), card.mosaic.map { it.picture() }, card.added) },
             )
         }
     }
@@ -297,6 +297,8 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
         progress = progress,
         favourite = favourite,
         watched = watched,
+        year = year,
+        sortTitle = sortTitle,
     )
 
     private fun FfiLibrary.library() = Library(
