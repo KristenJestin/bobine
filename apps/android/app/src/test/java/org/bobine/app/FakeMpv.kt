@@ -59,3 +59,46 @@ class FakeDocuments(private val files: Map<Uri, Pair<Int, String>>) : Documents 
 
     override fun name(uri: Uri): String? = files[uri]?.second
 }
+
+/**
+ * libmpv's calls as the tests play them: each one kept, in the order mpv got it. Once [stall]ed,
+ * each call waits until [answer], as calls do behind a decoder that no longer gives pictures; for
+ * [STALL_MS] at most, so a test of a player that waits fails rather than hangs.
+ */
+class FakeMpvCore : MpvCore {
+    val calls: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
+    @Volatile private var gate = java.util.concurrent.CountDownLatch(0)
+    @Volatile var destroyed = false
+        private set
+
+    fun stall() {
+        gate = java.util.concurrent.CountDownLatch(1)
+    }
+
+    fun answer() = gate.countDown()
+
+    private fun core(call: String) {
+        gate.await(STALL_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+        calls += call
+    }
+
+    override fun setOption(name: String, value: String) = core("option $name=$value")
+    override fun setProperty(name: String, value: String) = core("$name=$value")
+    override fun command(args: Array<String>) = core(args.joinToString(" "))
+
+    override fun getString(name: String): String? = null.also { core("get $name") }
+    override fun getInt(name: String): Int? = null.also { core("get $name") }
+    override fun getBoolean(name: String): Boolean? = null.also { core("get $name") }
+    override fun attachSurface(surface: android.view.Surface) = core("attach")
+    override fun detachSurface() = core("detach")
+    override fun observe(properties: List<String>, onProperty: (String, Any?) -> Unit, onEvent: (Int) -> Unit) = core("observe")
+
+    override fun destroy() {
+        core("destroy")
+        destroyed = true
+    }
+
+    companion object {
+        const val STALL_MS = 5_000L
+    }
+}
