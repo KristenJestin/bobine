@@ -226,6 +226,40 @@ fn an_external_subtitle_from_the_server_can_be_chosen() {
 }
 
 #[test]
+fn the_page_and_the_player_name_a_track_the_same_way() {
+    let phone = Phone::new();
+    let page = phone.core.film(FILM.into()).unwrap();
+    let version = &page.versions[0];
+    let playing = phone.play(FILM);
+    let names = playing.track_names();
+    assert_eq!(names.audio, version.audio);
+    // The file's own subtitles first, then the files beside it, as the page lists them.
+    let beside: Vec<String> = playing.subtitles().into_iter().map(|s| s.name).collect();
+    assert_eq!(
+        names
+            .subtitles
+            .iter()
+            .chain(&beside)
+            .cloned()
+            .collect::<Vec<_>>(),
+        version.subtitles
+    );
+    assert_eq!(
+        beside,
+        [
+            "Spanish · SRT · external file",
+            "German · ASS · forced · external file"
+        ]
+    );
+
+    // A conversion holds other tracks: the player keeps its own names for them.
+    let converted = phone.play_at(FILM, Some(MOBILE_DATA));
+    assert_eq!(converted.line(), "1998 · converted, 8 Mb/s");
+    assert!(converted.track_names().audio.is_empty());
+    assert!(converted.track_names().subtitles.is_empty());
+}
+
+#[test]
 fn the_stream_url_never_reaches_a_log() {
     let phone = Phone::new();
     let playing = phone.play(FILM);

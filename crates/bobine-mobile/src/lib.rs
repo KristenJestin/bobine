@@ -36,7 +36,7 @@ pub use lists::{Lists, NewPlaylist, PlaylistCard, PlaylistChoice, PlaylistLine};
 pub use people::PersonPage;
 pub use play::{
     FirstTracks, Marked, NextEpisode, PlayerTick, Playing, ServerSubtitle, Step, Stretch,
-    Thumbnails,
+    Thumbnails, TrackNames,
 };
 pub use requests::{
     SeerrCard, SeerrCheck, SeerrKind, SeerrPerson, SeerrRequest, SeerrSeason, SeerrSettings,

@@ -7,6 +7,7 @@ import org.bobine.core.Marked
 import org.bobine.core.NextEpisode
 import org.bobine.core.PlayStep
 import org.bobine.core.StretchKind
+import org.bobine.core.TrackNames
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -250,6 +251,28 @@ class ServerPlayTest {
         play.update(playback.tick())
         seen = server.ticks.last()
         assertEquals("the server's German file", 6, seen.externalSubtitle)
+    }
+
+    @Test
+    fun the_player_names_a_track_as_the_page_does() {
+        val names = TrackNames(
+            audio = listOf("English · TrueHD 7.1", "French · AC-3 5.1"),
+            subtitles = listOf("Unknown language · PGS · #1", "Unknown language · PGS · #2"),
+        )
+        play(FakeServerPlayback(names = names))
+        mpv.track(0, id = 1, type = "video")
+        mpv.track(1, id = 1, type = "audio", lang = "eng")
+        mpv.track(2, id = 2, type = "audio", lang = "fre", selected = true)
+        mpv.track(3, id = 1, type = "sub")
+        mpv.track(4, id = 2, type = "sub")
+        shows(12.0)
+        playback.addServerSubtitles()
+        val state = playback.state.value
+        assertEquals(names.audio, state.audioTracks.map { it.label })
+        assertEquals(
+            names.subtitles + listOf("Spanish · SRT · external file", "German · ASS · forced · external file"),
+            state.subtitleTracks.map { it.label },
+        )
     }
 
     @Test

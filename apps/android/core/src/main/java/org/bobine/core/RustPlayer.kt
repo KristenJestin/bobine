@@ -39,7 +39,9 @@ class RustPlayer(private val core: RustCore) : ServerPlayer {
 
         override fun firstTracks() = playing.firstTracks().let { FirstTracks(it.audio, it.subtitle, it.external, it.none) }
 
-        override fun subtitles() = playing.subtitles().map { ServerSubtitle(it.index, it.title, it.language) }
+        override fun subtitles() = playing.subtitles().map { ServerSubtitle(it.index, it.title, it.language, it.name) }
+
+        override fun trackNames() = playing.trackNames().let { TrackNames(it.audio, it.subtitles) }
 
         override fun subtitleUrl(index: Int) = playing.subtitleUrl(index)
 

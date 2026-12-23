@@ -155,6 +155,6 @@ class ServerPlay(private val playback: Playback, val server: ServerPlayback) {
 
     private fun open(at: Double) {
         val subtitles = server.subtitles().mapNotNull { subtitle -> server.subtitleUrl(subtitle.index)?.let { it to subtitle } }
-        playback.openStream(server.stream(), at, subtitles, server.firstTracks())
+        playback.openStream(server.stream(), at, subtitles, server.firstTracks(), server.trackNames())
     }
 }

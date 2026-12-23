@@ -879,8 +879,8 @@ fn version(source: &MediaSource) -> Version {
     Version {
         id: source.id.0.clone(),
         name: labels::version(source),
-        audio: source.audio.iter().map(labels::audio).collect(),
-        subtitles: source.subtitles.iter().map(labels::subtitle).collect(),
+        audio: labels::audios(&source.audio),
+        subtitles: labels::subtitles(&source.subtitles),
     }
 }
 
