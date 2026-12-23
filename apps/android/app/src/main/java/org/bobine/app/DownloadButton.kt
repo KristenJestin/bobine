@@ -51,6 +51,12 @@ import org.bobine.core.SeasonRow
 /** The downloads the pages' buttons queue into: none where the app has none (the tests' pages). */
 val LocalDownloads = compositionLocalOf<Downloads?> { null }
 
+/**
+ * The title playing now, if one is: its download is not removed under the viewer (#298). The
+ * player opens over the pages, so it is the one [App] plays from the server.
+ */
+val LocalPlaying = compositionLocalOf<String?> { null }
+
 /** What a Download button queues: a film or an episode, [version] or its first one. */
 data class Downloadable(val id: String, val episode: Boolean = false, val version: String? = null)
 
@@ -95,6 +101,22 @@ class DownloadButtonModel(
 
     suspend fun refresh() {
         runCatching { withContext(io) { downloads.status(title.id) } }.onSuccess { row = it }
+    }
+
+    /** Whether the sheet of what is on the phone is open (#298). */
+    var choosing by mutableStateOf(false)
+        private set
+
+    fun dismiss() {
+        choosing = false
+    }
+
+    /** Resumes a paused or failed download. */
+    fun goOn() {
+    }
+
+    /** Removes the download, or stops it on its way; refused while [playing] is this title. */
+    fun remove(playing: String?) {
     }
 
     /** What a tap does once the title has a download: a paused or failed one goes on. */
@@ -258,6 +280,58 @@ fun DownloadSeries(series: String, seasons: List<SeasonRow>, modifier: Modifier 
                 SheetLine(season.name, seasonCount(season.episodes), "download-season") { queue { downloads.downloadSeason(series, season.id) } }
             }
         }
+    }
+}
+
+/** What the sheet of a title's download offers (#298). */
+enum class DownloadChoice(val tag: String) { GO_ON("download-go-on"), CANCEL("download-cancel"), REMOVE("download-remove") }
+
+/** What a removal says while its title plays. */
+const val PLAYING_REFUSAL = ""
+
+/** What is on the phone of [row]: its version, and its size. */
+fun onPhone(row: DownloadRow): Pair<String, String> = "" to ""
+
+/** The lines of the sheet of [row]'s download, with their words. */
+fun downloadChoices(row: DownloadRow): List<Pair<String, DownloadChoice>> = emptyList()
+
+/** A season's downloads on the phone, as a series' Download sheet says them (#298). */
+data class SeasonOnPhone(val name: String, val rows: List<DownloadRow>) {
+    /** `2 episodes · 2.8 GB`. */
+    val said: String
+        get() = ""
+}
+
+/**
+ * What a series' Download sheet says is on the phone, by season, and the removal of a season's
+ * downloads, asked first. [says] is the page's line under its actions.
+ */
+class SeriesDownloadsModel(
+    private val downloads: Downloads,
+    private val series: String,
+    private val scope: CoroutineScope,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+) {
+    var seasons by mutableStateOf<List<SeasonOnPhone>>(emptyList())
+        private set
+    var removing by mutableStateOf<SeasonOnPhone?>(null)
+        private set
+
+    suspend fun refresh() {
+    }
+
+    fun askRemove(season: SeasonOnPhone) {
+    }
+
+    fun keep() {
+        removing = null
+    }
+
+    /** `Remove 2 episodes of Season 2?` */
+    val question: String
+        get() = ""
+
+    fun confirmRemove(playing: String?, says: (String) -> Unit) {
     }
 }
 
