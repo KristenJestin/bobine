@@ -134,7 +134,7 @@ class TitleToolsOnTheEmulatorTest : EmulatorTest() {
 
     @Test
     fun the_order_opens_from_its_icon_and_the_line_says_it() {
-        FakeServer(LIBRARY).use { server ->
+        FakeServer(LIBRARY + MY_LIST).use { server ->
             signIn(server)
             openFilms()
             assertTrue("the line does not say the library's order", line("Title, A to Z"))
@@ -345,6 +345,15 @@ class TitleToolsOnTheEmulatorTest : EmulatorTest() {
 
     private companion object {
         const val NARROW = 360
+
+        /** My list: two films of the library, no playlist. */
+        val MY_LIST: Map<String, Any> = mapOf(
+            "/Items?Filters=IsFavorite" to BrowseOnTheEmulatorTest.items(
+                BrowseOnTheEmulatorTest.film("f1" + "0".repeat(31), TITLES[0], 1950),
+                BrowseOnTheEmulatorTest.film("f1" + "1".padStart(31, '0'), TITLES[1], 1957),
+            ),
+            "/Items?IncludeItemTypes=Playlist" to BrowseOnTheEmulatorTest.items(),
+        )
 
         /** Android's largest font size. */
         const val LARGEST_FONT = 2f
