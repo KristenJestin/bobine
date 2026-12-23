@@ -176,8 +176,9 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
         return Lists(
             // The last put in My list first.
             myList = synchronized(favourites) { favourites.toList() }.reversed().mapNotNull { cards[it]?.copy(favourite = true) },
-            playlists = synchronized(playlists) { playlists.toList() }.map { (id, playlist) ->
-                PlaylistCard(id, playlist.first, playlist.second.size, playlist.second.mapNotNull { it.picture }.take(4))
+            // Each made after the one before it.
+            playlists = synchronized(playlists) { playlists.toList() }.mapIndexed { made, (id, playlist) ->
+                PlaylistCard(id, playlist.first, playlist.second.size, playlist.second.mapNotNull { it.picture }.take(4), added = made.toLong())
             },
         )
     }
@@ -603,11 +604,15 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
         const val SEASON_1 = "5e000000000000000000000000000001"
         const val SEASON_2 = "5e000000000000000000000000000002"
 
-        fun film(n: Int, title: String, year: Int) =
-            Card("f$n", Opens.Film, "f$n", title, "$year", Picture("f$n", PictureKind.Primary, "poster-$n"), null, favourite = false, watched = false)
+        fun film(n: Int, title: String, year: Int) = Card(
+            "f$n", Opens.Film, "f$n", title, "$year", Picture("f$n", PictureKind.Primary, "poster-$n"), null,
+            favourite = false, watched = false, year = year, sortTitle = title.removePrefix("The "),
+        )
 
-        private fun series(n: Int, title: String, years: String) =
-            Card("s$n", Opens.Series, "s$n", title, years, Picture("s$n", PictureKind.Primary, "poster-s$n"), null)
+        private fun series(n: Int, title: String, years: String) = Card(
+            "s$n", Opens.Series, "s$n", title, years, Picture("s$n", PictureKind.Primary, "poster-s$n"), null,
+            year = years.take(4).toInt(), sortTitle = title.removePrefix("The "),
+        )
 
         /** A library of 130 films: more than two pages of the grid. */
         val FILM_CARDS = listOf(film(1, "The Quiet Harbour", 1998), film(2, "Amber Fields", 2011), film(3, "Copper Sky", 1987)) +

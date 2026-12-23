@@ -304,19 +304,55 @@ private fun BoxScope.LibrarySheet(sheet: Sheet?, model: LibraryModel, close: () 
     // The sheet that slides away still shows what it showed.
     var last by remember { mutableStateOf(Sheet.Sort) }
     if (sheet != null) last = sheet
-    AnimatedVisibility(sheet != null, enter = fadeIn(), exit = fadeOut()) {
+    val heading = when (last) {
+        Sheet.Sort -> "SORT BY"
+        Sheet.Genre -> "GENRE"
+        Sheet.Decade -> "DECADE"
+    }
+    ChoiceSheet(sheet != null, heading, close) {
+        val ask = model.ask
+        val choose: (LibraryAsk) -> Unit = { model.change(it); close() }
+        when (last) {
+            Sheet.Sort -> LibrarySort.entries.forEach { sort ->
+                Choice(sort.label, ask.sort == sort) { choose(ask.copy(sort = sort)) }
+            }
+            Sheet.Genre, Sheet.Decade -> when (val choices = model.choices) {
+                null, Load.Loading -> Quiet("Loading…")
+                is Load.Failed -> Failure(choices) { model.loadChoices() }
+                is Load.Ready -> if (last == Sheet.Genre) {
+                    Choice("All genres", ask.genre == null) { choose(ask.copy(genre = null)) }
+                    choices.value.genres.forEach { genre ->
+                        Choice(genre, ask.genre == genre) { choose(ask.copy(genre = genre)) }
+                    }
+                } else {
+                    Choice("All decades", ask.decade == null) { choose(ask.copy(decade = null)) }
+                    choices.value.decades.forEach { year ->
+                        Choice(decade(year), ask.decade == year) { choose(ask.copy(decade = year)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * A sheet of choices from the bottom under its [heading], over a veil: a tap outside closes it.
+ * The library's (its order, its genres, its decades) and My list's sort (#285).
+ */
+@Composable
+internal fun BoxScope.ChoiceSheet(shown: Boolean, heading: String, close: () -> Unit, choices: @Composable () -> Unit) {
+    AnimatedVisibility(shown, enter = fadeIn(), exit = fadeOut()) {
         Box(
             Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f))
                 .pointerInput(Unit) { detectTapGestures { close() } },
         )
     }
     AnimatedVisibility(
-        sheet != null,
+        shown,
         modifier = Modifier.align(Alignment.BottomCenter),
         enter = slideInVertically { it },
         exit = slideOutVertically { it },
     ) {
-        val ask = model.ask
         val shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
         Column(
             Modifier
@@ -330,47 +366,21 @@ private fun BoxScope.LibrarySheet(sheet: Sheet?, model: LibraryModel, close: () 
                 .padding(vertical = 12.dp)
                 .testTag("sheet"),
         ) {
-            val choose: (LibraryAsk) -> Unit = { model.change(it); close() }
             Text(
-                when (last) {
-                    Sheet.Sort -> "SORT BY"
-                    Sheet.Genre -> "GENRE"
-                    Sheet.Decade -> "DECADE"
-                },
+                heading,
                 Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 6.dp),
                 color = Muted,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
             )
-            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                when (last) {
-                    Sheet.Sort -> LibrarySort.entries.forEach { sort ->
-                        Choice(sort.label, ask.sort == sort) { choose(ask.copy(sort = sort)) }
-                    }
-                    Sheet.Genre, Sheet.Decade -> when (val choices = model.choices) {
-                        null, Load.Loading -> Quiet("Loading…")
-                        is Load.Failed -> Failure(choices) { model.loadChoices() }
-                        is Load.Ready -> if (last == Sheet.Genre) {
-                            Choice("All genres", ask.genre == null) { choose(ask.copy(genre = null)) }
-                            choices.value.genres.forEach { genre ->
-                                Choice(genre, ask.genre == genre) { choose(ask.copy(genre = genre)) }
-                            }
-                        } else {
-                            Choice("All decades", ask.decade == null) { choose(ask.copy(decade = null)) }
-                            choices.value.decades.forEach { year ->
-                                Choice(decade(year), ask.decade == year) { choose(ask.copy(decade = year)) }
-                            }
-                        }
-                    }
-                }
-            }
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) { choices() }
         }
     }
 }
 
 /** A line of a sheet, ticked when it is the one chosen. */
 @Composable
-private fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
+internal fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()

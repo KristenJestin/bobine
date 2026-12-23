@@ -96,6 +96,47 @@ fn my_list_shows_the_favourites_the_last_added_first() {
 }
 
 #[test]
+fn the_cards_of_my_list_say_their_year_and_how_they_sort() {
+    let phone = signed_in();
+    let lists = phone.core.lists().unwrap();
+    let years: Vec<Option<i32>> = lists.my_list.iter().map(|card| card.year).collect();
+    assert_eq!(
+        years,
+        [Some(2006), Some(2002), Some(2021)],
+        "a series by the year it began"
+    );
+    let sorted: Vec<&str> = lists
+        .my_list
+        .iter()
+        .map(|card| card.sort_title.as_str())
+        .collect();
+    assert_eq!(
+        sorted,
+        ["Harbour Lights", "Return to the Harbour", "Tidewater"],
+        "an article inside a title stays"
+    );
+}
+
+#[test]
+fn the_playlists_say_when_they_were_made() {
+    let phone = signed_in();
+    let lists = phone.core.lists().unwrap();
+    let added: Vec<Option<i64>> = lists.playlists.iter().map(|p| p.added).collect();
+    assert_eq!(
+        added,
+        [Some(17_251_848_000_000_000), Some(17_444_826_000_000_000)],
+        "Rainy Sundays made before Watchlist, in ticks since 1970"
+    );
+    let asked = phone
+        .fake
+        .seen()
+        .into_iter()
+        .find(|seen| seen.param("includeItemTypes") == Some("Playlist"))
+        .expect("the playlists were asked");
+    assert_eq!(asked.param("fields"), Some("DateCreated"));
+}
+
+#[test]
 fn the_playlists_show_their_first_posters_and_their_count() {
     let phone = signed_in();
     let lists = phone.core.lists().unwrap();

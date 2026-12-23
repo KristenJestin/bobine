@@ -32,6 +32,10 @@ data class Card(
     val favourite: Boolean? = null,
     /** The item ([key]) is watched, a series every episode of it: unknown (null) as above. */
     val watched: Boolean? = null,
+    /** The year a film came out, a series began; none for an episode. */
+    val year: Int? = null,
+    /** The title as a library sorts it, without its leading article: [title] when the core said none. */
+    val sortTitle: String? = null,
 )
 
 enum class LibraryKind { Films, Series }

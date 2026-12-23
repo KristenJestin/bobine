@@ -1,5 +1,8 @@
 package org.bobine.app
 
+import android.content.SharedPreferences
+import java.text.Collator
+import java.util.Locale
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -15,6 +18,7 @@ import org.bobine.core.BobineCore
 import org.bobine.core.Card
 import org.bobine.core.Lists
 import org.bobine.core.Opens
+import org.bobine.core.PlaylistCard
 import org.bobine.core.PlaylistChoice
 import org.bobine.core.PlaylistLine
 
@@ -25,20 +29,156 @@ import org.bobine.core.PlaylistLine
 const val MY_LIST_EMPTY = "Films and series you add to My list show here."
 const val MY_LIST_HOW = "Press My list on a film's or a series' page, or long-press a poster and choose Add to My list."
 
+/** What a part of My list says when it holds nothing, and how to fill it (#285). */
+const val FILMS_EMPTY = "No film in My list yet."
+const val FILMS_HOW = "Press My list on a film's page, or long-press its poster and choose Add to My list."
+const val SERIES_EMPTY = "No series in My list yet."
+const val SERIES_HOW = "Press My list on a series' page, or long-press its poster and choose Add to My list."
+const val PLAYLISTS_EMPTY = "No playlist yet."
+const val PLAYLISTS_HOW = "Long-press a poster or an episode, choose Add to a playlist, then New playlist."
+
 /** What a playlist's page says when it holds nothing: the desktop's words. */
 const val PLAYLIST_EMPTY = "Add a movie, a series or an episode from its page."
 
-/** My list's page: the playlists above, the favourites under them, the last added first. */
+/** A part of My list (#285): its films and series together, or apart, or its playlists. */
+enum class ListPart(val label: String) {
+    All("All"),
+    Films("Films"),
+    Series("Series"),
+    Playlists("Playlists"),
+}
+
+/** How a part of My list is sorted: [label] in the sheet, [line] under the parts. */
+enum class ListSort(val label: String, val line: String) {
+    Added("Last added", "Last added first"),
+    Title("Title", "A to Z"),
+    Year("Year", "Newest first"),
+}
+
+/** The sorts a part offers: a playlist has no year. */
+fun ListPart.sorts(): List<ListSort> = if (this == ListPart.Playlists) listOf(ListSort.Added, ListSort.Title) else ListSort.entries
+
+/** What an empty part says, and how to fill it. */
+fun ListPart.empty(): Pair<String, String> = when (this) {
+    ListPart.All -> MY_LIST_EMPTY to MY_LIST_HOW
+    ListPart.Films -> FILMS_EMPTY to FILMS_HOW
+    ListPart.Series -> SERIES_EMPTY to SERIES_HOW
+    ListPart.Playlists -> PLAYLISTS_EMPTY to PLAYLISTS_HOW
+}
+
+/** Titles as a library sorts them: case and accents aside. */
+private fun byTitle(): Comparator<String> {
+    val collator = Collator.getInstance(Locale.ROOT).apply { strength = Collator.PRIMARY }
+    return Comparator { a, b -> collator.compare(a, b) }
+}
+
+/** [cards] of [part] in the order [sort]; the core's order is the last added first, which ties keep. */
+fun arranged(cards: List<Card>, part: ListPart, sort: ListSort): List<Card> {
+    val shown = when (part) {
+        ListPart.Films -> cards.filter { it.opens == Opens.Film }
+        ListPart.Series -> cards.filter { it.opens == Opens.Series }
+        ListPart.All, ListPart.Playlists -> cards
+    }
+    return when (sort) {
+        ListSort.Added -> shown
+        ListSort.Title -> shown.sortedWith(compareBy(byTitle()) { it.sortTitle ?: it.title })
+        ListSort.Year -> shown.sortedWith(compareBy(nullsLast(reverseOrder<Int>())) { it.year })
+    }
+}
+
+/** The playlists in the order [sort]: by name, or the last made first. */
+fun arranged(playlists: List<PlaylistCard>, sort: ListSort): List<PlaylistCard> = when (sort) {
+    ListSort.Title -> playlists.sortedWith(compareBy(byTitle()) { it.name })
+    ListSort.Added, ListSort.Year -> playlists.sortedWith(compareBy(nullsLast(reverseOrder<Long>())) { it.added })
+}
+
+/** The part and the sorts My list shows, kept from one start of the app to the next. */
+interface ListsChoice {
+    var part: ListPart
+
+    /** The films' and series' sort. */
+    var sort: ListSort
+
+    /** The playlists' own: by name or the last made first. */
+    var playlistSort: ListSort
+}
+
+/** Kept while the app lives: the tests. */
+class MemoryListsChoice : ListsChoice {
+    override var part = ListPart.All
+    override var sort = ListSort.Added
+    override var playlistSort = ListSort.Added
+}
+
+/** Kept in the app's preferences `lists`. */
+class SharedListsChoice(private val preferences: SharedPreferences) : ListsChoice {
+    override var part: ListPart
+        get() = ListPart.entries.firstOrNull { it.name == preferences.getString(PART, null) } ?: ListPart.All
+        set(value) = preferences.edit().putString(PART, value.name).apply()
+
+    override var sort: ListSort
+        get() = ListSort.entries.firstOrNull { it.name == preferences.getString(SORT, null) } ?: ListSort.Added
+        set(value) = preferences.edit().putString(SORT, value.name).apply()
+
+    override var playlistSort: ListSort
+        get() = ListPart.Playlists.sorts().firstOrNull { it.name == preferences.getString(PLAYLIST_SORT, null) } ?: ListSort.Added
+        set(value) = preferences.edit().putString(PLAYLIST_SORT, value.name).apply()
+
+    companion object {
+        const val NAME = "lists"
+        private const val PART = "part"
+        private const val SORT = "sort"
+        private const val PLAYLIST_SORT = "playlist-sort"
+    }
+}
+
+/**
+ * My list's page: one of its parts (#285), the films and series the last added first unless the
+ * viewer sorts them otherwise, or the playlists.
+ */
 class ListsModel(
     private val core: BobineCore,
     private val scope: CoroutineScope,
     private val io: CoroutineContext = Dispatchers.IO,
     /** The marks the posters show over what the server said ([Marks.heard]). */
     private val marks: Marks? = null,
+    private val choice: ListsChoice = MemoryListsChoice(),
 ) {
     var state by mutableStateOf<Load<Lists>>(Load.Loading)
         private set
     private var refreshing: Job? = null
+
+    var part by mutableStateOf(choice.part)
+        private set
+    private var sort by mutableStateOf(choice.sort)
+    private var playlistSort by mutableStateOf(choice.playlistSort)
+
+    /** The sort of the part shown. */
+    val sorted: ListSort
+        get() = if (part == ListPart.Playlists) playlistSort else sort
+
+    fun show(part: ListPart) {
+        this.part = part
+        choice.part = part
+    }
+
+    /** Sorts the part shown by [sort]; nothing when the part does not offer it. */
+    fun sortBy(sort: ListSort) {
+        if (sort !in part.sorts()) return
+        if (part == ListPart.Playlists) {
+            playlistSort = sort
+            choice.playlistSort = sort
+        } else {
+            this.sort = sort
+            choice.sort = sort
+        }
+    }
+
+    /** The cards of the part shown, in its order. */
+    fun cards(lists: Lists): List<Card> = arranged(myList(lists), part, sort)
+
+    /** The playlists, in their order. */
+    fun playlists(lists: Lists): List<PlaylistCard> = arranged(lists.playlists, playlistSort)
 
     fun load() {
         state = Load.Loading

@@ -1849,6 +1849,7 @@ impl MediaServer for FakeServer {
                     name: playlist.name.clone(),
                     entries,
                     count,
+                    added: None,
                 }
             })
             .collect();
