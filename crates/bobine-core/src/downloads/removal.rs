@@ -20,6 +20,24 @@ use crate::provider::ItemId;
 
 use super::{Downloads, Manifest, OfflinePlay, State, left};
 
+/// `manifest` changed, its title `watched` and last played `last` before: seen going from not
+/// watched to watched with no later play, it was marked by hand, which Jellyfin dates with the
+/// last play it held, or its play is not known: it counts from `now`. A play seen by its date
+/// moving forward counts from its date.
+pub(super) fn saw(
+    manifest: &mut Manifest,
+    watched: bool,
+    last: Option<SystemTime>,
+    now: SystemTime,
+) {
+    let film = manifest.title.film();
+    let played_since =
+        matches!((last, film.last_played), (Some(before), Some(after)) if after > before);
+    if !watched && film.watched && !played_since {
+        manifest.watched_at = Some(now);
+    }
+}
+
 /// When `manifest`'s download goes by itself, `after` its last play, `play` being its offline
 /// journal's: none while it stays whatever the time.
 pub fn leaves(

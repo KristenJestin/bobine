@@ -948,7 +948,10 @@ impl Downloads {
         let Some(manifest) = table.items.get_mut(id) else {
             return Ok(());
         };
+        let before = manifest.title.film();
+        let (watched, last) = (before.watched, before.last_played);
         change(manifest);
+        removal::saw(manifest, watched, last, SystemTime::now());
         save(&self.folder(manifest.item()), manifest)
     }
 
