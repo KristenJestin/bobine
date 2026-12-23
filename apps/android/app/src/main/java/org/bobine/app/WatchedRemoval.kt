@@ -113,4 +113,4 @@ fun turnOnQuestion(now: Int): String = when (now) {
 
 /** Under the question: what the switch does from then on. */
 fun turnOnSays(days: Int): String =
-    "Each watched download not played for $days days is removed from the phone, here or on another device. It can be downloaded again."
+    "A watched download goes from this phone once nothing has played it for $days days, here or on another device. It can be downloaded again."
