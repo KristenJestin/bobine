@@ -7,9 +7,12 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.math.ceil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import org.bobine.core.BobineCore
 import org.bobine.core.CollectionRow
+import org.bobine.core.Downloads
 import org.bobine.core.FilmPage
 import org.bobine.core.Version
 
@@ -24,10 +27,16 @@ class FilmModel(
     private val io: CoroutineContext = Dispatchers.IO,
     /** The marks the page shows over what the server said ([Marks.heard]). */
     private val marks: Marks? = null,
+    /** The phone's downloads: the page opens on the version on the phone (#295). */
+    private val downloads: Downloads? = null,
 ) {
     var state by mutableStateOf<Load<FilmPage>>(Load.Loading)
         private set
     var version by mutableStateOf(0)
+
+    /** The version whose file is whole on the phone; null when none is. */
+    var downloaded by mutableStateOf<String?>(null)
+        private set
 
     /** The collection the film belongs to, with its other films; null while unknown, or in none. */
     var collection by mutableStateOf<CollectionRow?>(null)
@@ -35,7 +44,20 @@ class FilmModel(
 
     fun load() {
         state = Load.Loading
-        scope.launch { state = asked() }
+        scope.launch {
+            // Read beside the server's page, so that the page opens on the version on the phone
+            // instead of turning to it once shown; read once, so that a download ending later
+            // leaves the version the viewer chose alone.
+            val (page, kept) = coroutineScope {
+                val kept = async { downloads?.onPhone(id, io)?.version }
+                asked() to kept.await()
+            }
+            if (page is Load.Ready) {
+                page.value.versions.indexOfFirst { it.id == kept }.takeIf { it >= 0 }?.let { version = it }
+                downloaded = kept
+            }
+            state = page
+        }
         if (collection == null) {
             scope.launch {
                 val at = marks?.stamp() ?: 0L
@@ -75,6 +97,9 @@ internal fun tracksLine(version: Version, several: Boolean): String {
     }
     return listOfNotNull(version.name.takeIf { several }, audio, subtitles).joinToString(" · ")
 }
+
+/** What the versions' sheet says beside [version]: `On this phone` when it is the one [downloaded]. */
+internal fun versionNote(version: Version, downloaded: String?): String? = "On this phone".takeIf { version.id == downloaded }
 
 /** The facts under a film's title: `2014 · 2h 21m · PG-13 · 4K`, the version named when it is the only one. */
 internal fun filmFacts(year: Int?, minutes: Int?, ageRating: String?, versions: List<Version>): String =
