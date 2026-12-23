@@ -317,7 +317,11 @@ private fun EpisodeSheet(
                 Action("Download", Icons.Download, "action-download") {
                     scope.launch {
                         runCatching { withContext(Dispatchers.IO) { downloads.downloadEpisode(episode.id, null) } }
-                            .onSuccess { Downloading.start(context) }
+                            .onSuccess {
+                                Downloading.start(context)
+                                // Its line's mark reads its download at once, as after its arrow.
+                                DownloadsChanged.bump()
+                            }
                     }
                 },
             )
