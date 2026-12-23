@@ -32,7 +32,8 @@ class UpdateTest {
     private val folder = File(context.cacheDir, "update-test")
     private val github = FakeGitHub()
     private val packages = FakePackages()
-    private val installs = mutableListOf<ByteArray>()
+    private val installer = FakeInstaller()
+    private val installs get() = installer.installs
     private var now = T0
 
     /** Inline: each call finishes before the next line of the test. */
@@ -48,11 +49,12 @@ class UpdateTest {
         AppVersion.parse(installed)!!,
         GitHub(github, "Bobine/$installed"),
         packages,
-        { apk -> installs += apk.readBytes() },
+        installer,
         memory,
         folder,
         scope,
         Dispatchers.Unconfined,
+        reopenAfterMs = 0,
     ) { now }
 
     private fun v(text: String) = AppVersion.parse(text) ?: error("$text is no version")
@@ -309,14 +311,14 @@ class UpdateTest {
     fun the_installer_s_answer_shows_on_the_card() {
         val model = offering()
         model.update()
-        model.outcome(InstallOutcome.Cancelled)
+        model.outcome(installer.session, InstallOutcome.Cancelled)
         assertEquals("cancelled, the update is offered again", UpdateState.Offered(model.release()), model.state)
         assertTrue("the APK is removed", folder.listFiles().isNullOrEmpty())
         model.update()
-        model.outcome(InstallOutcome.Failed)
+        model.outcome(installer.session, InstallOutcome.Failed)
         assertEquals(UpdateState.Failed(model.release(), NOT_INSTALLED), model.state)
         model.update()
-        model.outcome(InstallOutcome.Installed)
+        model.outcome(installer.session, InstallOutcome.Installed)
         assertEquals(UpdateState.Hidden, model.state)
         assertTrue(folder.listFiles().isNullOrEmpty())
     }
@@ -327,6 +329,92 @@ class UpdateTest {
         File(folder, "bobine-0.3.0-beta.44.apk").writeBytes(APK)
         model().start()
         assertTrue("left: ${folder.list()?.toList()}", folder.listFiles().isNullOrEmpty())
+    }
+
+    @Test
+    fun the_installer_s_page_opens_again_when_the_app_comes_back() {
+        val model = offering()
+        model.update()
+        var opened = 0
+        // Android blocked it in the background: nothing showed.
+        model.asks(installer.session) { opened++ }
+        assertEquals(UpdateState.Installing(model.release(), asks = true), model.state)
+        assertEquals(1, opened)
+        model.resumed()
+        assertEquals("back in the app, it opens again", 2, opened)
+        model.proceed()
+        assertEquals("Continue opens it", 3, opened)
+        model.asks(installer.session + 1) { opened += 10 }
+        assertEquals("another session's page is not ours", 3, opened)
+
+        model.check()
+        assertEquals("Check for updates works from there", v("0.3.0-beta.44"), offered(model))
+        assertEquals("its session is given up", listOf(installer.session), installer.abandoned)
+        assertTrue("its APK is removed", folder.listFiles().isNullOrEmpty())
+        model.resumed()
+        assertEquals("a session given up never opens again", 3, opened)
+    }
+
+    @Test
+    fun another_session_s_result_is_ignored() {
+        val model = offering()
+        model.update()
+        model.outcome(installer.session + 1, InstallOutcome.Installed)
+        assertEquals(UpdateState.Installing(model.release()), model.state)
+        model.outcome(installer.session, InstallOutcome.Cancelled)
+        assertEquals(UpdateState.Offered(model.release()), model.state)
+    }
+
+    @Test
+    fun the_cross_while_installing_gives_the_session_up() {
+        val model = offering()
+        model.update()
+        model.dismiss()
+        assertEquals(UpdateState.Hidden, model.state)
+        assertEquals(listOf(installer.session), installer.abandoned)
+        assertTrue(folder.listFiles().isNullOrEmpty())
+    }
+
+    @Test
+    fun a_start_gives_up_the_sessions_left() {
+        model().start()
+        assertEquals(1, installer.abandonedAll)
+    }
+
+    @Test
+    fun a_look_that_fails_at_a_start_still_offers_the_release_found() {
+        github.listing = listing(release("v0.3.0-beta.44"))
+        model().start()
+        now += CHECK_EVERY_MS
+        github.listing = null
+        val offline = model()
+        offline.start()
+        assertEquals(v("0.3.0-beta.44"), offered(offline))
+    }
+
+    @Test
+    fun a_version_no_longer_there_says_so_and_looks_again() {
+        val model = offering()
+        github.assetGone = true
+        github.listing = listing(release("v0.3.0-beta.45"))
+        model.update()
+        assertEquals("the newest one is offered", v("0.3.0-beta.45"), offered(model))
+
+        github.listing = listing(release("v0.3.0-beta.44"))
+        val alone = offering()
+        alone.update()
+        assertEquals(UpdateState.Refused(alone.release(), GONE), alone.state)
+    }
+
+    @Test
+    fun a_list_of_releases_over_8_mb_is_not_read() {
+        github.listing = "[" + " ".repeat(GitHub.MAX_LISTING) + "]"
+        val model = model()
+        model.check()
+        assertEquals(UpdateState.CheckFailed(GITHUB_UNREACHABLE), model.state)
+        github.listing = "[" + " ".repeat(GitHub.MAX_LISTING - 2) + "]"
+        model.check()
+        assertEquals("8 MB is still read", UpdateState.UpToDate(v(BETA_43)), model.state)
     }
 
     /** A model that offers beta 44, its APK whole, Bobine's and newer, and allowed to install. */
@@ -348,6 +436,9 @@ class UpdateTest {
 
         /** Where the release's download sends the APK. */
         var redirect: String = ASSET_URL
+
+        /** The asset is gone: GitHub answers 404 for it. */
+        var assetGone = false
         val asked = mutableListOf<String>()
         val agents = mutableSetOf<String>()
         val listings get() = asked.count { it == RELEASES_URL }
@@ -358,12 +449,34 @@ class UpdateTest {
             return when (url.toString()) {
                 RELEASES_URL -> listing?.let { Reply(200, null, ByteArrayInputStream(it.toByteArray())) } ?: Reply(500, null, empty())
                 DOWNLOAD_URL -> Reply(302, redirect, empty())
-                ASSET_URL -> Reply(200, null, apk())
+                ASSET_URL -> if (assetGone) Reply(404, null, empty()) else Reply(200, null, apk())
                 else -> Reply(404, null, empty())
             }
         }
 
         private fun empty() = ByteArrayInputStream(ByteArray(0))
+    }
+
+    /** Android's installer: each APK a session, numbered. */
+    private class FakeInstaller : Installer {
+        val installs = mutableListOf<ByteArray>()
+        val abandoned = mutableListOf<Int>()
+        var abandonedAll = 0
+        var session = 0
+
+        override fun install(apk: File): Int {
+            installs += apk.readBytes()
+            session = 40 + installs.size
+            return session
+        }
+
+        override fun abandon(id: Int) {
+            abandoned += id
+        }
+
+        override fun abandonAll() {
+            abandonedAll++
+        }
     }
 
     /** What Android would read of the installed app and of the APK. */

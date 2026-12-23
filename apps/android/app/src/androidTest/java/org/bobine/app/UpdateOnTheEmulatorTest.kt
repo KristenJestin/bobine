@@ -67,7 +67,13 @@ class UpdateOnTheEmulatorTest : EmulatorTest() {
         AppVersion.parse(BETA_43)!!,
         GitHub(web, "Bobine/$BETA_43"),
         packages,
-        {},
+        object : Installer {
+            override fun install(apk: File) = SESSION
+
+            override fun abandon(id: Int) {}
+
+            override fun abandonAll() {}
+        },
         UpdateMemory(context.getSharedPreferences("update-test", 0).also { it.edit().clear().commit() }),
         folder,
         CoroutineScope(SupervisorJob() + Dispatchers.Main),
@@ -127,8 +133,16 @@ class UpdateOnTheEmulatorTest : EmulatorTest() {
         waitFor("update-title", "Installing Bobine 0.3.0-beta.44")
         screenshot("installing")
 
+        // The installer's page, blocked in the background: Continue opens it again.
+        val opened = java.util.concurrent.atomic.AtomicInteger()
+        rule.runOnUiThread { model.asks(SESSION) { opened.incrementAndGet() } }
+        waitFor("update-action", "Continue")
+        screenshot("continue")
+        rule.onNodeWithTag("update-action").performClick()
+        rule.waitUntil(5_000) { opened.get() == 2 }
+
         web.listing = "[]"
-        rule.runOnUiThread { model.outcome(InstallOutcome.Cancelled) }
+        rule.runOnUiThread { model.outcome(SESSION, InstallOutcome.Cancelled) }
         rule.runOnUiThread { model.check() }
         waitFor("update-title", "Bobine is up to date")
         screenshot("up-to-date")
@@ -226,6 +240,7 @@ class UpdateOnTheEmulatorTest : EmulatorTest() {
 
     companion object {
         const val BETA_43 = "0.3.0-beta.43"
+        const val SESSION = 7
         const val CODE_43 = 3003043L
         const val CODE_44 = 3003044L
         const val OUR_KEY = "0f3a"
