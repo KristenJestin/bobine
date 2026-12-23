@@ -162,7 +162,7 @@ internal fun PosterSheet(card: Card, marks: Marks, onOpen: () -> Unit, onAddToPl
         }
         watched?.let { now ->
             add(
-                Action(if (now) "Mark as unwatched" else "Mark as watched", if (now) Icons.CheckRing else Icons.Check, "action-watched") {
+                Action(if (now) "Mark as unwatched" else "Mark as watched", watchedIcon(now), "action-watched") {
                     marks.toggleWatched(card.key, card.watched == true)
                 },
             )
@@ -178,14 +178,17 @@ internal fun favoriteAction(now: Boolean): String = if (now) "Remove from Favori
 /** The mark of Favorite on a title's page: on, or not. */
 internal fun favoriteIcon(on: Boolean): ImageVector = if (on) Icons.Heart else Icons.HeartOutline
 
-/** The mark of Watched: on, or not. */
+/** The mark of Watched: on, or not, as Favorite's heart, on a page and in a sheet. */
 internal fun watchedIcon(on: Boolean): ImageVector = if (on) Icons.Check else Icons.CheckRing
 
-/** Trailer's icon among a page's actions. */
-internal val TRAILER_ICON: ImageVector get() = Icons.Play
+/** Trailer's icon among a page's actions: never Play's, which plays the title itself (#294). */
+internal val TRAILER_ICON: ImageVector get() = Icons.Clapperboard
 
-/** The mark of a download in [state] (none yet: null), but while it comes, a ring that fills. */
-internal fun downloadMark(state: DownloadState?): ImageVector = if (state == DownloadState.Done) Icons.Check else Icons.Download
+/**
+ * The mark of a download in [state] (none yet: null), but while it comes, a ring that fills: on the
+ * phone, the arrow in a disc, never the check, which says watched (#294).
+ */
+internal fun downloadMark(state: DownloadState?): ImageVector = if (state == DownloadState.Done) Icons.Downloaded else Icons.Download
 
 /**
  * An action of a title's page under Play: an icon over its name. [on], for one that is on or off

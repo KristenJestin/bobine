@@ -131,7 +131,7 @@ private fun FilmBody(film: FilmPage, model: FilmModel, scroll: ScrollState, open
                     IconAction("Favorite", favoriteIcon(inList), inList, "my-list", column) {
                         marks.toggleListed(film.id, film.favourite)
                     }
-                    IconAction("Watched", if (watched) Icons.Check else Icons.CheckRing, watched, "watched", column) {
+                    IconAction("Watched", watchedIcon(watched), watched, "watched", column) {
                         marks.toggleWatched(film.id, film.watched)
                     }
                 }

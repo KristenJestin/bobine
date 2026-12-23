@@ -299,7 +299,7 @@ private fun EpisodeSheet(
         if (marks != null) {
             val watched = marks.shown(episode.id, Mark.Watched, episode.watched)
             add(
-                Action(if (watched) "Mark as unwatched" else "Mark as watched", if (watched) Icons.CheckRing else Icons.Check, "action-watched") {
+                Action(if (watched) "Mark as unwatched" else "Mark as watched", watchedIcon(watched), "action-watched") {
                     marks.toggleWatched(episode.id, episode.watched)
                 },
             )
