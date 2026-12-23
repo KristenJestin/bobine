@@ -275,8 +275,9 @@ fun Browser(
         Column(Modifier.fillMaxSize().background(Ink)) {
             Box(
                 Modifier.weight(1f).fillMaxWidth()
-                    // The bar keeps clear of the navigation bar: the pages above it need not.
-                    .then(if (typing) Modifier else Modifier.consumeWindowInsets(WindowInsets.navigationBars)),
+                    // The bar keeps clear of the navigation bar at the bottom: the pages above it need
+                    // not. On a side, in landscape, the pages still keep clear of it themselves.
+                    .then(if (typing) Modifier else Modifier.consumeWindowInsets(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))),
             ) {
                 val place = places.current
                 // With no server, only the downloads show; the other places say why.
