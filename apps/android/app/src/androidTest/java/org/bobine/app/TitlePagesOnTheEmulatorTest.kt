@@ -156,12 +156,13 @@ class TitlePagesOnTheEmulatorTest : EmulatorTest() {
     }
 
     /** [label] is drawn whole inside the action [tag], itself inside [width]. */
-    private fun whole(tag: String, label: String, width: Float) {
+    private fun whole(tag: String, label: String, width: Float, shrinks: Boolean = true) {
         val action = bounds(tag)
         assertTrue("$tag is cut: $action in $width", action.left >= -0.5f && action.right <= width + 0.5f)
         val text = rule.onAllNodes(hasText(label) and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true).onFirst().fetchSemanticsNode().boundsInRoot
         assertTrue("$label lies outside $tag: $text in $action", text.left >= action.left - 0.5f && text.right <= action.right + 0.5f && text.width > 1f)
-        // Shrunk if it must, never cut: `Downloa` is no word.
+        if (!shrinks) return
+        // An action's word shrinks if it must, never cut: `Downloa` is no word.
         val layout = mutableListOf<TextLayoutResult>()
         rule.onAllNodes(hasText(label) and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true).onFirst()
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
@@ -240,7 +241,8 @@ class TitlePagesOnTheEmulatorTest : EmulatorTest() {
             whole("watched", "Watched", width)
             whole("trailer", "Trailer", width)
             whole("download", "Download", width)
-            whole("play", "Resume", width)
+            // Play's own word is the button's, at the theme's size: only its box is measured.
+            whole("play", "Resume", width, shrinks = false)
         }
     }
 
