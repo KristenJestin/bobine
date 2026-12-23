@@ -309,7 +309,7 @@ class Playback(private val mpv: Mpv, private val documents: Documents, val prefs
         mpv.setProperty("sub-pos", position)
     }
 
-    fun refreshTracks() {
+    fun refreshTracks() = mpv.ask {
         val tracks = readTracks(mpv)
         current.update { state ->
             state.copy(audioTracks = tracks.filter { it.type == "audio" }, subtitleTracks = tracks.filter { it.type == "sub" })
