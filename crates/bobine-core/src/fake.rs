@@ -1791,6 +1791,20 @@ impl MediaServer for FakeServer {
         Ok(found)
     }
 
+    /// The order the titles went in the list, the last first.
+    fn favourites_by_date_added(&self) -> Result<Vec<Favourite>, ProviderError> {
+        let mut found = self.favourites()?;
+        let state = self.state();
+        found.sort_by_key(|favourite| {
+            let id = match favourite {
+                Favourite::Film(film) => &film.id,
+                Favourite::Series(series) => &series.id,
+            };
+            std::cmp::Reverse(state.favourites.iter().position(|listed| listed == id))
+        });
+        Ok(found)
+    }
+
     fn set_favourite(&self, item: &ItemId, favourite: bool) -> Result<(), ProviderError> {
         self.knock("set_favourite")?;
         let delay = self.state().favourite_delay;
