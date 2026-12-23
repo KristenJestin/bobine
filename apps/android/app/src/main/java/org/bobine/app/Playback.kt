@@ -46,7 +46,10 @@ data class PlayerState(
     /** The surface's size, as mpv is told it (`android-surface-size`). */
     val surfaceWidth: Long = 0,
     val surfaceHeight: Long = 0,
-    /** The size mpv last drew at (`osd-width`, `osd-height`: set as it draws a picture). */
+    /**
+     * The size mpv last drew at (`osd-width`, `osd-height`: set as it draws a picture). It is the
+     * size mpv was told, not proof of the buffer's: see the surface's making in `PlayerScreen`.
+     */
     val drawnWidth: Long = 0,
     val drawnHeight: Long = 0,
 ) {
