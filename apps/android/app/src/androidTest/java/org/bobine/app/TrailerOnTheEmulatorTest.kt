@@ -42,7 +42,7 @@ class TrailerOnTheEmulatorTest : EmulatorTest() {
 
     private fun back() {
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
-        rule.waitForIdle()
+        idle()
     }
 
     private fun signIn(server: FakeServer) {
@@ -105,7 +105,7 @@ class TrailerOnTheEmulatorTest : EmulatorTest() {
             back()
 
             // The film has none here.
-            assertTrue(waitUntil { shown("Continue watching") })
+            assertTrue("Back did not return to the Home", waitUntil { shown("Continue watching") })
             tap("The Quiet Harbour")
             assertTrue("the film's page never showed", waitUntil { shown("4K HDR10") && tagged("play") })
             assertFalse("a film without a trailer shows Trailer", tagged("trailer"))
