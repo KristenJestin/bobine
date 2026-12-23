@@ -138,7 +138,7 @@ class SignInTest {
     fun a_core_made_afresh_after_a_refused_start_plays_a_film() {
         val playback = FakeServerPlayback()
         val made = object : BobineCore by FakeCore(tokens), ServerPlayer {
-            override fun play(item: String, version: String?) = playback
+            override fun play(item: String, version: String?, quality: Long?) = playback
         }
         var refused = true
         val core = madeOrRefused(make = { if (refused) throw CoreException(DAMAGED) else made }, afresh = { refused = false })

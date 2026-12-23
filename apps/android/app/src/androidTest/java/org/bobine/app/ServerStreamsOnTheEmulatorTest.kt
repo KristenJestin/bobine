@@ -1,7 +1,13 @@
 package org.bobine.app
 
+import android.content.Context
 import androidx.activity.compose.setContent
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import org.bobine.core.RustCore
@@ -43,6 +49,45 @@ class ServerStreamsOnTheEmulatorTest : EmulatorTest() {
             val logged = Runtime.getRuntime().exec(arrayOf("logcat", "-d")).inputStream.bufferedReader().readText()
             assertFalse("the token reached the log", logged.contains(TOKEN))
             assertFalse("a stream address with a token reached the log", logged.contains("ApiKey=", ignoreCase = true))
+        }
+    }
+
+    @Test
+    fun over_mobile_data_a_film_plays_converted_at_the_cap_and_changes_quality_where_it_is() {
+        // The phone's default over mobile data, whatever network the emulator is on.
+        SharedPlayerPrefs(instrumentation.targetContext.getSharedPreferences(SharedPlayerPrefs.NAME, Context.MODE_PRIVATE))
+            .mobileQuality = MOBILE_DATA_QUALITY
+        play(ROUTES, conversion(), metered = true) { server ->
+            converted(server, "/videos/$FILM/master.m3u8")
+            waitForSubtitle(SubtitleInk.Yellow, "capped-playing")
+            pause()
+            assertTrue("the line does not say the cap", shown("converted, 8 Mb/s"))
+            screenshot("converted-at-the-cap")
+            assertFalse(
+                "the file itself was opened",
+                server.requests.toList().any { it.startsWith("GET /Videos/$FILM/stream") },
+            )
+
+            openSettings()
+            assertTrue(
+                "8 Mb/s is not the quality checked",
+                rule.onAllNodes(hasText("8 Mb/s") and isSelected()).fetchSemanticsNodes().isNotEmpty(),
+            )
+            screenshot("quality-sheet")
+            val playlists = { server.requests.toList().count { it.startsWith("GET /videos/$FILM/master.m3u8") } }
+            val before = playlists()
+            rule.onNodeWithText("4 Mb/s").performScrollTo().performClick()
+            screenshot("changing")
+            waitFor("the conversion at 4 Mb/s was not opened", 90_000) { playlists() > before }
+            waitForSubtitle(SubtitleInk.Yellow, "changed-playing")
+            showControls()
+            waitFor("the line does not say the new cap", 10_000) { shown("converted, 4 Mb/s") }
+            screenshot("converted-at-4-mbps")
+            assertTrue("a request of the conversion came without the token in its header", server.streamed.toList().all { it })
+            assertFalse(
+                "the token rides in an address",
+                server.requests.toList().any { it.contains(TOKEN) || it.contains("ApiKey", ignoreCase = true) },
+            )
         }
     }
 
@@ -117,14 +162,20 @@ class ServerStreamsOnTheEmulatorTest : EmulatorTest() {
      * Plays the film of a fake server answering [routes] with [files], signed in as the phone would
      * be, its [moved] paths redirected (`{port}`: the server's own); [check] runs while it plays.
      */
-    private fun play(routes: Map<String, Any>, files: Map<String, File>, moved: Map<String, String> = emptyMap(), check: (FakeServer) -> Unit) {
+    private fun play(
+        routes: Map<String, Any>,
+        files: Map<String, File>,
+        moved: Map<String, String> = emptyMap(),
+        metered: Boolean = false,
+        check: (FakeServer) -> Unit,
+    ) {
         val port = java.net.ServerSocket(0).use { it.localPort }
         val located = moved.mapValues { (_, to) -> to.replace("{port}", "$port") }
         FakeServer(routes, files = files, token = TOKEN, port = port, moved = located).use { server ->
             val core = rule.activity.core as RustCore
             core.signIn(server.address, USER, PASSWORD)
             rule.runOnUiThread {
-                rule.activity.setContent { BobineTheme { PlayFromServer(RustPlayer(core), PlayRequest(FILM), onClose = {}) } }
+                rule.activity.setContent { BobineTheme { PlayFromServer(RustPlayer(core), PlayRequest(FILM), onClose = {}, metered = Metered { metered }) } }
             }
             check(server)
         }

@@ -21,7 +21,7 @@ class FakeServerPlayback(
     override val resumeAt: Double? = null,
     private val marks: List<Marked> = emptyList(),
     private val next: NextEpisode? = null,
-    private val first: FirstTracks = FirstTracks(),
+    var first: FirstTracks = FirstTracks(),
     private val cut: Thumbnails? = null,
     private val tiles: (Int) -> ByteArray = { ByteArray(0) },
 ) : ServerPlayback {
@@ -66,6 +66,17 @@ class FakeServerPlayback(
     override fun update(tick: Tick): PlayStep {
         ticks += tick
         return step.also { step = PlayStep.Plays }
+    }
+
+    /** The qualities asked for, with what the player showed then. */
+    val chosen = mutableListOf<Pair<Long?, Tick>>()
+
+    /** What [chooseQuality] answers next, then [PlayStep.Plays]. */
+    var choice: PlayStep = PlayStep.Plays
+
+    override fun chooseQuality(quality: Long?, tick: Tick): PlayStep {
+        chosen += quality to tick
+        return choice.also { choice = PlayStep.Plays }
     }
 
     override fun finish(tick: Tick): Boolean {

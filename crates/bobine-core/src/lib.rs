@@ -9,6 +9,7 @@ pub mod fake;
 pub mod images;
 pub mod jellyfin;
 pub mod provider;
+pub mod quality;
 pub mod reports;
 pub mod requests;
 pub mod seerr;

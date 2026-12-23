@@ -238,7 +238,13 @@ struct State {
 impl Core {
     /// Opens a playback of the film or the episode `item`, of its version `version` (its first
     /// when none is named): the file as it is. Nothing is told the server until [`Playing::begin`].
-    pub fn play(&self, item: String, version: Option<String>) -> Result<Arc<Playing>, MobileError> {
+    pub fn play(
+        &self,
+        item: String,
+        version: Option<String>,
+        quality: Option<u64>,
+    ) -> Result<Arc<Playing>, MobileError> {
+        let _ = quality;
         let server = self.signed_in()?;
         let id = ItemId(item);
         let (title, resume, versions, episode, year, poster) =
@@ -368,6 +374,22 @@ impl Playing {
             );
         }
         line.join(" · ")
+    }
+
+    /// The quality the viewer chose, in bits per second: none for Original.
+    pub fn quality(&self) -> Option<u64> {
+        None
+    }
+
+    /// The qualities offered under Original, in bits per second.
+    pub fn qualities(&self) -> Vec<u64> {
+        Vec::new()
+    }
+
+    /// The viewer chose the quality `quality` (none: Original), the player showing `tick`.
+    pub fn choose_quality(&self, quality: Option<u64>, tick: PlayerTick) -> Step {
+        let _ = (quality, tick);
+        Step::Reload { from: 0. }
     }
 
     /// Blocks: how the server cut the version playing into thumbnails; none when it made none,
