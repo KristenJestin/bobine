@@ -1,6 +1,7 @@
 package org.bobine.app
 
 import android.content.Context
+import android.net.Uri
 import org.bobine.core.FirstTracks
 import org.bobine.core.Marked
 import org.bobine.core.NextEpisode
@@ -24,7 +25,8 @@ import org.robolectric.shadows.ShadowLog
 class ServerPlayTest {
     private val mpv = FakeMpv()
     private val prefs = MemoryPlayerPrefs()
-    private val playback = Playback(mpv, FakeDocuments(emptyMap()), prefs)
+    private val phoneSubtitle = Uri.parse("content://com.android.externalstorage.documents/document/primary%3AMovies%2FA%20Film.fr.srt")
+    private val playback = Playback(mpv, FakeDocuments(mapOf(phoneSubtitle to (57 to "A Film.fr.srt"))), prefs)
 
     @Before
     fun clean() = ShadowLog.clear()
@@ -341,6 +343,24 @@ class ServerPlayTest {
         play.apply(step)
         assertEquals(PlayStep.Reload(900.0), step)
         assertEquals("900.000", mpv.properties["start"])
+    }
+
+    @Test
+    fun a_subtitle_file_added_from_the_phone_stays_chosen_when_the_quality_changes() {
+        val server = FakeServerPlayback()
+        val play = play(server)
+        shows(600.0)
+        playback.addServerSubtitles()
+        playback.addSubtitle(phoneSubtitle)
+        play.choose(8_000_000L)
+        server.choice = PlayStep.Reload(600.0)
+        play.apply(play.update(playback.tick()))
+        mpv.commands.clear()
+        // The new stream is loaded: the server's files come again, then the phone's, chosen as it was.
+        shows(600.0)
+        playback.addServerSubtitles()
+        assertEquals(listOf("sub-add", "fdclose://57", "select", "A Film.fr.srt"), mpv.commands.last())
+        assertEquals("A Film.fr.srt", playback.state.value.subtitleTracks.single { it.selected }.title)
     }
 
     @Test
