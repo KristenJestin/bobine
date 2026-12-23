@@ -212,15 +212,15 @@ impl Look {
 }
 
 /// A film as the grid and the rows show it: the poster, its rating top left, a check when
-/// watched, the title and the year below. `with_progress`: how far the viewer went, over the
-/// foot of the poster, when it is started.
+/// watched, the title and the year below. `progress`: how far the viewer went, over the foot of
+/// the poster.
 fn film_look(
     film: &Film,
     image: Option<Arc<RenderImage>>,
     width: f32,
     name: &ElementId,
     outlined: bool,
-    with_progress: bool,
+    progress: Option<f32>,
     watched: bool,
 ) -> Look {
     let mut caption: Vec<String> = film.year.iter().map(i32::to_string).collect();
@@ -238,10 +238,7 @@ fn film_look(
         },
         width,
         outlined,
-        // A film marked watched has no progress left to show.
-        progress: (with_progress && !watched)
-            .then(|| film_page::progress(film))
-            .flatten(),
+        progress,
         title: film.title.clone(),
         caption: caption.join(" · "),
     }
@@ -298,13 +295,14 @@ fn film_offer(
     a11y: bool,
 ) -> Offer {
     let quick = Quick::new(marks, &film.id, false, film.favourite, film.watched);
+    let progress = with_progress.then(|| marks.progress(film)).flatten();
     let look = film_look(
         film,
         image.clone(),
         width,
         name,
         false,
-        with_progress,
+        progress,
         quick.watched.now,
     );
     Offer {
@@ -406,7 +404,8 @@ fn film_card(
     let id = id.into();
     if outlined {
         // It opens nothing and plays nothing.
-        let look = film_look(film, image, width, &id, true, with_progress, film.watched);
+        let progress = with_progress.then(|| shell.marks.progress(film)).flatten();
+        let look = film_look(film, image, width, &id, true, progress, film.watched);
         return div().id(id).flex_none().child(look.draw(None));
     }
     let a11y = shell.a11y;
