@@ -36,6 +36,8 @@ import androidx.core.os.BundleCompat
 import androidx.core.os.bundleOf
 import androidx.savedstate.SavedStateRegistryOwner
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.bobine.core.Account
 import org.bobine.core.BobineCore
 import org.bobine.core.Card
@@ -55,7 +57,7 @@ sealed interface Page {
 
     data class Film(val id: String) : Page
 
-    data class Series(val id: String) : Page
+    data class Series(val id: String, val season: String? = null) : Page
 
     data object Search : Page
 
@@ -80,7 +82,7 @@ private fun model(page: Page, core: BobineCore, scope: CoroutineScope, marks: Ma
     is Page.Shelf -> LibraryModel(core, page.library, scope, newest = page.newest).apply { more() }
     is Page.All -> RowModel(core, page.row, scope).apply { load() }
     is Page.Film -> FilmModel(core, page.id, scope, marks = marks).apply { load() }
-    is Page.Series -> SeriesModel(core, page.id, scope, marks = marks).apply { load() }
+    is Page.Series -> SeriesModel(core, page.id, scope, marks = marks, opening = page.season).apply { load() }
     Page.Search -> SearchModel(core, scope)
     // Made by its screen, with the downloads it shows.
     Page.Settings -> null
@@ -100,6 +102,9 @@ fun Browser(
     onPlay: (PlayRequest) -> Unit = {},
     /** How many times the player closed: the page shown is asked again after each. */
     played: Int = 0,
+    /** A notification of new episodes tapped, until it is opened ([onTapped]). */
+    tap: EpisodesTap? = null,
+    onTapped: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -125,6 +130,12 @@ fun Browser(
         if (pages.entries.last().page != page) pages.push(Entry(page, model(page, core, scope, marks)))
     }
     BackHandler(enabled = pages.entries.size > 1) { pages.back() }
+    // The series on the season of its new episode, for the account it was told to only.
+    LaunchedEffect(tap) {
+        if (tap == null) return@LaunchedEffect
+        tap.page(withContext(Dispatchers.IO) { core.accountKey() })?.let(open)
+        onTapped()
+    }
     // Back from the player: the progress and the watched mark are the server's again.
     LaunchedEffect(played) {
         if (played > 0) {
@@ -195,7 +206,7 @@ private fun saved(pages: List<Page>): Bundle = Bundle().apply {
                     )
                     is Page.All -> bundleOf("page" to "all", "row" to page.row.name)
                     is Page.Film -> bundleOf("page" to "film", "id" to page.id)
-                    is Page.Series -> bundleOf("page" to "series", "id" to page.id)
+                    is Page.Series -> bundleOf("page" to "series", "id" to page.id, "season" to page.season)
                     Page.Search -> bundleOf("page" to "search")
                     Page.Settings -> bundleOf("page" to "settings")
                 }
@@ -216,7 +227,7 @@ private fun pagesOf(saved: Bundle?): List<Page> =
                 )
                 "all" -> Page.All(Row.valueOf(page.getString("row")!!))
                 "film" -> Page.Film(page.getString("id")!!)
-                "series" -> Page.Series(page.getString("id")!!)
+                "series" -> Page.Series(page.getString("id")!!, page.getString("season"))
                 "search" -> Page.Search
                 "settings" -> Page.Settings
                 else -> null
