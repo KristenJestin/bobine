@@ -60,9 +60,11 @@ class WatchedRemovalOnTheEmulatorTest : EmulatorTest() {
     private fun waitFor(tag: String, text: String? = null) {
         val matcher = if (text == null) hasTestTag(tag) else hasTestTag(tag) and hasText(text, substring = true)
         try {
-            rule.waitUntil(30_000) { rule.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
+            // A line inside a row's click is merged into it: its tag is in the unmerged tree.
+            rule.waitUntil(30_000) { rule.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         } catch (timeout: ComposeTimeoutException) {
-            runCatching { screenshot("$tag-timeout") }
+            // No colon in an artifact's file name.
+            runCatching { screenshot("${tag.replace(':', '-')}-timeout") }
             throw timeout
         }
     }
