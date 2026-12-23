@@ -68,6 +68,9 @@ class SettingsOnTheEmulatorTest : EmulatorTest() {
             signIn(server)
             openTheSettings("page")
             assertTrue("the version $version is not on the page", shown(version))
+            // The player's qualities, Original on Wi-Fi and 8 Mb/s over mobile data at first.
+            assertTrue("no quality on Wi-Fi", tagged("quality-wifi-0"))
+            assertTrue("no quality over mobile data", tagged("quality-mobile-data-8000000"))
             assertTrue("the page does not say whose languages the subtitles follow", shown("Your languages are those of your Jellyfin account."))
 
             rule.onNodeWithTag("licences").performClick()
@@ -100,7 +103,7 @@ class SettingsOnTheEmulatorTest : EmulatorTest() {
             rule.onNodeWithTag("settings-page").performScrollToNode(hasTestTag("remove-watched"))
             SystemClock.sleep(800)
             screenshot("narrow-downloads")
-            listOf("skip-intros", "play-next", "wifi-only", "remove-watched", "licences").forEach { tag ->
+            listOf("quality-wifi", "quality-mobile-data", "skip-intros", "play-next", "wifi-only", "remove-watched", "licences").forEach { tag ->
                 // Each on the screen when it is measured: one scrolled out has no bounds.
                 rule.onNodeWithTag("settings-page").performScrollToNode(hasTestTag(tag))
                 val bounds = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot

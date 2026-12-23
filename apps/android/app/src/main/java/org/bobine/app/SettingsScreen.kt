@@ -58,6 +58,7 @@ import org.bobine.core.DownloadState
 import org.bobine.core.Downloads
 import org.bobine.core.DownloadsPage
 import org.bobine.core.Server
+import org.bobine.core.qualityCaps
 
 /**
  * The downloads "Remove watched downloads" takes: finished and watched, a play finished offline
@@ -89,6 +90,8 @@ class SettingsModel(
     private val prefs: PlayerPrefs,
     private val downloads: Downloads?,
     private val scope: CoroutineScope,
+    /** The qualities offered under Original, the player's ([qualityCaps]). */
+    val qualities: List<Long> = emptyList(),
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
     var fitMode by mutableStateOf(prefs.fitMode)
@@ -100,6 +103,14 @@ class SettingsModel(
     var playNext by mutableStateOf(prefs.playNext)
         private set
     var wifiOnly by mutableStateOf(Downloading.wifiOnly(context))
+        private set
+
+    /** The quality a film of the server starts at on Wi-Fi, in bits per second; null for Original. */
+    var wifiQuality by mutableStateOf(prefs.wifiQuality)
+        private set
+
+    /** The same over mobile data. */
+    var mobileQuality by mutableStateOf(prefs.mobileQuality)
         private set
 
     /** What the downloads take and what is free; none until asked, or with no storage. */
@@ -121,6 +132,16 @@ class SettingsModel(
         val scale = subtitleScaleBy(subtitleScale, steps)
         prefs.subtitleScale = scale
         subtitleScale = scale
+    }
+
+    fun chooseWifiQuality(quality: Long?) {
+        prefs.wifiQuality = quality
+        wifiQuality = quality
+    }
+
+    fun chooseMobileQuality(quality: Long?) {
+        prefs.mobileQuality = quality
+        mobileQuality = quality
     }
 
     fun changeSkipIntros(on: Boolean) {
@@ -176,7 +197,8 @@ internal fun SettingsScreen(core: BobineCore, account: Account, scroll: ScrollSt
     val scope = rememberCoroutineScope()
     val model = remember {
         val prefs = SharedPlayerPrefs(context.getSharedPreferences(SharedPlayerPrefs.NAME, Context.MODE_PRIVATE))
-        SettingsModel(context.applicationContext, core, prefs, downloads, scope).apply {
+        val qualities = runCatching { qualityCaps() }.getOrDefault(emptyList())
+        SettingsModel(context.applicationContext, core, prefs, downloads, scope, qualities).apply {
             refresh()
             askServer()
         }
@@ -224,6 +246,18 @@ internal fun SettingsScreen(core: BobineCore, account: Account, scroll: ScrollSt
                     contentAlignment = Alignment.Center,
                 ) {
                     Text("The tide comes in at dawn.", color = Color.White, fontSize = (16 * model.subtitleScale).sp, textAlign = TextAlign.Center)
+                }
+                if (model.qualities.isNotEmpty()) {
+                    QualityLine("Quality on Wi-Fi", "What a film of the server starts at on Wi-Fi.", "quality-wifi", model.qualities, model.wifiQuality) {
+                        model.chooseWifiQuality(it)
+                    }
+                    QualityLine(
+                        "Quality on mobile data",
+                        "What it starts at over mobile data: a high one stops every few seconds there.",
+                        "quality-mobile-data",
+                        model.qualities,
+                        model.mobileQuality,
+                    ) { model.chooseMobileQuality(it) }
                 }
                 SwitchLine("Skip intros by itself", "Off: the Skip intro button shows.", model.skipIntros, "skip-intros") { model.changeSkipIntros(it) }
                 SwitchLine("Play the next episode by itself", "After ten seconds to say no. Off: it waits for a tap.", model.playNext, "play-next") { model.changePlayNext(it) }
@@ -320,6 +354,22 @@ private fun SettingLine(label: String, hint: String?, modifier: Modifier = Modif
             hint?.let { Text(it, color = Muted, fontSize = 13.sp) }
         }
         control()
+    }
+}
+
+/** A quality to start at: its name, then Original and each of [qualities], the one [chosen] lit. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun QualityLine(label: String, hint: String, tag: String, qualities: List<Long>, chosen: Long?, choose: (Long?) -> Unit) {
+    SettingLine(label, hint, Modifier.testTag(tag))
+    FlowRow(
+        Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        (listOf<Long?>(null) + qualities).forEach { offered ->
+            Pill(qualityLabel(offered), offered == chosen, Modifier.testTag("$tag-${offered ?: 0}")) { choose(offered) }
+        }
     }
 }
 

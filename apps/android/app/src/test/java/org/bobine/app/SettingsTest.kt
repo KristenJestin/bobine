@@ -9,9 +9,11 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.bobine.core.DownloadState
+import org.bobine.core.SealedTokens
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -150,9 +152,41 @@ class SettingsTest {
         assertEquals(listOf("f2", "f3"), downloads.rows.map { it.id })
     }
 
+    /** The page's model over the kept preferences, a fake core, and the player's qualities. */
+    private fun page(prefs: PlayerPrefs) = SettingsModel(
+        context,
+        FakeCore(SealedTokens(context.getSharedPreferences("tokens-test", Context.MODE_PRIVATE), FakeSealer())),
+        prefs,
+        downloads,
+        CoroutineScope(Dispatchers.Unconfined),
+        qualities = QUALITIES,
+        io = Dispatchers.Unconfined,
+    )
+
+    private fun kept() = SharedPlayerPrefs(context.getSharedPreferences(SharedPlayerPrefs.NAME, Context.MODE_PRIVATE))
+
+    @Test
+    fun the_quality_on_wifi_is_original_until_the_viewer_chooses_one() {
+        val settings = page(kept())
+        assertEquals("not Original at first", null, settings.wifiQuality)
+        settings.chooseWifiQuality(20_000_000)
+        assertEquals(20_000_000L, kept().wifiQuality)
+        assertEquals(20_000_000L, settings.wifiQuality)
+        // What the player starts a film at on Wi-Fi.
+        assertEquals(20_000_000L, startingQuality(kept(), metered = false))
+    }
+
+    @Test
+    fun the_quality_on_mobile_data_is_8_mbps_until_the_viewer_chooses_one() {
+        val settings = page(kept())
+        assertEquals("not 8 Mb/s at first", MOBILE_DATA_QUALITY, settings.mobileQuality)
+        settings.chooseMobileQuality(null)
+        assertEquals("Original was not kept", null, kept().mobileQuality)
+        assertEquals(null, startingQuality(kept(), metered = true))
+    }
+
     @Test
     fun the_settings_survive_a_restart() {
-        fun kept() = SharedPlayerPrefs(context.getSharedPreferences(SharedPlayerPrefs.NAME, Context.MODE_PRIVATE))
         kept().let {
             assertFalse("intros are skipped by themselves at first", it.skipIntros)
             assertTrue("the next episode waits for a tap at first", it.playNext)
@@ -172,5 +206,10 @@ class SettingsTest {
         assertTrue(again.skipIntros)
         assertFalse(again.playNext)
         assertFalse(Downloading.wifiOnly(context))
+    }
+
+    private companion object {
+        /** The player's qualities under Original, as the core gives them. */
+        val QUALITIES = listOf(40_000_000L, 20_000_000L, 10_000_000L, 8_000_000L, 6_000_000L, 4_000_000L, 2_000_000L, 1_000_000L)
     }
 }
