@@ -13,7 +13,6 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.key
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -27,7 +26,6 @@ import java.io.File
 import java.io.FileNotFoundException
 import java.util.Locale
 import kotlin.concurrent.thread
-import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -45,14 +43,8 @@ import org.junit.rules.TestName
  * run's artefact `android-screens`.
  */
 abstract class EmulatorTest {
-    /**
-     * What the app's effects do after a wait is queued, and the test's clock runs it on the main
-     * thread. The rule's own dispatcher resumes them where the wait ended, on `Dispatchers.IO`'s
-     * threads too, and recomposes there while the main thread composes (#265).
-     */
-    @OptIn(ExperimentalTestApi::class)
     @get:Rule
-    val rule = createAndroidComposeRule<MainActivity>(StandardTestDispatcher())
+    val rule = createAndroidComposeRule<MainActivity>()
 
     @get:Rule
     val test = TestName()
