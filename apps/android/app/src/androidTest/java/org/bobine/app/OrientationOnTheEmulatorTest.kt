@@ -3,6 +3,7 @@ package org.bobine.app
 import android.app.UiAutomation
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.os.SystemClock
 import androidx.compose.ui.test.hasTestTag
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
@@ -81,7 +82,14 @@ class OrientationOnTheEmulatorTest : EmulatorTest() {
             // openFilm waits for the app to be idle, which the cover may already have left: a local
             // film opens fast. The screen is taken as soon as it has.
             waitFor("opening $opening: the film's cover never left", 60_000) { !tagged("player-loading") }
-            val shot = automation.takeScreenshot() ?: error("no screenshot of opening $opening")
+            // The first screen with the film on it: black or the cover may still show while the
+            // screen turns (the tree is read between two frames), a stretched picture never.
+            val until = SystemClock.uptimeMillis() + 10_000
+            var shot = automation.takeScreenshot() ?: error("no screenshot of opening $opening")
+            while (filmGround(shot) == null && SystemClock.uptimeMillis() < until) {
+                SystemClock.sleep(100)
+                shot = automation.takeScreenshot() ?: shot
+            }
             save(shot, "opening-$opening")
             val ground = filmGround(shot)
             val ratio = ground?.let { it.width().toDouble() / it.height() }
