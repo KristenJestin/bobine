@@ -327,6 +327,20 @@ class DownloadsTest {
             played += "$item ${version ?: "-"}"
             return FakeServerPlayback()
         }
+
+        override fun trailer(item: String): ServerPlayback {
+            played += "trailer $item"
+            return FakeServerPlayback()
+        }
+    }
+
+    @Test
+    fun a_downloaded_titles_trailer_plays_from_the_server() {
+        downloads.rows += row("f1", "The Quiet Harbour")
+        val server = Server()
+        LocalFirst(server, downloads) { false }.trailer("f1")
+        assertEquals(listOf("trailer f1"), server.played)
+        assertTrue("the trailer played the download", downloads.calls.none { it.startsWith("play") })
     }
 
     @Test

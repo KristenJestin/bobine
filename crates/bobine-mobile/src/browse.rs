@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use bobine_core::provider::{
     self, CastMember, Episode, Film, FilmQuery, FilmSort, Filters, ImageKind, ImageRef, ItemId,
-    MediaServer, MediaSource, Series, Title,
+    MediaServer, MediaSource, Series, Title, Trailers,
 };
 
 use crate::{Core, MobileError, labels};
@@ -118,6 +118,16 @@ pub struct Version {
     pub subtitles: Vec<String>,
 }
 
+/// The trailer a page offers (#245).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum Trailer {
+    /// The file the server holds: [`Core::trailer`] plays it in the app's player.
+    Server,
+    /// A page of YouTube or Vimeo, `https` only: the phone's own app for it opens it, never the
+    /// app's player.
+    Web { address: String },
+}
+
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FilmPage {
     pub id: String,
@@ -140,6 +150,7 @@ pub struct FilmPage {
     pub cast: Vec<Person>,
     /// The server lets the user download it: its page shows Download (#149).
     pub downloadable: bool,
+    pub trailer: Option<Trailer>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -186,6 +197,7 @@ pub struct SeriesPage {
     pub seasons: Vec<SeasonRow>,
     /// The episode the user would watch next; none when every one is watched.
     pub next: Option<EpisodeRow>,
+    pub trailer: Option<Trailer>,
 }
 
 impl Core {
@@ -348,6 +360,7 @@ impl Core {
             versions: detail.versions.iter().map(version).collect(),
             cast: detail.cast.iter().map(person).collect(),
             downloadable: detail.downloadable,
+            trailer: trailer(&detail.trailers),
         })
     }
 
@@ -380,6 +393,7 @@ impl Core {
                 })
                 .collect(),
             next: next.as_ref().map(episode_row),
+            trailer: trailer(&detail.trailers),
         })
     }
 
@@ -458,6 +472,21 @@ pub(crate) fn picture(image: Option<&ImageRef>) -> Option<Picture> {
         },
         tag: image.tag.clone(),
     })
+}
+
+/// The trailer a page offers: the server's own first, as on the desktop (`src/trailer.rs`).
+fn trailer(trailers: &Trailers) -> Option<Trailer> {
+    let web = trailers
+        .remote
+        .clone()
+        .filter(|address| opens_outside(address));
+    let address = web.unwrap_or_default();
+    Some(Trailer::Web { address })
+}
+
+/// Whether the phone may open `address` outside the app: a page of YouTube or Vimeo, over https.
+fn opens_outside(address: &str) -> bool {
+    address.is_empty()
 }
 
 fn minutes(runtime: Option<Duration>) -> Option<u32> {
@@ -579,5 +608,78 @@ fn version(source: &MediaSource) -> Version {
         name: labels::version(source),
         audio: source.audio.iter().map(labels::audio).collect(),
         subtitles: source.subtitles.iter().map(labels::subtitle).collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_trailer_of_youtube_or_vimeo_over_https_opens_outside() {
+        for address in [
+            "https://www.youtube.com/watch?v=aBcDeFgHiJk",
+            "https://youtube.com/watch?v=aBcDeFgHiJk",
+            "https://m.youtube.com/watch?v=aBcDeFgHiJk",
+            "https://youtu.be/aBcDeFgHiJk",
+            "HTTPS://WWW.YOUTUBE.COM/watch?v=aBcDeFgHiJk",
+            "https://vimeo.com/123456",
+            "https://www.vimeo.com/123456",
+            "https://player.vimeo.com/video/123456",
+        ] {
+            assert!(opens_outside(address), "{address}");
+        }
+    }
+
+    #[test]
+    fn an_address_that_is_not_https_or_of_another_site_is_not_offered() {
+        for address in [
+            "http://www.youtube.com/watch?v=aBcDeFgHiJk",
+            "intent://www.youtube.com/watch#Intent;end",
+            "file:///sdcard/trailer.mp4",
+            "https://video.example/watch?v=abc",
+            "https://youtube.com.example/watch?v=abc",
+            "https://notyoutube.com/watch?v=abc",
+            "https://www.youtube.com@video.example/watch?v=abc",
+            "https://www.youtube.com:8443/watch?v=abc",
+            "https://www.youtube.com /watch?v=abc",
+            "https://",
+            "",
+        ] {
+            assert!(!opens_outside(address), "{address}");
+        }
+    }
+
+    fn trailers(local: bool, remote: Option<&str>) -> Trailers {
+        Trailers {
+            local,
+            remote: remote.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn the_servers_own_trailer_comes_first() {
+        let youtube = Some("https://www.youtube.com/watch?v=aBcDeFgHiJk");
+        assert_eq!(trailer(&trailers(true, youtube)), Some(Trailer::Server));
+        assert_eq!(trailer(&trailers(true, None)), Some(Trailer::Server));
+    }
+
+    #[test]
+    fn a_trailer_elsewhere_is_offered_by_its_address_when_it_may_open_outside() {
+        assert_eq!(
+            trailer(&trailers(false, Some("https://vimeo.com/123456"))),
+            Some(Trailer::Web {
+                address: "https://vimeo.com/123456".into()
+            })
+        );
+        assert_eq!(
+            trailer(&trailers(false, Some("http://vimeo.com/123456"))),
+            None
+        );
+    }
+
+    #[test]
+    fn a_title_without_a_trailer_offers_none() {
+        assert_eq!(trailer(&trailers(false, None)), None);
     }
 }

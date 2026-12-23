@@ -18,7 +18,7 @@ mod play;
 
 pub use browse::{
     Card, EpisodeRow, FilmPage, Home, LibraryKind, MediaLibrary, Opens, Person, Picture,
-    PictureKind, Posters, SeasonRow, SeriesPage, Shelf, Version,
+    PictureKind, Posters, SeasonRow, SeriesPage, Shelf, Trailer, Version,
 };
 pub use downloads::{
     DownloadRow, DownloadState, DownloadedTitle, Downloader, DownloadsPage, RunEnd, RunStop,

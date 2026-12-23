@@ -11,6 +11,8 @@ class RustPlayer(private val core: RustCore) : ServerPlayer {
     override fun play(item: String, version: String?): ServerPlayback =
         refused { RustPlayback(core.core.play(item, version)) }
 
+    override fun trailer(item: String): ServerPlayback = refused { RustPlayback(core.core.trailer(item)) }
+
     override fun toString() = "RustPlayer"
 
     /** A playback of the core: of the server, or of a download ([RustDownloads.play]). */

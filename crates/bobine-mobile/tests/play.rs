@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use bobine_core::jellyfin::fake::{
-    EPISODE, FILM, FakeServer, IMAGE, LATER_SEASON_EPISODE, PASSWORD, SOURCE, Seen, TILE, TOKEN,
-    USER,
+    EPISODE, FILM, FakeServer, IMAGE, LATER_SEASON_EPISODE, PASSWORD, SERIES, SOURCE, Seen, TILE,
+    TOKEN, TRAILER, USER,
 };
 use bobine_mobile::{
     Core, FirstTracks, Marked, MobileError, NextEpisode, PlayerTick, Playing, Step, Stretch,
@@ -768,4 +768,101 @@ fn leaving_starts_no_conversion() {
         seen.path.ends_with("/PlaybackInfo") && seen.json()["EnableTranscoding"] == true
     });
     assert!(!converting, "a conversion was asked after the viewer left");
+}
+
+/// The phone signed in to a server that holds a trailer file for the film and the series.
+fn with_a_trailer() -> Phone {
+    let phone = Phone::new();
+    phone.fake.state.lock().unwrap().local_trailer = true;
+    phone
+}
+
+#[test]
+fn a_trailer_on_the_server_plays_and_reports_nothing() {
+    let phone = with_a_trailer();
+    let playing = phone.core.trailer(FILM.into()).unwrap();
+    let url = playing.url();
+    assert!(url.contains(&format!("/Videos/{TRAILER}/stream")), "{url}");
+    assert!(
+        !url.contains(TOKEN),
+        "the token is in the trailer's address"
+    );
+    assert!(!url.to_lowercase().contains("apikey"), "{url}");
+    assert_eq!(
+        playing.header(),
+        Some(format!("Authorization: MediaBrowser Token=\"{TOKEN}\""))
+    );
+    assert_eq!(playing.resume_at(), None, "a trailer offers no resume");
+    assert_eq!(
+        playing.marked(),
+        Vec::<Marked>::new(),
+        "a trailer has no stretch"
+    );
+    assert_eq!(playing.thumbnails(), None);
+    assert_eq!(
+        (playing.heading(), playing.line()),
+        ("The Quiet Harbour".to_string(), "Trailer".to_string())
+    );
+
+    playing.begin(0.);
+    playing.update(at(1.));
+    playing.update(PlayerTick {
+        paused: true,
+        ..at(12.)
+    });
+    playing.update(PlayerTick {
+        ended: true,
+        ..at(6598.)
+    });
+    assert_eq!(playing.next_episode(6598., 6600.), None);
+    assert!(playing.finish(at(6598.)));
+
+    assert_eq!(
+        phone.paths(),
+        Vec::<String>::new(),
+        "a trailer was reported"
+    );
+    let asked: Vec<String> = phone
+        .fake
+        .seen()
+        .into_iter()
+        .map(|seen| seen.path)
+        .collect();
+    assert!(
+        !asked.iter().any(|path| path.contains("PlaybackInfo")),
+        "a trailer opened a playback session: {asked:?}"
+    );
+}
+
+#[test]
+fn a_series_trailer_plays_too() {
+    let phone = with_a_trailer();
+    let playing = phone.core.trailer(SERIES.into());
+    assert!(
+        playing
+            .as_ref()
+            .is_ok_and(|p| p.url().contains(&format!("/Videos/{TRAILER}/stream"))),
+        "{:?}",
+        playing.err()
+    );
+}
+
+#[test]
+fn a_trailer_that_does_not_play_is_not_converted() {
+    let phone = with_a_trailer();
+    let playing = phone.core.trailer(FILM.into()).unwrap();
+    playing.begin(0.);
+    assert_eq!(playing.update(failed()), Step::CannotPlay);
+    let asked: Vec<String> = phone
+        .fake
+        .seen()
+        .into_iter()
+        .map(|seen| seen.path)
+        .collect();
+    assert!(
+        !asked
+            .iter()
+            .any(|path| path.contains("master.m3u8") || path.contains("PlaybackInfo")),
+        "the server was asked to convert a trailer: {asked:?}"
+    );
 }

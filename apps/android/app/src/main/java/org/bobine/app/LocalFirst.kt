@@ -29,5 +29,7 @@ class LocalFirst(
         return play(item, version)
     }
 
+    override fun trailer(item: String): ServerPlayback = play(item, null)
+
     override fun toString() = "LocalFirst"
 }

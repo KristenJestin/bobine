@@ -5,10 +5,12 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use bobine_core::jellyfin::fake::{
-    EPISODE, FILM, FILMS_LIBRARY, FakeServer, IMAGE, PASSWORD, SEASON, SERIES, SERIES_LIBRARY,
-    TOKEN, USER,
+    EPISODE, FILM, FILMS_LIBRARY, FakeServer, IMAGE, PASSWORD, REMOTE_TRAILER, SEASON, SERIES,
+    SERIES_LIBRARY, TOKEN, USER,
 };
-use bobine_mobile::{Core, LibraryKind, MobileError, Opens, Picture, PictureKind, TokenVault};
+use bobine_mobile::{
+    Core, LibraryKind, MobileError, Opens, Picture, PictureKind, TokenVault, Trailer,
+};
 use tempfile::TempDir;
 
 #[derive(Default)]
@@ -341,4 +343,56 @@ fn see_all_of_continue_watching_is_the_whole_row() {
     let phone = signed_in();
     let cards = phone.core.continue_watching().unwrap();
     assert_eq!(titles(&cards), ["The Quiet Harbour", "Tidewater"]);
+}
+
+#[test]
+fn a_trailer_on_the_server_is_offered_before_one_elsewhere() {
+    let phone = signed_in();
+    {
+        let mut state = phone.fake.state.lock().unwrap();
+        state.local_trailer = true;
+        state.remote_trailers = vec![REMOTE_TRAILER.into()];
+    }
+    assert_eq!(
+        phone.core.film(FILM.into()).unwrap().trailer,
+        Some(Trailer::Server)
+    );
+    assert_eq!(
+        phone.core.series(SERIES.into()).unwrap().trailer,
+        Some(Trailer::Server)
+    );
+}
+
+#[test]
+fn a_trailer_elsewhere_is_offered_by_its_address() {
+    let phone = signed_in();
+    phone.fake.state.lock().unwrap().remote_trailers = vec![REMOTE_TRAILER.into()];
+    let web = Some(Trailer::Web {
+        address: REMOTE_TRAILER.into(),
+    });
+    assert_eq!(phone.core.film(FILM.into()).unwrap().trailer, web);
+    assert_eq!(phone.core.series(SERIES.into()).unwrap().trailer, web);
+}
+
+#[test]
+fn a_trailer_not_over_https_or_of_another_site_is_not_offered() {
+    let phone = signed_in();
+    for address in [
+        "http://www.youtube.com/watch?v=aBcDeFgHiJk",
+        "https://video.example/watch?v=abc",
+    ] {
+        phone.fake.state.lock().unwrap().remote_trailers = vec![address.into()];
+        assert_eq!(
+            phone.core.film(FILM.into()).unwrap().trailer,
+            None,
+            "{address}"
+        );
+    }
+}
+
+#[test]
+fn a_title_without_a_trailer_offers_none() {
+    let phone = signed_in();
+    assert_eq!(phone.core.film(FILM.into()).unwrap().trailer, None);
+    assert_eq!(phone.core.series(SERIES.into()).unwrap().trailer, None);
 }

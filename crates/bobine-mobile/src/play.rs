@@ -337,6 +337,15 @@ impl Core {
 }
 
 #[uniffi::export]
+impl Core {
+    /// Opens the trailer file the server holds for the film or the series `item` (#245): no
+    /// resume, no stretches, no next episode, no conversion, and nothing told the server.
+    pub fn trailer(&self, item: String) -> Result<Arc<Playing>, MobileError> {
+        self.play(item, None)
+    }
+}
+
+#[uniffi::export]
 impl Playing {
     /// What the player's title says.
     pub fn title(&self) -> String {
