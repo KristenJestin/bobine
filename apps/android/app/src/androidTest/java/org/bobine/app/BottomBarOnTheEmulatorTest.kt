@@ -354,7 +354,7 @@ class BottomBarOnTheEmulatorTest : EmulatorTest() {
         }
     }
 
-    private companion object {
+    companion object {
         const val NARROW = 360
 
         /** Android's largest font size. */
