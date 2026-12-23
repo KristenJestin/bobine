@@ -110,7 +110,7 @@ internal fun HomeScreen(
                     contentPadding = PaddingValues(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(24.dp),
                 ) {
-                    item(key = "libraries") { Libraries(state.value.libraries) { open(Page.Shelf(it)) } }
+                    item(key = "libraries") { Libraries(state.value.libraries, model.discover, { open(Page.Discover) }) { open(Page.Shelf(it)) } }
                     // A library's row by its id: two libraries may share a name.
                     itemsIndexed(rows, key = { _, row -> row.library?.id ?: row.heading }) { at, row ->
                         Appearing(row.library?.id ?: row.heading, at, seen, Modifier.animateItem()) {
@@ -158,10 +158,13 @@ private fun Menu(account: Account, onOpenFile: () -> Unit, onSettings: () -> Uni
     }
 }
 
-/** The libraries, as pills: each opens its grid. */
+/** The libraries, as pills: each opens its grid; Discover first once Seerr is set up (#246). */
 @Composable
-private fun Libraries(libraries: List<Library>, onOpen: (Library) -> Unit) {
+private fun Libraries(libraries: List<Library>, discover: Boolean, onDiscover: () -> Unit, onOpen: (Library) -> Unit) {
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (discover) {
+            item(key = "discover") { Pill("Discover", selected = false, Modifier.testTag("discover"), onClick = onDiscover) }
+        }
         items(libraries, key = { it.id }) { library ->
             Pill(library.name, selected = false, Modifier.testTag("library-${library.name}")) { onOpen(library) }
         }

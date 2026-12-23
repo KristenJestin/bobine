@@ -46,6 +46,7 @@ import org.bobine.core.LibraryAsk
 import org.bobine.core.LibraryKind
 import org.bobine.core.LibrarySort
 import org.bobine.core.Opens
+import org.bobine.core.SeerrKind
 
 /** A page of the browser: what the back stack holds. */
 sealed interface Page {
@@ -67,6 +68,12 @@ sealed interface Page {
     data object Search : Page
 
     data object Settings : Page
+
+    /** Seerr's rows and the viewer's requests (#246): opened from the Home's pills once Seerr is set up. */
+    data object Discover : Page
+
+    /** A title of Seerr the server does not hold, to request it; [title] names it while it loads. */
+    data class Request(val kind: SeerrKind, val tmdb: Long, val title: String) : Page
 }
 
 /** A page on the stack, with its model and where it was scrolled, kept while it is under another. */
@@ -92,6 +99,8 @@ private fun model(page: Page, core: BobineCore, scope: CoroutineScope, marks: Ma
     Page.Search -> SearchModel(core, scope, marks = marks)
     // Made by its screen, with the downloads it shows.
     Page.Settings -> null
+    Page.Discover -> DiscoverModel(core, scope).apply { load() }
+    is Page.Request -> RequestModel(core, page.kind, page.tmdb, scope).apply { load() }
 }
 
 /**
@@ -188,6 +197,8 @@ fun Browser(
                     is Page.Series -> SeriesScreen(entry.model as SeriesModel, entry.list, back)
                     Page.Search -> (entry.model as SearchModel).let { SearchScreen(it, it.grid, open, back) }
                     Page.Settings -> SettingsScreen(core, account, entry.scroll, back)
+                    Page.Discover -> DiscoverScreen(entry.model as DiscoverModel, entry.list, open, back)
+                    is Page.Request -> RequestScreen(entry.model as RequestModel, page.title, entry.scroll, open, back)
                 }
             }
             MarkFailure(marks, Modifier.align(Alignment.BottomCenter))
@@ -228,6 +239,8 @@ internal fun saved(pages: List<Kept>): Bundle = Bundle().apply {
                     is Page.Series -> bundleOf("page" to "series", "id" to page.id, "season" to page.season)
                     Page.Search -> bundleOf("page" to "search")
                     Page.Settings -> bundleOf("page" to "settings")
+                    Page.Discover -> bundleOf("page" to "discover")
+                    is Page.Request -> bundleOf("page" to "request", "kind" to page.kind.name, "tmdb" to page.tmdb, "title" to page.title)
                 }
             },
         ),
@@ -260,6 +273,8 @@ internal fun pagesOf(saved: Bundle?): List<Kept> =
                 "series" -> Kept(Page.Series(page.getString("id")!!, page.getString("season")))
                 "search" -> Kept(Page.Search)
                 "settings" -> Kept(Page.Settings)
+                "discover" -> Kept(Page.Discover)
+                "request" -> Kept(Page.Request(SeerrKind.valueOf(page.getString("kind")!!), page.getLong("tmdb"), page.getString("title")!!))
                 else -> null
             }
         }.getOrNull()

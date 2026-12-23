@@ -438,8 +438,15 @@ internal fun SearchScreen(model: SearchModel, grid: LazyGridState, open: (Page) 
                 null -> Quiet("Search the server's films and series by their title.")
                 Load.Loading -> LoadingGrid()
                 is Load.Failed -> Failure(results) { model.type(model.query) }
-                is Load.Ready ->
-                    if (results.value.isEmpty()) Quiet("Nothing matches “${model.query.trim()}”.") else PosterGrid(results.value, grid, open)
+                is Load.Ready -> {
+                    val elsewhere = model.elsewhere
+                    if (results.value.isEmpty() && elsewhere.isEmpty()) {
+                        Quiet("Nothing matches “${model.query.trim()}”.")
+                    } else {
+                        // Seerr's titles end the results, once it answered (#246).
+                        PosterGrid(results.value, grid, open) { NotOnYourServer(elsewhere, open) }
+                    }
+                }
             }
         }
     }

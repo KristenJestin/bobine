@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.bobine.core.BobineCore
 import org.bobine.core.Card
 import org.bobine.core.Home
@@ -79,9 +80,15 @@ class HomeModel(
         private set
     private var refreshing: Job? = null
 
+    /** Seerr is set up: the Home's pills open Discover (#246). */
+    var discover by mutableStateOf(false)
+        private set
+
     fun load() {
         state = Load.Loading
-        scope.launch { state = asked() }
+        scope.launch {
+            state = asked()
+        }
     }
 
     /**

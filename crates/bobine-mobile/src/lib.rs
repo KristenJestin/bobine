@@ -15,6 +15,7 @@ mod episodes;
 mod labels;
 mod marks;
 mod play;
+mod requests;
 
 pub use browse::{
     Card, EpisodeRow, FilmPage, Home, LibraryAsk, LibraryChoices, LibraryKind, LibrarySort,
@@ -28,6 +29,10 @@ pub use episodes::{EpisodesCheck, NewEpisodes};
 pub use play::{
     FirstTracks, Marked, NextEpisode, PlayerTick, Playing, ServerSubtitle, Step, Stretch,
     Thumbnails,
+};
+pub use requests::{
+    SeerrCard, SeerrCheck, SeerrKind, SeerrPerson, SeerrRequest, SeerrSeason, SeerrSettings,
+    SeerrShelf, SeerrTitle,
 };
 
 use std::fmt;
