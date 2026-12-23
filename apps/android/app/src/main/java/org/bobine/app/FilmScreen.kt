@@ -92,7 +92,7 @@ private fun FilmBody(film: FilmPage, model: FilmModel, scroll: ScrollState, open
     val version = film.versions.getOrNull(model.version.coerceIn(0, (film.versions.size - 1).coerceAtLeast(0)))
     var sheet by remember(film.id) { mutableStateOf(false) }
     if (sheet && film.versions.isNotEmpty()) {
-        TracksSheet(film.versions, model.version, onChoose = { model.version = it }) { sheet = false }
+        TracksSheet(film.versions, model.version, model.downloaded, onChoose = { model.version = it }) { sheet = false }
     }
     Column(
         Modifier.fillMaxSize().statusBarShade { scroll.canScrollBackward }.verticalScroll(scroll).windowInsetsPadding(WindowInsets.navigationBars)
@@ -239,17 +239,17 @@ private fun TracksLine(summary: String, onOpen: () -> Unit) {
 }
 
 /**
- * The tracks' sheet: with several versions, the choice first; then each audio track and each
+ * The tracks' sheet: with several versions, the choice first, the one [downloaded] said; then each audio track and each
  * subtitle of the version [chosen], the language on the left, the format on the right.
  */
 @Composable
-private fun TracksSheet(versions: List<Version>, chosen: Int, onChoose: (Int) -> Unit, onDismiss: () -> Unit) {
+private fun TracksSheet(versions: List<Version>, chosen: Int, downloaded: String?, onChoose: (Int) -> Unit, onDismiss: () -> Unit) {
     val version = versions[chosen.coerceIn(versions.indices)]
     Sheet("Audio and subtitles", null, "tracks-sheet", onDismiss) {
         if (versions.size > 1) {
             SheetHeading("Version")
             versions.forEachIndexed { at, shown ->
-                SheetLine(shown.name, null, "version", chosen = at == chosen) { onChoose(at) }
+                SheetLine(shown.name, versionNote(shown, downloaded), "version", chosen = at == chosen) { onChoose(at) }
             }
         }
         SheetHeading("Audio")
