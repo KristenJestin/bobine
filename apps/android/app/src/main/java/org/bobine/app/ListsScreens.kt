@@ -1,6 +1,6 @@
 package org.bobine.app
 
-import androidx.activity.compose.BackHandler
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.horizontalScroll
@@ -97,7 +97,6 @@ internal fun ListsScreen(model: ListsModel, grid: LazyGridState, open: (Page) ->
         onDispose { lifecycle.removeObserver(observer) }
     }
     var sorting by remember { mutableStateOf(false) }
-    BackHandler(enabled = sorting) { sorting = false }
     val scope = rememberCoroutineScope()
     // Another part, or another order: from its top.
     val top = { scope.launch { grid.scrollToItem(0) } }
@@ -115,7 +114,7 @@ internal fun ListsScreen(model: ListsModel, grid: LazyGridState, open: (Page) ->
                 )
             }
             Parts(model.part, show = { model.show(it); top() }, sort = { sorting = true })
-            Text(model.sorted.line, color = Muted, fontSize = 13.sp, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 5.dp).testTag("sorted"))
+            SortedLine(model.sorted.line)
             when (val state = model.state) {
                 Load.Loading -> LoadingGrid()
                 is Load.Failed -> Failure(state) { model.load() }
@@ -128,22 +127,24 @@ internal fun ListsScreen(model: ListsModel, grid: LazyGridState, open: (Page) ->
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     val cards = model.cards(state.value)
-                    if (cards.isEmpty()) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) { EmptyPart(model.part.empty()) }
+                    if (cards.isEmpty()) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) { EmptyPart(model.part.empty(), Icons.HeartOutline, "empty-heart") }
                     items(cards, key = { it.key }) { card ->
                         PosterCard(card, Modifier.animateItem()) { open(card.page()) }
                     }
                 }
             }
         }
-        // The library's sheet for its order (#239).
-        ChoiceSheet(sorting, "SORT BY", close = { sorting = false }) {
-            ListSort.entries.forEach { sort ->
-                Choice(sort.label, model.sorted == sort) {
-                    if (model.sorted != sort) {
-                        model.sortBy(sort)
-                        top()
+        // The library's sheet for its order (#239), the app's one sheet (#301).
+        if (sorting) {
+            Sheet("Sort by", caption = null, tag = "sheet", onDismiss = { sorting = false }) {
+                model.part.sorts().forEach { sort ->
+                    SheetLine(sort.label, null, "choice", chosen = model.sorted == sort) {
+                        if (model.sorted != sort) {
+                            model.sortBy(sort)
+                            top()
+                        }
+                        sorting = false
                     }
-                    sorting = false
                 }
             }
         }
@@ -164,15 +165,12 @@ internal fun PlaylistsScreen(model: PlaylistsModel, grid: LazyGridState, open: (
         onDispose { lifecycle.removeObserver(observer) }
     }
     var sorting by remember { mutableStateOf(false) }
-    BackHandler(enabled = sorting) { sorting = false }
     val scope = rememberCoroutineScope()
     Box(Modifier.fillMaxSize().background(Ink).testTag("playlists-page")) {
         Column(Modifier.fillMaxSize()) {
-            Bar("Playlists", back)
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(model.sorted.line, color = Muted, fontSize = 13.sp, modifier = Modifier.weight(1f).testTag("sorted"))
-                SortButton { sorting = true }
-            }
+            // No filter: the order's icon alone, at the right of the bar, its line under it (#301).
+            Bar("Playlists", back) { SortButton { sorting = true } }
+            SortedLine(model.sorted.line)
             when (val state = model.state) {
                 Load.Loading -> LoadingGrid()
                 is Load.Failed -> Failure(state) { model.load() }
@@ -185,35 +183,26 @@ internal fun PlaylistsScreen(model: PlaylistsModel, grid: LazyGridState, open: (
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     val playlists = model.shown
-                    if (playlists.isEmpty()) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) { EmptyPart(PLAYLISTS_EMPTY to PLAYLISTS_HOW) }
+                    if (playlists.isEmpty()) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) { EmptyPart(PLAYLISTS_EMPTY to PLAYLISTS_HOW, Icons.Plus, "empty-plus") }
                     items(playlists, key = { it.id }) { playlist ->
                         PlaylistTile(playlist, Modifier.animateItem()) { open(Page.Playlist(playlist.id, playlist.name)) }
                     }
                 }
             }
         }
-        ChoiceSheet(sorting, "SORT BY", close = { sorting = false }) {
-            PLAYLIST_SORTS.forEach { sort ->
-                Choice(sort.label, model.sorted == sort) {
-                    if (model.sorted != sort) {
-                        model.sortBy(sort)
-                        scope.launch { grid.scrollToItem(0) }
+        if (sorting) {
+            Sheet("Sort by", caption = null, tag = "sheet", onDismiss = { sorting = false }) {
+                PLAYLIST_SORTS.forEach { sort ->
+                    SheetLine(sort.label, null, "choice", chosen = model.sorted == sort) {
+                        if (model.sorted != sort) {
+                            model.sortBy(sort)
+                            scope.launch { grid.scrollToItem(0) }
+                        }
+                        sorting = false
                     }
-                    sorting = false
                 }
             }
         }
-    }
-}
-
-/** The sort's button: it opens the sheet of the orders. */
-@Composable
-private fun SortButton(onClick: () -> Unit) {
-    Box(
-        Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onClick).testTag("sort"),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(Icons.Sort, contentDescription = "Sort", tint = Muted, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -223,7 +212,7 @@ private fun SortButton(onClick: () -> Unit) {
  */
 @Composable
 private fun Parts(shown: ListPart, show: (ListPart) -> Unit, sort: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
             Row(
                 Modifier.clip(CircleShape).background(Raised).padding(3.dp).testTag("parts"),
@@ -252,17 +241,17 @@ private fun Parts(shown: ListPart, show: (ListPart) -> Unit, sort: () -> Unit) {
                 }
             }
         }
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(4.dp))
         SortButton(sort)
     }
 }
 
-/** An empty page: what it holds, and how to fill it. */
+/** An empty page: its [mark] (the Favorites' heart, the playlists' plus), what it holds, and how to fill it. */
 @Composable
-private fun EmptyPart(words: Pair<String, String>) {
+private fun EmptyPart(words: Pair<String, String>, mark: ImageVector, tag: String) {
     val (what, how) = words
     Column(Modifier.fillMaxWidth().padding(vertical = 32.dp).testTag("my-list-empty"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Icon(Icons.Plus, contentDescription = null, tint = Muted, modifier = Modifier.size(28.dp))
+        Icon(mark, contentDescription = null, tint = Muted, modifier = Modifier.size(28.dp).testTag(tag))
         Text(what, color = Cream, fontSize = 16.sp, fontWeight = FontWeight.Medium)
         Text(how, color = Muted, fontSize = 14.sp, lineHeight = 20.sp)
     }

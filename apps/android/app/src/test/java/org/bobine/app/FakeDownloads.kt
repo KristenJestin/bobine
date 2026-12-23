@@ -67,7 +67,7 @@ class FakeDownloads : Downloads {
     /** Why a removal is refused, as a disk that does not let the files go. */
     var removeRefused: String? = null
 
-    override fun page() = DownloadsPage(rows.toList(), rows.sumOf { it.received }, free).also { calls += "page" }
+    override fun page() = synchronized(rows) { DownloadsPage(rows.toList(), rows.sumOf { it.received }, free) }.also { calls += "page" }
 
     override fun status(id: String) = rows.firstOrNull { it.id == id }
 
@@ -123,7 +123,13 @@ class FakeDownloads : Downloads {
         plays += Triple(id, positionMs, ended)
     }
 
-    override fun sync() = synced.also { calls += "sync" }
+    /** What the server's answer changes, as a test says: run by [sync]. */
+    var onSync: () -> Unit = {}
+
+    override fun sync() = synced.also {
+        onSync()
+        calls += "sync"
+    }
 
     override fun serverAnswers(): Boolean {
         answering?.await(10, TimeUnit.SECONDS)
@@ -141,6 +147,23 @@ class FakeDownloads : Downloads {
         return rows.firstOrNull { it.id == id }?.let {
             DownloadedTitle(it.id, it.title, "1998 · 1h 50m", "A lighthouse keeper finds a boat with no crew.", null, null, it.watched)
         }
+    }
+
+    /** Each watched download's days left before it goes by itself (#299), as a test sets them. */
+    val going = mutableMapOf<String, Int>()
+
+    override fun leaving(days: Int): Map<String, Int> = going.toMap().also { calls += "leaving $days" }
+
+    /** Called by WorkManager's workers too: the rows change under their lock, then the call is said. */
+    override fun removeWatched(days: Int): Int {
+        val removed = synchronized(rows) {
+            val due = going.filterValues { it == 0 }.keys.toList()
+            rows.removeAll { it.id in due }
+            due.forEach { going.remove(it) }
+            due.size
+        }
+        calls += "removeWatched $days"
+        return removed
     }
 
     fun set(id: String, state: DownloadState, received: Long? = null) {

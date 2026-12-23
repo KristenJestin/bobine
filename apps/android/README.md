@@ -45,8 +45,10 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     first, a card lower. The order is kept per account in the preferences `home`, by the rows'
     names (a library by its id): a new library comes at the end, one gone is forgotten
     (`HomeOrderTest`, `HomeOrderOnTheEmulatorTest`).
-  - A library's grid (`GridScreens`, `LibraryModel`, #239): the sort, Unwatched, Genre and Decade
-    pills, each asked of the server over the whole library (`Core::library` takes one record), and
+  - A library's grid (`GridScreens`, `LibraryModel`, #239): one line of tools (#301), the filters
+    as chips at the left (Unwatched a switch, Genre and Decade lists, each choice with its cross),
+    the order an icon at the right with its line under it, as on My list; each asked of the server
+    over the whole library (`Core::library` takes one record), and
     the alphabet beside a grid by title, which jumps to a letter's first title, loaded or not: the
     grid keeps each poster at its place in the library. The choices are kept per library while the
     app lives, and in the saved state (`LibraryTest`).
@@ -179,7 +181,12 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
   once per intro) and the next episode played by itself after ten seconds to refuse it (`UpNext`,
   as the desktop counts), in the small window too. Downloads: Only on
   Wi-Fi (`Downloading.setWifiOnly`: off starts a waiting queue, on stops a run, its part kept), the
-  space, and the watched downloads removed (finished and watched, offline plays counted). About: the
+  space, and the watched downloads removed (finished and watched, offline plays counted), now or
+  by themselves (#299, `WatchedRemoval`): on, a download watched and not played again for 3, 7, 14
+  or 30 days goes, by the core's rule (`bobine_core::downloads::removal`: the server's last play
+  as the last sync heard it, the offline journal's, never one playing, coming, or started again),
+  run by WorkManager once a day with the app closed and at each start; turning it on says how many
+  go now and asks first, and the Downloads page says when each goes. About: the
   version, the server's name and version, the licences.
 - Seerr (#246): the desktop's Discover and requests (`SeerrModels`, `SeerrScreens`, over
   `crates/bobine-mobile/src/requests.rs`, which holds the desktop's words; the rules are the core's).

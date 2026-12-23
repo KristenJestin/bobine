@@ -339,7 +339,7 @@ const WATCHED_FROM: f64 = 0.9;
 
 /// Whether stopping at `position` of `duration` makes the film watched: at its real end, or in
 /// its credits.
-fn watched(position: f64, duration: f64) -> bool {
+pub fn watched(position: f64, duration: f64) -> bool {
     reached_the_end(position, duration) || duration > 0. && position >= duration * WATCHED_FROM
 }
 

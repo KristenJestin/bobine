@@ -13,7 +13,8 @@ use bobine_core::jellyfin::fake::{
     SUBTITLE, TILE, TOKEN, USER, USER_ID,
 };
 use bobine_mobile::{
-    Core, DownloadState, Downloader, MobileError, PlayerTick, RunEnd, RunStop, Step, TokenVault,
+    Core, DownloadState, Downloader, Leaving, MobileError, PlayerTick, RunEnd, RunStop, Step,
+    TokenVault,
 };
 use tempfile::TempDir;
 
@@ -906,4 +907,54 @@ fn a_failed_download_says_why_in_plain_words() {
             why: "The server had a problem (500). Try again in a moment.".into()
         }
     );
+}
+
+const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+
+#[test]
+fn a_film_watched_on_the_phone_removes_itself_after_the_days_chosen() {
+    let phone = downloaded_film();
+    let Phone {
+        fake,
+        downloader,
+        downloads,
+        files: _files,
+        ..
+    } = phone;
+    // Watched to its end with no server.
+    drop(fake);
+    downloader
+        .record_play(FILM.into(), 5_400_000, true)
+        .unwrap();
+    let leaving = |days| Leaving {
+        id: FILM.into(),
+        days,
+    };
+    assert_eq!(downloader.leaving(7).unwrap(), [leaving(7)]);
+
+    downloader.turn_clock(6 * DAY);
+    assert_eq!(downloader.leaving(7).unwrap(), [leaving(1)], "tomorrow");
+    assert_eq!(downloader.remove_watched(7).unwrap(), 0);
+    assert!(folder(downloads.path(), FILM).exists());
+
+    downloader.turn_clock(8 * DAY);
+    assert_eq!(downloader.leaving(7).unwrap(), [leaving(0)]);
+    assert_eq!(downloader.remove_watched(7).unwrap(), 1);
+    assert!(downloader.page().unwrap().rows.is_empty());
+    assert!(!folder(downloads.path(), FILM).exists());
+}
+
+#[test]
+fn signed_out_nothing_removes_itself() {
+    let phone = downloaded_film();
+    phone
+        .downloader
+        .record_play(FILM.into(), 5_400_000, true)
+        .unwrap();
+    phone.core.sign_out().unwrap();
+    phone.downloader.turn_clock(365 * DAY);
+
+    assert_eq!(phone.downloader.remove_watched(7).unwrap_or(0), 0);
+    assert!(phone.downloader.leaving(7).unwrap_or_default().is_empty());
+    assert!(folder(phone.downloads.path(), FILM).exists());
 }

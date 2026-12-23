@@ -64,7 +64,9 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import org.bobine.core.Account
 import org.bobine.core.BobineCore
@@ -134,6 +136,23 @@ class SettingsModel(
     var watched by mutableStateOf<List<DownloadRow>>(emptyList())
         private set
 
+    /** Watched downloads removed by themselves (#299), and after how many days without a play. */
+    var removeByThemselves by mutableStateOf(WatchedRemoval.on(context))
+        private set
+    var removeAfter by mutableStateOf(WatchedRemoval.days(context))
+        private set
+
+    /** Turning the switch on asks the server first, a few seconds at most: the switch says it waits. */
+    var checking by mutableStateOf(false)
+        private set
+
+    /** Turning the switch on waits for a yes: how many downloads would go now; none while nothing is asked. */
+    var turningOn by mutableStateOf<Int?>(null)
+        private set
+
+    /** The downloads [turningOn] counted: what the yes removes, and nothing else. */
+    private var counted: List<String> = emptyList()
+
     /** The server's name and version, as it says them; none until it answered. */
     var server by mutableStateOf<Server?>(null)
         private set
@@ -174,6 +193,52 @@ class SettingsModel(
         scope.launch { Downloading.setWifiOnly(context, on, downloads ?: NoStorage, io) }
     }
 
+    /** Off at once; on only once the viewer said yes to what it does now ([turningOn]). */
+    fun changeRemoveByThemselves(on: Boolean) {
+        if (!on) {
+            WatchedRemoval.turn(context, false)
+            removeByThemselves = false
+            return
+        }
+        val kept = downloads ?: return
+        if (checking) return
+        checking = true
+        scope.launch {
+            // What the server knows first (an older download has no last play yet), a few seconds
+            // at most: past them, what the phone knows counts.
+            val synced = scope.async(io) { runCatching { kept.sync() } }
+            withTimeoutOrNull(SYNC_WAIT_MS) { synced.await() }
+            val leaving = runCatching { withContext(io) { kept.leaving(removeAfter) } }.getOrDefault(emptyMap())
+            counted = leaving.filterValues { it == 0 }.keys.toList()
+            checking = false
+            turningOn = goingNow(leaving)
+        }
+    }
+
+    /** Yes: the switch on, and what the question counted goes. From then on it is silent. */
+    fun confirmTurnOn() {
+        turningOn = null
+        WatchedRemoval.turn(context, true)
+        removeByThemselves = true
+        val kept = downloads ?: return
+        // Exactly what was counted: no sync, no run between the question and the removal.
+        val going = counted
+        counted = emptyList()
+        scope.launch {
+            withContext(io) { going.forEach { runCatching { kept.remove(it) } } }
+            refresh()
+        }
+    }
+
+    fun cancelTurnOn() {
+        turningOn = null
+    }
+
+    fun chooseRemoveAfter(days: Int) {
+        WatchedRemoval.choose(context, days)
+        removeAfter = days
+    }
+
     fun refresh() {
         scope.launch {
             val page = downloads?.let { runCatching { withContext(io) { it.page() } }.getOrNull() }
@@ -196,6 +261,9 @@ class SettingsModel(
         }
     }
 }
+
+/** How long turning the switch on waits for the server before it counts. */
+private const val SYNC_WAIT_MS = 5_000L
 
 /** The file of the licences, the repository's `THIRD-PARTY-NOTICES.md`, among the APK's assets. */
 private const val NOTICES = "THIRD-PARTY-NOTICES.md"
@@ -291,6 +359,41 @@ internal fun SettingsScreen(core: BobineCore, account: Account, scroll: ScrollSt
             if (downloads != null) {
                 SettingsCard("Downloads") {
                     SwitchLine("Only on Wi-Fi", "Off: the downloads use mobile data too.", model.wifiOnly, "wifi-only") { model.changeWifiOnly(it) }
+                    SwitchLine(
+                        "Remove watched downloads by themselves",
+                        if (model.checking) "Asking the server…" else "Once watched and not played again for a while, here or on another device.",
+                        model.removeByThemselves,
+                        "remove-by-themselves",
+                    ) { model.changeRemoveByThemselves(it) }
+                    if (model.removeByThemselves) {
+                        SettingLine("After", "Without a play since.", Modifier.testTag("remove-after"))
+                        FlowRow(
+                            Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            WatchedRemoval.DAYS.forEach { days ->
+                                Pill("$days days", model.removeAfter == days, Modifier.testTag("remove-after-$days")) { model.chooseRemoveAfter(days) }
+                            }
+                        }
+                    }
+                    model.turningOn?.let { now ->
+                        AlertDialog(
+                            onDismissRequest = { model.cancelTurnOn() },
+                            title = { Text(turnOnQuestion(now)) },
+                            text = { Text(turnOnSays(model.removeAfter)) },
+                            confirmButton = {
+                                TextButton(onClick = { model.confirmTurnOn() }, modifier = Modifier.testTag("remove-by-themselves-confirm")) {
+                                    Text(if (now > 0) "Remove and turn on" else "Turn on", color = if (now > 0) Danger else Cream)
+                                }
+                            },
+                            dismissButton = { TextButton(onClick = { model.cancelTurnOn() }) { Text("Cancel", color = Cream) } },
+                            containerColor = Raised,
+                            titleContentColor = Cream,
+                            textContentColor = Muted,
+                            modifier = Modifier.testTag("remove-by-themselves-question"),
+                        )
+                    }
                     SettingLine("Space", model.space?.let { "${size(it.used)} used · ${size(it.free)} free" } ?: "…")
                     val watched = model.watched
                     SettingLine(

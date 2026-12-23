@@ -186,7 +186,7 @@ class ListsTest {
         assertEquals(listOf("f3", "s1", "f2", "f1"), shown(model))
 
         model.sortBy(ListSort.Title)
-        assertEquals("A to Z", model.sorted.line)
+        assertEquals("Title, A to Z", model.sorted.line)
         // Amber Fields, Copper Sky, (The) Quiet Harbour, Tidewater.
         assertEquals(listOf("f2", "f3", "f1", "s1"), shown(model))
 
@@ -270,7 +270,7 @@ class ListsTest {
         model.sortBy(ListSort.Year)
         assertEquals("the year does not apply: nothing changes", ListSort.Added, model.sorted)
         model.sortBy(ListSort.Title)
-        assertEquals("A to Z", model.sorted.line)
+        assertEquals("Title, A to Z", model.sorted.line)
         assertEquals(listOf("Rainy Sundays", "Watchlist"), playlistNames(model))
         assertTrue("the whole list was not asked", "playlists" in core.asked && "home playlists" !in core.asked)
         assertEquals("the films and series do not keep their own", ListSort.Added, lists().sorted)

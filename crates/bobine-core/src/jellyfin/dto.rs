@@ -448,6 +448,9 @@ impl Item {
                 .backdrop_image_tags
                 .first()
                 .map(|tag| image(ImageKind::Backdrop, tag)),
+            last_played: user_data
+                .and_then(|u| u.last_played_date.as_deref())
+                .and_then(time_of),
         }
     }
 
