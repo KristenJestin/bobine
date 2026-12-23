@@ -21,6 +21,9 @@ object Icons {
 
     val Back = icon("back", "M20 11H8.4l5.3-5.3L12.3 4.3 4.6 12l7.7 7.7 1.4-1.4L8.4 13H20z")
     val Forward = icon("forward", "M4 11h11.6l-5.3-5.3 1.4-1.4 7.7 7.7-7.7 7.7-1.4-1.4 5.3-5.3H4z")
+
+    /** A chevron down: what unfolds. */
+    val Unfold = icon("unfold", "M7.4 8.6L12 13.2l4.6-4.6L18 10l-6 6-6-6z")
     val Search = icon(
         "search",
         "M10.5 3a7.5 7.5 0 1 0 0 15a7.5 7.5 0 1 0 0-15zm0 2.4a5.1 5.1 0 1 1 0 10.2a5.1 5.1 0 1 1 0-10.2z",
