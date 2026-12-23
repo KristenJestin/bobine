@@ -97,7 +97,12 @@ class SettingsOnTheEmulatorTest : EmulatorTest() {
             }
             openTheSettings("narrow")
             val width = with(rule.density) { NARROW.dp.toPx() }
-            listOf("settings-page", "skip-intros", "play-next", "wifi-only", "remove-watched", "licences").forEach { tag ->
+            rule.onNodeWithTag("settings-page").performScrollToNode(hasTestTag("remove-watched"))
+            SystemClock.sleep(800)
+            screenshot("narrow-downloads")
+            listOf("skip-intros", "play-next", "wifi-only", "remove-watched", "licences").forEach { tag ->
+                // Each on the screen when it is measured: one scrolled out has no bounds.
+                rule.onNodeWithTag("settings-page").performScrollToNode(hasTestTag(tag))
                 val bounds = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
                 assertTrue("$tag is cut: $bounds in $width", bounds.left >= 0f && bounds.right <= width + 0.5f && bounds.width > 1f)
             }

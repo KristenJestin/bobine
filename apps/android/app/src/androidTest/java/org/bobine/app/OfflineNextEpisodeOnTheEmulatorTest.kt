@@ -96,6 +96,11 @@ class OfflineNextEpisodeOnTheEmulatorTest : EmulatorTest() {
     }
 
     private fun theSecondEpisodePlays() {
+        // Played a moment by the other test of this class, the second may offer to resume: it
+        // starts from the start, as on a phone just installed.
+        val fromTheStart = hasTestTag("start-choice") and hasText("From the start")
+        runCatching { rule.waitUntil(5_000) { rule.onAllNodes(fromTheStart).fetchSemanticsNodes().isNotEmpty() } }
+        if (rule.onAllNodes(fromTheStart).fetchSemanticsNodes().isNotEmpty()) rule.onAllNodes(fromTheStart)[0].performClick()
         waitForSubtitle(SubtitleInk.Yellow, "second")
         showControls()
         waitFor("the second episode does not play", 10_000) {
