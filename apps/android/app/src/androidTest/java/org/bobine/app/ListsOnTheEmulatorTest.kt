@@ -1,6 +1,16 @@
 package org.bobine.app
 
 import android.os.SystemClock
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.hasText
@@ -9,10 +19,13 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -96,10 +109,13 @@ class ListsOnTheEmulatorTest : EmulatorTest() {
         FakeServer(ROUTES + LISTS, token = TOKEN).use { server ->
             signIn(server)
             openMyList()
-            assertTrue("My list never showed", waitFor("Rainy Sundays") && waitFor("Amber Fields"))
-            assertTrue("the playlist's count", shown("3 titles"))
+            assertTrue("My list never showed", waitFor("Amber Fields"))
             SystemClock.sleep(800)
             screenshot("my-list")
+            assertTrue("no part Playlists", waitForTag("part-Playlists"))
+            rule.onNodeWithTag("part-Playlists").performClick()
+            assertTrue("the playlists never showed", waitFor("Rainy Sundays"))
+            assertTrue("the playlist's count", shown("3 titles"))
 
             rule.onNodeWithTag("playlist-Rainy Sundays").performClick()
             assertTrue("the playlist never showed", waitFor("Play all") && waitFor("Copper Sky"))
@@ -185,6 +201,110 @@ class ListsOnTheEmulatorTest : EmulatorTest() {
         }
     }
 
+    /** The left of the first poster named [title]. */
+    private fun left(title: String) = rule.onAllNodes(hasText(title)).onFirst().fetchSemanticsNode().boundsInWindow.left
+
+    @Test
+    fun my_list_shows_films_series_and_playlists_apart_sorted_as_chosen() {
+        FakeServer(ROUTES + LISTS, token = TOKEN).use { server ->
+            signIn(server)
+            openMyList()
+            assertTrue("the parts never showed", waitForTag("part-All") && waitFor("Amber Fields") && waitFor("Tidewater"))
+            assertTrue("the sort is not said", shown("Last added first"))
+            assertFalse("the playlists stayed at the top of All", shown("Rainy Sundays"))
+            SystemClock.sleep(800)
+            screenshot("my-list-all")
+
+            rule.onNodeWithTag("part-Films").performClick()
+            assertTrue("Films shows a series", waitUntil { exactly("Tidewater") == 0 })
+            assertTrue("Films lost a film", shown("Amber Fields") && shown("The Quiet Harbour"))
+            SystemClock.sleep(600)
+            screenshot("my-list-films")
+
+            rule.onNodeWithTag("part-Series").performClick()
+            assertTrue("Series shows a film", waitUntil { exactly("Amber Fields") == 0 } && shown("Tidewater"))
+            SystemClock.sleep(600)
+            screenshot("my-list-series")
+
+            // All, sorted A to Z: The Quiet Harbour, by Q, comes before Tidewater.
+            rule.onNodeWithTag("part-All").performClick()
+            assertTrue(waitFor("Amber Fields") && waitFor("The Quiet Harbour"))
+            assertTrue("the last added first: Tidewater before The Quiet Harbour", left("Tidewater") < left("The Quiet Harbour"))
+            rule.onNodeWithTag("sort").performClick()
+            assertTrue("the sort opens no sheet", waitForTag("sheet") && waitFor("Year"))
+            SystemClock.sleep(600)
+            screenshot("my-list-sort")
+            tap("Title")
+            assertTrue("the page does not say the sort", waitFor("A to Z"))
+            assertTrue(
+                "not sorted A to Z",
+                waitUntil(5_000) { left("Amber Fields") < left("The Quiet Harbour") && left("The Quiet Harbour") < left("Tidewater") },
+            )
+            SystemClock.sleep(600)
+            screenshot("my-list-a-to-z")
+
+            rule.onNodeWithTag("part-Playlists").performClick()
+            assertTrue("the playlists never showed", waitFor("Rainy Sundays") && waitFor("Watchlist"))
+            rule.onNodeWithTag("sort").performClick()
+            assertTrue("the playlists' sort opens no sheet", waitForTag("sheet") && waitFor("Last added"))
+            assertTrue("a playlist offers a year", exactly("Year") == 0)
+            SystemClock.sleep(600)
+            screenshot("my-list-playlists-sort")
+            tap("Last added")
+            assertTrue("the sheet stays", waitUntil(5_000) { rule.onAllNodes(hasTestTag("sheet")).fetchSemanticsNodes().isEmpty() })
+            SystemClock.sleep(600)
+            screenshot("my-list-playlists")
+
+            // Back on My list from the Home: the same part.
+            rule.onNodeWithTag("place-home").performClick()
+            assertTrue("the Home never showed", waitFor("Continue watching"))
+            openMyList()
+            assertTrue("the part was not kept", waitFor("Rainy Sundays") && exactly("Amber Fields") == 0)
+        }
+    }
+
+    @Test
+    fun the_parts_fit_a_narrow_phone_with_the_largest_font() {
+        FakeServer(ROUTES + LISTS, token = TOKEN).use { server ->
+            signIn(server)
+            rule.runOnUiThread {
+                rule.activity.setContent {
+                    val density = LocalDensity.current
+                    BobineTheme {
+                        Box(Modifier.fillMaxSize().background(Ink)) {
+                            Box(Modifier.width(NARROW.dp).fillMaxHeight()) {
+                                CompositionLocalProvider(LocalDensity provides Density(density.density, LARGEST_FONT)) {
+                                    App(rule.activity.core, Phone.downloads(rule.activity))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            openMyList()
+            assertTrue("the parts never showed", waitForTag("part-All") && waitFor("Amber Fields"))
+            SystemClock.sleep(800)
+            screenshot("my-list-narrow")
+            val width = with(rule.density) { NARROW.dp.toPx() }
+            val sort = rule.onNodeWithTag("sort").fetchSemanticsNode().boundsInWindow
+            assertTrue("the sort is cut: $sort in $width", sort.right <= width + 0.5f && sort.left >= 0f)
+            ListPart.entries.forEach { part ->
+                val button = rule.onNodeWithTag("part-${part.name}")
+                button.performScrollTo()
+                idle()
+                val around = button.fetchSemanticsNode().boundsInWindow
+                val text = rule.onNode(hasText(part.label) and hasAnyAncestor(hasTestTag("part-${part.name}")), useUnmergedTree = true)
+                    .fetchSemanticsNode().boundsInWindow
+                assertTrue("${part.label} is cut: its words $text in $around", text.left >= around.left - 0.5f && text.right <= around.right + 0.5f && text.top >= around.top - 0.5f && text.bottom <= around.bottom + 0.5f)
+                assertTrue("${part.label} is under the sort: $around, sort $sort", around.right <= sort.left + 0.5f && around.left >= -0.5f)
+            }
+            rule.onNodeWithTag("part-Playlists").performClick()
+            assertTrue("the playlists never showed", waitFor("Rainy Sundays"))
+            SystemClock.sleep(600)
+            screenshot("my-list-narrow-playlists")
+        }
+    }
+
     @Test
     fun my_list_empty_says_how_to_fill_it() {
         val empty = mapOf(
@@ -201,6 +321,10 @@ class ListsOnTheEmulatorTest : EmulatorTest() {
     }
 
     private companion object {
+        const val NARROW = 360
+
+        /** Android's largest font size. */
+        const val LARGEST_FONT = 2f
         const val RAINY_SUNDAYS = "p0000000000000000000000000000001"
         const val WATCHLIST = "p0000000000000000000000000000002"
         const val ROAD_TRIP = "p0000000000000000000000000000009"

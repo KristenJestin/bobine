@@ -1130,6 +1130,7 @@ impl MediaServer for Jellyfin {
                 ("includeItemTypes", "Playlist".into()),
                 ("recursive", "true".into()),
                 ("sortBy", "SortName".into()),
+                ("fields", "DateCreated".into()),
             ],
         )?;
         let mut playlists = Vec::new();
@@ -1137,6 +1138,7 @@ impl MediaServer for Jellyfin {
             if item.media_type.as_deref() == Some("Audio") {
                 continue;
             }
+            let added = item.date_created.as_deref().and_then(dto::date_ticks);
             let id = ItemId(item.id);
             let (entries, count) = match self.entries(&id, "", first) {
                 Ok(read) => read,
@@ -1148,6 +1150,7 @@ impl MediaServer for Jellyfin {
                 name: item.name,
                 entries,
                 count,
+                added,
             });
         }
         Ok(playlists)
