@@ -170,8 +170,13 @@ fn state(state: &State) -> DownloadState {
             .into(),
         },
         State::Done => DownloadState::Done,
-        State::Failed(why) => DownloadState::Failed { why: why.clone() },
+        State::Failed(why) => DownloadState::Failed { why: failure(why) },
     }
+}
+
+/// A download's failure, kept in the desktop's words in its manifest, as the phone says it.
+fn failure(why: &str) -> String {
+    why.to_owned()
 }
 
 /// A download as its row shows it, its poster looked for in `folder`, its last offline `play`
@@ -627,4 +632,49 @@ fn chosen(
         .map(MediaSourceId)
         .or_else(|| first.cloned())
         .ok_or_else(|| ProviderError::NotFound.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bobine_core::provider::ProviderError;
+
+    #[test]
+    fn a_failed_download_says_why_as_the_phone_says_it() {
+        let kept = |error: ProviderError| failure(&error.to_string());
+        assert_eq!(
+            kept(ProviderError::Server(500)),
+            "The server had a problem (500). Try again in a moment."
+        );
+        assert_eq!(
+            kept(ProviderError::NotFound),
+            "This is no longer on the server."
+        );
+        assert_eq!(
+            kept(ProviderError::Unreachable("download: timed out".into())),
+            "The server cannot be reached. Check the network."
+        );
+        assert_eq!(
+            kept(ProviderError::SessionExpired),
+            "Your session has ended. Sign in again."
+        );
+        assert_eq!(
+            kept(ProviderError::Write(std::io::ErrorKind::StorageFull)),
+            "The phone is full. Free some space, then try again."
+        );
+        assert_eq!(
+            failure(
+                "the file came with 10 bytes, not the 20 the server said: resume to download it again"
+            ),
+            "The file came incomplete. Download it again."
+        );
+    }
+
+    #[test]
+    fn a_failure_of_another_kind_starts_with_a_capital() {
+        assert_eq!(
+            failure("something else went wrong"),
+            "Something else went wrong."
+        );
+    }
 }

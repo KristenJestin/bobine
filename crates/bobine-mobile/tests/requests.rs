@@ -184,7 +184,7 @@ fn discover_shows_seerr_s_rows_each_title_with_its_state() {
     let headings: Vec<&str> = shelves.iter().map(|s| s.heading.as_str()).collect();
     assert_eq!(
         headings,
-        ["Trending", "Popular movies", "Popular series", "Upcoming"]
+        ["Trending", "Popular films", "Popular series", "Upcoming"]
     );
     let trending = &shelves[0].cards;
     let status = |title: &str| {
@@ -198,7 +198,7 @@ fn discover_shows_seerr_s_rows_each_title_with_its_state() {
     assert_eq!(status("Paper Moons").as_deref(), Some("Pending"));
     assert_eq!(status("Glass Rivers").as_deref(), Some("Requested"));
     assert_eq!(status("Harbour Nights"), None, "nobody asked for it");
-    assert_eq!(trending[0].caption, "2017 · Movie");
+    assert_eq!(trending[0].caption, "2017 · Film");
     assert_eq!(trending[0].poster.as_deref(), Some("/poster-9001.jpg"));
 }
 
