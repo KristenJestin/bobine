@@ -1227,7 +1227,7 @@ mod tests {
             ROW_POSTER * 1.5 + POSTER_CAPTION,
             move || {
                 let name = ElementId::from(("poster", 0usize));
-                super::super::film_look(&poster, None, ROW_POSTER, &name, false, false, false)
+                super::super::film_look(&poster, None, ROW_POSTER, &name, false, None, false)
                     .draw(None)
                     .into_any_element()
             },

@@ -11,7 +11,7 @@ use bobine::provider::{
     Favourite, Film, ItemId, MediaServer, ProviderError, Series, SeriesHit, Title,
 };
 
-use crate::favourite;
+use crate::{favourite, film_page};
 
 /// What the window says when the server did not take a change of the watched state.
 pub const WATCHED_FAILED: &str = "Watched could not be changed.";
@@ -108,6 +108,15 @@ impl Marks {
             mark.on = now;
             mark.at = at;
         }
+    }
+
+    /// How far `film` shows watched on its poster, from 0 to 1.
+    pub fn progress(&self, film: &Film) -> Option<f32> {
+        // A film marked watched has no progress left to show.
+        if self.shown(&film.id, Action::Watched, film.watched) {
+            return None;
+        }
+        film_page::progress(film)
     }
 
     /// The time a list is asked at: what it says, once it comes, is newer than the changes made
