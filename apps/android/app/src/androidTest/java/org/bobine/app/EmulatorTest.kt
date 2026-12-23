@@ -47,11 +47,17 @@ abstract class EmulatorTest {
     @get:Rule
     val test = TestName()
 
-    /** Each test starts with the player's defaults: the app keeps the fit mode a test leaves. */
+    /**
+     * Each test starts with the player's defaults: the app keeps the fit mode a test leaves. Whatever
+     * network the emulator is on, a film of the server starts as its file: a test of the quality
+     * says which it wants.
+     */
     @Before
     fun forgetThePlayerSettings() {
-        InstrumentationRegistry.getInstrumentation().targetContext
-            .getSharedPreferences(SharedPlayerPrefs.NAME, Context.MODE_PRIVATE).edit().clear().commit()
+        val preferences = InstrumentationRegistry.getInstrumentation().targetContext
+            .getSharedPreferences(SharedPlayerPrefs.NAME, Context.MODE_PRIVATE)
+        preferences.edit().clear().commit()
+        SharedPlayerPrefs(preferences).mobileQuality = null
     }
 
     /**

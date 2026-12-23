@@ -15,18 +15,19 @@ class LocalFirst(
     private val downloads: Downloads,
     private val offline: () -> Boolean,
 ) : ServerPlayer {
-    override fun play(item: String, version: String?): ServerPlayback {
+    /** A download plays its file whatever the [quality]. */
+    override fun play(item: String, version: String?, quality: Long?): ServerPlayback {
         val kept = runCatching { downloads.status(item) }.getOrNull()
         if (kept != null && kept.playable && (version == null || version == kept.version)) {
             return downloads.play(item, offline())
         }
-        return server?.play(item, version) ?: throw CoreException("This title is not downloaded.")
+        return server?.play(item, version, quality) ?: throw CoreException("This title is not downloaded.")
     }
 
-    override fun playNext(item: String, version: String?): ServerPlayback {
+    override fun playNext(item: String, version: String?, quality: Long?): ServerPlayback {
         val kept = runCatching { downloads.status(item) }.getOrNull()
         if (kept != null && kept.playable) return downloads.play(item, offline())
-        return play(item, version)
+        return play(item, version, quality)
     }
 
     override fun toString() = "LocalFirst"

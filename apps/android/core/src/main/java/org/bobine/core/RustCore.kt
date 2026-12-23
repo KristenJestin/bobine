@@ -155,7 +155,7 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
 
     override fun accountKey() = core.accountKey()
 
-    override fun play(item: String, version: String?) = RustPlayer(this).play(item, version)
+    override fun play(item: String, version: String?, quality: Long?) = RustPlayer(this).play(item, version, quality)
 
     override fun toString() = "RustCore"
 
@@ -327,7 +327,7 @@ class RefusedCore(private val why: String, private val afresh: () -> BobineCore)
 
     override fun accountKey() = core?.accountKey()
 
-    override fun play(item: String, version: String?) = (signedIn() as ServerPlayer).play(item, version)
+    override fun play(item: String, version: String?, quality: Long?) = (signedIn() as ServerPlayer).play(item, version, quality)
 
     override fun toString() = "RefusedCore"
 }
