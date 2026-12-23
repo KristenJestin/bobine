@@ -145,7 +145,9 @@ dependencies {
     implementation(project(":core"))
     // libmpv 0.41.0 with ffmpeg 8.1, libass and libplacebo, for Android (THIRD-PARTY-NOTICES.md).
     implementation("dev.jdtech.mpv:libmpv:1.0.0")
-    val compose = platform("androidx.compose:compose-bom:2025.08.00")
+    // Compose 1.11 (#265): its test rule (`junit4.v2`) resumes effects on the main thread, as the app
+    // does. 1.12 would ask compileSdk 37 and AGP 9.2.
+    val compose = platform("androidx.compose:compose-bom:2026.06.01")
     implementation(compose)
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
