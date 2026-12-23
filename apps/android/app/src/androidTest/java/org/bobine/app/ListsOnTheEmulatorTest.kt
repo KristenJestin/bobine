@@ -257,7 +257,7 @@ class ListsOnTheEmulatorTest : EmulatorTest() {
 
             // Back on My list from the Home: the same part.
             rule.onNodeWithTag("place-home").performClick()
-            assertTrue(waitForTag("featured"))
+            assertTrue("the Home never showed", waitFor("Continue watching"))
             openMyList()
             assertTrue("the part was not kept", waitFor("Rainy Sundays") && exactly("Amber Fields") == 0)
         }
