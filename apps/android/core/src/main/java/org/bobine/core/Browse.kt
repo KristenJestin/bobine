@@ -155,7 +155,13 @@ data class FilmPage(
     val trailer: Trailer? = null,
 )
 
-data class SeasonRow(val id: String, val name: String, val unwatched: Int)
+data class SeasonRow(
+    val id: String,
+    val name: String,
+    val unwatched: Int,
+    /** How many episodes it holds, when the server said (#283). */
+    val episodes: Int? = null,
+)
 
 data class EpisodeRow(
     val id: String,

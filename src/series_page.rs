@@ -433,6 +433,7 @@ mod tests {
                 name: format!("Season {number}"),
                 number: Some(number),
                 unwatched: 0,
+                episodes: None,
             })
             .collect()
     }

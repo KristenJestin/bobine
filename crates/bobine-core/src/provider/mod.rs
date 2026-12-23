@@ -383,6 +383,9 @@ pub struct Season {
     pub number: Option<u32>,
     /// How many of its episodes the user has not watched.
     pub unwatched: u32,
+    /// How many episodes it holds, when the server said.
+    #[serde(default)]
+    pub episodes: Option<u32>,
 }
 
 /// An episode, with what it shares with a film in `item`: its id, title, runtime, watched state,

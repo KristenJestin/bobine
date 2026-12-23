@@ -26,6 +26,12 @@ interface Downloads {
     fun downloadSeason(series: String, season: String): Int
 
     /**
+     * Queues the next [count] episodes of a series not watched and not on the phone, across its
+     * seasons, when the phone has room for them all: how many (#283).
+     */
+    fun downloadNext(series: String, count: Int): Int
+
+    /**
      * Does the queued downloads, one at a time, until none is left or [stop] is: what the download
      * worker runs. [RunEnd.WAITING]: the network or a failing server cut a download, queued again
      * with its part. [RunEnd.STOPPED]: [stop] ended the transfer, the download stays queued and no

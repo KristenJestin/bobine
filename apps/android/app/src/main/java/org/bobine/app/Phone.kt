@@ -97,6 +97,8 @@ object NoStorage : Downloads {
 
     override fun downloadSeason(series: String, season: String): Int = refused()
 
+    override fun downloadNext(series: String, count: Int): Int = refused()
+
     /** Nothing to bring. */
     override fun run(stop: Stop) = RunEnd.FINISHED
 

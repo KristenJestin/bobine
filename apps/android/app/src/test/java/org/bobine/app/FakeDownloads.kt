@@ -81,6 +81,8 @@ class FakeDownloads : Downloads {
 
     override fun downloadSeason(series: String, season: String) = 0.also { calls += "season $season" }
 
+    override fun downloadNext(series: String, count: Int) = 0.also { calls += "next $series $count" }
+
     override fun run(stop: Stop): RunEnd {
         calls += "run"
         if (!blocking) return runEnd

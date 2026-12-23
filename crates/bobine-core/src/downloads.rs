@@ -837,6 +837,14 @@ impl Downloads {
         Ok(queued)
     }
 
+    /// Queues the first `count` episodes of a series not watched and not on the phone yet, in
+    /// the order of its seasons (the specials left out) and across them: how many it queued.
+    /// Refused whole when the disk has no room for them all.
+    pub fn queue_next(&self, series: &ItemId, count: usize) -> Result<usize, DownloadError> {
+        let _ = (series, count);
+        Ok(0)
+    }
+
     /// The disk holds `size` and the margin.
     fn room(&self, size: u64) -> Result<(), DownloadError> {
         let free = self
@@ -1900,6 +1908,46 @@ mod tests {
         }
         // Queued again, nothing is downloaded twice.
         assert_eq!(downloads.queue_season(&item(SERIES), &season), Ok(0));
+    }
+
+    #[test]
+    fn the_next_episodes_download_together() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = fake();
+        // Room for two episodes, not three: the three are refused whole.
+        let disk = Arc::new(FakeDisk(AtomicU64::new(2 * 64 + MARGIN)));
+        let downloads = open(dir.path(), &server, disk.clone());
+        assert_eq!(
+            downloads.queue_next(&item(SERIES), 3),
+            Err(DownloadError::NoRoom {
+                needed: 3 * 64 + MARGIN,
+                free: 2 * 64 + MARGIN,
+            })
+        );
+        assert!(downloads.list().is_empty());
+
+        disk.0.store(1 << 40, Ordering::SeqCst);
+        // The fifth of season 2 is already on the phone: passed over.
+        let fifth = episode(&server, "series-0-s2-e5");
+        downloads
+            .queue_episode(&fifth, &fifth.versions[0].id)
+            .unwrap();
+        // Season 1 and the first three of season 2 are watched; the fourth is started, not
+        // watched: it comes first, then across the end of season 2.
+        assert_eq!(downloads.queue_next(&item(SERIES), 3), Ok(3));
+        let queued: Vec<String> = downloads.list().into_iter().map(|d| d.item.0).collect();
+        assert_eq!(
+            queued,
+            [
+                "series-0-s2-e5",
+                "series-0-s2-e4",
+                "series-0-s2-e6",
+                "series-0-s3-e1"
+            ]
+        );
+        // Asked again, the three after them.
+        assert_eq!(downloads.queue_next(&item(SERIES), 3), Ok(3));
+        assert_eq!(downloads.list().len(), 7);
     }
 
     #[test]

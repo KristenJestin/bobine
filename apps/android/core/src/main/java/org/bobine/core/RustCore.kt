@@ -131,7 +131,7 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
                 poster = poster?.picture(),
                 backdrop = backdrop?.picture(),
                 cast = cast.map { it.person() },
-                seasons = seasons.map { SeasonRow(it.id, it.name, it.unwatched.toInt()) },
+                seasons = seasons.map { SeasonRow(it.id, it.name, it.unwatched.toInt(), it.episodes?.toInt()) },
                 next = next?.episode(),
                 favourite = favourite,
                 trailer = trailer?.kept(),

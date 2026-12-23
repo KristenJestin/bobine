@@ -58,6 +58,21 @@ class FilmModel(
 }
 
 /**
+ * The tracks' line of a film's page (#283): `AAC 5.1 · 6 subtitles`, the chosen version's name
+ * first when there are [several].
+ */
+internal fun tracksLine(version: Version, several: Boolean): String = ""
+
+/** A track's language, left in the sheet, and its format, right: `English` and `TrueHD 7.1`. */
+internal fun trackSides(label: String): Pair<String, String> = label to ""
+
+/** The facts under a film's title: `2014 · 2h 21m · PG-13 · 4K`, the version named when it is the only one. */
+internal fun filmFacts(year: Int?, minutes: Int?, ageRating: String?, versions: List<Version>): String = facts(year, minutes, ageRating)
+
+/** What is left of a started title: `1h 12m left`, `18m left`. */
+internal fun timeLeft(minutes: Int?, progress: Float?): String? = null
+
+/**
  * A film's one version in one line: `1080p · English · AAC 5.1 · 2 subtitles`; a tap unfolds it
  * to its tracks.
  */

@@ -98,6 +98,9 @@ class SeriesModel(
     }
 }
 
+/** A season's line in the Download sheet: `10 episodes`, nothing when the server did not say. */
+internal fun seasonCount(episodes: Int?): String? = null
+
 /**
  * The words of a series' main button for [episode]: `Resume S2 · E1`, `Play S1 · E1`, or
  * `Play again S1 · E1` when it is watched; as the desktop's `play_label`.
