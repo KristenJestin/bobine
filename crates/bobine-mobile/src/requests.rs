@@ -32,7 +32,7 @@ const ADDRESS_FILE: &str = "seerr.toml";
 const INDEX_AGE: Duration = Duration::from_secs(5 * 60);
 
 /// The rows of Discover, in `DiscoverRow::ALL`'s order, as the desktop names them.
-const ROWS: [&str; 4] = ["Trending", "Popular movies", "Popular series", "Upcoming"];
+const ROWS: [&str; 4] = ["Trending", "Popular films", "Popular series", "Upcoming"];
 
 /// Said when an address over https cannot be reached, as the desktop says it.
 const HTTPS_UNREACHABLE: &str = "Seerr cannot be reached over https: it may be down, or its \
@@ -93,7 +93,7 @@ pub struct SeerrCard {
     pub kind: SeerrKind,
     pub tmdb: u64,
     pub title: String,
-    /// `2017 · Movie`.
+    /// `2017 · Film`.
     pub caption: String,
     /// Its poster's path on TMDb (`/abc.jpg`), whose bytes [`Core::seerr_image`] fetches.
     pub poster: Option<String>,
@@ -329,7 +329,7 @@ fn my_request_label(request: &MyRequest, in_library: bool) -> String {
 
 fn caption(year: Option<i32>, kind: MediaKind) -> String {
     let kind = match kind {
-        MediaKind::Movie => "Movie",
+        MediaKind::Movie => "Film",
         MediaKind::Tv => "Series",
     };
     match year {
@@ -454,8 +454,11 @@ fn addresses(folder: &Path) -> BTreeMap<String, String> {
 
 /// Written beside, then moved over: a phone switched off mid-write leaves the last whole file.
 fn keep_addresses(folder: &Path, kept: &BTreeMap<String, String>) -> Result<(), MobileError> {
-    let failed = |error: &dyn std::fmt::Display| MobileError::Refused {
-        why: format!("Seerr's address cannot be kept: {error}"),
+    let failed = |error: &dyn std::fmt::Display| {
+        crate::logged(&format!("Seerr's address cannot be kept: {error}"));
+        MobileError::Refused {
+            why: "The phone could not save Seerr's address. Try again.".into(),
+        }
     };
     let path = folder.join(ADDRESS_FILE);
     let text = toml::to_string(kept).map_err(|e| failed(&e))?;
@@ -601,7 +604,7 @@ impl Core {
         let _keeping = lock(&self.seerr_keeping);
         if !self.same_session(&session) {
             return Err(MobileError::SignedOut {
-                why: "no one is signed in".into(),
+                why: crate::NO_ONE.into(),
             });
         }
         self.vault().save(&name, &key)?;

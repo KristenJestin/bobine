@@ -307,7 +307,7 @@ impl Core {
                 }
                 Title::Series(_) => {
                     return Err(MobileError::Refused {
-                        why: "a series is played by one of its episodes".into(),
+                        why: "Choose an episode to play.".into(),
                     });
                 }
             };
@@ -316,7 +316,7 @@ impl Core {
             None => versions.into_iter().next(),
         }
         .ok_or_else(|| MobileError::Refused {
-            why: "the server has no such version to play".into(),
+            why: "This version is no longer on the server.".into(),
         })?;
         let (heading, line) = heading(&title, year, episode.as_ref(), &source);
         let shown = (source.default_audio, source.default_subtitle.flatten());
@@ -616,7 +616,10 @@ impl Playing {
     pub fn tile(&self, tile: u32) -> Result<Vec<u8>, MobileError> {
         if let Reach::Download { local, .. } = &self.reach {
             return local.tile(tile).map_err(|error| MobileError::Refused {
-                why: format!("the thumbnails cannot be read: {}", error.kind()),
+                why: {
+                    crate::logged(&format!("the thumbnails cannot be read: {}", error.kind()));
+                    "The thumbnails cannot be read.".into()
+                },
             });
         }
         let (film, trickplay) = {
@@ -624,7 +627,7 @@ impl Playing {
             (state.playback.film.clone(), state.trickplay)
         };
         let trickplay = trickplay.ok_or_else(|| MobileError::Refused {
-            why: "the film has no thumbnails".into(),
+            why: "This film has no thumbnails.".into(),
         })?;
         Ok(self
             .server
@@ -987,7 +990,7 @@ impl Playing {
             .into_iter()
             .find(|version| version.id == local.manifest.source)
             .ok_or_else(|| MobileError::Refused {
-                why: "the download does not say which version it holds".into(),
+                why: "This download cannot be played. Download it again.".into(),
             })?;
         let session = match opened {
             Some(opened) => {
@@ -1341,9 +1344,14 @@ fn heading(
 /// again may do.
 fn opening(error: ProviderError) -> MobileError {
     match error {
-        ProviderError::Unreachable(_) => MobileError::Unreachable {
-            why: error.to_string(),
-        },
+        ProviderError::Unreachable(_) => {
+            if let Some(detail) = crate::detail(&error) {
+                crate::logged(&detail);
+            }
+            MobileError::Unreachable {
+                why: crate::said(&error),
+            }
+        }
         error => error.into(),
     }
 }

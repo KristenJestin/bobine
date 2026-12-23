@@ -153,7 +153,7 @@ internal fun LibraryScreen(
                     model.slots.isEmpty() && failed != null -> Failure(failed) { model.retry() }
                     model.total == null -> LoadingGrid()
                     model.slots.isEmpty() && ask.narrowed -> NothingMatches { model.clear() }
-                    model.slots.isEmpty() -> Quiet("This library is empty.")
+                    model.slots.isEmpty() -> Quiet("This library is empty. What is added to it on the server shows here.")
                     else -> SlotGrid(model.slots, grid, open, end = if (letters) ALPHABET + 8.dp else 16.dp) {
                         if (failed != null) Failure(failed) { model.retry() }
                     }

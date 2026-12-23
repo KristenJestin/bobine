@@ -142,7 +142,7 @@ private fun MyRequests(model: DiscoverModel, open: (Page) -> Unit) {
             Text(mine.why, color = Danger, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 16.dp))
         }
         is Load.Ready -> if (mine.value.isEmpty()) {
-            Column(tagged) { Heading("My requests", Modifier.padding(horizontal = 16.dp)); Quiet("No request yet.") }
+            Column(tagged) { Heading("My requests", Modifier.padding(horizontal = 16.dp)); Quiet("No request yet. Titles you request from Discover show here.") }
         } else {
             SeerrRow("My requests", mine.value.map { it.card to it.label }, open, tagged)
         }

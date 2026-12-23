@@ -78,17 +78,91 @@ impl std::error::Error for MobileError {}
 /// What the phone says when `error` stopped what was asked: what happened and what to do, in
 /// plain words (#307). The desktop keeps its own words, `ProviderError`'s `Display`.
 pub(crate) fn said(error: &ProviderError) -> String {
-    error.to_string()
+    match error {
+        ProviderError::InvalidAddress => "The address must start with http:// or https://.".into(),
+        ProviderError::NotAMediaServer => "No Jellyfin server answers at this address.".into(),
+        ProviderError::WrongCredentials => "Wrong username or password.".into(),
+        ProviderError::AccountDisabled => {
+            "This account is disabled on the server. Ask the server's owner.".into()
+        }
+        ProviderError::SessionExpired => SIGNED_OUT.into(),
+        ProviderError::Forbidden => "The server does not allow this account to open this.".into(),
+        ProviderError::NotFound => "This is no longer on the server.".into(),
+        ProviderError::Unreachable(_) => "The server cannot be reached. Check the network.".into(),
+        ProviderError::Server(status) => {
+            format!("The server had a problem ({status}). Try again in a moment.")
+        }
+        ProviderError::BadAnswer(_) => {
+            "The server's answer could not be read. Try again in a moment.".into()
+        }
+        ProviderError::Keyring(_) | ProviderError::KeyringLocked => {
+            "The phone's secure storage failed. Sign in again.".into()
+        }
+        ProviderError::Storage(_) => "The phone could not save your sign-in. Try again.".into(),
+        ProviderError::Write(std::io::ErrorKind::StorageFull) => {
+            "The phone is full. Free some space, then try again.".into()
+        }
+        ProviderError::Write(_) => "The phone could not save the download. Try again.".into(),
+    }
 }
 
+/// What the phone says once the server no longer accepts the token.
+pub(crate) const SIGNED_OUT: &str = "Your session has ended. Sign in again.";
+
+/// What a page asked with no one signed in says.
+pub(crate) const NO_ONE: &str = "No one is signed in. Sign in to go on.";
+
+/// What the sign-in says when the account file of the last start cannot be read: signing in
+/// starts afresh.
+const DAMAGED: &str = "Your sign-in on this phone could not be read. Sign in again.";
+
 /// What the app's log keeps of `error` beyond the sentence: nothing secret, no address, no title.
-pub(crate) fn detail(_error: &ProviderError) -> Option<String> {
-    None
+/// The core's own words for a request's failure carry none (`jellyfin::http::transport`) but
+/// for TLS, whose message may name the host; the account file's may hold its path and lines.
+pub(crate) fn detail(error: &ProviderError) -> Option<String> {
+    match error {
+        ProviderError::Unreachable(what) => Some(match what.split_once("TLS: ") {
+            Some((before, _)) => format!("the server cannot be reached: {before}TLS"),
+            None => error.to_string(),
+        }),
+        ProviderError::BadAnswer(_) | ProviderError::Keyring(_) | ProviderError::Write(_) => {
+            Some(error.to_string())
+        }
+        ProviderError::Storage(_) => Some("the account file cannot be read or written".into()),
+        _ => None,
+    }
+}
+
+/// A line of the app's log: logcat on the phone, the standard error elsewhere.
+pub(crate) fn logged(line: &str) {
+    #[cfg(target_os = "android")]
+    {
+        use std::ffi::{CString, c_char, c_int};
+        #[link(name = "log")]
+        unsafe extern "C" {
+            fn __android_log_write(
+                priority: c_int,
+                tag: *const c_char,
+                text: *const c_char,
+            ) -> c_int;
+        }
+        const INFO: c_int = 4;
+        if let Ok(text) = CString::new(line.replace('\0', "")) {
+            // SAFETY: both strings are NUL-terminated and outlive the call.
+            unsafe {
+                __android_log_write(INFO, c"Bobine".as_ptr(), text.as_ptr());
+            }
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    eprintln!("bobine: {line}");
 }
 
 impl From<ProviderError> for MobileError {
     fn from(error: ProviderError) -> MobileError {
-        let _ = detail(&error);
+        if let Some(detail) = detail(&error) {
+            logged(&detail);
+        }
         let why = said(&error);
         match error {
             ProviderError::SessionExpired => MobileError::SignedOut { why },
@@ -101,8 +175,9 @@ impl From<ProviderError> for MobileError {
 /// a refusal said, never a panic of the core.
 impl From<uniffi::UnexpectedUniFFICallbackError> for MobileError {
     fn from(error: uniffi::UnexpectedUniFFICallbackError) -> MobileError {
+        logged(&format!("the app failed: {}", error.reason));
         MobileError::Refused {
-            why: format!("the app failed: {}", error.reason),
+            why: "Something went wrong in the app. Try again.".into(),
         }
     }
 }
@@ -209,9 +284,8 @@ impl Core {
             return Ok(session);
         }
         self.restore()?;
-        self.session().ok_or(MobileError::SignedOut {
-            why: "no one is signed in".into(),
-        })
+        self.session()
+            .ok_or(MobileError::SignedOut { why: NO_ONE.into() })
     }
 
     /// What was read of Seerr and of the library goes with the session it was read for.
@@ -237,7 +311,16 @@ impl Core {
             folder.join("jellyfin.toml"),
             Arc::new(Vault(vault.clone())),
             device_name,
-        )?;
+        )
+        .map_err(|error| match error {
+            ProviderError::Storage(_) => {
+                logged("the account file cannot be read: signing in starts afresh");
+                MobileError::Refused {
+                    why: DAMAGED.into(),
+                }
+            }
+            error => error.into(),
+        })?;
         Ok(Arc::new(Core {
             connector,
             folder,
@@ -284,9 +367,7 @@ impl Core {
     /// is signed in, proved. `SignedOut` when it no longer accepts it.
     pub fn who_am_i(&self) -> Result<Account, MobileError> {
         let Some(session) = self.session() else {
-            return Err(MobileError::SignedOut {
-                why: "no one is signed in".into(),
-            });
+            return Err(MobileError::SignedOut { why: NO_ONE.into() });
         };
         session.libraries()?;
         Ok(account(session.as_ref()))

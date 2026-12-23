@@ -141,8 +141,12 @@ pub struct Downloader {
 }
 
 fn disk(error: std::io::Error) -> MobileError {
+    crate::logged(&format!(
+        "the downloads cannot be written: {}",
+        error.kind()
+    ));
     MobileError::Refused {
-        why: format!("the downloads cannot be written: {}", error.kind()),
+        why: crate::said(&ProviderError::Write(error.kind())),
     }
 }
 
@@ -150,6 +154,7 @@ impl From<DownloadError> for MobileError {
     fn from(error: DownloadError) -> MobileError {
         match error {
             DownloadError::Server(error) => error.into(),
+            DownloadError::Disk(kind) => disk(kind.into()),
             error => MobileError::Refused {
                 why: error.to_string(),
             },
@@ -176,7 +181,50 @@ fn state(state: &State) -> DownloadState {
 
 /// A download's failure, kept in the desktop's words in its manifest, as the phone says it.
 fn failure(why: &str) -> String {
-    why.to_owned()
+    let kinds = [
+        ProviderError::InvalidAddress,
+        ProviderError::NotAMediaServer,
+        ProviderError::WrongCredentials,
+        ProviderError::AccountDisabled,
+        ProviderError::SessionExpired,
+        ProviderError::Forbidden,
+        ProviderError::NotFound,
+        ProviderError::KeyringLocked,
+        ProviderError::Write(std::io::ErrorKind::StorageFull),
+    ];
+    if let Some(kind) = kinds.iter().find(|kind| kind.to_string() == why) {
+        return crate::said(kind);
+    }
+    if let Some(status) = why
+        .strip_prefix("the server answered with HTTP status ")
+        .and_then(|status| status.parse().ok())
+    {
+        return crate::said(&ProviderError::Server(status));
+    }
+    let with_detail = [
+        ProviderError::Unreachable(String::new()),
+        ProviderError::BadAnswer(String::new()),
+        ProviderError::Write(std::io::ErrorKind::Other),
+    ];
+    for kind in &with_detail {
+        let start = kind.to_string();
+        let start = start.split(':').next().unwrap_or_default();
+        if why.starts_with(start) {
+            return crate::said(kind);
+        }
+    }
+    if why.starts_with("the file came with ") {
+        return "The file came incomplete. Download it again.".into();
+    }
+    let mut letters = why.chars();
+    let mut said: String = letters
+        .next()
+        .map(|first| first.to_uppercase().chain(letters).collect())
+        .unwrap_or_default();
+    if !said.ends_with('.') {
+        said.push('.');
+    }
+    said
 }
 
 /// A download as its row shows it, its poster looked for in `folder`, its last offline `play`
@@ -318,7 +366,7 @@ impl Downloader {
         }
         core.restore()?;
         core.session().ok_or(MobileError::SignedOut {
-            why: "no one is signed in".into(),
+            why: crate::NO_ONE.into(),
         })
     }
 

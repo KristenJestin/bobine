@@ -40,7 +40,7 @@ import org.bobine.core.ServerPlayback
 import org.bobine.core.ServerPlayer
 
 /** What the sign-in says once the server ended the session while a title played. */
-private const val SIGNED_OUT = "The server ended the session: sign in again."
+private const val SIGNED_OUT = "Your session has ended. Sign in again."
 
 /**
  * A film or an episode of the server to play: its id, and the version chosen, if one was. [next]:

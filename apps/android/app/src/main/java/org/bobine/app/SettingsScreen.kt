@@ -359,7 +359,7 @@ internal fun SettingsScreen(core: BobineCore, account: Account, scroll: ScrollSt
  */
 @Composable
 private fun Seerr(model: SeerrSettingsModel) {
-    SettingLine("Seerr", "Request movies and series that are not in the library.")
+    SettingLine("Seerr", "Request films and series that are not on your server.")
     val field = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = Cream,
         unfocusedBorderColor = Line,

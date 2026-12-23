@@ -80,8 +80,11 @@ fn read(path: &Path) -> BTreeMap<String, EpisodesSeen> {
 
 /// Written beside, then moved over: a phone switched off mid-write leaves the last whole file.
 fn write(path: &Path, kept: &BTreeMap<String, EpisodesSeen>) -> Result<(), MobileError> {
-    let refused = |error: &dyn std::fmt::Display| MobileError::Refused {
-        why: format!("the new episodes seen cannot be kept: {error}"),
+    let refused = |error: &dyn std::fmt::Display| {
+        crate::logged(&format!("the new episodes seen cannot be kept: {error}"));
+        MobileError::Refused {
+            why: "The phone could not save the new episodes seen.".into(),
+        }
     };
     let text = toml::to_string(kept).map_err(|e| refused(&e))?;
     let next = path.with_extension("toml.next");

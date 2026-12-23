@@ -57,6 +57,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -136,14 +137,14 @@ internal fun Failure(failed: Load.Failed, retry: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(failed.why, color = Danger, fontSize = 14.sp)
+        Text(failed.why, color = Danger, fontSize = 14.sp, textAlign = TextAlign.Center)
         Pill("Try again", selected = false, onClick = retry)
     }
 }
 
 @Composable
 internal fun Quiet(line: String) {
-    Text(line, color = Muted, fontSize = 14.sp, modifier = Modifier.fillMaxWidth().padding(24.dp))
+    Text(line, color = Muted, fontSize = 14.sp, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp))
 }
 
 @Composable
