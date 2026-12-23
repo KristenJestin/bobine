@@ -55,6 +55,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.bobine.core.EpisodeRow
+import org.bobine.core.LibraryKind
 import org.bobine.core.Version
 import org.bobine.core.SeriesPage
 
@@ -110,7 +111,7 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
         item(key = "header") {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Header(series.backdrop, series.poster, series.title, listOfNotNull(years(series), series.ageRating).joinToString(" · "), series.rating, back)
-                if (series.genres.isNotEmpty()) Text(series.genres.joinToString(", "), color = Muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
+                if (series.genres.isNotEmpty()) Genres(series.genres, LibraryKind.Series, open)
                 series.overview?.let { Paragraph(it) }
                 if (marks != null) {
                     val inList = marks.shown(series.id, Mark.MyList, series.favourite)

@@ -85,6 +85,16 @@ private class Entry(val page: Page, val model: Any?) {
     val scroll = ScrollState(0)
 }
 
+/** The libraries the Home listed: where a genre's pill opens its grid (#240). */
+internal val LocalLibraries = compositionLocalOf<List<Library>> { emptyList() }
+
+/**
+ * The grid a genre's pill opens: the first library of that [kind], on that [genre] alone; none when
+ * the Home lists no such library.
+ */
+internal fun genrePage(libraries: List<Library>, kind: LibraryKind, genre: String): Page.Shelf? =
+    libraries.firstOrNull { it.kind == kind }?.let { Page.Shelf(it, genre = genre) }
+
 /** Says the session ended: the server no longer accepts the token. */
 internal val LocalSignedOut = compositionLocalOf<(String) -> Unit> { {} }
 
@@ -168,6 +178,7 @@ fun Browser(
         LocalSignedOut provides onSignedOut,
         LocalPlay provides onPlay,
         LocalMarks provides marks,
+        LocalLibraries provides ((pages.entries.first().model as? HomeModel)?.state as? Load.Ready)?.value?.libraries.orEmpty(),
     ) {
         Box(Modifier.fillMaxSize()) {
             AnimatedContent(
@@ -192,7 +203,7 @@ fun Browser(
                 val back = { pages.back(from = entry) }
                 when (val page = entry.page) {
                     Page.Home -> HomeScreen(entry.model as HomeModel, entry.list, account, open, onOpenFile, onSignOut)
-                    is Page.Shelf -> LibraryScreen(entry.model as LibraryModel, entry.grid, open, back)
+                    is Page.Shelf -> LibraryScreen(entry.model as LibraryModel, entry.grid, open, back, title = page.genre ?: page.library.name)
                     is Page.All -> CardsScreen(entry.model as RowModel, entry.grid, open, back)
                     is Page.Film -> FilmScreen(entry.model as FilmModel, entry.scroll, open, back)
                     is Page.Series -> SeriesScreen(entry.model as SeriesModel, entry.list, open, back)

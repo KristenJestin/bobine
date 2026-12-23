@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bobine.core.CollectionRow
 import org.bobine.core.Director
+import org.bobine.core.LibraryKind
 import org.bobine.core.Version
 import org.bobine.core.FilmPage
 import org.bobine.core.Person
@@ -81,7 +82,7 @@ private fun FilmBody(film: FilmPage, model: FilmModel, scroll: ScrollState, open
     ) {
         Header(film.backdrop, film.poster, film.title, facts(film.year, film.minutes, film.ageRating), film.rating, back)
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (film.genres.isNotEmpty()) Text(film.genres.joinToString(", "), color = Muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
+            if (film.genres.isNotEmpty()) Genres(film.genres, LibraryKind.Films, open)
             // What a press changed shows at once, before the server answers.
             val marks = LocalMarks.current
             val watched = marks?.shown(film.id, Mark.Watched, film.watched) ?: film.watched
@@ -145,6 +146,29 @@ private fun FilmBody(film: FilmPage, model: FilmModel, scroll: ScrollState, open
         }
         model.collection?.takeIf { it.films.isNotEmpty() }?.let { row -> InCollection(row, open) }
         if (film.cast.isNotEmpty()) Section("Cast") { Cast(film.cast, open) }
+    }
+}
+
+/**
+ * The genres, each a pill that opens the library's grid on it (#240); a plain line when the Home
+ * lists no library of that [kind].
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun Genres(genres: List<String>, kind: LibraryKind, open: (Page) -> Unit) {
+    val libraries = LocalLibraries.current
+    if (libraries.none { it.kind == kind }) {
+        Text(genres.joinToString(", "), color = Muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
+        return
+    }
+    FlowRow(
+        Modifier.padding(horizontal = 16.dp).testTag("genres"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        genres.forEach { genre ->
+            Pill(genre, selected = false) { genrePage(libraries, kind, genre)?.let(open) }
+        }
     }
 }
 

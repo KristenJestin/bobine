@@ -9,6 +9,7 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import org.bobine.app.BrowseOnTheEmulatorTest.Companion.FILMS
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.HARBOUR
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.HARBOUR_DETAIL
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.PASSWORD
@@ -25,7 +26,7 @@ import org.junit.Test
 /**
  * People and collections (#240) in the real app, over the real Rust core and a fake server inside
  * the test (invented titles): a face opens its person's page, a film shows its collection's row,
- * whose heading opens the collection, and the Home's Collections pill opens the grid of them all.
+ * whose heading opens the collection, a genre's pill opens the grid on it, and the Home's Collections pill opens the grid of them all.
  * The pages come back after the system closed the app. A screenshot of each.
  */
 class PeopleAndCollectionsOnTheEmulatorTest : EmulatorTest() {
@@ -93,6 +94,18 @@ class PeopleAndCollectionsOnTheEmulatorTest : EmulatorTest() {
             runCatching { rule.onNodeWithTag("directors").performScrollTo() }
             tap("Ines Varga")
             assertTrue("the director's name opens no page", waitUntil { tagged("person-name") } && waitFor("Northbound"))
+            back()
+
+            // A genre's pill opens the films' grid on that genre alone, titled with it.
+            assertTrue("Back from the director does not go to the film", waitFor("4K HDR10"))
+            runCatching { rule.onNodeWithTag("genres").performScrollTo() }
+            tap("Drama")
+            assertTrue(
+                "a genre's pill does not ask the grid on that genre",
+                waitUntil { server.requests.toList().any { it.contains("ParentId=$FILMS", true) && it.contains("enres=Drama") } },
+            )
+            assertTrue("the genre's grid shows no film", waitFor("Copper Sky"))
+            screenshotAfter("genre", person)
             back()
             back()
 

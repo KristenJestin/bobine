@@ -4,6 +4,7 @@ import android.content.Context
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import org.bobine.core.LibraryKind
 import org.bobine.core.Picture
 import org.bobine.core.PictureKind
 import org.bobine.core.SealedTokens
@@ -141,6 +142,18 @@ class PeopleAndCollectionsTest {
     }
 
     @Test
+    fun a_genre_opens_the_library_filtered_on_it() {
+        val libraries = listOf(FakeCore.FILMS, FakeCore.SERIES)
+        val page = genrePage(libraries, LibraryKind.Films, "Drama")
+        assertEquals("a film's genre opens the films' library on it", Page.Shelf(FakeCore.FILMS, genre = "Drama"), page)
+        assertEquals(Page.Shelf(FakeCore.SERIES, genre = "Drama"), genrePage(libraries, LibraryKind.Series, "Drama"))
+        assertNull("no library of that kind: no grid", genrePage(listOf(FakeCore.SERIES), LibraryKind.Films, "Drama"))
+
+        LibraryModel(core, FakeCore.FILMS, scope, io, LibraryAsks.opening(page!!)).need(0)
+        assertTrue("the grid is not asked on that genre: ${core.asked}", "library 0 Drama" in core.asked)
+    }
+
+    @Test
     fun the_pages_survive_the_app_being_closed_by_the_system() {
         val pages = listOf(
             Page.Home,
@@ -149,7 +162,8 @@ class PeopleAndCollectionsTest {
             Page.Person("p1", "Ines Varga"),
             Page.Collections,
             Page.Collection("c1", "Harbour Trilogy"),
+            Page.Shelf(FakeCore.FILMS, genre = "Drama"),
         )
-        assertEquals("ids and titles, read back", pages, pagesOf(saved(pages)))
+        assertEquals("ids and titles, read back", pages, pagesOf(saved(pages.map { Kept(it) })).map { it.page })
     }
 }
