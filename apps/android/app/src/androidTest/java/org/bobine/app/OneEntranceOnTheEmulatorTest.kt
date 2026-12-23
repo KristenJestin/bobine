@@ -154,6 +154,7 @@ class OneEntranceOnTheEmulatorTest : EmulatorTest() {
                 idle()
                 val before = screenshot("person-placeholders")
                 val name = bounds("person-name")
+                val placeholderPoster = bounds("placeholder-poster")
                 // The photo and the name, side by side.
                 val photo = with(rule.density) { 112.dp.toPx() }
                 val face = Rect(0f, name.center.y - photo / 2, name.right, name.center.y + photo / 2)
@@ -179,6 +180,9 @@ class OneEntranceOnTheEmulatorTest : EmulatorTest() {
                 rule.mainClock.autoAdvance = true
                 until("the titles do not take the placeholders' place") { !tagged("placeholder") && shown("Northbound") }
                 val after = screenshot("person-titles")
+                // The first poster comes where its placeholder stood: nothing jumps.
+                val poster = rule.onAllNodes(hasText("Northbound")).onFirst().fetchSemanticsNode().boundsInWindow
+                assertEquals("the first poster comes lower or higher than its placeholder: $placeholderPoster, $poster", placeholderPoster.top, poster.top, 1f)
                 assertTrue("the photo and the name are not those of before", changed(before, after, face) < 0.02f)
             } finally {
                 gate.countDown()
