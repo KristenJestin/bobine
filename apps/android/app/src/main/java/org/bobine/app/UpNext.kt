@@ -49,4 +49,5 @@ class UpNext(private val now: () -> Long) {
  * What the end of a title offers: in a playlist, the title [after] it, and nothing after the last,
  * never the series' next episode; else the series' [next] episode.
  */
-suspend fun offeredAtTheEnd(inPlaylist: Boolean, after: NextEpisode?, next: suspend () -> NextEpisode?): NextEpisode? = next()
+suspend fun offeredAtTheEnd(inPlaylist: Boolean, after: NextEpisode?, next: suspend () -> NextEpisode?): NextEpisode? =
+    if (inPlaylist) after else next()

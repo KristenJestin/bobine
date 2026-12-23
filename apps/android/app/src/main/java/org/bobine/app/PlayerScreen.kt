@@ -575,7 +575,7 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
                 left = null
                 if (!state.ended) return@LaunchedEffect
                 // In a playlist, the title after it, and nothing after the last.
-                val found = (if (source.inPlaylist) source.after else runCatching { withContext(Dispatchers.IO) { server.nextAtTheEnd() } }.getOrNull())
+                val found = offeredAtTheEnd(source.inPlaylist, source.after) { runCatching { withContext(Dispatchers.IO) { server.nextAtTheEnd() } }.getOrNull() }
                     ?: return@LaunchedEffect
                 upNext.offer(found, server.nextByItself)
                 next = found
