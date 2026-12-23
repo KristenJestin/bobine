@@ -1022,7 +1022,8 @@ impl Playing {
     }
 
     /// The conversion of a quality chosen did not play: the file itself, unless it did not play
-    /// either, or is another host's.
+    /// either, or is another host's. Each time: a quality chosen after one that failed is the
+    /// viewer's, and the file played meanwhile.
     fn direct_after_conversion(
         &self,
         state: &mut State,
@@ -1030,7 +1031,7 @@ impl Playing {
         from: Duration,
     ) -> Step {
         state.cannot = true;
-        if state.direct_failed || state.remote || state.conversion_failed {
+        if state.direct_failed || state.remote {
             return Step::CannotPlay;
         }
         let opened = match self.server.play(&state.playback.film, &self.source.id) {
