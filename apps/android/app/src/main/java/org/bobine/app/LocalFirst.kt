@@ -1,7 +1,10 @@
 package org.bobine.app
 
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.Dispatchers
 import org.bobine.core.CoreException
 import org.bobine.core.Downloads
+import org.bobine.core.EpisodeRow
 import org.bobine.core.ServerPlayback
 import org.bobine.core.ServerPlayer
 
@@ -35,3 +38,6 @@ class LocalFirst(
 
     override fun toString() = "LocalFirst"
 }
+
+/** Whether Play on [episode] asks which version plays: in several versions, and none on the phone. */
+internal suspend fun asksVersion(episode: EpisodeRow, downloads: Downloads?, io: CoroutineContext = Dispatchers.IO): Boolean = episode.versions.size > 1

@@ -325,6 +325,35 @@ class TitlePagesOnTheEmulatorTest : EmulatorTest() {
     }
 
     @Test
+    fun a_films_page_opens_on_the_version_downloaded() {
+        // The film on the phone in its second version, 1080p: the server's first is 4K HDR10.
+        val held = Held().apply { set(HARBOUR, DownloadState.Done, SIZE, version = SOURCE_1080) }
+        FakeServer(ROUTES + FILM_DOWNLOADABLE, token = TOKEN).use { server ->
+            signIn(server)
+            narrow(held)
+            openFilm()
+            runCatching { rule.onNodeWithTag("tracks").performScrollTo() }
+            assertTrue("the page does not open on the version on the phone", waitFor("1080p · AAC 2.0 · No subtitles"))
+            rule.onNodeWithTag("tracks").performClick()
+            assertTrue("the sheet does not say which version is on the phone", waitForTag("tracks-sheet") && waitFor("On this phone"))
+            // Beside 1080p, and only there.
+            assertEquals("not beside its version", 1, rule.onAllNodes(hasTestTag("version") and hasText("On this phone")).fetchSemanticsNodes().size)
+            assertEquals("beside the wrong version", 1, rule.onAllNodes(hasTestTag("version") and hasText("1080p") and hasText("On this phone")).fetchSemanticsNodes().size)
+            SystemClock.sleep(800)
+            screenshot("versions-sheet-on-phone")
+            pressBack()
+            assertTrue("the sheet did not close", waitUntil { !tagged("tracks-sheet") })
+
+            // Play plays the file, online too: the server is asked for no stream.
+            rule.onNodeWithTag("play").performScrollTo().performClick()
+            assertTrue("Play did not play the file on the phone", waitUntil { held.calls.contains("play $HARBOUR") })
+            assertFalse("the server was asked for the film", server.requests.toList().any { it.contains("/Items/$HARBOUR/PlaybackInfo") })
+            rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+            idle()
+        }
+    }
+
+    @Test
     fun a_long_overview_unfolds() {
         FakeServer(ROUTES + mapOf("/Items/$HARBOUR" to HARBOUR_DETAIL.replace("A lighthouse keeper finds a boat with no crew.", LONG_OVERVIEW)), token = TOKEN).use { server ->
             signIn(server)
@@ -473,16 +502,16 @@ class TitlePagesOnTheEmulatorTest : EmulatorTest() {
         val calls: MutableList<String> = Collections.synchronizedList(mutableListOf())
         private val rows: MutableList<DownloadRow> = Collections.synchronizedList(mutableListOf())
 
-        private fun row(id: String, state: DownloadState, received: Long) = DownloadRow(
+        private fun row(id: String, state: DownloadState, received: Long, version: String?) = DownloadRow(
             id = id, title = "Invented", caption = null, series = null, seriesTitle = null, season = null, episode = null,
             state = state, received = received, size = SIZE, poster = null, watched = false, gone = false, update = false,
-            playable = state == DownloadState.Done,
+            version = version, playable = state == DownloadState.Done,
         )
 
-        fun set(id: String, state: DownloadState, received: Long) {
+        fun set(id: String, state: DownloadState, received: Long, version: String? = null) {
             synchronized(rows) {
                 rows.removeAll { it.id == id }
-                rows += row(id, state, received)
+                rows += row(id, state, received, version)
             }
         }
 
@@ -523,7 +552,11 @@ class TitlePagesOnTheEmulatorTest : EmulatorTest() {
 
         override fun serverAnswers() = true
 
-        override fun play(id: String, offline: Boolean): ServerPlayback = throw CoreException("no play in these tests")
+        /** Written down, then refused: no file plays in these tests. */
+        override fun play(id: String, offline: Boolean): ServerPlayback {
+            calls += "play $id"
+            throw CoreException("no play in these tests")
+        }
 
         override fun title(id: String): DownloadedTitle? = null
     }
