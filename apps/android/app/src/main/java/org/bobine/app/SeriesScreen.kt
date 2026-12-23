@@ -31,10 +31,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -121,6 +123,23 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
             adding = null
         }
     }
+    // Opened for the episode to watch: the page goes to it once, the item above it at the top,
+    // unless it is already in view or the viewer scrolled first. Never again: not after a refresh.
+    model.landing?.let { aim ->
+        LaunchedEffect(aim) {
+            try {
+                // The episodes just came: their first layout.
+                withFrameNanos {}
+                val at = (model.episodes as? Load.Ready)?.value?.indexOfFirst { it.id == aim } ?: -1
+                val untouched = !list.isScrollInProgress && list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0
+                val layout = list.layoutInfo
+                val inView = layout.visibleItemsInfo.any { it.key == aim && it.offset + it.size <= layout.viewportEndOffset }
+                if (at >= 0 && untouched && !inView) list.animateScrollToItem(SEASONS_ITEM + at)
+            } finally {
+                model.landed()
+            }
+        }
+    }
     LazyColumn(
         state = list,
         modifier = Modifier.fillMaxSize().testTag("series"),
@@ -158,6 +177,7 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
                 }
             }
         }
+        // At SEASONS_ITEM, the episodes right after it.
         item(key = "seasons") {
             // What Download said of the season shown, under the line.
             var said by remember(model.season) { mutableStateOf<String?>(null) }
@@ -301,3 +321,6 @@ private fun Episode(episode: EpisodeRow, next: Boolean, watched: Boolean, onLong
 }
 
 private val STILL_WIDTH: Dp = 132.dp
+
+/** The index of the seasons' line in a series' page: the header comes first, the episodes after it. */
+private const val SEASONS_ITEM = 1

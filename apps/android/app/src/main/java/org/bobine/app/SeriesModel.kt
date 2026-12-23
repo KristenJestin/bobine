@@ -50,7 +50,7 @@ class SeriesModel(
             state = page
             if (page is Load.Ready) {
                 val first = opening ?: page.value.next?.season ?: page.value.seasons.firstOrNull()?.id
-                if (first != null) choose(first) else episodes = Load.Ready(emptyList())
+                if (first != null) show(first, aim = page.value.next?.id?.takeIf { toNext }) else episodes = Load.Ready(emptyList())
             }
         }
     }
@@ -68,11 +68,20 @@ class SeriesModel(
     /** Shows [season]'s episodes; the season shown is asked again only after it failed. */
     fun choose(season: String) {
         if (season == this.season && episodes !is Load.Failed) return
+        show(season, aim = null)
+    }
+
+    /** Shows [season]'s episodes, and lands on [aim] once they are there, when it is one of them. */
+    private fun show(season: String, aim: String?) {
         this.season = season
         episodes = Load.Loading
+        landing = null
         scope.launch {
             val found = episodesOf(season)
-            if (this@SeriesModel.season == season) episodes = found
+            if (this@SeriesModel.season == season) {
+                episodes = found
+                landing = aim?.takeIf { id -> found is Load.Ready && found.value.any { it.id == id } }
+            }
         }
     }
 
