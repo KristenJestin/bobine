@@ -327,7 +327,7 @@ fun Browser(
         LocalPlay provides onPlay,
         LocalMarks provides marks,
         LocalPlaylists provides playlists,
-        LocalLibraries provides ((places.opened(Place.Home)?.entries?.first()?.made as? HomeModel)?.state as? Load.Ready)?.value?.libraries.orEmpty(),
+        LocalLibraries provides (places.home(offline)?.state as? Load.Ready)?.value?.libraries.orEmpty(),
     ) {
         Column(Modifier.fillMaxSize().background(Ink)) {
             Box(
@@ -348,6 +348,13 @@ fun Browser(
         }
     }
 }
+
+/**
+ * The Home's model once the Home was opened: made here when a page over it was brought back by the
+ * saved state, as before; with no server, only when it was made already, so nothing is asked.
+ */
+private fun Places<Entry>.home(offline: Boolean): HomeModel? =
+    opened(Place.Home)?.entries?.first()?.let { if (offline) it.made else it.model } as? HomeModel
 
 /** The pages of the place shown: another place fades in, a page slides over the one it came from. */
 @Composable
@@ -402,7 +409,7 @@ private fun Pages(
             is Page.Person -> PersonScreen(entry.model as PersonModel, page, entry.grid, open, back)
             Page.Collections -> CollectionsScreen(entry.model as CollectionsModel, entry.grid, open, back)
             is Page.Collection -> CollectionScreen(entry.model as CollectionModel, page, entry.scroll, open, back)
-            Page.Settings -> SettingsScreen(core, account, entry.scroll, back, places.opened(Place.Home)?.entries?.first()?.made as? HomeModel)
+            Page.Settings -> SettingsScreen(core, account, entry.scroll, back, places.home(offline))
             Page.Discover -> DiscoverScreen(entry.model as DiscoverModel, entry.list, open, back)
             is Page.Request -> RequestScreen(entry.model as RequestModel, page.title, entry.scroll, open, back)
             Page.Downloads -> (entry.model as? DownloadsModel)?.let { model ->
