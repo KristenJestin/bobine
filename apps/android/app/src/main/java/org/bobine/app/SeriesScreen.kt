@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -55,6 +56,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -181,21 +183,37 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
         item(key = "seasons") {
             // What Download said of the season shown, under the line.
             var said by remember(model.season) { mutableStateOf<String?>(null) }
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                // The season's actions, icons with short names, at the right of its pills.
-                Row(Modifier.padding(end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    LazyRow(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(series.seasons, key = { it.id }) { season ->
-                            Pill(season.name, selected = season.id == model.season) { model.choose(season.id) }
-                        }
-                    }
-                    model.season?.let { season ->
-                        if (marks != null) SeasonWatched(season, model.episodes, marks)
-                        DownloadSeason(series.id, season) { said = it }
+            val seasons: @Composable (Modifier) -> Unit = { modifier ->
+                LazyRow(modifier, contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(series.seasons, key = { it.id }) { season ->
+                        Pill(season.name, selected = season.id == model.season) { model.choose(season.id) }
                     }
                 }
-                AnimatedVisibility(said != null, enter = fadeIn(), exit = fadeOut()) {
-                    Text(said.orEmpty(), color = Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp))
+            }
+            val actions: @Composable () -> Unit = {
+                model.season?.let { season ->
+                    if (marks != null) SeasonWatched(season, model.episodes, marks)
+                    DownloadSeason(series.id, season) { said = it }
+                }
+            }
+            BoxWithConstraints {
+                // The season's actions, icons with short names, at the right of its pills; under
+                // them when the line is short for the font (a narrow phone, a large font), so the
+                // pills keep their room.
+                val beside = maxWidth / LocalDensity.current.fontScale >= ROOM_BESIDE
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (beside) {
+                        Row(Modifier.padding(end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            seasons(Modifier.weight(1f))
+                            actions()
+                        }
+                    } else {
+                        seasons(Modifier)
+                        Row(Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) { actions() }
+                    }
+                    AnimatedVisibility(said != null, enter = fadeIn(), exit = fadeOut()) {
+                        Text(said.orEmpty(), color = Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp))
+                    }
                 }
             }
         }
@@ -324,3 +342,6 @@ private val STILL_WIDTH: Dp = 132.dp
 
 /** The index of the seasons' line in a series' page: the header comes first, the episodes after it. */
 private const val SEASONS_ITEM = 1
+
+/** The width, at the phone's own font size, under which the season's actions go under its pills. */
+private val ROOM_BESIDE: Dp = 240.dp
