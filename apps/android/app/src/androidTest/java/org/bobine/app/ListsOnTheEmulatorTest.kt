@@ -103,7 +103,10 @@ class ListsOnTheEmulatorTest : EmulatorTest() {
             assertTrue("no Undo after a long press", waitUntil(5_000) { exactly("The Quiet Harbour") == 0 })
             rule.onNodeWithTag("undo").performClick()
             assertTrue("Undo did not bring it back", waitUntil(5_000) { exactly("The Quiet Harbour") == 1 })
-            SystemClock.sleep(6_000)
+            // Past the time Undo is offered, on the test's clock that runs the app's effects.
+            rule.mainClock.advanceTimeBy(PlaylistModel.UNDO_MS + 1_000)
+            idle()
+            SystemClock.sleep(1_000)
             assertFalse("Undo asked the server anyway", server.requests.toList().any { "entryIds=$HARBOUR_ENTRY" in it })
         }
     }
