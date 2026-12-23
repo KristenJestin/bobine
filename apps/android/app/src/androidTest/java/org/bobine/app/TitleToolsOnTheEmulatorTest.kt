@@ -47,6 +47,7 @@ import org.bobine.core.LibraryAsk
 import org.bobine.core.LibraryKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 /**
@@ -55,6 +56,10 @@ import org.junit.Test
  * on a phone 360 dp wide. The fake server answers each filter as Jellyfin would.
  */
 class TitleToolsOnTheEmulatorTest : EmulatorTest() {
+    /** The choices of a library live as long as the app: each test opens it as new. */
+    @Before
+    fun forgetTheChoices() = LibraryAsks.forget()
+
     private fun shown(text: String) = rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
 
     private fun waitUntil(timeoutMs: Long = 20_000, condition: () -> Boolean): Boolean {
