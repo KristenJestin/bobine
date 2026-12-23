@@ -33,6 +33,15 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     `Featuring`): the desktop's featured titles (`Core::featured`, five at most) on their backdrop,
     their logo or name, their facts, Play or Resume and More info, turning every 8 s with a
     cross-fade while seen, or with a sideways swipe (`HomeTopTest`).
+  - The Home's order (#284, `HomeLayout`, `EditHome`): Continue watching first by default, in wide
+    cards (the episode's still or the film's backdrop, the time left: `Card.wide`, `Card.left`
+    from the core), whose picture plays from where the viewer stopped without asking
+    (`PlayRequest.resume`); then Next up, My list and each library's Recently added. Edit Home, at
+    the bottom of the Home and in the Settings, moves a row by its handle (or TalkBack's Move up and
+    Move down) and hides it; the featured picture is one of the rows, hidden at first, on top when
+    first, a card lower. The order is kept per account in the preferences `home`, by the rows'
+    names (a library by its id): a new library comes at the end, one gone is forgotten
+    (`HomeOrderTest`, `HomeOrderOnTheEmulatorTest`).
   - A library's grid (`GridScreens`, `LibraryModel`, #239): the sort, Unwatched, Genre and Decade
     pills, each asked of the server over the whole library (`Core::library` takes one record), and
     the alphabet beside a grid by title, which jumps to a letter's first title, loaded or not: the

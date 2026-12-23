@@ -182,6 +182,17 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
         )
     }
 
+    /** Held, My list answers only once it is let go. */
+    var myListGate: CountDownLatch? = null
+
+    override fun myList(): List<Card> {
+        asked += "myList"
+        signedIn()
+        myListGate?.await(10, TimeUnit.SECONDS)
+        val cards = (FILM_CARDS + SERIES_CARDS).associateBy { it.key }
+        return synchronized(favourites) { favourites.toList() }.reversed().mapNotNull { cards[it]?.copy(favourite = true) }
+    }
+
     override fun playlist(id: String): List<PlaylistLine> {
         asked += "playlist $id"
         signedIn()
@@ -223,12 +234,18 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
         playlists.getValue(playlist).second.removeAll { it.entry == entry }
     }
 
+    /** The account signed in, whose Home's order is kept apart (#284): none, unless a test names one. */
+    @Volatile
+    var account: String? = null
+
+    override fun accountKey(): String? = account
+
     override fun home(): Home {
         asked += "home"
         signedIn()
         return Home(
             // A title marked either way starts over: it leaves Continue watching, as on the server.
-            continueWatching = listOf(QUIET_HARBOUR.copy(progress = 0.18f), LOW_WATER).filterNot { it.key in watchedNow }.map(::listed),
+            continueWatching = listOf(HARBOUR_STARTED, LOW_WATER).filterNot { it.key in watchedNow }.map(::listed),
             nextUp = listOf(GLASS_ORCHARD).map(::listed),
             recentlyAdded = listOf(Shelf(FILMS, FILM_CARDS.take(3)), Shelf(SERIES, emptyList())),
             libraries = listOf(FILMS, SERIES),
@@ -618,7 +635,13 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
             (4..130).map { film(it, "Invented Film $it", 1950 + it % 70) }
         val QUIET_HARBOUR = FILM_CARDS.first()
         val SERIES_CARDS = listOf(series(1, "Tidewater", "2021–2024"), series(2, "Glass Orchard", "2023"), series(3, "Harbour Lights", "2016"))
-        val LOW_WATER = Card("e21", Opens.Series, "s1", "Tidewater", "S2 · E1 · Low Water", null, 0.23f, watched = false)
+        val LOW_WATER = Card(
+            "e21", Opens.Series, "s1", "Tidewater", "S2 · E1 · Low Water", null, 0.23f, watched = false,
+            wide = Picture("e21", PictureKind.Primary, "still-lw"), left = "S2 · E1 · 40m left",
+        )
+
+        /** The Quiet Harbour as Continue watching gives it: started, with its backdrop and the time left. */
+        val HARBOUR_STARTED = QUIET_HARBOUR.copy(progress = 0.18f, wide = Picture("f1", PictureKind.Backdrop, "backdrop-1"), left = "1h 30m left")
         val GLASS_ORCHARD = Card("e31", Opens.Series, "s2", "Glass Orchard", "S1 · E4 · The Long Table", null, null)
 
         /** Next up whole: more than the Home's row shows. */

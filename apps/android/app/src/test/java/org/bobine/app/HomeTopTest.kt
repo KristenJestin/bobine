@@ -34,6 +34,9 @@ class HomeTopTest {
         core.signIn(ADDRESS, USER, PASSWORD)
     }
 
+    /** The featured picture shown first: hidden, it is not asked (#284). */
+    private fun featuredFirst() = MemoryHomeLayouts().apply { keep("", HomeLayout(listOf(Slots.FEATURED), emptySet())) }
+
     private fun waitUntil(what: String, condition: () -> Boolean) {
         val until = System.currentTimeMillis() + 5_000
         while (!condition()) {
@@ -44,7 +47,7 @@ class HomeTopTest {
 
     @Test
     fun the_home_shows_a_featured_title_and_play_starts_it() {
-        val model = HomeModel(core, scope, io).apply { load() }
+        val model = HomeModel(core, scope, io, layouts = featuredFirst()).apply { load() }
         assertEquals(listOf("The Quiet Harbour", "Tidewater", "Copper Sky"), model.featuring.titles.map { it.title })
         assertEquals("The Quiet Harbour", model.featuring.shown?.title)
 
@@ -58,7 +61,7 @@ class HomeTopTest {
 
         // No featured title: the rows start at the top, as before.
         core.featuredTitles = emptyList()
-        val bare = HomeModel(core, scope, io).apply { load() }
+        val bare = HomeModel(core, scope, io, layouts = featuredFirst()).apply { load() }
         assertTrue(bare.featuring.titles.isEmpty())
         assertTrue("the Home failed with no featured title", bare.state is Load.Ready)
     }
@@ -69,7 +72,7 @@ class HomeTopTest {
         try {
             // The titles answer a moment after the rows: the Home shows with them, at once whole.
             val gate = CountDownLatch(1).also { core.featuredGate = it }
-            val model = HomeModel(core, threads, Dispatchers.IO, featuredWait = 3_000).apply { load() }
+            val model = HomeModel(core, threads, Dispatchers.IO, featuredWait = 3_000, layouts = featuredFirst()).apply { load() }
             waitUntil("the rows are asked") { "home" in core.asked }
             Thread.sleep(300)
             assertTrue("the rows showed before the picture", model.state is Load.Loading)
@@ -79,7 +82,7 @@ class HomeTopTest {
 
             // Too late: the rows show without them, and they wait for the next time the Home shows.
             val late = CountDownLatch(1).also { core.featuredGate = it }
-            val slow = HomeModel(core, threads, Dispatchers.IO, featuredWait = 200).apply { load() }
+            val slow = HomeModel(core, threads, Dispatchers.IO, featuredWait = 200, layouts = featuredFirst()).apply { load() }
             waitUntil("the Home shows without waiting for its picture") { slow.state is Load.Ready }
             late.countDown()
             Thread.sleep(300)

@@ -36,6 +36,10 @@ data class Card(
     val year: Int? = null,
     /** The title as a library sorts it, without its leading article: [title] when the core said none. */
     val sortTitle: String? = null,
+    /** Its wide picture, which Continue watching shows (#284): an episode's still, a film's backdrop. */
+    val wide: Picture? = null,
+    /** What is left of it once started, under its wide card: `1h 12m left`, `S2 · E1 · 18m left`. */
+    val left: String? = null,
 )
 
 enum class LibraryKind { Films, Series }

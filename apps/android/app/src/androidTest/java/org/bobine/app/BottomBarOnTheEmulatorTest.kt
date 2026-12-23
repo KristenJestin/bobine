@@ -48,6 +48,7 @@ import org.bobine.app.BrowseOnTheEmulatorTest.Companion.USER
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.film
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.items
 import org.junit.After
+import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -60,6 +61,17 @@ import org.junit.Test
  */
 class BottomBarOnTheEmulatorTest : EmulatorTest() {
     private val automation get() = InstrumentationRegistry.getInstrumentation().uiAutomation
+
+    /**
+     * The featured picture first, as the Home showed it before it became a row hidden at first
+     * (#284): kept for the fake server's account.
+     */
+    @Before
+    fun featuredFirst() {
+        val preferences = InstrumentationRegistry.getInstrumentation().targetContext
+            .getSharedPreferences(SharedHomeLayouts.NAME, android.content.Context.MODE_PRIVATE)
+        SharedHomeLayouts(preferences).keep(ACCOUNT, HomeLayout(listOf(Slots.FEATURED), hidden = emptySet()))
+    }
 
     @After
     fun unfreeze() {
@@ -342,7 +354,7 @@ class BottomBarOnTheEmulatorTest : EmulatorTest() {
         }
     }
 
-    private companion object {
+    companion object {
         const val NARROW = 360
 
         /** Android's largest font size. */
@@ -359,6 +371,9 @@ class BottomBarOnTheEmulatorTest : EmulatorTest() {
             Canvas(bitmap).drawText("HARBOUR", 20f, 160f, paint)
             return ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
         }
+
+        /** The fake server's account, as the core names it: `<server id>/<user id>`. */
+        const val ACCOUNT = "a1b2c3d4e5f60718293a4b5c6d7e8f90/0f1e2d3c4b5a69788796a5b4c3d2e1f0"
 
         /** The server's featured titles: a film started with its logo, a series, a film. */
         val TOP: Map<String, Any> = mapOf(
