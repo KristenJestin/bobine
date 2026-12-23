@@ -177,6 +177,8 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
         }
     }
 
+    override fun myList() = refused { core.myList().map { it.card() } }
+
     override fun playlist(id: String) = refused {
         core.playlist(id).map { line ->
             PlaylistLine(
@@ -299,6 +301,8 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
         watched = watched,
         year = year,
         sortTitle = sortTitle,
+        wide = wide?.picture(),
+        left = left,
     )
 
     private fun FfiLibrary.library() = Library(
@@ -475,6 +479,8 @@ class RefusedCore(private val why: String, private val afresh: () -> BobineCore)
     override fun setFavourite(id: String, favourite: Boolean) = signedIn().setFavourite(id, favourite)
 
     override fun lists() = signedIn().lists()
+
+    override fun myList() = signedIn().myList()
 
     override fun playlist(id: String) = signedIn().playlist(id)
 

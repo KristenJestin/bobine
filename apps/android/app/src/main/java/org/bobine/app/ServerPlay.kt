@@ -19,6 +19,19 @@ fun startChoices(resumeAt: Double?): List<StartChoice> = when {
     else -> listOf(StartChoice("Resume at ${clock(resumeAt)}", resumeAt), StartChoice("From the start", 0.0))
 }
 
+/**
+ * Where a title starts without asking: where the viewer stopped when [resume] says so, the start
+ * when it was never started; null when the viewer chooses ([startChoices]).
+ */
+fun startWithoutAsking(resumeAt: Double?, resume: Boolean): Double? {
+    val choices = startChoices(resumeAt)
+    return when {
+        choices.isEmpty() -> 0.0
+        resume -> choices.first().at
+        else -> null
+    }
+}
+
 /** A stretch the player offers to skip, and what its button says. */
 data class Skip(val label: String, val to: Double)
 

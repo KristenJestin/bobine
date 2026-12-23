@@ -118,7 +118,8 @@ class MarksOnTheEmulatorTest : EmulatorTest() {
             assertTrue(waitFor("Continue watching"))
 
             // An episode of Continue watching, marked watched from its poster, leaves the row.
-            val episode = "S2 · E1 · Low Water"
+            // Its line in Continue watching: its place and what is left of it (#284).
+            val episode = "S2 · E1 · 40m left"
             assertTrue("Continue watching has no Low Water", waitFor(episode))
             longPress(episode)
             assertTrue("a long press on an episode's poster opened no sheet", waitForTag("actions"))

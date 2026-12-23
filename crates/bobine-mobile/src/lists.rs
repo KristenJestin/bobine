@@ -83,21 +83,27 @@ pub struct NewPlaylist {
 impl Core {
     /// My list, the last added first, and the playlists, each with its first posters.
     pub fn lists(&self) -> Result<Lists, MobileError> {
-        let session = self.signed_in()?;
-        let my_list = session
+        let my_list = self.my_list()?;
+        let playlists = self
+            .signed_in()?
+            .playlists(Some(playlists::MOSAIC))?
+            .iter()
+            .map(playlist_card)
+            .collect();
+        Ok(Lists { my_list, playlists })
+    }
+
+    /// My list alone, the last added first: one request, for the Home's row (#284).
+    pub fn my_list(&self) -> Result<Vec<Card>, MobileError> {
+        Ok(self
+            .signed_in()?
             .favourites_by_date_added()?
             .iter()
             .map(|favourite| match favourite {
                 Favourite::Film(film) => card_of_film(film),
                 Favourite::Series(series) => card_of_series(series),
             })
-            .collect();
-        let playlists = session
-            .playlists(Some(playlists::MOSAIC))?
-            .iter()
-            .map(playlist_card)
-            .collect();
-        Ok(Lists { my_list, playlists })
+            .collect())
     }
 
     /// The titles of the playlist `id`, in its order.

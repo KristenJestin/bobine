@@ -76,7 +76,8 @@ class BrowseOnTheEmulatorTest : EmulatorTest() {
             screenshot("home")
             assertTrue("the Home shows no Continue watching", home)
             // The rows below the screen are composed once scrolled to (the emulator is in landscape).
-            assertTrue("the Home shows no episode of Tidewater", scrolledTo("home", "S2 · E1 · Low Water"))
+            // Continue watching says what is left of an episode in progress (#284).
+            assertTrue("the Home shows no episode of Tidewater", scrolledTo("home", "S2 · E1 · 40m left"))
             assertTrue("the Home shows no Next up", scrolledTo("home", "Next up"))
             assertTrue("the Home shows no Recently added", scrolledTo("home", "Recently added in Films"))
             val rows = screenshot("home-rows")

@@ -64,6 +64,11 @@ pub struct Card {
     pub year: Option<i32>,
     /// The title as a library sorts it, without its leading article: `Quiet Harbour`.
     pub sort_title: String,
+    /// Its wide picture, which Continue watching shows: an episode's still, a film's backdrop.
+    pub wide: Option<Picture>,
+    /// What is left of it once started, under its wide card: `1h 12m left`, an episode's
+    /// `S2 · E1 · 18m left`; none when it was not started, or was finished.
+    pub left: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -705,6 +710,8 @@ pub(crate) fn card_of_film(film: &Film) -> Card {
         watched: Some(film.watched),
         year: film.year,
         sort_title: sort_title(&film.title),
+        wide: picture(film.backdrop.as_ref()),
+        left: time_left(film),
     }
 }
 
@@ -722,6 +729,8 @@ pub(crate) fn card_of_series_hit(hit: &SeriesHit) -> Card {
         watched: hit.watched,
         year: hit.year,
         sort_title: sort_title(&hit.title),
+        wide: None,
+        left: None,
     }
 }
 
@@ -747,16 +756,37 @@ pub(crate) fn card_of_series(series: &Series) -> Card {
         watched: series.watched,
         year: series.year,
         sort_title: sort_title(&series.title),
+        wide: picture(series.backdrop.as_ref()),
+        left: None,
     }
 }
 
 /// `S2 · E1 · Low Water`.
 pub(crate) fn episode_caption(episode: &Episode) -> String {
+    let mut parts = place(episode);
+    parts.push(episode.item.title.clone());
+    parts.join(" · ")
+}
+
+/// `S2`, `E1`: where an episode stands in its series, what the server says of it.
+fn place(episode: &Episode) -> Vec<String> {
     let mut parts = Vec::new();
     parts.extend(episode.season_number.map(|n| format!("S{n}")));
     parts.extend(episode.number.map(|n| format!("E{n}")));
-    parts.push(episode.item.title.clone());
-    parts.join(" · ")
+    parts
+}
+
+/// `1h 12m left`, `18m left`, `2h left`: what is left of a film or an episode started and not
+/// finished, a minute begun counted whole, so that it never says `0m`.
+pub(crate) fn time_left(film: &Film) -> Option<String> {
+    progress(film)?;
+    let left = film.runtime?.saturating_sub(film.resume?);
+    let minutes = left.as_secs().div_ceil(60).max(1);
+    Some(match (minutes / 60, minutes % 60) {
+        (0, minutes) => format!("{minutes}m left"),
+        (hours, 0) => format!("{hours}h left"),
+        (hours, minutes) => format!("{hours}h {minutes}m left"),
+    })
 }
 
 fn card_of_episode(episode: &Episode) -> Card {
@@ -778,6 +808,18 @@ fn card_of_episode(episode: &Episode) -> Card {
         watched: Some(episode.item.watched),
         year: None,
         sort_title: sort_title(&episode.series_title),
+        wide: picture(
+            episode
+                .item
+                .poster
+                .as_ref()
+                .or(episode.item.backdrop.as_ref()),
+        ),
+        left: time_left(&episode.item).map(|left| {
+            let mut parts = place(episode);
+            parts.push(left);
+            parts.join(" · ")
+        }),
     }
 }
 
@@ -973,5 +1015,23 @@ mod tests {
             backdrop: None,
         };
         assert_eq!(progress(&film), Some(0.25));
+    }
+
+    #[test]
+    fn a_watched_film_started_again_says_its_time_left() {
+        let film = Film {
+            id: ItemId("f1".into()),
+            title: "Invented Film".into(),
+            year: None,
+            community_rating: None,
+            runtime: Some(Duration::from_secs(7_200)),
+            watched: true,
+            resume: Some(Duration::from_secs(1_800)),
+            favourite: false,
+            poster: None,
+            backdrop: None,
+        };
+        assert_eq!(time_left(&film).as_deref(), Some("1h 30m left"));
+        assert_eq!(card_of_film(&film).left.as_deref(), Some("1h 30m left"));
     }
 }

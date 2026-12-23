@@ -95,4 +95,8 @@ object Icons {
         "M12 20a8 8 0 0 1-7.4-5h2.9v-2H1.5v6h2v-2.4A10 10 0 0 0 22 12h-2a8 8 0 0 1-8 8z",
     )
     val Clear = icon("clear", "M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20zm3.5 5.1l1.4 1.4-3.5 3.5 3.5 3.5-1.4 1.4-3.5-3.5-3.5 3.5-1.4-1.4 3.5-3.5-3.5-3.5 1.4-1.4 3.5 3.5z")
+
+    // Edit Home (#284): the pencil of its line, the handle that moves a row.
+    val Edit = icon("edit", "M3 17.3V21h3.7L17.8 9.9l-3.7-3.7z", "M20.7 7.1a1 1 0 0 0 0-1.4l-2.4-2.4a1 1 0 0 0-1.4 0l-1.8 1.8 3.8 3.8z")
+    val Grip = icon("grip", "M4 8h16v2H4z", "M4 14h16v2H4z")
 }

@@ -76,6 +76,13 @@ abstract class EmulatorTest {
             .getSharedPreferences(SharedListsChoice.NAME, Context.MODE_PRIVATE).edit().clear().commit()
     }
 
+    /** Each test starts with the Home's own order (#284): a test's order stays out of the next. */
+    @Before
+    fun forgetTheHomeOrder() {
+        InstrumentationRegistry.getInstrumentation().targetContext
+            .getSharedPreferences(SharedHomeLayouts.NAME, Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
     /**
      * The permission to notify is there: the first start signed in would ask it (#243), and its
      * dialog would cover the pages the tests drive.

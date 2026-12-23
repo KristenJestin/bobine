@@ -153,8 +153,10 @@ private fun model(
     /** My list's part and sorts, kept on the phone (#285). */
     listsChoice: ListsChoice,
     restored: LibraryAsk? = null,
+    /** Where the Home's order is kept (#284). */
+    layouts: HomeLayouts = MemoryHomeLayouts(),
 ): Any? = when (page) {
-    Page.Home -> HomeModel(core, scope, marks = marks).apply { load() }
+    Page.Home -> HomeModel(core, scope, marks = marks, layouts = layouts).apply { load() }
     is Page.Shelf -> LibraryModel(core, page.library, scope, ask = restored ?: LibraryAsks.opening(page), marks = marks).apply { need(0) }
     is Page.All -> RowModel(core, page.row, scope, marks = marks).apply { load() }
     is Page.Film -> FilmModel(core, page.id, scope, marks = marks).apply { load() }
@@ -210,7 +212,8 @@ fun Browser(
     val playlists = remember(core) { Playlists(core, scope) }
     val startDownloads = { Downloading.start(context) }
     val listsChoice = remember { SharedListsChoice(context.getSharedPreferences(SharedListsChoice.NAME, Context.MODE_PRIVATE)) }
-    val make = { page: Page, restored: LibraryAsk? -> Entry(page, model(page, core, scope, marks, downloads, startDownloads, listsChoice, restored)) }
+    val layouts = remember { SharedHomeLayouts(context.getSharedPreferences(SharedHomeLayouts.NAME, Context.MODE_PRIVATE)) }
+    val make = { page: Page, restored: LibraryAsk? -> Entry(page, model(page, core, scope, marks, downloads, startDownloads, listsChoice, restored, layouts)) }
     // The places outlive the activity (the system closing the app, a change of font size or
     // language) in its saved state, under a key of their own: ids and titles, nothing else.
     val registry = (context as? SavedStateRegistryOwner)?.savedStateRegistry
@@ -249,8 +252,12 @@ fun Browser(
     BackHandler(enabled = places.canGoBack) { places.back() }
     val open: (Page) -> Unit = { page ->
         val pages = places.stack()
-        // A double tap on a poster opens its page once.
-        if (pages.entries.last().page != page) pages.push(make(page, null))
+        when {
+            // See all of My list on the Home (#284): the My list place, not a page over the Home.
+            page == Page.Lists -> places.go(Place.Lists)
+            // A double tap on a poster opens its page once.
+            pages.entries.last().page != page -> pages.push(make(page, null))
+        }
     }
     // The series on the season of its new episode, for the account it was told to only.
     LaunchedEffect(tap) {
@@ -368,7 +375,7 @@ private fun Pages(
             is Page.Person -> PersonScreen(entry.model as PersonModel, page, entry.grid, open, back)
             Page.Collections -> CollectionsScreen(entry.model as CollectionsModel, entry.grid, open, back)
             is Page.Collection -> CollectionScreen(entry.model as CollectionModel, page, entry.scroll, open, back)
-            Page.Settings -> SettingsScreen(core, account, entry.scroll, back)
+            Page.Settings -> SettingsScreen(core, account, entry.scroll, back, places.opened(Place.Home)?.entries?.first()?.model as? HomeModel)
             Page.Discover -> DiscoverScreen(entry.model as DiscoverModel, entry.list, open, back)
             is Page.Request -> RequestScreen(entry.model as RequestModel, page.title, entry.scroll, open, back)
             Page.Downloads -> (entry.model as? DownloadsModel)?.let { model ->
