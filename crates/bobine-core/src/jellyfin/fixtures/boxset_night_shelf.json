@@ -1,0 +1,8 @@
+{
+  "Items": [
+    { "Name": "Owl Nights", "Id": "b000000000000000000000000000000a", "Type": "BoxSet", "IsFolder": true, "ImageTags": {} },
+    { "Name": "Fox Mornings", "Id": "b000000000000000000000000000000b", "Type": "BoxSet", "IsFolder": true, "ImageTags": { "Primary": "poster-fm" } }
+  ],
+  "TotalRecordCount": 2,
+  "StartIndex": 0
+}
