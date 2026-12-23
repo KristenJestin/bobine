@@ -21,6 +21,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import kotlin.math.abs
 
@@ -148,16 +149,21 @@ class MediaControlsOnTheEmulatorTest : EmulatorTest() {
      * The small window's picture is the film's, 4:3: not one drawn for the full screen, stretched
      * by the system into the small window (#253).
      */
+    /** Waited for: the first frames drawn at the small window's size may still be the full screen's. */
     private fun assertTheSmallWindowShowsTheFilmsRatio() {
-        val shot = instrumentation.uiAutomation.takeScreenshot() ?: error("no screenshot of the small window")
-        val area = surfaceArea() ?: error("no SurfaceView in the small window")
-        val picture = Bitmap.createBitmap(shot, area.left, area.top, area.width(), area.height())
-        val ground = filmGround(picture)
-        val ratio = ground?.let { it.width().toDouble() / it.height() }
-        assertTrue(
-            "the small window shows ${filmGroundSays(picture)} in ${area.width()}×${area.height()}, not the film's 1.33: stretched",
-            ratio != null && abs(ratio - 4.0 / 3) <= 4.0 / 3 * 0.08,
-        )
+        var said = ""
+        val until = SystemClock.uptimeMillis() + 5_000
+        while (true) {
+            val shot = instrumentation.uiAutomation.takeScreenshot() ?: error("no screenshot of the small window")
+            val area = surfaceArea() ?: error("no SurfaceView in the small window")
+            val picture = Bitmap.createBitmap(shot, area.left, area.top, area.width(), area.height())
+            val ratio = filmGround(picture)?.let { it.width().toDouble() / it.height() }
+            if (ratio != null && abs(ratio - 4.0 / 3) <= 4.0 / 3 * 0.08) return
+            said = "${filmGroundSays(picture)} in ${area.width()}×${area.height()}"
+            if (SystemClock.uptimeMillis() > until) break
+            SystemClock.sleep(250)
+        }
+        fail("the small window shows $said, not the film's 1.33: stretched")
     }
 
     /** Where the `SurfaceView` mpv draws into is on the screen. */
