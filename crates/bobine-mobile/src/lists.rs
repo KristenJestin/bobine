@@ -180,7 +180,7 @@ fn playlist_card(playlist: &Playlist) -> PlaylistCard {
             .iter()
             .filter_map(|poster| picture(Some(poster)))
             .collect(),
-        added: None,
+        added: playlist.added,
     }
 }
 

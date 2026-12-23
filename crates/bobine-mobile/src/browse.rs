@@ -699,7 +699,7 @@ pub(crate) fn card_of_film(film: &Film) -> Card {
         progress: progress(film),
         favourite: Some(film.favourite),
         watched: Some(film.watched),
-        year: None,
+        year: film.year,
         sort_title: sort_title(&film.title),
     }
 }
@@ -716,7 +716,7 @@ pub(crate) fn card_of_series_hit(hit: &SeriesHit) -> Card {
         progress: None,
         favourite: hit.favourite,
         watched: hit.watched,
-        year: None,
+        year: hit.year,
         sort_title: sort_title(&hit.title),
     }
 }
@@ -741,7 +741,7 @@ pub(crate) fn card_of_series(series: &Series) -> Card {
         progress: None,
         favourite: series.favourite,
         watched: series.watched,
-        year: None,
+        year: series.year,
         sort_title: sort_title(&series.title),
     }
 }
@@ -780,7 +780,14 @@ fn card_of_episode(episode: &Episode) -> Card {
 /// `title` as a library sorts it: without a leading `The`, `A` or `An`, as Jellyfin's own sort
 /// names leave them out.
 pub(crate) fn sort_title(title: &str) -> String {
-    title.to_owned()
+    ["the ", "a ", "an "]
+        .iter()
+        .find_map(|article| {
+            let start = title.get(..article.len())?;
+            let rest = title[article.len()..].trim_start();
+            (start.eq_ignore_ascii_case(article) && !rest.is_empty()).then(|| rest.to_owned())
+        })
+        .unwrap_or_else(|| title.to_owned())
 }
 
 fn card_of_title(title: &Title) -> Card {
