@@ -146,6 +146,8 @@ pub struct State {
     pub no_trickplay: bool,
     /// Every episode of every series is watched: Next Up has nothing.
     pub all_watched: bool,
+    /// The episodes the server has not added yet: the list of new episodes leaves them out.
+    pub not_added_yet: Vec<String>,
     /// The films and series the user put in their list: the film and the series of the pages
     /// start out of it.
     pub favourites: Vec<String>,
@@ -591,13 +593,19 @@ fn person_titles(seen: &Seen) -> Value {
 /// The episodes not played, the newest added first, as the server pages them. The fixture keeps
 /// a played one and one whose date cannot be read, to show what the client makes of them, and
 /// one not aired yet that only "show missing episodes" lists, which `IsMissing=false` leaves out.
-fn new_episodes(seen: &Seen) -> Value {
+fn new_episodes(state: &State, seen: &Seen) -> Value {
     let items: Vec<Value> = fixture("new_episodes")
         .as_array()
         .unwrap()
         .iter()
         .filter(|item| {
             seen.param("IsMissing") != Some("false") || item["LocationType"] != "Virtual"
+        })
+        .filter(|item| {
+            !state
+                .not_added_yet
+                .iter()
+                .any(|id| item["Id"] == id.as_str())
         })
         .cloned()
         .collect();
@@ -817,7 +825,7 @@ fn answer(state: &State, seen: &Seen) -> Answer {
             (Some(LETTERS_LIBRARY), _) => Answer::Json(200, films(seen, "letters")),
             (Some(SERIES_LIBRARY), Some("Series")) => Answer::Json(200, films(seen, "series")),
             (None, Some("Episode")) if seen.param("IsPlayed") == Some("false") => {
-                Answer::Json(200, new_episodes(seen))
+                Answer::Json(200, new_episodes(state, seen))
             }
             (None, Some("BoxSet")) => Answer::Json(200, fixture("boxsets")),
             (None, Some("Playlist")) => Answer::Json(200, fixture("playlists")),
