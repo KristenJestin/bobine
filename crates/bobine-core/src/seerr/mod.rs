@@ -44,8 +44,6 @@ struct Acting {
     id: u32,
     name: String,
     viewer: bool,
-    /// Seerr's permissions of that user: whether they may ask in 4K.
-    permissions: u64,
 }
 
 /// A Seerr server, its key, and the Jellyfin user the requests are made for.
@@ -250,7 +248,6 @@ impl SeerrClient {
         let acting = match found {
             Some(user) => Acting {
                 id: user.id,
-                permissions: user.permissions,
                 name: user.name(),
                 viewer: true,
             },
@@ -258,7 +255,6 @@ impl SeerrClient {
                 let owner: dto::User = self.get("the key's owner", "/auth/me", &[], None)?;
                 Acting {
                     id: owner.id,
-                    permissions: owner.permissions,
                     name: owner.name(),
                     viewer: false,
                 }
@@ -473,14 +469,20 @@ impl RequestServer for SeerrClient {
     }
 
     /// A 4K Radarr (or Sonarr) set up, and the user the requests go as allowed to ask in 4K. The
-    /// public settings say the first; Seerr's permissions, read with the user, the second.
+    /// public settings say the first; the user's permissions, read again each time (they may
+    /// change in Seerr while the client lives), the second.
     fn ultra_hd(&self, kind: MediaKind) -> Result<bool, RequestError> {
         let settings: dto::PublicSettings = self.get("settings", "/settings/public", &[], None)?;
         let server = match kind {
             MediaKind::Movie => settings.movie4k_enabled,
             MediaKind::Tv => settings.series4k_enabled,
         };
-        Ok(server && dto::may_ask_4k(self.acting()?.permissions, kind))
+        if !server {
+            return Ok(false);
+        }
+        let acting = self.acting()?;
+        let user: dto::User = self.get("user", &format!("/user/{}", acting.id), &[], None)?;
+        Ok(dto::may_ask_4k(user.permissions, kind))
     }
 
     fn request_ultra_hd(&self, ask: &Ask) -> Result<(), RequestError> {

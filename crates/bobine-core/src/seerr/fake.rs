@@ -448,6 +448,24 @@ fn answer(state: &mut State, seen: &Seen) -> Answer {
             }),
         ),
         ("GET", ["user"]) => Answer::Json(200, users(state, seen)),
+        ("GET", ["user", _]) => {
+            let all = users(
+                state,
+                &Seen {
+                    query: vec![("take".into(), "1000".into())],
+                    ..seen.clone()
+                },
+            );
+            let wanted = number(1);
+            found(
+                all["results"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|u| u["id"].as_u64() == wanted)
+                    .cloned(),
+            )
+        }
         ("GET", ["user", _, "quota"]) => {
             let restricted = state.movie_quota == Some(0);
             Answer::Json(
