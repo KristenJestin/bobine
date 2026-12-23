@@ -171,7 +171,9 @@ class PlayerOnTheEmulatorTest : EmulatorTest() {
         openSettings()
         rule.onNode(hasText(current) and isSelected()).assertExists()
         rule.onNodeWithText(next).performClick()
-        rule.onNode(hasText(next) and isSelected()).assertExists()
+        waitFor("$next is not ticked once pressed", 5_000) {
+            rule.onAllNodes(hasText(next) and isSelected()).fetchSemanticsNodes().isNotEmpty()
+        }
         hideControls()
         settle()
     }
