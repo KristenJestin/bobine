@@ -54,7 +54,7 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
   - Downloads (#149): the desktop's engine through the core (`Downloads`, `RustDownloads` over
     `crates/bobine-mobile/src/downloads.rs`), one queue per process (`Phone`), in the app's own
     storage (`getExternalFilesDir`, data the system never clears). `Workers`: WorkManager runs the
-    queue on an unmetered network only (Wi-Fi), with a notification of its progress, and sends the
+    queue on an unmetered network only (Wi-Fi) unless the Settings say any network, with a notification of its progress, and sends the
     plays made offline once any network is there, even with the app closed. When the system stops
     the work (Wi-Fi gone, a time limit) or the user signs out, the transfer stops with it and the
     download stays queued; a cut or a failing server (5xx) queues it again, and the queue starts
@@ -93,7 +93,7 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     the next (`PlayerPrefs`).
   - `Update` (#242): the app offers its next version. A release's or a beta's build, on a phone
     (never a debug build or an emulator), reads the public releases on GitHub at a start (at most
-    once in six hours) or when asked, with its own `HttpsURLConnection` (no account, nothing of the
+    once in six hours) or when asked (Check for updates, in the Settings' About), with its own `HttpsURLConnection` (no account, nothing of the
     server's client, redirects followed by hand to GitHub's hosts only). Its card on the Home
     downloads the APK into the cache, checks its package, its version code and its signers against
     the installed app's (`PackageManager`, SHA-256), then hands it to `PackageInstaller`, which asks.
@@ -103,6 +103,14 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     poster's pixels from the core, length, position) with the notification that carries it to the
     lock screen and the shade; `SmallWindow` keeps a playing film in picture in picture when the
     app is left, and closing it leaves the film as Back does.
+- `SettingsScreen` (#241): the Settings, opened from the Home's menu, cards as the desktop's.
+  Playback: the picture and the subtitle size the next film starts with (`PlayerPrefs`, the
+  player's own values), an intro skipped by itself (`ServerPlay.skipByItself`, the button's call,
+  once per intro) and the next episode played by itself after ten seconds to refuse it (`UpNext`,
+  as the desktop counts), in the small window too. Downloads: Only on
+  Wi-Fi (`Downloading.setWifiOnly`: off starts a waiting queue, on stops a run, its part kept), the
+  space, and the watched downloads removed (finished and watched, offline plays counted). About: the
+  version, the server's name and version, the licences.
 - The debug APK is signed with `app/debug.keystore`, kept in the repository (debug only, public by
   nature, its password `android`): two debug builds of CI install over each other, downloads kept.
   It signs nothing that is released.
@@ -112,8 +120,8 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
 - Licences: every library the APK carries is named in `THIRD-PARTY-NOTICES.md` (the check
   `:app:every_bundled_library_is_in_the_notices`, run by `ci.sh`, fails on one it does not name),
   and the sources of the bundled libmpv are the release `sources-libmpv-<version>` of this
-  repository (`libmpv-sources.sh`, docs/releases.md). The app has no About screen yet: the
-  settings screen (#149) will say both.
+  repository (`libmpv-sources.sh`, docs/releases.md). The Settings page's About shows the notices,
+  copied among the APK's assets by the task `noticesAsset`.
 - `gradle.sh <tasks…>`: Gradle without a wrapper (downloaded once into `~/.cache/bobine-android`,
   its sum checked), with a JDK 17 or 21 and the Android SDK (`ANDROID_HOME`).
   `apps/android/gradle.sh :app:testDebugUnitTest` runs the unit tests.

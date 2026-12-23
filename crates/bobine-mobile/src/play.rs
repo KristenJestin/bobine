@@ -1300,9 +1300,22 @@ fn percent_decoded(value: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// The qualities a film of the server can start at under Original, in bits per second: what the
+/// Settings page offers for Wi-Fi and for mobile data (#241), the player's own list.
+#[uniffi::export]
+pub fn quality_caps() -> Vec<u64> {
+    quality::CAPS.to_vec()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_settings_offer_the_players_qualities() {
+        assert_eq!(quality_caps(), quality::CAPS.to_vec());
+        assert!(quality_caps().contains(&8_000_000));
+    }
     use bobine_core::downloads::Disk;
     use bobine_core::fake::FakeServer;
     use std::path::Path;
