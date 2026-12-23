@@ -29,6 +29,8 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayOutputStream
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.AMBER
@@ -75,6 +77,15 @@ class BottomBarOnTheEmulatorTest : EmulatorTest() {
     private fun back() {
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         idle()
+    }
+
+    /** Puts the keyboard down, as a phone's Back does: the bar, hidden while typing, comes back. */
+    private fun keyboardDown() {
+        rule.runOnUiThread {
+            val window = rule.activity.window
+            WindowCompat.getInsetsController(window, window.decorView).hide(WindowInsetsCompat.Type.ime())
+        }
+        assertTrue("the bar never came back once the keyboard was down", waitForTag("place-lists"))
     }
 
     private fun signIn(server: FakeServer) {
@@ -133,6 +144,7 @@ class BottomBarOnTheEmulatorTest : EmulatorTest() {
             assertTrue("the search finds nothing", waitForText("Harbour Lights"))
             SystemClock.sleep(800)
             screenshot("search")
+            keyboardDown()
 
             rule.onNodeWithTag("place-lists").performClick()
             assertTrue("My list never showed", waitForText("Amber Fields"))
