@@ -88,6 +88,7 @@ pub(crate) fn detail(_error: &ProviderError) -> Option<String> {
 
 impl From<ProviderError> for MobileError {
     fn from(error: ProviderError) -> MobileError {
+        let _ = detail(&error);
         let why = said(&error);
         match error {
             ProviderError::SessionExpired => MobileError::SignedOut { why },
