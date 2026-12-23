@@ -31,7 +31,6 @@ import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.util.Collections
-import kotlin.math.abs
 import org.bobine.core.CoreException
 import org.bobine.core.DownloadRow
 import org.bobine.core.DownloadState
@@ -85,7 +84,7 @@ class DownloadsLookOnTheEmulatorTest : EmulatorTest() {
     }
 
     @Test
-    fun play_comes_before_download_on_the_same_line() {
+    fun play_comes_first_with_download_under_it() {
         instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
         FakeServer(ROUTES).use { server ->
             signInTo(server)
@@ -97,8 +96,8 @@ class DownloadsLookOnTheEmulatorTest : EmulatorTest() {
             waitFor("play")
             val play = rule.onNodeWithTag("play").fetchSemanticsNode().boundsInRoot
             val download = rule.onNodeWithTag("download").fetchSemanticsNode().boundsInRoot
-            assertTrue("Play is not first: Play $play, Download $download", play.right <= download.left)
-            assertTrue("Play and Download are not on one line: $play, $download", abs(play.center.y - download.center.y) < 2f)
+            // Play the width of the page, Download among the actions under it (#283).
+            assertTrue("Play is not first, above Download: Play $play, Download $download", play.bottom <= download.top + 0.5f)
             screenshot("before")
 
             rule.onNodeWithTag("download").performClick()
@@ -254,6 +253,8 @@ class DownloadsLookOnTheEmulatorTest : EmulatorTest() {
         override fun downloadEpisode(id: String, version: String?) = downloadFilm(id, version)
 
         override fun downloadSeason(series: String, season: String) = 0
+
+        override fun downloadNext(series: String, count: Int) = 0
 
         override fun run(stop: Stop) = RunEnd.FINISHED
 

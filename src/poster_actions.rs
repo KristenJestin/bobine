@@ -381,6 +381,7 @@ mod tests {
             name: "Season 3".into(),
             number: Some(3),
             unwatched: 4,
+            episodes: None,
         });
         // A new season says nothing of its series: what the list of it says is not heard.
         marks.listed(asked, [&Title::Series(season)]);

@@ -206,6 +206,7 @@ pub fn offline_series(
                     .map_or("Specials".into(), |number| format!("Season {number}")),
                 number: episode.season_number,
                 unwatched: 0,
+                episodes: None,
             });
             by_season.push((episode.season.clone(), Vec::new()));
         }

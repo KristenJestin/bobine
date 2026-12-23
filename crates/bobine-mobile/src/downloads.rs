@@ -417,6 +417,13 @@ impl Downloader {
         Ok(u32::try_from(queued).unwrap_or(u32::MAX))
     }
 
+    /// Queues the next `count` episodes of a series not watched and not on the phone, across its
+    /// seasons, when the disk has room for them all: how many it queued (#283).
+    pub fn download_next(&self, series: String, count: u32) -> Result<u32, MobileError> {
+        let queued = self.engine()?.queue_next(&ItemId(series), count as usize)?;
+        Ok(u32::try_from(queued).unwrap_or(u32::MAX))
+    }
+
     /// Does the queued downloads, one at a time, until none is left or `stop` is: what the
     /// download worker runs. A download the network or a failing server cut is queued again, and
     /// `Waiting` says to try once they are back; a session the server ended is `SignedOut`, the

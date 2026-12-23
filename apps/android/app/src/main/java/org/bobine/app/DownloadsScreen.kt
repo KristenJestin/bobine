@@ -446,7 +446,7 @@ private fun Poster(path: String?, title: String, modifier: Modifier) {
 }
 
 /**
- * A downloaded title's page, from its download, as a film's page looks: its backdrop and poster,
+ * A downloaded title's page, from its download, as a film's page looks: its backdrop,
  * the round back arrow, Play first. What needs the server (cast, similar, lists) is not there.
  */
 @Composable
@@ -463,7 +463,6 @@ private fun DownloadedPage(title: DownloadedTitle, onPlay: () -> Unit, onRemove:
             rating = null,
             back = onBack,
             backdrop = { Kept(title.backdrop ?: title.poster, it) },
-            poster = { Poster(title.poster, title.title, it) },
         )
         if (title.watched) Watched(Modifier.padding(horizontal = 16.dp))
         Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {

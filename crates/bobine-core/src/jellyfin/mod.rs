@@ -877,7 +877,12 @@ impl MediaServer for Jellyfin {
         let found: QueryResult = self.http.get(
             "seasons",
             &format!("/Shows/{}/Seasons", encode(&series.0)),
-            &[self.user(), ("isMissing", "false".into())],
+            &[
+                self.user(),
+                ("isMissing", "false".into()),
+                // How many episodes each holds: the phone's Download sheet says it.
+                ("fields", "ChildCount".into()),
+            ],
         )?;
         Ok(found.items.iter().map(Item::season).collect())
     }

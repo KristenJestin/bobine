@@ -16,6 +16,9 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
@@ -38,6 +41,7 @@ import org.bobine.app.BrowseOnTheEmulatorTest.Companion.USER
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.episode
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.film
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.items
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -46,8 +50,8 @@ import org.junit.Test
  * The film's and the series' pages, tidier (#258), in the real app over the real Rust core and a
  * fake server inside the test (the browsing test's invented titles): the series' main button,
  * started and all watched; the rating and the season's actions on a narrow phone with the largest
- * font; a long season opened for its next episode; a film with one version and with two. A
- * screenshot of each.
+ * font; a long season opened for its next episode. A screenshot of each. A film's versions and
+ * tracks are [TitlePagesOnTheEmulatorTest]'s (#283).
  */
 class TidyPagesOnTheEmulatorTest : EmulatorTest() {
     private fun shown(text: String) = rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
@@ -105,7 +109,8 @@ class TidyPagesOnTheEmulatorTest : EmulatorTest() {
     /** The series' page, from its poster in the Series library: it opens at its top. */
     private fun openTidewaterFromItsLibrary() {
         openFromTheLibrary("Series", "Tidewater")
-        assertTrue("the series' page never showed", waitForTag("series") && waitFor("Season 2"))
+        // One pill names the season shown (#283): the one of the episode to watch.
+        assertTrue("the series' page never showed", waitForTag("series") && waitForTag("season-pill"))
     }
 
     @Test
@@ -126,7 +131,8 @@ class TidyPagesOnTheEmulatorTest : EmulatorTest() {
             )
             val play = bounds("play")
             val list = bounds("my-list")
-            assertTrue("the main button is not first in the actions: $play, $list", play.left < list.left && play.top < list.bottom)
+            // The main button first, the width of the page, the other actions under it (#283).
+            assertTrue("the main button is not above the actions: $play, $list", play.bottom <= list.top + 0.5f)
             assertFalse("the old line of the next episode is still there", rule.onAllNodes(hasTestTag("next")).fetchSemanticsNodes().isNotEmpty())
             SystemClock.sleep(600)
             screenshot("started")
@@ -159,39 +165,43 @@ class TidyPagesOnTheEmulatorTest : EmulatorTest() {
     }
 
     @Test
-    fun the_rating_goes_under_the_facts_on_a_narrow_phone_with_the_largest_font() {
+    fun the_facts_and_the_rating_are_whole_on_a_narrow_phone_with_the_largest_font() {
         FakeServer(ROUTES, token = TOKEN).use { server ->
             signIn(server)
             narrowWithTheLargestFont()
             tap("The Quiet Harbour")
             assertTrue("the film's page never showed", waitFor("PG-13"))
-            assertTrue("the rating is not tagged", waitForTag("rating") && waitForTag("facts"))
+            // The rating ends the facts' line (#283), which wraps rather than cuts.
+            assertTrue("the facts do not end with the rating", waitUntil { rule.onAllNodes(hasTestTag("facts") and hasText("★\u00A07.4", substring = true)).fetchSemanticsNodes().isNotEmpty() })
             SystemClock.sleep(800)
             screenshot("narrow-film")
+            // The star and its number wrap together, never apart.
+            val layout = mutableListOf<TextLayoutResult>()
+            rule.onNodeWithTag("facts").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
+            val star = layout.first().layoutInput.text.indexOf('★')
+            assertEquals("the rating's star is apart from its number", layout.first().getLineForOffset(star), layout.first().getLineForOffset(star + 4))
             val facts = bounds("facts")
-            val rating = bounds("rating")
-            assertTrue("the rating is beside the facts, not under them: $rating, $facts", rating.top >= facts.bottom - 0.5f)
             val width = with(rule.density) { NARROW.dp.toPx() }
-            assertTrue("the rating is cut: $rating in $width", rating.right <= width + 0.5f)
+            assertTrue("the facts are cut: $facts in $width", facts.left >= 0f && facts.right <= width + 0.5f)
         }
     }
 
     @Test
-    fun the_seasons_actions_are_one_line_of_icons_on_a_narrow_phone_with_the_largest_font() {
+    fun the_seasons_line_is_whole_on_a_narrow_phone_with_the_largest_font() {
         FakeServer(ROUTES, token = TOKEN).use { server ->
             signIn(server)
             narrowWithTheLargestFont()
             openTidewaterFromItsLibrary()
             runCatching { rule.onNodeWithTag("series").performScrollToNode(hasTestTag("season-watched")) }
-            assertTrue("the season has no Watched", waitForTag("season-watched"))
-            assertTrue("the season has no Download", waitForTag("download-season"))
+            // The season's pill and Mark all watched (#283): at its right, or under it, never cut.
+            assertTrue("the season has no Mark all watched", waitForTag("season-watched"))
+            assertTrue("the season is not one pill", waitForTag("season-pill"))
             SystemClock.sleep(800)
             screenshot("narrow-seasons")
             val watched = bounds("season-watched")
-            val download = bounds("download-season")
+            val pill = bounds("season-pill")
             val width = with(rule.density) { NARROW.dp.toPx() }
-            assertTrue("the season's actions are not on one line: $watched, $download", watched.top < download.bottom && download.top < watched.bottom)
-            assertTrue("a season's action is cut: $watched, $download in $width", watched.left >= 0f && download.right <= width + 0.5f)
+            assertTrue("the season's line is cut: $pill, $watched in $width", pill.left >= 0f && watched.left >= 0f && pill.right <= width + 0.5f && watched.right <= width + 0.5f)
             assertFalse("the season's actions still have their long names", shown("Mark season as watched") || shown("Download season"))
         }
     }
@@ -224,48 +234,6 @@ class TidyPagesOnTheEmulatorTest : EmulatorTest() {
             SystemClock.sleep(800)
             screenshot("long-season")
             assertTrue("the page did not scroll to the episode to watch", there)
-        }
-    }
-
-    @Test
-    fun a_film_with_one_version_says_it_in_one_line_and_unfolds_it() {
-        val one = film(
-            HARBOUR, "The Quiet Harbour", 1998,
-            ""","CommunityRating":7.4,"OfficialRating":"PG-13","Overview":"A lighthouse keeper finds a boat with no crew.","Genres":["Drama"],""" +
-                """"MediaSources":[{"Id":"5a000000000000000000000000000002","Name":"The Quiet Harbour - 1080p","Container":"mkv","MediaStreams":[""" +
-                """{"Type":"Video","Index":0,"Codec":"h264","Width":1920,"Height":1080},""" +
-                """{"Type":"Audio","Index":1,"Codec":"aac","Language":"eng","Channels":6},""" +
-                """{"Type":"Subtitle","Index":2,"Codec":"subrip","Language":"eng"},""" +
-                """{"Type":"Subtitle","Index":3,"Codec":"subrip","Language":"fre"}]}]""",
-        )
-        FakeServer(ROUTES + mapOf("/Items/$HARBOUR" to one), token = TOKEN).use { server ->
-            signIn(server)
-            openFromTheLibrary("Films", "The Quiet Harbour")
-            assertTrue("one version is not said in one line", waitForTag("version-line"))
-            runCatching { rule.onNodeWithTag("version-line").performScrollTo() }
-            assertTrue("the line does not say the version, its audio and its subtitles", shown("1080p · English · AAC 5.1 · 2 subtitles"))
-            assertFalse("the tracks are listed before the line is tapped", shown("Subtitles"))
-            SystemClock.sleep(600)
-            screenshot("one-version")
-            rule.onNodeWithTag("version-line").performClick()
-            assertTrue("a tap does not unfold the tracks", waitFor("Subtitles"))
-            runCatching { rule.onNodeWithTag("film").performScrollToNode(hasText("Subtitles")) }
-            SystemClock.sleep(600)
-            screenshot("one-version-unfolded")
-        }
-    }
-
-    @Test
-    fun a_film_with_two_versions_keeps_its_pills_and_tracks() {
-        FakeServer(ROUTES, token = TOKEN).use { server ->
-            signIn(server)
-            openFromTheLibrary("Films", "The Quiet Harbour")
-            assertTrue("the film's page shows no version", waitFor("4K HDR10") && waitFor("1080p"))
-            assertTrue("two versions say no audio track", shown("English · TrueHD 7.1"))
-            assertFalse("two versions are said in one line", rule.onAllNodes(hasTestTag("version-line")).fetchSemanticsNodes().isNotEmpty())
-            runCatching { rule.onNodeWithTag("film").performScrollToNode(hasText("Audio")) }
-            SystemClock.sleep(600)
-            screenshot("two-versions")
         }
     }
 

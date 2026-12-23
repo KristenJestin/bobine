@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -91,7 +92,8 @@ class BrowseOnTheEmulatorTest : EmulatorTest() {
             val film = waitFor("4K HDR10")
             val filmShot = screenshotAfter("film", grid)
             assertTrue("the film's page shows no version", film)
-            assertTrue("the film's page shows no audio track", shown("English · TrueHD 7.1"))
+            // Its tracks in one line, their sheet a tap away (#283).
+            assertTrue("the film's page shows no audio track", shown("2 audio tracks"))
             assertTrue("the film's page shows no cast", shown("Tomas Brell"))
 
             // Resume: started elsewhere at 0:20:00, the player asks where to start, then plays over
@@ -150,7 +152,10 @@ class BrowseOnTheEmulatorTest : EmulatorTest() {
             waitFor("Tidewater")
             val series = scrolledTo("series", "Season 2")
             val seriesShot = screenshotAfter("series", filmShot)
-            assertTrue("the series' page shows no season", series && shown("Season 1"))
+            // The season shown is one pill; the others are in its list (#283).
+            runCatching { rule.onNodeWithTag("season-pill").performClick() }
+            assertTrue("the series' page shows no season", series && waitFor("Season 1"))
+            runCatching { rule.onAllNodes(hasText("Season 2") and hasAnyAncestor(hasTestTag("seasons-sheet"))).onFirst().performClick() }
             assertTrue("the series' page shows no episode", scrolledTo("series", "Bell Tower"))
             val episodes = screenshotAfter("series-episodes", seriesShot)
 

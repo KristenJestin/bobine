@@ -19,8 +19,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -43,10 +41,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -54,6 +52,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -214,7 +213,7 @@ internal fun Modifier.statusBarShade(scrolled: () -> Boolean): Modifier {
 
 // A film's page and a series' page.
 
-/** The top of a title's page: its backdrop fading into the ground, back over it, its poster and title. */
+/** The top of a title's page: its backdrop fading into the ground, back over it, its title, facts and [under] them. */
 @Composable
 internal fun Header(
     backdrop: org.bobine.core.Picture?,
@@ -223,25 +222,17 @@ internal fun Header(
     facts: String,
     rating: Float?,
     back: () -> Unit,
+    under: @Composable () -> Unit = {},
 ) {
-    TitleHeader(
-        title,
-        facts,
-        rating,
-        back,
-        backdrop = { ServerImage(backdrop ?: poster, Images.BACKDROP, it) },
-        poster = {
-            ServerImage(poster, Images.POSTER, it)
-            if (poster == null) Initial(title)
-        },
-    )
+    TitleHeader(title, facts, rating, back, backdrop = { ServerImage(backdrop ?: poster, Images.BACKDROP, it) }, under = under)
 }
 
 /**
  * The top of a title's page, whatever holds its images (the server, or a download): the [backdrop]
- * fading into the ground, back over it, the [poster] and the title.
+ * large, fading into the ground, back over it; over its lower part the title, the facts ending
+ * with the rating (`2014 · 2h 21m · PG-13 · ★ 6.6`), and [under] them (a film's genres). No
+ * poster: the backdrop is the picture (#283).
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TitleHeader(
     title: String,
@@ -249,36 +240,25 @@ internal fun TitleHeader(
     rating: Float?,
     back: () -> Unit,
     backdrop: @Composable (Modifier) -> Unit,
-    poster: @Composable (Modifier) -> Unit,
+    under: @Composable () -> Unit = {},
 ) {
-    Box(Modifier.fillMaxWidth()) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 10f)) {
+    // About 310 dp high on a phone 360 dp wide; less when the screen is low (landscape).
+    val screen = LocalConfiguration.current
+    val height = minOf(screen.screenWidthDp * 310f / 360f, screen.screenHeightDp * 0.55f, 420f).dp
+    val line = listOfNotNull(facts.ifEmpty { null }, rating?.let { "★\u00A0%.1f".format(java.util.Locale.US, it) }).joinToString(" · ")
+    Box(Modifier.fillMaxWidth().heightIn(min = height)) {
+        Box(Modifier.matchParentSize()) {
             backdrop(Modifier.fillMaxSize())
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Ink.copy(alpha = 0.35f), Color.Transparent, Ink))))
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Ink.copy(alpha = 0.1f), 0.98f to Ink)))
         }
-        BackButton(back, Modifier.statusBarsPadding().padding(4.dp).clip(CircleShape).background(Ink.copy(alpha = 0.5f)))
-        Row(
-            Modifier.align(Alignment.BottomStart).padding(horizontal = 16.dp).padding(top = 120.dp),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        BackButton(back, Modifier.statusBarsPadding().padding(4.dp).clip(CircleShape).background(Ink.copy(alpha = 0.55f)))
+        Column(
+            Modifier.align(Alignment.BottomStart).padding(top = 120.dp).padding(horizontal = 16.dp).padding(bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Box(Modifier.width(96.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp)).border(1.dp, Line, RoundedCornerShape(10.dp))) {
-                poster(Modifier.fillMaxSize())
-            }
-            Column(Modifier.weight(1f).padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(title, color = Cream, fontSize = 24.sp, fontWeight = FontWeight.Bold, lineHeight = 28.sp)
-                // The rating beside the facts, under them when the line is full (a narrow phone, a
-                // large font): never squeezed to one figure per line.
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (facts.isNotEmpty()) Text(facts, color = Muted, fontSize = 13.sp, modifier = Modifier.align(Alignment.CenterVertically).testTag("facts"))
-                    rating?.let {
-                        Row(Modifier.align(Alignment.CenterVertically).testTag("rating"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Icon(Icons.Star, contentDescription = "Rating", tint = Cream, modifier = Modifier.size(14.dp))
-                            Text("%.1f".format(java.util.Locale.US, it), color = Cream, fontSize = 13.sp)
-                        }
-                    }
-                }
-            }
+            Text(title, color = Cream, fontSize = 25.sp, fontWeight = FontWeight.Bold, lineHeight = 28.sp)
+            if (line.isNotEmpty()) Text(line, color = Muted, fontSize = 13.sp, modifier = Modifier.testTag("facts"))
+            under()
         }
     }
 }

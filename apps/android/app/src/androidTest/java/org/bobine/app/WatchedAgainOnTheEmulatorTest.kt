@@ -66,7 +66,8 @@ class WatchedAgainOnTheEmulatorTest : EmulatorTest() {
             assertTrue("the film's page never showed", waitFor("4K HDR10") && waitForTag("watched"))
             rule.onNodeWithTag("watched").assertIsOn()
             assertTrue("its page does not offer Resume", shown("Resume"))
-            assertTrue("its page does not say how far the viewer went", shown("18% watched"))
+            // The time left says how far, above Play (#283).
+            assertTrue("its page does not say how far the viewer went", shown("1h 30m left"))
             SystemClock.sleep(600)
             screenshot("film")
         }

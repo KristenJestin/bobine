@@ -1466,10 +1466,13 @@ impl MediaServer for FakeServer {
                     name: format!("Saison {}", episode.season_number.unwrap_or(0)),
                     number: episode.season_number,
                     unwatched: 0,
+                    episodes: Some(0),
                 });
             }
+            let season = seasons.last_mut().expect("pushed above");
+            season.episodes = season.episodes.map(|n| n + 1);
             if !episode.item.watched {
-                seasons.last_mut().expect("pushed above").unwatched += 1;
+                season.unwatched += 1;
             }
         }
         Ok(seasons)

@@ -805,17 +805,60 @@ impl Downloads {
     /// Queues each episode of a season the server lets download, in order, its first version,
     /// when the disk has room for them all: how many it queued.
     pub fn queue_season(&self, series: &ItemId, season: &ItemId) -> Result<usize, DownloadError> {
-        let wanted: Vec<(Episode, MediaSourceId)> = self
+        let episodes = self
             .server()
             .episodes(series, season)
-            .map_err(DownloadError::Server)?
+            .map_err(DownloadError::Server)?;
+        self.queue_episodes(series, self.wanted(episodes).collect())
+    }
+
+    /// Queues the first `count` episodes of a series not watched and not on the phone yet, in
+    /// the order of its seasons (the specials left out) and across them: how many it queued.
+    /// Refused whole when the disk has no room for them all.
+    pub fn queue_next(&self, series: &ItemId, count: usize) -> Result<usize, DownloadError> {
+        let mut wanted = Vec::new();
+        let seasons = self
+            .server()
+            .seasons(series)
+            .map_err(DownloadError::Server)?;
+        // A season all watched has nothing to give: its episodes are not asked (mobile data).
+        for season in seasons
+            .iter()
+            .filter(|season| season.number != Some(0) && season.unwatched > 0)
+        {
+            if wanted.len() >= count {
+                break;
+            }
+            let episodes = self
+                .server()
+                .episodes(series, &season.id)
+                .map_err(DownloadError::Server)?;
+            let unwatched = episodes.into_iter().filter(|episode| !episode.item.watched);
+            wanted.extend(self.wanted(unwatched.collect()).take(count - wanted.len()));
+        }
+        self.queue_episodes(series, wanted)
+    }
+
+    /// Of `episodes`, those that can be downloaded and are not on the phone, with their first version.
+    fn wanted(
+        &self,
+        episodes: Vec<Episode>,
+    ) -> impl Iterator<Item = (Episode, MediaSourceId)> + '_ {
+        episodes
             .into_iter()
             .filter(|episode| episode.downloadable && !self.has(&episode.item.id))
             .filter_map(|episode| {
                 let source = episode.versions.first()?.id.clone();
                 Some((episode, source))
             })
-            .collect();
+    }
+
+    /// Queues `wanted`, episodes of `series`, when the disk has room for them all: how many.
+    fn queue_episodes(
+        &self,
+        series: &ItemId,
+        wanted: Vec<(Episode, MediaSourceId)>,
+    ) -> Result<usize, DownloadError> {
         if wanted.is_empty() {
             return Ok(0);
         }
@@ -1900,6 +1943,53 @@ mod tests {
         }
         // Queued again, nothing is downloaded twice.
         assert_eq!(downloads.queue_season(&item(SERIES), &season), Ok(0));
+    }
+
+    #[test]
+    fn the_next_episodes_download_together() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = fake();
+        // Room for two episodes, not three: the three are refused whole.
+        let disk = Arc::new(FakeDisk(AtomicU64::new(2 * 64 + MARGIN)));
+        let downloads = open(dir.path(), &server, disk.clone());
+        assert_eq!(
+            downloads.queue_next(&item(SERIES), 3),
+            Err(DownloadError::NoRoom {
+                needed: 3 * 64 + MARGIN,
+                free: 2 * 64 + MARGIN,
+            })
+        );
+        assert!(downloads.list().is_empty());
+
+        disk.0.store(1 << 40, Ordering::SeqCst);
+        // The fifth of season 2 is already on the phone: passed over.
+        let fifth = episode(&server, "series-0-s2-e5");
+        downloads
+            .queue_episode(&fifth, &fifth.versions[0].id)
+            .unwrap();
+        // Season 1 and the first three of season 2 are watched; the fourth is started, not
+        // watched: it comes first, then across the end of season 2.
+        let before = server.asked().len();
+        assert_eq!(downloads.queue_next(&item(SERIES), 3), Ok(3));
+        let asked = server.asked()[before..].to_vec();
+        assert_eq!(
+            asked.iter().filter(|call| **call == "episodes").count(),
+            2,
+            "season 1, all watched, is not asked: {asked:?}"
+        );
+        let queued: Vec<String> = downloads.list().into_iter().map(|d| d.item.0).collect();
+        assert_eq!(
+            queued,
+            [
+                "series-0-s2-e5",
+                "series-0-s2-e4",
+                "series-0-s2-e6",
+                "series-0-s3-e1"
+            ]
+        );
+        // Asked again, the three after them.
+        assert_eq!(downloads.queue_next(&item(SERIES), 3), Ok(3));
+        assert_eq!(downloads.list().len(), 7);
     }
 
     #[test]

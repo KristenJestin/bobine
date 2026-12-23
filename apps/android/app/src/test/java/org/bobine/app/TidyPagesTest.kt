@@ -6,7 +6,6 @@ import kotlinx.coroutines.Dispatchers
 import org.bobine.core.EpisodeRow
 import org.bobine.core.Opens
 import org.bobine.core.SealedTokens
-import org.bobine.core.Version
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -101,16 +100,5 @@ class TidyPagesTest {
         assertEquals(Page.Series("s1", toNext = true), FakeCore.LOW_WATER.page())
         assertEquals(Page.Series("s1"), FakeCore.SERIES_CARDS.first().page())
         assertEquals(Opens.Series, FakeCore.LOW_WATER.opens)
-    }
-
-    @Test
-    fun a_film_with_one_version_says_it_in_one_line() {
-        val one = Version("v1080", "1080p", listOf("English · AAC 5.1"), listOf("English · SRT", "French · SRT"))
-        assertEquals("1080p · English · AAC 5.1 · 2 subtitles", versionLine(one))
-        assertEquals("1080p · English · AAC 5.1 · 1 subtitle", versionLine(one.copy(subtitles = listOf("English · SRT"))))
-        assertEquals("1080p · English · AAC 5.1 · No subtitles", versionLine(one.copy(subtitles = emptyList())))
-        val dubbed = one.copy(audio = listOf("English · AAC 5.1", "French · AC-3 5.1"))
-        assertEquals("1080p · 2 audio tracks · 2 subtitles", versionLine(dubbed))
-        assertEquals("1080p · No subtitles", versionLine(one.copy(audio = emptyList(), subtitles = emptyList())))
     }
 }

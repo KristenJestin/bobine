@@ -11,21 +11,27 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -34,9 +40,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,11 +61,38 @@ data class Action(val label: String, val icon: ImageVector, val tag: String, val
  * The sheet of actions a long press opens, over a poster or an episode: the title it acts on,
  * then one line per action. A line closes the sheet, then does what it says.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ActionSheet(title: String, caption: String?, actions: List<Action>, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Raised, contentColor = Cream) {
-        Column(Modifier.fillMaxWidth().padding(bottom = 12.dp).testTag("actions")) {
+    Sheet(title, caption, "actions", onDismiss) {
+        actions.forEach { action ->
+            Row(
+                Modifier.fillMaxWidth().testTag(action.tag)
+                    .clickable(role = Role.Button) {
+                        onDismiss()
+                        action.run()
+                    }
+                    .padding(horizontal = 24.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                Icon(action.icon, contentDescription = null, tint = Cream, modifier = Modifier.size(22.dp))
+                Text(action.label, color = Cream, fontSize = 15.sp)
+            }
+        }
+    }
+}
+
+/**
+ * A sheet from the bottom, the look of every sheet of the app: its [title], [caption] under it,
+ * then [content], which scrolls when it is long; a long one opens whole, so its last line is
+ * reached by scrolling it. [tag] names it to the tests.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun Sheet(title: String, caption: String?, tag: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = Raised, contentColor = Cream) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 12.dp).testTag(tag)) {
             Text(
                 title,
                 color = Cream,
@@ -69,22 +104,33 @@ internal fun ActionSheet(title: String, caption: String?, actions: List<Action>,
             )
             caption?.let { Text(it, color = Muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 24.dp, vertical = 2.dp)) }
             Spacer(Modifier.height(8.dp))
-            actions.forEach { action ->
-                Row(
-                    Modifier.fillMaxWidth().testTag(action.tag)
-                        .clickable(role = Role.Button) {
-                            onDismiss()
-                            action.run()
-                        }
-                        .padding(horizontal = 24.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(18.dp),
-                ) {
-                    Icon(action.icon, contentDescription = null, tint = Cream, modifier = Modifier.size(22.dp))
-                    Text(action.label, color = Cream, fontSize = 15.sp)
-                }
-            }
+            content()
         }
+    }
+}
+
+/** A sheet's small heading: `Audio`, `Subtitles`. */
+@Composable
+internal fun SheetHeading(text: String) {
+    Text(text, color = Muted, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 2.dp))
+}
+
+/**
+ * A line of a sheet: [start] on the left, [end] on the right, a check when [chosen]. With
+ * [onClick], a thumb's height and a press on the whole.
+ */
+@Composable
+internal fun SheetLine(start: String, end: String?, tag: String, chosen: Boolean = false, onClick: (() -> Unit)? = null) {
+    Row(
+        Modifier.fillMaxWidth().testTag(tag)
+            .then(if (onClick != null) Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .padding(horizontal = 24.dp, vertical = if (onClick != null) 12.dp else 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(start, color = Cream, fontSize = 15.sp, fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.weight(1f))
+        end?.takeIf { it.isNotEmpty() }?.let { Text(it, color = Muted, fontSize = 13.sp, textAlign = TextAlign.End) }
+        if (chosen) Icon(Icons.Check, contentDescription = "Chosen", tint = Cream, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -126,8 +172,8 @@ internal fun PosterSheet(card: Card, marks: Marks, onOpen: () -> Unit, onAddToPl
 }
 
 /**
- * An action of a title's page beside Play: an icon in a ring, its name under it. [on], for one
- * that is on or off (My list, Watched), is said to the accessibility services as a switch.
+ * An action of a title's page under Play: an icon over its name. [on], for one that is on or off
+ * (My list, Watched), is said to the accessibility services as a switch, and drawn brighter on.
  */
 @Composable
 internal fun IconAction(label: String, icon: ImageVector, on: Boolean?, tag: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
@@ -136,27 +182,43 @@ internal fun IconAction(label: String, icon: ImageVector, on: Boolean?, tag: Str
     } else {
         Modifier.toggleable(value = on, role = Role.Switch, onValueChange = { onClick() })
     }
+    val ink = if (on == false) Muted else Cream
     StackedAction(modifier.testTag(tag), press, mark = {
-        Crossfade(icon, label = tag) { Icon(it, contentDescription = null, tint = Cream, modifier = Modifier.size(22.dp)) }
+        Crossfade(icon, label = tag) { Icon(it, contentDescription = null, tint = ink, modifier = Modifier.size(22.dp)) }
     }) {
-        Text(label, color = Cream, fontSize = 12.sp, textAlign = TextAlign.Center)
+        ActionLabel(label, ink)
     }
 }
 
 /**
- * How an action beside Play looks: [mark] in a ring, [label] under it, [press] on the whole; the
- * Download button wears it too. No ground of its own: Play is the page's one filled button.
+ * How an action under Play looks (#283): [mark] over [label], [press] on the whole, a thumb's
+ * size at least; the Download button wears it too. No ground and no ring: Play is the page's one
+ * filled button. The caller gives it its column of the line.
  */
 @Composable
 internal fun StackedAction(modifier: Modifier, press: Modifier, mark: @Composable () -> Unit, label: @Composable () -> Unit) {
     Column(
-        modifier.clip(RoundedCornerShape(12.dp)).then(press).widthIn(min = 64.dp).padding(horizontal = 6.dp, vertical = 4.dp),
+        modifier.clip(RoundedCornerShape(12.dp)).then(press).heightIn(min = 58.dp).widthIn(min = 48.dp).padding(horizontal = 2.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
     ) {
-        Box(Modifier.size(40.dp).border(1.dp, Line, CircleShape), contentAlignment = Alignment.Center) { mark() }
+        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { mark() }
         label()
     }
+}
+
+/**
+ * An action's name, on one line: with a large font it is drawn smaller rather than broken in a
+ * word or cut, its column being a quarter of the phone.
+ */
+@Composable
+internal fun ActionLabel(text: String, ink: Color = Cream) {
+    BasicText(
+        text,
+        style = TextStyle(color = ink, fontSize = 12.sp, lineHeight = LINE_HEIGHT, textAlign = TextAlign.Center),
+        maxLines = 1,
+        autoSize = TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = 12.sp, stepSize = 0.5.sp),
+    )
 }
 
 /** What the browser says at its bottom, a few seconds, when the server did not take a mark. */

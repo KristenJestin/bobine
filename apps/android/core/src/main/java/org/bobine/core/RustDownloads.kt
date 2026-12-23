@@ -44,6 +44,8 @@ class RustDownloads(private val coreOf: () -> RustCore?, private val folder: Fil
 
     override fun downloadSeason(series: String, season: String) = refused { downloader().downloadSeason(series, season).toInt() }
 
+    override fun downloadNext(series: String, count: Int) = refused { downloader().downloadNext(series, count.toUInt()).toInt() }
+
     override fun run(stop: Stop) = refused {
         val halt = RunStop()
         stop.whenStopped { halt.stop() }

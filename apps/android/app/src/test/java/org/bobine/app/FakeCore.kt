@@ -36,6 +36,7 @@ import org.bobine.core.Posters
 import org.bobine.core.SeasonRow
 import org.bobine.core.SeriesPage
 import org.bobine.core.Shelf
+import org.bobine.core.Track
 import org.bobine.core.Version
 import org.bobine.core.SeerrCard
 import org.bobine.core.SeerrCheck
@@ -347,8 +348,8 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
             progress = filmProgress.takeUnless { id in watchedNow },
             watched = watchedNow[id] ?: filmWatched,
             versions = listOf(
-                Version("v4k", "4K HDR10", listOf("English · TrueHD 7.1", "French · AC-3 5.1"), listOf("English · SRT", "French · PGS · forced")),
-                Version("v1080", "1080p", listOf("English · AAC 2.0"), emptyList()),
+                Version("v4k", "4K HDR10", listOf(Track("English", "TrueHD 7.1"), Track("French", "AC-3 5.1")), listOf(Track("English", "SRT"), Track("French", "PGS · forced"))),
+                Version("v1080", "1080p", listOf(Track("English", "AAC 2.0")), emptyList()),
             ),
             cast = listOf(Person("p2", "Tomas Brell", "Keeper", null), Person("p3", "Lena Sato", null, null)),
             favourite = id in favourites,

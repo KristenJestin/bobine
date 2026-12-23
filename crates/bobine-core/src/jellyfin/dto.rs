@@ -274,7 +274,7 @@ pub struct Item {
     /// An episode's season number.
     pub parent_index_number: Option<u32>,
     pub season_id: Option<String>,
-    /// A collection's films, when asked for.
+    /// A collection's films, a season's episodes, when asked for.
     pub child_count: Option<u32>,
     /// A playlist's: `Video`, `Audio`.
     pub media_type: Option<String>,
@@ -532,6 +532,7 @@ impl Item {
                 .as_ref()
                 .and_then(|u| u.unplayed_item_count)
                 .unwrap_or(0),
+            episodes: self.child_count,
         }
     }
 

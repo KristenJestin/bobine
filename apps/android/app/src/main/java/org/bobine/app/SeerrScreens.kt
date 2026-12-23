@@ -189,10 +189,6 @@ private fun RequestBody(page: SeerrTitle, model: RequestModel, scroll: ScrollSta
             page.rating,
             back,
             backdrop = { ServerImage(tmdbPicture(page.backdrop ?: page.poster), Images.BACKDROP, it) },
-            poster = {
-                ServerImage(tmdbPicture(page.poster), Images.POSTER, it)
-                if (page.poster == null) Initial(page.title)
-            },
         )
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (page.genres.isNotEmpty()) Text(page.genres.joinToString(", "), color = Muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))

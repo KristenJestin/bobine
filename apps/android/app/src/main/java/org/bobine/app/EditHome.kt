@@ -11,14 +11,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -52,21 +47,12 @@ private val SLOT_HEIGHT = 52.dp
  * dragged by its handle passes the next one once it has crossed half of it; TalkBack offers Move
  * up and Move down instead. Every change shows at once on the Home and is kept.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun EditHomeSheet(model: HomeModel, onDismiss: () -> Unit) {
-    // Open whole: half way, the last rows start out of sight and a drag competes with the sheet's.
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Raised,
-        contentColor = Cream,
-    ) {
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 26.dp)
-                .testTag("edit-home-sheet"),
-        ) {
-            Text("Edit Home", color = Cream, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 6.dp))
+    // The app's sheet opens whole: half way, the last rows would start out of sight and a drag
+    // would compete with the sheet's.
+    Sheet("Edit Home", null, "edit-home-sheet", onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
             val step = with(LocalDensity.current) { SLOT_HEIGHT.toPx() }
             var dragging by remember { mutableStateOf<String?>(null) }
             var offset by remember { mutableFloatStateOf(0f) }

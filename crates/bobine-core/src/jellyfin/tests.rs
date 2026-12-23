@@ -2636,8 +2636,12 @@ fn the_seasons_of_a_series_in_order() {
         .collect();
     assert_eq!(found, [("Season 1", Some(1), 0), ("Season 2", Some(2), 7)]);
     assert_eq!(seasons[1].id, ItemId(SEASON.into()));
+    // How many episodes each holds: the series' Download sheet says it (#283).
+    let counts: Vec<Option<u32>> = seasons.iter().map(|s| s.episodes).collect();
+    assert_eq!(counts, [Some(10), Some(7)]);
     let asked = s.fake.last("GET", &format!("/Shows/{SERIES}/Seasons"));
     assert_eq!(asked.param("userId"), Some(USER_ID));
+    assert_eq!(asked.param("fields"), Some("ChildCount"));
     // A season the library only knows by name, without a file, is not offered.
     assert_eq!(asked.param("isMissing"), Some("false"));
 }

@@ -7,6 +7,7 @@ import java.util.concurrent.CountDownLatch
 import org.bobine.core.LibrarySort
 import org.bobine.core.Opens
 import org.bobine.core.SealedTokens
+import org.bobine.core.Track
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -83,10 +84,10 @@ class BrowseTest {
         assertEquals("The Quiet Harbour", film.title)
         assertEquals("1998 · 1h 50m · PG-13", facts(film.year, film.minutes, film.ageRating))
         assertEquals(listOf("4K HDR10", "1080p"), film.versions.map { it.name })
-        assertEquals(listOf("English · TrueHD 7.1", "French · AC-3 5.1"), film.versions[model.version].audio)
-        assertEquals(listOf("English · SRT", "French · PGS · forced"), film.versions[model.version].subtitles)
+        assertEquals(listOf(Track("English", "TrueHD 7.1"), Track("French", "AC-3 5.1")), film.versions[model.version].audio)
+        assertEquals(listOf(Track("English", "SRT"), Track("French", "PGS · forced")), film.versions[model.version].subtitles)
         model.version = 1
-        assertEquals("the tracks of the version chosen", listOf("English · AAC 2.0"), film.versions[model.version].audio)
+        assertEquals("the tracks of the version chosen", listOf(Track("English", "AAC 2.0")), film.versions[model.version].audio)
         assertEquals(listOf("Tomas Brell", "Lena Sato"), film.cast.map { it.name })
     }
 

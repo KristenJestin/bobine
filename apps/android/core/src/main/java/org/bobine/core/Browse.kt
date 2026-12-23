@@ -137,8 +137,11 @@ sealed interface Trailer {
     data class Web(val address: String) : Trailer
 }
 
-/** One version of a film, `4K HDR10`, with its tracks named (`English · TrueHD 7.1`). */
-data class Version(val id: String, val name: String, val audio: List<String>, val subtitles: List<String>)
+/** One version of a film, `4K HDR10`, with its tracks. */
+data class Version(val id: String, val name: String, val audio: List<Track>, val subtitles: List<Track>)
+
+/** A track as the core names it, in two parts (#283): `English` and `TrueHD 7.1`, `Unknown language #2` and `PGS`. */
+data class Track(val language: String, val format: String)
 
 data class FilmPage(
     val id: String,
@@ -163,7 +166,13 @@ data class FilmPage(
     val trailer: Trailer? = null,
 )
 
-data class SeasonRow(val id: String, val name: String, val unwatched: Int)
+data class SeasonRow(
+    val id: String,
+    val name: String,
+    val unwatched: Int,
+    /** How many episodes it holds, when the server said (#283). */
+    val episodes: Int? = null,
+)
 
 data class EpisodeRow(
     val id: String,

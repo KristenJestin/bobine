@@ -6,38 +6,35 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CoroutineDispatcher
@@ -49,6 +46,7 @@ import kotlinx.coroutines.withContext
 import org.bobine.core.DownloadRow
 import org.bobine.core.DownloadState
 import org.bobine.core.Downloads
+import org.bobine.core.SeasonRow
 
 /** The downloads the pages' buttons queue into: none where the app has none (the tests' pages). */
 val LocalDownloads = compositionLocalOf<Downloads?> { null }
@@ -129,14 +127,13 @@ class DownloadButtonModel(
 }
 
 /**
- * Download, beside Play on a film's or an episode's page: Download, then its progress, then
- * Downloaded. A refusal (not enough space) shows under it. The first tap asks to show the
- * downloads' notification; the downloads run whatever the answer. [stacked]: its mark in a ring
- * and its word under it, as the other actions of a film's page ([StackedAction]).
+ * A title's download as its page shows it: the [DownloadButtonModel], kept fresh, and what a press
+ * does. The first press asks to show the downloads' notification; the downloads run whatever the
+ * answer. Null where the app has no downloads.
  */
 @Composable
-fun DownloadButton(title: Downloadable, modifier: Modifier = Modifier, stacked: Boolean = false) {
-    val downloads = LocalDownloads.current ?: return
+internal fun rememberDownload(title: Downloadable): Pair<DownloadButtonModel, () -> Unit>? {
+    val downloads = LocalDownloads.current ?: return null
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val model = remember(title) { DownloadButtonModel(downloads, title, scope) { Downloading.start(context) } }
@@ -157,30 +154,48 @@ fun DownloadButton(title: Downloadable, modifier: Modifier = Modifier, stacked: 
             else -> model.download()
         }
     }
-    Column(modifier, horizontalAlignment = if (stacked) Alignment.CenterHorizontally else Alignment.Start) {
-        if (stacked) {
-            StackedAction(Modifier.testTag("download"), Modifier.clickable(role = Role.Button, onClick = press), mark = { DownloadMark(model.row) }) {
-                Crossfade(model.label, label = "download") { Text(it, color = Cream, fontSize = 12.sp, textAlign = TextAlign.Center) }
-            }
-        } else {
-            OutlinedButton(
-                onClick = press,
-                modifier = Modifier.height(48.dp).testTag("download"),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = Cream),
-                border = BorderStroke(1.dp, Line),
-                contentPadding = PaddingValues(start = 16.dp, end = 20.dp),
-            ) {
-                DownloadMark(model.row)
-                Spacer(Modifier.width(8.dp))
-                Crossfade(model.label, label = "download") { Text(it, fontWeight = FontWeight.Medium) }
-            }
+    return model to press
+}
+
+/**
+ * Download, among a film's actions under Play: Download, then its progress, then Downloaded. A
+ * refusal (not enough space) shows under it.
+ */
+@Composable
+fun DownloadButton(title: Downloadable, modifier: Modifier = Modifier) {
+    val (model, press) = rememberDownload(title) ?: return
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        StackedAction(Modifier.fillMaxWidth().testTag("download"), Modifier.clickable(role = Role.Button, onClick = press), mark = { DownloadMark(model.row) }) {
+            Crossfade(model.label, label = "download") { ActionLabel(it) }
         }
-        AnimatedVisibility(model.refusal != null, enter = fadeIn(), exit = fadeOut()) {
-            Text(model.refusal.orEmpty(), color = Danger, fontSize = 12.sp, modifier = Modifier.testTag("download-refused"))
-        }
-        AnimatedVisibility(model.refusal == null && model.why != null, enter = fadeIn(), exit = fadeOut()) {
-            Text(model.why.orEmpty(), color = Muted, fontSize = 12.sp)
-        }
+        DownloadWhy(model)
+    }
+}
+
+/**
+ * An episode's download mark, at its right (#283): the arrow, a ring that fills, a check once on
+ * the phone; a thumb wide, its state said to the accessibility services. Why it was refused or
+ * stopped is the episode's to show ([DownloadWhy]).
+ */
+@Composable
+internal fun EpisodeDownloadMark(model: DownloadButtonModel, press: () -> Unit) {
+    Box(
+        Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = press)
+            .semantics { contentDescription = model.label }.testTag("episode-download"),
+        contentAlignment = Alignment.Center,
+    ) {
+        DownloadMark(model.row, ink = if (model.row?.state == DownloadState.Done) Cream else Muted)
+    }
+}
+
+/** Why a download was refused, or why it stopped (paused for lack of room, what failed). */
+@Composable
+internal fun DownloadWhy(model: DownloadButtonModel, modifier: Modifier = Modifier) {
+    AnimatedVisibility(model.refusal != null, modifier, enter = fadeIn(), exit = fadeOut()) {
+        Text(model.refusal.orEmpty(), color = Danger, fontSize = 12.sp, modifier = Modifier.testTag("download-refused"))
+    }
+    AnimatedVisibility(model.refusal == null && model.why != null, modifier, enter = fadeIn(), exit = fadeOut()) {
+        Text(model.why.orEmpty(), color = Muted, fontSize = 12.sp)
     }
 }
 
@@ -189,12 +204,12 @@ fun DownloadButton(title: Downloadable, modifier: Modifier = Modifier, stacked: 
  * file comes, then a check once it is on the phone.
  */
 @Composable
-private fun DownloadMark(row: DownloadRow?) {
+private fun DownloadMark(row: DownloadRow?, ink: Color = Cream) {
     val progress by animateFloatAsState(row?.progress ?: 0f, label = "download-progress")
     Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
         Crossfade(row?.state?.let { it::class }, label = "download-mark") { state ->
             when (state) {
-                DownloadState.Done::class -> Icon(Icons.Check, contentDescription = null, tint = Cream, modifier = Modifier.size(20.dp))
+                DownloadState.Done::class -> Icon(Icons.Check, contentDescription = null, tint = ink, modifier = Modifier.size(20.dp))
                 DownloadState.Queued::class, DownloadState.Downloading::class -> CircularProgressIndicator(
                     progress = { progress },
                     modifier = Modifier.size(18.dp),
@@ -203,25 +218,29 @@ private fun DownloadMark(row: DownloadRow?) {
                     strokeWidth = 2.5.dp,
                     gapSize = 0.dp,
                 )
-                else -> Icon(Icons.Download, contentDescription = null, tint = Cream, modifier = Modifier.size(20.dp))
+                else -> Icon(Icons.Download, contentDescription = null, tint = ink, modifier = Modifier.size(20.dp))
             }
         }
     }
 }
 
 /**
- * Download, beside a series' seasons: queues each of the season's episodes that can be downloaded,
- * when the phone has room for them all, and [says] how many, or why not.
+ * Download, among a series' actions (#283): a sheet that queues the next 3 episodes not watched
+ * and not on the phone (across seasons), or a season whole, each when the phone has room for them
+ * all, and [says] how many, or why not.
  */
 @Composable
-fun DownloadSeason(series: String, season: String, modifier: Modifier = Modifier, says: (String) -> Unit) {
+fun DownloadSeries(series: String, seasons: List<SeasonRow>, modifier: Modifier = Modifier, says: (String) -> Unit) {
     val downloads = LocalDownloads.current ?: return
     val context = LocalContext.current
+    // The sheet's choice outlives it: a download it queues is not cancelled as it closes.
     val scope = rememberCoroutineScope()
-    IconAction("Download", Icons.Download, null, "download-season", modifier) {
+    var open by remember { mutableStateOf(false) }
+    val queue: (() -> Int) -> Unit = { ask ->
+        open = false
         scope.launch {
             says(
-                runCatching { withContext(Dispatchers.IO) { downloads.downloadSeason(series, season) } }.fold(
+                runCatching { withContext(Dispatchers.IO) { ask() } }.fold(
                     { queued ->
                         if (queued > 0) Downloading.start(context)
                         if (queued == 1) "1 episode queued." else "$queued episodes queued."
@@ -231,4 +250,16 @@ fun DownloadSeason(series: String, season: String, modifier: Modifier = Modifier
             )
         }
     }
+    IconAction("Download", Icons.Download, null, "download", modifier) { open = true }
+    if (open) {
+        Sheet("Download", null, "download-sheet", onDismiss = { open = false }) {
+            SheetLine("Next $NEXT_EPISODES episodes", null, "download-next") { queue { downloads.downloadNext(series, NEXT_EPISODES) } }
+            seasons.forEach { season ->
+                SheetLine(season.name, seasonCount(season.episodes), "download-season") { queue { downloads.downloadSeason(series, season.id) } }
+            }
+        }
+    }
 }
+
+/** How many episodes Download's first line queues. */
+private const val NEXT_EPISODES = 3

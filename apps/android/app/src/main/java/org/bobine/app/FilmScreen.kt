@@ -1,18 +1,11 @@
 package org.bobine.app
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,23 +14,23 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,10 +40,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,15 +50,25 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bobine.core.CollectionRow
 import org.bobine.core.Director
-import org.bobine.core.LibraryKind
-import org.bobine.core.Version
 import org.bobine.core.FilmPage
+import org.bobine.core.LibraryKind
 import org.bobine.core.Person
+import org.bobine.core.Track
+import org.bobine.core.Version
 
+/** A section of a page: its [heading], [aside] at its right (under it when the line is full), then [content]. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun Section(heading: String, content: @Composable () -> Unit) {
+internal fun Section(heading: String, aside: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(heading, color = Cream, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 16.dp))
+        FlowRow(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(heading, color = Cream, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.CenterVertically).padding(end = 10.dp))
+            aside?.let { Box(Modifier.align(Alignment.CenterVertically)) { it() } }
+        }
         content()
     }
 }
@@ -82,118 +84,98 @@ internal fun FilmScreen(model: FilmModel, scroll: ScrollState, open: (Page) -> U
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * A film's page (#283): the large top, Play the width of the page, the actions on one line, the
+ * overview, the tracks' line, the cast, the collection.
+ */
 @Composable
 private fun FilmBody(film: FilmPage, model: FilmModel, scroll: ScrollState, open: (Page) -> Unit, back: () -> Unit) {
+    val version = film.versions.getOrNull(model.version.coerceIn(0, (film.versions.size - 1).coerceAtLeast(0)))
+    var sheet by remember(film.id) { mutableStateOf(false) }
+    if (sheet && film.versions.isNotEmpty()) {
+        TracksSheet(film.versions, model.version, onChoose = { model.version = it }) { sheet = false }
+    }
     Column(
         Modifier.fillMaxSize().statusBarShade { scroll.canScrollBackward }.verticalScroll(scroll).windowInsetsPadding(WindowInsets.navigationBars)
             .padding(bottom = 24.dp).testTag("film"),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        verticalArrangement = Arrangement.spacedBy(22.dp),
     ) {
-        Header(film.backdrop, film.poster, film.title, facts(film.year, film.minutes, film.ageRating), film.rating, back)
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Header(film.backdrop, film.poster, film.title, filmFacts(film.year, film.minutes, film.ageRating, film.versions), film.rating, back) {
             if (film.genres.isNotEmpty()) Genres(film.genres, LibraryKind.Films, open)
+        }
+        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // What a press changed shows at once, before the server answers.
             val marks = LocalMarks.current
             val watched = marks?.shown(film.id, Mark.Watched, film.watched) ?: film.watched
             val inList = marks?.shown(film.id, Mark.MyList, film.favourite) ?: film.favourite
             val progress = marks.progress(film)
             progress?.let { done ->
-                Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Progress(done, Modifier.width(140.dp))
-                    Text("${(done * 100).toInt()}% watched", color = Muted, fontSize = 12.sp)
+                Row(Modifier.testTag("progress"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Progress(done, Modifier.weight(1f))
+                    Text(timeLeft(film.minutes, done) ?: "${(done * 100).toInt()}% watched", color = Muted, fontSize = 12.sp)
                 }
             }
-            if (marks == null && film.watched) Watched(Modifier.padding(horizontal = 16.dp))
-            // Play first, the main action, the one filled; then My list, Watched, Trailer and
-            // Download, as on the desktop. On a narrow phone with a large font they wrap, never cut.
-            FlowRow(
-                Modifier.padding(horizontal = 16.dp).testTag("film-actions"),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                val centred = Modifier.align(Alignment.CenterVertically)
-                if (film.versions.isNotEmpty()) {
-                    val play = LocalPlay.current
-                    val version = film.versions[model.version.coerceIn(film.versions.indices)]
-                    // Resume or From the start is asked once the server said where the viewer stopped.
-                    PlayButton(if (progress != null) "Resume" else "Play", centred.testTag("play")) {
-                        play(PlayRequest(film.id, version.id))
-                    }
+            if (marks == null && film.watched) Watched()
+            if (version != null) {
+                val play = LocalPlay.current
+                // Resume or From the start is asked once the server said where the viewer stopped.
+                PlayButton(if (progress != null) "Resume" else "Play", Modifier.fillMaxWidth().testTag("play")) {
+                    play(PlayRequest(film.id, version.id))
                 }
+            }
+            // My list, Watched, Trailer and Download, as on the desktop, in equal columns; an
+            // action the film has not leaves no hole.
+            Row(Modifier.fillMaxWidth().testTag("film-actions")) {
+                val column = Modifier.weight(1f)
                 if (marks != null) {
-                    IconAction("My list", if (inList) Icons.Check else Icons.Plus, inList, "my-list", centred) {
+                    IconAction("My list", if (inList) Icons.Check else Icons.Plus, inList, "my-list", column) {
                         marks.toggleListed(film.id, film.favourite)
                     }
-                    IconAction("Watched", if (watched) Icons.Check else Icons.CheckRing, watched, "watched", centred) {
+                    IconAction("Watched", if (watched) Icons.Check else Icons.CheckRing, watched, "watched", column) {
                         marks.toggleWatched(film.id, film.watched)
                     }
                 }
-                film.trailer?.let { TrailerAction(film.id, it, centred) }
-                if (film.downloadable) DownloadButton(Downloadable(film.id, version = film.versions.getOrNull(model.version)?.id), centred, stacked = true)
+                film.trailer?.let { TrailerAction(film.id, it, column) }
+                if (film.downloadable && LocalDownloads.current != null) DownloadButton(Downloadable(film.id, version = version?.id), column)
             }
-            film.overview?.let { Paragraph(it) }
-            if (film.directors.isNotEmpty()) Directors(film.directors, open)
+            film.overview?.let { Overview(it) }
+            if (version != null) TracksLine(tracksLine(version, film.versions.size > 1)) { sheet = true }
         }
-        if (film.versions.isNotEmpty()) {
-            val version = film.versions[model.version.coerceIn(film.versions.indices)]
-            val several = film.versions.size > 1
-            // One version: one line, which a tap unfolds to its tracks.
-            var unfolded by remember(film.id) { mutableStateOf(false) }
-            if (several) {
-                Section("Versions") {
-                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        itemsIndexed(film.versions, key = { _, shown -> shown.id }) { at, shown ->
-                            Pill(shown.name, selected = at == model.version) { model.version = at }
-                        }
-                    }
-                }
+        if (film.cast.isNotEmpty() || film.directors.isNotEmpty()) {
+            val directors: (@Composable () -> Unit)? = if (film.directors.isNotEmpty()) {
+                { Directors(film.directors, open) }
             } else {
-                Section("Version") {
-                    Row(
-                        Modifier.fillMaxWidth().clickable(onClickLabel = if (unfolded) "Fold" else "Unfold") { unfolded = !unfolded }
-                            .padding(horizontal = 16.dp, vertical = 4.dp).testTag("version-line"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(versionLine(version), color = Cream.copy(alpha = 0.85f), fontSize = 14.sp, lineHeight = 21.sp, modifier = Modifier.weight(1f))
-                        Icon(Icons.Unfold, contentDescription = null, tint = Muted, modifier = Modifier.size(20.dp).rotate(if (unfolded) 180f else 0f))
-                    }
-                }
+                null
             }
-            AnimatedVisibility(several || unfolded, enter = fadeIn(tween(220)) + expandVertically(), exit = fadeOut(tween(160)) + shrinkVertically()) {
-                AnimatedContent(version, contentKey = { it.id }, transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) }, label = "tracks") { shown ->
-                    Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                        Tracks("Audio", shown.audio)
-                        Tracks("Subtitles", shown.subtitles.ifEmpty { listOf("None") })
-                    }
-                }
+            // Without a cast, the directors' line alone: no heading over nothing.
+            if (film.cast.isEmpty()) {
+                Box(Modifier.padding(horizontal = 16.dp)) { Directors(film.directors, open) }
+            } else {
+                Section("Cast", aside = directors) { Cast(film.cast, open) }
             }
         }
         model.collection?.takeIf { it.films.isNotEmpty() }?.let { row -> InCollection(row, open) }
-        if (film.cast.isNotEmpty()) Section("Cast") { Cast(film.cast, open) }
     }
 }
 
 /**
- * The genres, each a pill that opens the library's grid on it (#240); a plain line when the Home
- * lists no library of that [kind].
+ * The genres as words separated by commas, each opening the library's grid on it (#240); plain
+ * words when the Home lists no library of that [kind].
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun Genres(genres: List<String>, kind: LibraryKind, open: (Page) -> Unit) {
     val libraries = LocalLibraries.current
-    if (libraries.none { it.kind == kind }) {
-        Text(genres.joinToString(", "), color = Muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
-        return
-    }
-    FlowRow(
-        Modifier.padding(horizontal = 16.dp).testTag("genres"),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        genres.forEach { genre ->
-            Pill(genre, selected = false) { genrePage(libraries, kind, genre)?.let(open) }
+    val opens = libraries.any { it.kind == kind }
+    FlowRow(Modifier.testTag("genres")) {
+        genres.forEachIndexed { at, genre ->
+            Text(
+                genre,
+                color = Muted,
+                fontSize = 13.sp,
+                modifier = if (opens) Modifier.clickable { genrePage(libraries, kind, genre)?.let(open) } else Modifier,
+            )
+            if (at < genres.lastIndex) Text(", ", color = Muted, fontSize = 13.sp)
         }
     }
 }
@@ -202,7 +184,7 @@ internal fun Genres(genres: List<String>, kind: LibraryKind, open: (Page) -> Uni
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Directors(directors: List<Director>, open: (Page) -> Unit) {
-    FlowRow(Modifier.padding(horizontal = 16.dp).testTag("directors"), verticalArrangement = Arrangement.Center) {
+    FlowRow(Modifier.testTag("directors"), verticalArrangement = Arrangement.Center) {
         Text("Directed by ", color = Muted, fontSize = 13.sp)
         directors.forEachIndexed { at, director ->
             val id = director.id
@@ -213,6 +195,68 @@ private fun Directors(directors: List<Director>, open: (Page) -> Unit) {
                 modifier = if (id != null) Modifier.clickable { open(Page.Person(id, director.name)) } else Modifier,
             )
         }
+    }
+}
+
+/**
+ * A title's overview on [lines] lines; a tap unfolds it whole, and folds it again. A short one
+ * offers nothing to tap.
+ */
+@Composable
+internal fun Overview(text: String, lines: Int = 3, modifier: Modifier = Modifier) {
+    var unfolded by remember(text) { mutableStateOf(false) }
+    var longer by remember(text) { mutableStateOf(false) }
+    Text(
+        text,
+        color = Cream.copy(alpha = 0.86f),
+        fontSize = 14.sp,
+        maxLines = if (unfolded) Int.MAX_VALUE else lines,
+        overflow = TextOverflow.Ellipsis,
+        onTextLayout = { if (!unfolded && it.hasVisualOverflow) longer = true },
+        modifier = modifier.fillMaxWidth().animateContentSize().testTag("overview")
+            .then(if (longer) Modifier.clickable(onClickLabel = if (unfolded) "Fold" else "Unfold") { unfolded = !unfolded } else Modifier),
+    )
+}
+
+/** One line for the tracks: `Audio and subtitles`, [summary] under it; a tap opens their sheet. */
+@Composable
+private fun TracksLine(summary: String, onOpen: () -> Unit) {
+    Column {
+        HorizontalDivider(color = Line)
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.Button, onClick = onOpen).padding(vertical = 10.dp).testTag("tracks"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(Icons.Subtitles, contentDescription = null, tint = Muted, modifier = Modifier.size(20.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Audio and subtitles", color = Cream, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Text(summary, color = Muted, fontSize = 13.sp)
+            }
+            Icon(Icons.Forward, contentDescription = null, tint = Muted, modifier = Modifier.size(16.dp))
+        }
+        HorizontalDivider(color = Line)
+    }
+}
+
+/**
+ * The tracks' sheet: with several versions, the choice first; then each audio track and each
+ * subtitle of the version [chosen], the language on the left, the format on the right.
+ */
+@Composable
+private fun TracksSheet(versions: List<Version>, chosen: Int, onChoose: (Int) -> Unit, onDismiss: () -> Unit) {
+    val version = versions[chosen.coerceIn(versions.indices)]
+    Sheet("Audio and subtitles", null, "tracks-sheet", onDismiss) {
+        if (versions.size > 1) {
+            SheetHeading("Version")
+            versions.forEachIndexed { at, shown ->
+                SheetLine(shown.name, null, "version", chosen = at == chosen) { onChoose(at) }
+            }
+        }
+        SheetHeading("Audio")
+        version.audio.ifEmpty { listOf(Track("None", "")) }.forEach { SheetLine(it.language, it.format, "track") }
+        SheetHeading("Subtitles")
+        version.subtitles.ifEmpty { listOf(Track("None", "")) }.forEach { SheetLine(it.language, it.format, "track") }
     }
 }
 
@@ -256,15 +300,6 @@ internal fun PlayButton(label: String, modifier: Modifier = Modifier, detail: St
         Column {
             Text(label, fontWeight = FontWeight.SemiBold)
             detail?.let { Text(it, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-        }
-    }
-}
-
-@Composable
-private fun Tracks(heading: String, tracks: List<String>) {
-    Section(heading) {
-        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            tracks.forEach { Text(it, color = Cream.copy(alpha = 0.85f), fontSize = 14.sp) }
         }
     }
 }

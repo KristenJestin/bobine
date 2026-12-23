@@ -24,15 +24,61 @@ pub fn version(source: &MediaSource) -> String {
 /// The names of a version's audio tracks, in its order: what the film's page lists and the player
 /// offers.
 pub fn audios(tracks: &[AudioTrack]) -> Vec<String> {
-    told_apart(tracks.iter().map(audio).collect())
+    told_apart(
+        tracks
+            .iter()
+            .map(|track| audio(track).join(" · "))
+            .collect(),
+    )
 }
 
 /// The names of a version's subtitles, in its order, the files beside it included.
 pub fn subtitles(tracks: &[SubtitleTrack]) -> Vec<String> {
-    told_apart(tracks.iter().map(subtitle).collect())
+    told_apart(
+        tracks
+            .iter()
+            .map(|track| subtitle(track).join(" · "))
+            .collect(),
+    )
 }
 
-fn audio(track: &AudioTrack) -> String {
+/// The same names in two parts, for the film's sheet (#283): the language with its number on the
+/// left (`Unknown language #2`), the format on the right (`PGS`).
+pub fn audio_parts(tracks: &[AudioTrack]) -> Vec<TrackLabel> {
+    in_parts(tracks.iter().map(audio).collect())
+}
+
+/// The subtitles' names in two parts, as [`audio_parts`].
+pub fn subtitle_parts(tracks: &[SubtitleTrack]) -> Vec<TrackLabel> {
+    in_parts(tracks.iter().map(subtitle).collect())
+}
+
+/// A track's name cut in two: its language, numbered when another reads the same, and the rest.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TrackLabel {
+    pub language: String,
+    pub format: String,
+}
+
+fn in_parts(tracks: Vec<Vec<String>>) -> Vec<TrackLabel> {
+    let names: Vec<String> = tracks.iter().map(|parts| parts.join(" · ")).collect();
+    tracks
+        .into_iter()
+        .zip(numbers(&names))
+        .map(|(parts, number)| {
+            let language = parts[0].clone();
+            TrackLabel {
+                language: match number {
+                    Some(number) => format!("{language} #{number}"),
+                    None => language,
+                },
+                format: parts[1..].join(" · "),
+            }
+        })
+        .collect()
+}
+
+fn audio(track: &AudioTrack) -> Vec<String> {
     let mut parts = vec![spoken(track.language.as_deref())];
     if let Some(codec) = &track.codec {
         let codec = codec_name(codec);
@@ -42,10 +88,10 @@ fn audio(track: &AudioTrack) -> String {
         });
     }
     parts.extend(own_title(track.title.as_deref()));
-    parts.join(" · ")
+    parts
 }
 
-fn subtitle(track: &SubtitleTrack) -> String {
+fn subtitle(track: &SubtitleTrack) -> Vec<String> {
     let mut parts = vec![spoken(track.language.as_deref())];
     parts.extend(track.codec.as_deref().map(codec_name));
     // An external file's title can be made from its address: it is left out.
@@ -60,7 +106,7 @@ fn subtitle(track: &SubtitleTrack) -> String {
     if track.external {
         parts.push("external file".into());
     }
-    parts.join(" · ")
+    parts
 }
 
 /// The language's name; said unknown when the file gives none, so the track does not pass for
@@ -73,16 +119,24 @@ fn spoken(code: Option<&str>) -> String {
 /// `names`, each that reads as another one followed by its number among them: `· #2`. A name
 /// already alone keeps it.
 fn told_apart(names: Vec<String>) -> Vec<String> {
+    numbers(&names)
+        .into_iter()
+        .zip(&names)
+        .map(|(number, name)| match number {
+            Some(number) => format!("{name} · #{number}"),
+            None => name.clone(),
+        })
+        .collect()
+}
+
+/// Each name's number among those that read the same; none for a name already alone.
+fn numbers(names: &[String]) -> Vec<Option<usize>> {
     names
         .iter()
         .enumerate()
         .map(|(at, name)| {
             let same = names.iter().filter(|other| *other == name).count();
-            if same < 2 {
-                return name.clone();
-            }
-            let number = names[..at].iter().filter(|other| *other == name).count() + 1;
-            format!("{name} · #{number}")
+            (same >= 2).then(|| names[..at].iter().filter(|other| *other == name).count() + 1)
         })
         .collect()
 }
@@ -204,5 +258,36 @@ mod tests {
                 "Unknown language · AC-3 5.1 · #2",
             ]
         );
+    }
+
+    #[test]
+    fn a_track_is_cut_into_its_language_and_its_format() {
+        let english = SubtitleTrack {
+            language: Some("eng".into()),
+            codec: Some("subrip".into()),
+            forced: true,
+            ..pgs(2)
+        };
+        let parts = |language: &str, format: &str| TrackLabel {
+            language: language.into(),
+            format: format.into(),
+        };
+        assert_eq!(
+            subtitle_parts(&[english, pgs(3), pgs(4)]),
+            [
+                parts("English", "SRT · forced"),
+                parts("Unknown language #1", "PGS"),
+                parts("Unknown language #2", "PGS"),
+            ]
+        );
+        let bare = AudioTrack {
+            index: 1,
+            language: Some("fre".into()),
+            codec: None,
+            channels: None,
+            title: None,
+            default: false,
+        };
+        assert_eq!(audio_parts(&[bare]), [parts("French", "")]);
     }
 }

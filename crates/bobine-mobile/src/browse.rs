@@ -180,13 +180,13 @@ pub struct Director {
 }
 
 /// One version of a film or an episode, named as the desktop names it (`4K HDR10`), with its
-/// tracks (`English · TrueHD 7.1`, `French · SRT · forced`).
+/// tracks, each its language and its format (`English`, `TrueHD 7.1`).
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct Version {
     pub id: String,
     pub name: String,
-    pub audio: Vec<String>,
-    pub subtitles: Vec<String>,
+    pub audio: Vec<labels::TrackLabel>,
+    pub subtitles: Vec<labels::TrackLabel>,
 }
 
 /// The trailer a page offers (#245).
@@ -230,6 +230,8 @@ pub struct SeasonRow {
     pub name: String,
     /// How many of its episodes are not watched.
     pub unwatched: u32,
+    /// How many episodes it holds, when the server said: the Download sheet says it (#283).
+    pub episodes: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -523,6 +525,7 @@ impl Core {
                     id: season.id.0,
                     name: season.name,
                     unwatched: season.unwatched,
+                    episodes: season.episodes,
                 })
                 .collect(),
             next: next.as_ref().map(episode_row),
@@ -904,8 +907,8 @@ fn version(source: &MediaSource) -> Version {
     Version {
         id: source.id.0.clone(),
         name: labels::version(source),
-        audio: labels::audios(&source.audio),
-        subtitles: labels::subtitles(&source.subtitles),
+        audio: labels::audio_parts(&source.audio),
+        subtitles: labels::subtitle_parts(&source.subtitles),
     }
 }
 
@@ -1030,5 +1033,29 @@ mod tests {
         };
         assert_eq!(time_left(&film).as_deref(), Some("1h 30m left"));
         assert_eq!(card_of_film(&film).left.as_deref(), Some("1h 30m left"));
+    }
+
+    #[test]
+    fn the_time_left_is_said_as_the_page_says_it() {
+        // The film's page says the same words (`timeLeft`, FilmModel.kt): its test has these four.
+        let left = |seconds: u64| {
+            let film = Film {
+                id: ItemId("f1".into()),
+                title: "Invented Film".into(),
+                year: None,
+                community_rating: None,
+                runtime: Some(Duration::from_secs(12_000)),
+                watched: false,
+                resume: Some(Duration::from_secs(12_000 - seconds)),
+                favourite: false,
+                poster: None,
+                backdrop: None,
+            };
+            time_left(&film)
+        };
+        assert_eq!(left(120 * 60).as_deref(), Some("2h left"));
+        assert_eq!(left(90 * 60).as_deref(), Some("1h 30m left"));
+        assert_eq!(left(40 * 60).as_deref(), Some("40m left"));
+        assert_eq!(left(61).as_deref(), Some("2m left"));
     }
 }

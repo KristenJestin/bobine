@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlin.coroutines.CoroutineContext
+import kotlin.math.ceil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -58,13 +59,13 @@ class FilmModel(
 }
 
 /**
- * A film's one version in one line: `1080p · English · AAC 5.1 · 2 subtitles`; a tap unfolds it
- * to its tracks.
+ * The tracks' line of a film's page (#283): `AAC 5.1 · 6 subtitles`, the chosen version's name
+ * first when there are [several].
  */
-internal fun versionLine(version: Version): String {
+internal fun tracksLine(version: Version, several: Boolean): String {
     val audio = when (version.audio.size) {
         0 -> null
-        1 -> version.audio.first()
+        1 -> version.audio.first().let { it.format.ifEmpty { it.language } }
         else -> "${version.audio.size} audio tracks"
     }
     val subtitles = when (version.subtitles.size) {
@@ -72,5 +73,22 @@ internal fun versionLine(version: Version): String {
         1 -> "1 subtitle"
         else -> "${version.subtitles.size} subtitles"
     }
-    return listOfNotNull(version.name, audio, subtitles).joinToString(" · ")
+    return listOfNotNull(version.name.takeIf { several }, audio, subtitles).joinToString(" · ")
+}
+
+/** The facts under a film's title: `2014 · 2h 21m · PG-13 · 4K`, the version named when it is the only one. */
+internal fun filmFacts(year: Int?, minutes: Int?, ageRating: String?, versions: List<Version>): String =
+    listOfNotNull(facts(year, minutes, ageRating).ifEmpty { null }, versions.singleOrNull()?.name).joinToString(" · ")
+
+/** What is left of a started title: `1h 12m left`, `18m left`. */
+internal fun timeLeft(minutes: Int?, progress: Float?): String? {
+    if (minutes == null || progress == null) return null
+    // A minute begun counts whole, as the core's `time_left` says it on the Home (#284); the
+    // thousandth spares a float's dust a minute of its own.
+    val left = ceil(minutes * (1f - progress.coerceIn(0f, 1f)) - 0.001f).toInt().coerceAtLeast(1)
+    return when {
+        left < 60 -> "${left}m left"
+        left % 60 == 0 -> "${left / 60}h left"
+        else -> "${left / 60}h ${left % 60}m left"
+    }
 }

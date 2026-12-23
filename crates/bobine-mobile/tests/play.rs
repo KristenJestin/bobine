@@ -232,7 +232,17 @@ fn the_page_and_the_player_name_a_track_the_same_way() {
     let version = &page.versions[0];
     let playing = phone.play(FILM);
     let names = playing.track_names();
-    assert_eq!(names.audio, version.audio);
+    // The page gives each track in its two parts (#283): put together, they read as the player's.
+    let whole = |tracks: &[bobine_mobile::TrackLabel]| -> Vec<String> {
+        tracks
+            .iter()
+            .map(|track| match track.format.as_str() {
+                "" => track.language.clone(),
+                format => format!("{} · {format}", track.language),
+            })
+            .collect()
+    };
+    assert_eq!(names.audio, whole(&version.audio));
     // The file's own subtitles first, then the files beside it, as the page lists them.
     let beside: Vec<String> = playing.subtitles().into_iter().map(|s| s.name).collect();
     assert_eq!(
@@ -242,7 +252,7 @@ fn the_page_and_the_player_name_a_track_the_same_way() {
             .chain(&beside)
             .cloned()
             .collect::<Vec<_>>(),
-        version.subtitles
+        whole(&version.subtitles)
     );
     assert_eq!(
         beside,
