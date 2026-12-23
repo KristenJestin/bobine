@@ -95,7 +95,8 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
 - `SettingsScreen` (#241): the Settings, opened from the Home's menu, cards as the desktop's.
   Playback: the picture and the subtitle size the next film starts with (`PlayerPrefs`, the
   player's own values), an intro skipped by itself (`ServerPlay.skipByItself`, the button's call,
-  once per intro) and the next episode played by itself, in the small window too. Downloads: Only on
+  once per intro) and the next episode played by itself after ten seconds to refuse it (`UpNext`,
+  as the desktop counts), in the small window too. Downloads: Only on
   Wi-Fi (`Downloading.setWifiOnly`: off starts a waiting queue, on stops a run, its part kept), the
   space, and the watched downloads removed (finished and watched, offline plays counted). About: the
   version, the server's name and version, the licences.

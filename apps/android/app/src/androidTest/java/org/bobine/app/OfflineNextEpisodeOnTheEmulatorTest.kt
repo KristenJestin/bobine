@@ -57,7 +57,10 @@ class OfflineNextEpisodeOnTheEmulatorTest : EmulatorTest() {
     @Test
     fun the_next_downloaded_episode_plays_by_itself_offline() {
         playTheFirstEpisodeOffline()
-        // Twenty seconds to its end, then the second with no tap: its line shows in the controls.
+        // Twenty seconds to its end, ten counted down, then the second with no tap: its line shows in
+        // the controls.
+        waitFor("the end of the first episode counts no next one down", 60_000) { shown("offer", "Next: S1 · E2 · Bell Tower in ") }
+        screenshot("countdown")
         waitFor("the second episode did not play by itself", 90_000) {
             if (!controlsShown()) runCatching { showControls() }
             rule.onAllNodes(hasText("S1 · E2 · Bell Tower", substring = true)).fetchSemanticsNodes().isNotEmpty()

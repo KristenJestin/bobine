@@ -226,7 +226,7 @@ internal fun SettingsScreen(core: BobineCore, account: Account, scroll: ScrollSt
                     Text("The tide comes in at dawn.", color = Color.White, fontSize = (16 * model.subtitleScale).sp, textAlign = TextAlign.Center)
                 }
                 SwitchLine("Skip intros by itself", "Off: the Skip intro button shows.", model.skipIntros, "skip-intros") { model.changeSkipIntros(it) }
-                SwitchLine("Play the next episode by itself", "Off: the next episode waits for a tap.", model.playNext, "play-next") { model.changePlayNext(it) }
+                SwitchLine("Play the next episode by itself", "After ten seconds to say no. Off: it waits for a tap.", model.playNext, "play-next") { model.changePlayNext(it) }
             }
             if (downloads != null) {
                 SettingsCard("Downloads") {
