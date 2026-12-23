@@ -119,8 +119,7 @@ class DownloadsLookOnTheEmulatorTest : EmulatorTest() {
             val shown = Shown(context.cacheDir).apply { fill() }
             appWith(shown)
             waitFor("home")
-            rule.onNodeWithTag("menu").performClick()
-            rule.onNodeWithTag("downloads-page").performClick()
+            rule.onNodeWithTag("place-downloads").performClick()
             waitFor("download:$FILM")
             waitFor("space", "used")
             screenshot("online")

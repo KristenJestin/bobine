@@ -83,6 +83,9 @@ sealed interface Page {
     data class Collection(val id: String, val name: String) : Page
 
     data object Settings : Page
+
+    /** The downloads on the phone (#149): a place of the bar (#238). */
+    data object Downloads : Page
 }
 
 /** A page on the stack, with its model and where it was scrolled, kept while it is under another. */
@@ -122,7 +125,7 @@ private fun model(page: Page, core: BobineCore, scope: CoroutineScope, marks: Ma
     Page.Collections -> CollectionsModel(core, scope).apply { load() }
     is Page.Collection -> CollectionModel(core, page.id, scope, marks = marks).apply { load() }
     // Made by its screen, with the downloads it shows.
-    Page.Settings -> null
+    Page.Settings, Page.Downloads -> null
 }
 
 /**
@@ -228,6 +231,7 @@ fun Browser(
                     Page.Collections -> CollectionsScreen(entry.model as CollectionsModel, entry.grid, open, back)
                     is Page.Collection -> CollectionScreen(entry.model as CollectionModel, page, entry.scroll, open, back)
                     Page.Settings -> SettingsScreen(core, account, entry.scroll, back)
+                    Page.Downloads -> {}
                 }
             }
             MarkFailure(marks, Modifier.align(Alignment.BottomCenter))
@@ -279,6 +283,7 @@ internal fun saved(pages: List<Kept>): Bundle = Bundle().apply {
                     Page.Collections -> bundleOf("page" to "collections")
                     is Page.Collection -> bundleOf("page" to "collection", "id" to page.id, "name" to page.name)
                     Page.Settings -> bundleOf("page" to "settings")
+                    Page.Downloads -> bundleOf("page" to "downloads")
                 }
             },
         ),
@@ -322,6 +327,7 @@ internal fun pagesOf(saved: Bundle?): List<Kept> =
                 "collections" -> Kept(Page.Collections)
                 "collection" -> Kept(Page.Collection(page.getString("id")!!, page.getString("name")!!))
                 "settings" -> Kept(Page.Settings)
+                "downloads" -> Kept(Page.Downloads)
                 else -> null
             }
         }.getOrNull()

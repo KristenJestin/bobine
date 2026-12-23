@@ -129,6 +129,54 @@ fn the_home_holds_continue_watching_next_up_and_what_each_library_gained() {
 }
 
 #[test]
+fn the_home_shows_a_featured_title_with_its_facts_and_play() {
+    let phone = signed_in();
+    let featured = phone.core.featured().unwrap();
+
+    let titles: Vec<&str> = featured.iter().map(|title| title.title.as_str()).collect();
+    assert_eq!(titles, ["The Quiet Harbour", "Tidewater", "Copper Sky"]);
+    let asked = phone.fake.last("GET", "/Items");
+    assert_eq!(asked.param("Limit"), Some("5"), "five titles at most");
+
+    let film = &featured[0];
+    assert_eq!((film.opens, film.id.as_str()), (Opens::Film, FILM));
+    assert_eq!(film.facts, ["1998", "★ 7.4", "1h 50m", "PG-13"]);
+    assert_eq!(film.play, "Resume from 20m", "a film started resumes");
+    assert_eq!(
+        film.logo
+            .as_ref()
+            .map(|logo| (logo.kind, logo.tag.as_str())),
+        Some((PictureKind::Logo, "logo-qh"))
+    );
+    assert_eq!(
+        film.backdrop
+            .as_ref()
+            .map(|backdrop| (backdrop.kind, backdrop.tag.as_str())),
+        Some((PictureKind::Backdrop, "backdrop-qh"))
+    );
+
+    let series = &featured[1];
+    assert_eq!((series.opens, series.id.as_str()), (Opens::Series, SERIES));
+    assert_eq!(
+        series.facts,
+        ["2021", "★ 8.4", "TV-MA"],
+        "a series has no runtime"
+    );
+    assert_eq!(series.play, "Play");
+    assert_eq!(
+        series.logo, None,
+        "the title is written where there is no logo"
+    );
+
+    assert_eq!(
+        featured[2].facts,
+        ["1987", "1h 43m"],
+        "what is unknown is left out"
+    );
+    assert_eq!(featured[2].play, "Play", "a film not started plays");
+}
+
+#[test]
 fn a_library_gives_its_posters_a_page_at_a_time_by_title() {
     let phone = signed_in();
     let page = phone

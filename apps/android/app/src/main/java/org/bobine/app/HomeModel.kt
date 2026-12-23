@@ -1,6 +1,7 @@
 package org.bobine.app
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlin.coroutines.CoroutineContext
@@ -10,6 +11,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.bobine.core.BobineCore
 import org.bobine.core.Card
+import org.bobine.core.Featured
 import org.bobine.core.Home
 import org.bobine.core.Library
 
@@ -64,15 +66,58 @@ class RowModel(
     }
 }
 
+/** How long the Home's first rows wait for the top's titles after they answered (#238). */
+const val FEATURED_WAIT_MS = 1_500L
+
+/** How long a featured title shows before the next one comes, as on the desktop. */
+const val FEATURE_EVERY_MS = 8_000L
+
+/**
+ * The titles at the top of the Home (#238), one shown at a time: the next one comes every [every]
+ * ms while the top is [seen] (the Home shown, not scrolled past it, the app in front), or with a
+ * swipe.
+ */
+class Featuring(private val every: Long = FEATURE_EVERY_MS) {
+    var titles by mutableStateOf<List<Featured>>(emptyList())
+        private set
+
+    /** Which of [titles] shows. */
+    var at by mutableIntStateOf(0)
+        private set
+
+    val shown: Featured? get() = titles.getOrNull(at)
+
+    /** Whether the top of the Home is on the screen: the titles turn only then. */
+    @Volatile
+    var seen = false
+
+    /** The titles the server gave; the one showing stays when it is still among them. */
+    fun show(titles: List<Featured>) {
+        this.titles = titles
+    }
+
+    fun next() {}
+
+    fun previous() {}
+
+    /** Turns to the next title every [every] ms while [seen], for as long as the caller lasts. */
+    suspend fun turn() {}
+}
+
 class HomeModel(
     private val core: BobineCore,
     private val scope: CoroutineScope,
     private val io: CoroutineContext = Dispatchers.IO,
     /** The marks the posters show over what the server said ([Marks.heard]). */
     private val marks: Marks? = null,
+    /** How long the first rows wait for the top's titles, so that the picture does not push them down. */
+    private val featuredWait: Long = FEATURED_WAIT_MS,
 ) {
     var state by mutableStateOf<Load<Home>>(Load.Loading)
         private set
+
+    /** The titles at the top (#238). */
+    val featuring = Featuring()
 
     /** Pulled down: the Home is asked again, and the indicator shows until it answers. */
     var pulled by mutableStateOf(false)
@@ -98,6 +143,12 @@ class HomeModel(
             pulled = false
         }
     }
+
+    /**
+     * Play on a featured [title]: a film plays (asking where to start when it was started), a
+     * series plays the episode its page would play next; with none, its page opens.
+     */
+    fun play(title: Featured, play: (PlayRequest) -> Unit, open: (Page) -> Unit) {}
 
     private suspend fun asked(): Load<Home> {
         val at = marks?.stamp() ?: 0L

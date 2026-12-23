@@ -13,6 +13,7 @@ import org.bobine.core.CollectionPage
 import org.bobine.core.CollectionRow
 import org.bobine.core.CoreException
 import org.bobine.core.Director
+import org.bobine.core.Featured
 import org.bobine.core.EpisodeRow
 import org.bobine.core.FilmPage
 import org.bobine.core.Home
@@ -204,6 +205,21 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
             libraries = listOf(FILMS, SERIES),
             collections = true,
         )
+    }
+
+    /** The titles the top of the Home shows: none, and the rows start at the top. */
+    @Volatile
+    var featuredTitles: List<Featured> = FEATURED
+
+    /** When set, the top's titles wait until it opens: a slow answer. */
+    @Volatile
+    var featuredGate: CountDownLatch? = null
+
+    override fun featured(): List<Featured> {
+        asked += "featured"
+        signedIn()
+        featuredGate?.await(10, TimeUnit.SECONDS)
+        return featuredTitles
     }
 
     override fun continueWatching(): List<Card> {
@@ -481,6 +497,13 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
             CollectionCard("c1", "Harbour Trilogy", 3, Picture("c1", PictureKind.Primary, "poster-c1")),
             CollectionCard("c2", "Lone Wolves", null, null),
             CollectionCard("c3", "Paper Moons", 0, null),
+        )
+
+        /** The top of the Home: a film started, a series, a film not started. */
+        val FEATURED = listOf(
+            Featured("f1", Opens.Film, "The Quiet Harbour", Picture("f1", PictureKind.Logo, "logo-1"), Picture("f1", PictureKind.Backdrop, "backdrop-1"), listOf("1998", "★ 7.4", "1h 50m", "PG-13"), "Resume from 20m"),
+            Featured("s1", Opens.Series, "Tidewater", null, Picture("s1", PictureKind.Backdrop, "backdrop-s1"), listOf("2021", "★ 8.4", "TV-MA"), "Play"),
+            Featured("f3", Opens.Film, "Copper Sky", null, Picture("f3", PictureKind.Backdrop, "backdrop-3"), listOf("1987", "1h 43m"), "Play"),
         )
 
         val EPISODES = mapOf(

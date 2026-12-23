@@ -154,7 +154,7 @@ class BrowseOnTheEmulatorTest : EmulatorTest() {
             val episodes = screenshotAfter("series-episodes", seriesShot)
 
             back()
-            if (waitFor("Continue watching")) rule.onNodeWithTag("search").performClick()
+            if (waitFor("Continue watching")) rule.onNodeWithTag("place-search").performClick()
             runCatching { rule.onNodeWithTag("search-field").performTextInput("harb") }
             val found = waitFor("Harbour Lights")
             screenshotAfter("search", episodes)

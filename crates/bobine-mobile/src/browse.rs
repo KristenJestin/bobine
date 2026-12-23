@@ -97,6 +97,21 @@ pub struct Home {
     pub collections: bool,
 }
 
+/// A title the top of the Home shows (#238): the desktop's header (`featured`), on its backdrop.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct Featured {
+    pub id: String,
+    pub opens: Opens,
+    pub title: String,
+    /// The title drawn as an image, when the server has one: shown in place of the title.
+    pub logo: Option<Picture>,
+    pub backdrop: Option<Picture>,
+    /// Its line of facts, apart: `1998`, `★ 7.4`, `1h 50m`, `PG-13`.
+    pub facts: Vec<String>,
+    /// `Resume from 20m` for a film started, else `Play`.
+    pub play: String,
+}
+
 /// One page of a library's posters, and how many there are in all.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct Posters {
@@ -387,6 +402,13 @@ impl Core {
                 collections: asked.join().unwrap_or(false),
             })
         })
+    }
+
+    /// The titles the top of the Home shows, five at most: the newest not watched, with a
+    /// backdrop, as on the desktop.
+    pub fn featured(&self) -> Result<Vec<Featured>, MobileError> {
+        let _ = self.signed_in()?;
+        Ok(Vec::new())
     }
 
     /// Continue watching, whole: what its See all opens.

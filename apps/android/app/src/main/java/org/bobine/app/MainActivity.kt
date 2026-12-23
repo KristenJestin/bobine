@@ -99,7 +99,11 @@ internal sealed interface Gate {
 
     data class SignIn(val notice: String? = null) : Gate
 
-    data class SignedIn(val account: Account) : Gate
+    /**
+     * Signed in: the browser and its bar (#238); [offline] when the server could not be reached,
+     * [asking] while the start still waits for its answer.
+     */
+    data class SignedIn(val account: Account, val offline: Boolean = false, val asking: Boolean = false) : Gate
 
     /**
      * The server is told the session ends (it may take its time): nothing of the account can be

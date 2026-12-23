@@ -66,8 +66,8 @@ class ListsOnTheEmulatorTest : EmulatorTest() {
     }
 
     private fun openMyList() {
-        assertTrue("the Home has no My list", waitForTag("my-list-page"))
-        rule.onNodeWithTag("my-list-page").performClick()
+        assertTrue("the Home has no My list", waitForTag("place-lists"))
+        rule.onNodeWithTag("place-lists").performClick()
     }
 
     @Test
