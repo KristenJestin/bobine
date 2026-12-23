@@ -3,7 +3,6 @@ package org.bobine.app
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -77,7 +76,7 @@ private fun years(series: SeriesPage): String? = when {
 }
 
 /** `S2 · E1`. */
-private fun EpisodeRow.place(): String = listOfNotNull(seasonNumber?.let { "S$it" }, number?.let { "E$it" }).joinToString(" · ")
+internal fun EpisodeRow.place(): String = listOfNotNull(seasonNumber?.let { "S$it" }, number?.let { "E$it" }).joinToString(" · ")
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -129,27 +128,29 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
                 Header(series.backdrop, series.poster, series.title, listOfNotNull(years(series), series.ageRating).joinToString(" · "), series.rating, back)
                 if (series.genres.isNotEmpty()) Genres(series.genres, LibraryKind.Series, open)
                 series.overview?.let { Paragraph(it) }
-                if (marks != null || series.trailer != null) {
-                    FlowRow(Modifier.padding(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // The episode to watch, else the first again once every one is watched: the main
+                // action, filled, first in the line as on the film's page and the desktop.
+                val main = series.next ?: series.again
+                if (main != null || marks != null || series.trailer != null) {
+                    FlowRow(
+                        Modifier.padding(horizontal = 16.dp).testTag("series-actions"),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        val centred = Modifier.align(Alignment.CenterVertically)
+                        main?.let { episode ->
+                            PlayButton(seriesPlayLabel(episode), centred.testTag("play"), detail = episode.title.ifEmpty { null }) {
+                                start(episode)
+                            }
+                        }
                         if (marks != null) {
                             val inList = marks.shown(series.id, Mark.MyList, series.favourite)
-                            IconAction("My list", if (inList) Icons.Check else Icons.Plus, inList, "my-list") {
+                            IconAction("My list", if (inList) Icons.Check else Icons.Plus, inList, "my-list", centred) {
                                 marks.toggleListed(series.id, series.favourite)
                             }
                         }
-                        series.trailer?.let { TrailerAction(series.id, it) }
+                        series.trailer?.let { TrailerAction(series.id, it, centred) }
                     }
-                }
-            }
-        }
-        series.next?.let { next ->
-            item(key = "next") {
-                Column(
-                    Modifier.fillMaxWidth().clickable { start(next) }.padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(if (next.progress != null) "Continue" else "Up next", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    Text("${next.place()} · ${next.title}", color = Cream, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.testTag("next"))
                 }
             }
         }

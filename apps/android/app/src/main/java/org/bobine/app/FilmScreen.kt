@@ -20,7 +20,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -214,18 +214,24 @@ private fun InCollection(row: CollectionRow, open: (Page) -> Unit) {
     }
 }
 
-/** The page's main action: Play or Resume, the accent's ground, a thumb's height. */
+/**
+ * The page's main action: Play or Resume, the accent's ground, a thumb's height; [detail] under
+ * its words, a series' episode's title.
+ */
 @Composable
-internal fun PlayButton(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun PlayButton(label: String, modifier: Modifier = Modifier, detail: String? = null, onClick: () -> Unit) {
     Button(
         onClick = onClick,
-        modifier = modifier.height(48.dp),
+        modifier = modifier.heightIn(min = 48.dp),
         colors = ButtonDefaults.buttonColors(containerColor = Cream, contentColor = Ink),
-        contentPadding = PaddingValues(start = 18.dp, end = 22.dp),
+        contentPadding = PaddingValues(start = 18.dp, end = 22.dp, top = if (detail != null) 6.dp else 0.dp, bottom = if (detail != null) 6.dp else 0.dp),
     ) {
         Icon(Icons.Play, contentDescription = null, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(8.dp))
-        Text(label, fontWeight = FontWeight.SemiBold)
+        Column {
+            Text(label, fontWeight = FontWeight.SemiBold)
+            detail?.let { Text(it, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
     }
 }
 
