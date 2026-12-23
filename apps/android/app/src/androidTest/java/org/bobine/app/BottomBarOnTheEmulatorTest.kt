@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.SystemClock
+import android.util.Log
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -254,8 +255,18 @@ class BottomBarOnTheEmulatorTest : EmulatorTest() {
             val layouts = mutableListOf<TextLayoutResult>()
             rule.onNode(hasText("Downloads") and hasAnyAncestor(hasTestTag("places")), useUnmergedTree = true)
                 .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            // Cut means an ellipsis, a second line or a line wider than the box: `hasVisualOverflow`
+            // also counts the height, which the bar's line may pass by its font's padding unseen.
             val downloads = layouts.single()
-            assertFalse("the bar's Downloads is cut at the largest font", downloads.hasVisualOverflow || downloads.isLineEllipsized(0))
+            val numbers = "ellipsized ${downloads.isLineEllipsized(0)}, lines ${downloads.lineCount}, " +
+                "line right ${downloads.getLineRight(0)} in width ${downloads.size.width}, " +
+                "height ${downloads.size.height} for ${downloads.multiParagraph.height}, " +
+                "overflow width ${downloads.didOverflowWidth} height ${downloads.didOverflowHeight}"
+            Log.i("BottomBarTest", "the bar's Downloads at the largest font: $numbers")
+            assertFalse(
+                "the bar's Downloads is cut at the largest font: $numbers",
+                downloads.isLineEllipsized(0) || downloads.lineCount > 1 || downloads.getLineRight(0) > downloads.size.width + 0.5f,
+            )
         }
     }
 
