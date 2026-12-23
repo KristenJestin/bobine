@@ -28,24 +28,51 @@ enum class Row(val heading: String) {
 }
 
 /**
- * A row of the Home as the screen shows it: its heading, its cards, and what See all opens: the
- * [library] its titles were added to, or the [row] whole.
+ * A row of the Home as the screen shows it: its [key] ([Slots]), its heading, its cards, and what
+ * See all opens: the [library] its titles were added to, My list, or the [row] whole.
  */
-data class HomeRow(val heading: String, val cards: List<Card>, val library: Library? = null, val row: Row? = null) {
-    val seeAll: Page get() = library?.let { Page.Shelf(it, newest = true) } ?: Page.All(row ?: Row.ContinueWatching)
+data class HomeRow(
+    val heading: String,
+    val cards: List<Card>,
+    val library: Library? = null,
+    val row: Row? = null,
+    val key: String = library?.let { Slots.library(it.id) } ?: when (row) {
+        Row.ContinueWatching -> Slots.CONTINUE_WATCHING
+        Row.NextUp -> Slots.NEXT_UP
+        null -> heading
+    },
+) {
+    val seeAll: Page
+        get() = library?.let { Page.Shelf(it, newest = true) } ?: if (key == Slots.MY_LIST) Page.Lists else Page.All(row ?: Row.ContinueWatching)
+
+    /** Continue watching: wide cards, the picture playing from where the viewer stopped (#284). */
+    val wide: Boolean get() = false
+
+    /** The featured picture, a row like the others: no cards of its own. */
+    val featured: Boolean get() = key == Slots.FEATURED
 }
 
 /**
- * The Home's rows, in order: the empty ones left out. A title shown [watched] (marked since the
- * Home was asked) has left Continue watching and Next up.
+ * The Home's rows, in the order of [slots] (the viewer's, #284), the hidden and the empty ones
+ * left out; the [featured] picture among them when it has a title. A title shown [watched] (marked
+ * since the Home was asked) has left Continue watching and Next up.
  */
-fun homeRows(home: Home, watched: (Card) -> Boolean = { false }): List<HomeRow> = buildList {
-    val watching = home.continueWatching.filterNot(watched)
-    val next = home.nextUp.filterNot(watched)
-    if (watching.isNotEmpty()) add(HomeRow(Row.ContinueWatching.heading, watching, row = Row.ContinueWatching))
-    if (next.isNotEmpty()) add(HomeRow(Row.NextUp.heading, next, row = Row.NextUp))
-    home.recentlyAdded.filter { it.cards.isNotEmpty() }.forEach { shelf ->
-        add(HomeRow("Recently added in ${shelf.library.name}", shelf.cards, shelf.library))
+fun homeRows(
+    home: Home,
+    watched: (Card) -> Boolean = { false },
+    slots: List<Slot> = homeSlots(null, home.libraries),
+    myList: List<Card> = emptyList(),
+    featured: Boolean = false,
+): List<HomeRow> {
+    val shelves = home.recentlyAdded.associateBy { Slots.library(it.library.id) }
+    return slots.filter { it.shown }.mapNotNull { slot ->
+        when (slot.key) {
+            Slots.FEATURED -> HomeRow(slot.label, emptyList(), key = Slots.FEATURED).takeIf { featured }
+            Slots.CONTINUE_WATCHING -> HomeRow(Row.ContinueWatching.heading, home.continueWatching.filterNot(watched), row = Row.ContinueWatching)
+            Slots.NEXT_UP -> HomeRow(Row.NextUp.heading, home.nextUp.filterNot(watched), row = Row.NextUp)
+            Slots.MY_LIST -> HomeRow(slot.label, myList, key = Slots.MY_LIST)
+            else -> shelves[slot.key]?.let { HomeRow(slot.label, it.cards, it.library) }
+        }?.takeIf { it.featured || it.cards.isNotEmpty() }
     }
 }
 
@@ -142,9 +169,55 @@ class HomeModel(
     private val marks: Marks? = null,
     /** How long the first rows wait for the top's titles, so that the picture does not push them down. */
     private val featuredWait: Long = FEATURED_WAIT_MS,
+    /** Where the order of the rows is kept, per account (#284). */
+    private val layouts: HomeLayouts = MemoryHomeLayouts(),
 ) {
     var state by mutableStateOf<Load<Home>>(Load.Loading)
         private set
+
+    /** The account signed in, whose order the Home shows: read once, at the first load. */
+    private var account: String? = null
+
+    /** The order the viewer chose; null while they never did. */
+    private var layout by mutableStateOf<HomeLayout?>(null)
+
+    /** The rows Edit Home lists, in the Home's order: none before the Home has its libraries. */
+    val slots: List<Slot>
+        get() = (state as? Load.Ready)?.value?.let { homeSlots(layout, it.libraries) }.orEmpty()
+
+    /** The titles of My list, the last added first: shown as a row of the Home (#284). */
+    private var listed by mutableStateOf<List<Card>>(emptyList())
+
+    /** My list's row: a title taken out since the Home was asked has left it at once. */
+    val myList: List<Card> get() = listed.filter { marks?.shown(it.key, Mark.MyList, true) != false }
+
+    /** Edit Home is open. */
+    var editing by mutableStateOf(false)
+
+    /** Puts the row [key] at [to], at once on the Home and kept for the next start. */
+    fun move(key: String, to: Int) {
+        val now = slots
+        keep(now.moved(key, to))
+    }
+
+    /** Moves the row [key] [by] places, up when negative: what Move up and Move down do. */
+    fun moveBy(key: String, by: Int) {
+        val at = slots.indexOfFirst { it.key == key }
+        if (at >= 0) move(key, at + by)
+    }
+
+    /** Shows or hides the row [key]: hidden, it keeps its place for when it comes back. */
+    fun show(key: String, shown: Boolean) {
+        keep(slots.map { if (it.key == key) it.copy(shown = shown) else it })
+    }
+
+    private fun keep(now: List<Slot>) {
+        if (now.isEmpty()) return
+        val chosen = now.layout()
+        layout = chosen
+        val account = account ?: return
+        scope.launch(io) { layouts.keep(account, chosen) }
+    }
 
     /** The titles at the top (#238). */
     val featuring = Featuring()
@@ -172,6 +245,10 @@ class HomeModel(
         state = Load.Loading
         scope.launch {
             val top = scope.async { loaded(io) { core.featured() } }
+            if (account == null) {
+                account = runCatching { withContext(io) { core.accountKey() } }.getOrNull().orEmpty()
+                layout = withContext(io) { layouts.read(account.orEmpty()) }
+            }
             val home = asked()
             val featured = if (home is Load.Ready) withTimeoutOrNull(featuredWait) { top.await() } else null
             when {
@@ -225,6 +302,14 @@ class HomeModel(
         }
     }
 
+    /**
+     * A tap on the picture of a title in progress: it plays from where the viewer stopped, without
+     * asking; a series' own card (no episode to play) opens its page.
+     */
+    fun resume(card: Card, play: (PlayRequest) -> Unit, open: (Page) -> Unit) {
+        if (card.opens == Opens.Series && card.key == card.id) open(card.page()) else play(PlayRequest(card.key))
+    }
+
     /** Whether Seerr is set up, from what the core keeps: no request. */
     private suspend fun seerr() {
         discover = runCatching { withContext(io) { core.seerrSettings().configured } }.getOrDefault(false)
@@ -232,9 +317,13 @@ class HomeModel(
 
     private suspend fun asked(): Load<Home> {
         val at = marks?.stamp() ?: 0L
+        // My list beside the rows: when it cannot be had, the Home shows without it.
+        val list = scope.async { null as List<Card>? }
         return loaded(io) { core.home() }.also { home ->
+            val mine = list.await()
             if (home is Load.Ready) {
-                with(home.value) { marks?.heardCards(at, continueWatching + nextUp + recentlyAdded.flatMap { it.cards }) }
+                if (mine != null) listed = mine
+                with(home.value) { marks?.heardCards(at, continueWatching + nextUp + recentlyAdded.flatMap { it.cards } + mine.orEmpty()) }
             }
         }
     }

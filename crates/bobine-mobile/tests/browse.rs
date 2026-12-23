@@ -129,6 +129,44 @@ fn the_home_holds_continue_watching_next_up_and_what_each_library_gained() {
 }
 
 #[test]
+fn the_titles_in_progress_come_first_with_their_wide_picture_and_the_time_left() {
+    let phone = signed_in();
+    let home = phone.core.home().unwrap();
+
+    let film = &home.continue_watching[0];
+    assert_eq!(
+        film.wide,
+        Some(Picture {
+            item: FILM.into(),
+            kind: PictureKind::Backdrop,
+            tag: "backdrop-qh".into()
+        }),
+        "a film shows its backdrop"
+    );
+    // 1h 50m long, stopped at 20m.
+    assert_eq!(film.left.as_deref(), Some("1h 30m left"));
+
+    let episode = &home.continue_watching[1];
+    assert_eq!(
+        episode.wide,
+        Some(Picture {
+            item: EPISODE.into(),
+            kind: PictureKind::Primary,
+            tag: "still-lw".into()
+        }),
+        "an episode shows its own still, not its series' poster"
+    );
+    // 52m long, stopped at 12m.
+    assert_eq!(episode.left.as_deref(), Some("S2 · E1 · 40m left"));
+
+    let unstarted = &home.recently_added[0].cards[1];
+    assert_eq!(
+        unstarted.left, None,
+        "a title never started has nothing left to say"
+    );
+}
+
+#[test]
 fn the_home_shows_a_featured_title_with_its_facts_and_play() {
     let phone = signed_in();
     let featured = phone.core.featured().unwrap();

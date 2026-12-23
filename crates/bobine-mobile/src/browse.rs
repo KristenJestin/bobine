@@ -60,6 +60,11 @@ pub struct Card {
     pub favourite: Option<bool>,
     /// The item ([`Card::key`]) is watched, a series every episode of it: unknown as above.
     pub watched: Option<bool>,
+    /// Its wide picture, which Continue watching shows: an episode's still, a film's backdrop.
+    pub wide: Option<Picture>,
+    /// What is left of it once started, under its wide card: `1h 12m left`, an episode's
+    /// `S2 · E1 · 18m left`; none when it was not started, or was finished.
+    pub left: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -695,6 +700,8 @@ pub(crate) fn card_of_film(film: &Film) -> Card {
         progress: progress(film),
         favourite: Some(film.favourite),
         watched: Some(film.watched),
+        wide: None,
+        left: None,
     }
 }
 
@@ -710,6 +717,8 @@ pub(crate) fn card_of_series_hit(hit: &SeriesHit) -> Card {
         progress: None,
         favourite: hit.favourite,
         watched: hit.watched,
+        wide: None,
+        left: None,
     }
 }
 
@@ -733,6 +742,8 @@ pub(crate) fn card_of_series(series: &Series) -> Card {
         progress: None,
         favourite: series.favourite,
         watched: series.watched,
+        wide: None,
+        left: None,
     }
 }
 
@@ -762,6 +773,8 @@ fn card_of_episode(episode: &Episode) -> Card {
         // The series' list is not the episode's: the episode's card does not say it.
         favourite: None,
         watched: Some(episode.item.watched),
+        wide: None,
+        left: None,
     }
 }
 

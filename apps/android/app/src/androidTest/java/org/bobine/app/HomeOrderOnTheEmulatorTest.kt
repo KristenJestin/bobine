@@ -1,0 +1,265 @@
+package org.bobine.app
+
+import android.os.SystemClock
+import android.view.KeyEvent
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.key
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
+import androidx.test.platform.app.InstrumentationRegistry
+import org.bobine.app.BottomBarOnTheEmulatorTest.Companion.LISTS
+import org.bobine.app.BottomBarOnTheEmulatorTest.Companion.TOP
+import org.bobine.app.BrowseOnTheEmulatorTest.Companion.FILMS
+import org.bobine.app.BrowseOnTheEmulatorTest.Companion.HARBOUR
+import org.bobine.app.BrowseOnTheEmulatorTest.Companion.PASSWORD
+import org.bobine.app.BrowseOnTheEmulatorTest.Companion.ROUTES
+import org.bobine.app.BrowseOnTheEmulatorTest.Companion.TOKEN
+import org.bobine.app.BrowseOnTheEmulatorTest.Companion.USER
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The order of the Home's rows (#284), in the real app over the real Rust core and a fake server
+ * inside the test, on a phone 360 dp wide: the titles in progress first in wide cards, Edit Home's
+ * sheet, a row moved by its handle and with TalkBack's actions, a row hidden, the featured picture
+ * first and lower, kept when the app opens again, every row hidden. A screenshot of each.
+ */
+class HomeOrderOnTheEmulatorTest : EmulatorTest() {
+    private fun shown(text: String) = rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
+
+    private fun waitUntil(timeoutMs: Long = 20_000, condition: () -> Boolean): Boolean {
+        runCatching { rule.waitUntil(timeoutMs) { condition() } }
+        return condition()
+    }
+
+    private fun waitFor(text: String) = waitUntil { shown(text) }
+
+    private fun waitForTag(tag: String) = waitUntil { tagged(tag) }
+
+    private fun bounds(tag: String): Rect = rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+
+    private fun back() {
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        idle()
+    }
+
+    private fun signIn(server: FakeServer) {
+        rule.waitUntil(20_000) { tagged("address") }
+        rule.onNodeWithTag("address").performTextClearance()
+        rule.onNodeWithTag("address").performTextInput(server.address)
+        rule.onNodeWithTag("user").performTextInput(USER)
+        rule.onNodeWithTag("password").performTextInput(PASSWORD)
+        rule.onNodeWithTag("password").performImeAction()
+        assertTrue("the Home never showed", waitFor("Continue watching"))
+    }
+
+    /** How many times the app was opened in this test. */
+    private var opened = 0
+
+    /** The app opened again, signed in, on a phone [NARROW] dp wide: its Home made anew. */
+    private fun openNarrow() {
+        val round = ++opened
+        rule.runOnUiThread {
+            rule.activity.setContent {
+                key(round) {
+                    BobineTheme {
+                        Box(Modifier.fillMaxSize().background(Ink)) {
+                            Box(Modifier.width(NARROW.dp).fillMaxHeight()) { App(rule.activity.core, Phone.downloads(rule.activity)) }
+                        }
+                    }
+                }
+            }
+        }
+        assertTrue("the Home never showed", waitUntil { tagged("edit-home") || tagged("home") })
+    }
+
+    private fun editHome() {
+        rule.onNodeWithTag("home").performScrollToNode(hasTestTag("edit-home"))
+        rule.onNodeWithTag("edit-home").performClick()
+        assertTrue("Edit Home opens no sheet", waitForTag("edit-home-sheet"))
+        SystemClock.sleep(600)
+        idle()
+    }
+
+    private fun closeSheet() {
+        // The phone's Back, to the sheet's own window: the activity's would leave the Home.
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        idle()
+        assertTrue("the sheet stays", waitUntil { !tagged("edit-home-sheet") })
+        rule.onNodeWithTag("home").performScrollToIndex(0)
+        idle()
+    }
+
+    /** The rows of Edit Home, top to bottom. */
+    private fun sheetOrder(): List<String> =
+        listOf(Slots.FEATURED, Slots.CONTINUE_WATCHING, Slots.NEXT_UP, Slots.MY_LIST, FILMS_ROW, SERIES_ROW).sortedBy { bounds("slot-$it").top }
+
+    /** TalkBack's action [label] on the row [slot] of Edit Home. */
+    private fun talkBack(slot: String, label: String) {
+        val actions = rule.onNodeWithTag("slot-$slot").fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        val action = actions.firstOrNull { it.label == label }
+        assertTrue("TalkBack offers no $label on $slot: ${actions.map { it.label }}", action != null)
+        rule.runOnUiThread { action!!.action() }
+        idle()
+    }
+
+    @Test
+    fun the_titles_in_progress_come_first_and_edit_home_moves_and_hides_the_rows() {
+        FakeServer(ROUTES + TOP + LISTS, token = TOKEN).use { server ->
+            signIn(server)
+            openNarrow()
+
+            // The titles in progress come first, wide, with the time left; the featured picture is hidden.
+            assertTrue("Continue watching shows no wide card", waitForTag("wide-$HARBOUR"))
+            assertTrue("the time left of a film", waitFor("1h 30m left"))
+            assertTrue("the time left of an episode", waitFor("S2 · E1 · 40m left"))
+            assertFalse("the featured picture shows at first", tagged("featured"))
+            assertTrue("Next up is above Continue watching", bounds("row-${Slots.CONTINUE_WATCHING}").top < bounds("row-${Slots.NEXT_UP}").top)
+            SystemClock.sleep(1_000)
+            screenshot("home")
+
+            editHome()
+            assertEquals(
+                "Edit Home lists the rows in another order",
+                listOf(Slots.FEATURED, Slots.CONTINUE_WATCHING, Slots.NEXT_UP, Slots.MY_LIST, FILMS_ROW, SERIES_ROW),
+                sheetOrder(),
+            )
+            screenshot("sheet")
+
+            // Recently added in Films dragged by its handle above Next up and My list.
+            rule.onNodeWithTag("grip-$FILMS_ROW", useUnmergedTree = true).performTouchInput {
+                val row = 52.dp.toPx()
+                down(center)
+                repeat(40) { moveBy(Offset(0f, -row * 2.3f / 40)) }
+                // The touch slop, then a little more: nothing past the next row.
+                repeat(6) { moveBy(Offset(0f, -4.dp.toPx())) }
+                up()
+            }
+            idle()
+            assertEquals(
+                "the row dragged did not move two rows up",
+                listOf(Slots.FEATURED, Slots.CONTINUE_WATCHING, FILMS_ROW, Slots.NEXT_UP, Slots.MY_LIST, SERIES_ROW),
+                sheetOrder(),
+            )
+
+            // Without dragging: TalkBack's Move up and Move down.
+            talkBack(Slots.MY_LIST, "Move up")
+            talkBack(Slots.FEATURED, "Move down")
+            talkBack(Slots.FEATURED, "Move up")
+            assertEquals(
+                "TalkBack's actions did not move the rows",
+                listOf(Slots.FEATURED, Slots.CONTINUE_WATCHING, FILMS_ROW, Slots.MY_LIST, Slots.NEXT_UP, SERIES_ROW),
+                sheetOrder(),
+            )
+            val first = rule.onNodeWithTag("slot-${Slots.FEATURED}").fetchSemanticsNode().config[SemanticsActions.CustomActions]
+            assertFalse("the first row offers Move up", first.any { it.label == "Move up" })
+
+            // The featured picture shown, first: on top, under the status bar. Next up hidden.
+            rule.onNodeWithTag("show-${Slots.FEATURED}").performClick()
+            rule.onNodeWithTag("show-${Slots.NEXT_UP}").performClick()
+            idle()
+            screenshot("moved")
+            closeSheet()
+            assertTrue("the featured picture is not on top", waitForTag("featured"))
+            assertTrue("the featured picture is not under the status bar", bounds("featured").top <= 1f)
+            SystemClock.sleep(1_000)
+            screenshot("featured-first")
+            rule.onNodeWithTag("home").performScrollToNode(hasTestTag("row-${Slots.MY_LIST}"))
+            assertFalse("Next up, hidden, still shows", tagged("row-${Slots.NEXT_UP}"))
+            assertTrue("Recently added in Films is not above My list", bounds("row-$FILMS_ROW").top < bounds("row-${Slots.MY_LIST}").top)
+
+            // The featured picture lower: a card among the rows.
+            editHome()
+            talkBack(Slots.FEATURED, "Move down")
+            talkBack(Slots.FEATURED, "Move down")
+            closeSheet()
+            assertFalse("the featured picture is still on top", tagged("featured"))
+            rule.onNodeWithTag("home").performScrollToNode(hasTestTag("featured-card"))
+            assertTrue("the featured picture shows no card", waitForTag("featured-card"))
+            SystemClock.sleep(1_000)
+            screenshot("featured-lower")
+
+            // The app opened again: the order is the same.
+            openNarrow()
+            assertTrue("the order was not kept", waitUntil { tagged("home") })
+            assertFalse("the featured picture came back on top", tagged("featured"))
+            rule.onNodeWithTag("home").performScrollToNode(hasTestTag("featured-card"))
+            assertTrue("the featured picture lost its place", waitForTag("featured-card"))
+
+            // Every row hidden: Edit Home is still in reach, and brings one back.
+            editHome()
+            listOf(Slots.FEATURED, Slots.CONTINUE_WATCHING, FILMS_ROW, Slots.MY_LIST, SERIES_ROW).forEach {
+                rule.onNodeWithTag("show-$it").performClick()
+            }
+            idle()
+            closeSheet()
+            assertTrue("Edit Home is out of reach with every row hidden", waitForTag("edit-home"))
+            assertFalse("a row hidden still shows", tagged("row-${Slots.CONTINUE_WATCHING}"))
+            assertFalse("every row hidden says the server is empty", shown("Nothing here yet"))
+            screenshot("all-hidden")
+            editHome()
+            rule.onNodeWithTag("show-${Slots.CONTINUE_WATCHING}").performClick()
+            closeSheet()
+            assertTrue("a row shown again does not come back", waitForTag("row-${Slots.CONTINUE_WATCHING}"))
+
+            // Edit Home from the Settings too.
+            rule.onNodeWithTag("menu").performClick()
+            rule.onNodeWithTag("settings-menu").performClick()
+            assertTrue("the Settings have no Edit Home", waitForTag("settings-edit-home"))
+            rule.onNodeWithTag("settings-edit-home").performClick()
+            assertTrue("the Settings' Edit Home opens no sheet", waitForTag("edit-home-sheet"))
+            SystemClock.sleep(600)
+            screenshot("settings-sheet")
+        }
+    }
+
+    @Test
+    fun a_tap_on_a_title_in_progress_plays_it_from_where_it_stopped_and_its_name_opens_its_page() {
+        FakeServer(ROUTES + TOP + LISTS, token = TOKEN).use { server ->
+            signIn(server)
+            assertTrue(waitForTag("wide-title-$HARBOUR"))
+            rule.onNodeWithTag("wide-title-$HARBOUR", useUnmergedTree = true).performClick()
+            assertTrue("a tap on its name opens no page", waitFor("4K HDR10"))
+            back()
+            assertTrue(waitForTag("wide-play-$HARBOUR"))
+            rule.onNodeWithTag("wide-play-$HARBOUR", useUnmergedTree = true).performClick()
+            // The film opens where it stopped (0:20:00), without asking: never the choice of where
+            // to start, which a page's Play shows once the server answered.
+            assertTrue(
+                "the picture did not ask the server to play the film",
+                waitUntil(30_000) { server.requests.any { "/Items/$HARBOUR/PlaybackInfo" in it } },
+            )
+            SystemClock.sleep(2_000)
+            idle()
+            screenshot("picture-tapped")
+            assertFalse("the picture asks where to start", shown("Resume at") || tagged("start-choice"))
+            back()
+        }
+    }
+
+    companion object {
+        const val NARROW = 360
+        val FILMS_ROW = Slots.library(FILMS)
+        val SERIES_ROW = Slots.library(BrowseOnTheEmulatorTest.SERIES_LIBRARY)
+    }
+}

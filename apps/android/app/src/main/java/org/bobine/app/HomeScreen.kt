@@ -1,6 +1,22 @@
 package org.bobine.app
 
 import android.content.res.Configuration
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
+import org.bobine.core.Card
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -87,19 +103,28 @@ internal fun HomeScreen(
     }
     val state = model.state
     val featuring = model.featuring
-    val featured = state is Load.Ready && featuring.shown != null
-    // The titles turn while the top is seen: the Home on the screen (composed), the app in front,
-    // the list not scrolled past them.
+    // The rows in the viewer's order (#284). A title marked watched since the Home was asked leaves
+    // Continue watching at once.
+    val marks = LocalMarks.current
+    val rows = (state as? Load.Ready)?.value?.let { home ->
+        homeRows(home, { card -> marks?.watched(card) == true }, model.slots, model.myList, featured = featuring.shown != null)
+    }.orEmpty()
+    // The featured picture first: under the status bar, the mark and the menu over it, as before
+    // (#238); lower, a card among the rows.
+    val featuredTop = rows.firstOrNull()?.featured == true
+    // The titles turn while their picture is seen: the Home on the screen (composed), the app in
+    // front, the picture in the list's sight.
     val resumed = lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
-    val atTop by remember(list) { derivedStateOf { list.firstVisibleItemIndex == 0 } }
-    SideEffect { featuring.seen = featured && resumed && atTop }
+    val inSight by remember(list) { derivedStateOf { list.layoutInfo.visibleItemsInfo.any { it.key == Slots.FEATURED } } }
+    SideEffect { featuring.seen = rows.any { it.featured } && resumed && inSight }
     DisposableEffect(featuring) { onDispose { featuring.seen = false } }
     LaunchedEffect(featuring) { featuring.turn() }
     val play = LocalPlay.current
     val menu: @Composable () -> Unit = { Menu(account, onOpenFile, { open(Page.Settings) }, onSignOut) }
+    if (model.editing) EditHomeSheet(model) { model.editing = false }
     Column(Modifier.fillMaxSize().background(Ink)) {
-        // No featured title: the rows start at the top, under the mark, as before (#238).
-        if (!featured) {
+        // No featured picture on top: the rows start at the top, under the mark, as before (#238).
+        if (!featuredTop) {
             TopRow(title = true, menu)
             UpdateOnHome(PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp))
         }
@@ -111,9 +136,6 @@ internal fun HomeScreen(
                 onRefresh = { model.refresh(pull = true) },
                 modifier = Modifier.fillMaxSize(),
             ) {
-                // A title marked watched since the Home was asked leaves Continue watching at once.
-                val marks = LocalMarks.current
-                val rows = homeRows(state.value) { card -> marks?.watched(card) == true }
                 // Kept across a refresh: rows already shown do not rise in again.
                 val seen = remember(model) { mutableSetOf<Any>() }
                 val configuration = LocalConfiguration.current
@@ -126,8 +148,8 @@ internal fun HomeScreen(
                     contentPadding = PaddingValues(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(24.dp),
                 ) {
-                    if (featured) {
-                        item(key = "featured") {
+                    if (featuredTop) {
+                        item(key = Slots.FEATURED) {
                             Column {
                                 FeaturedTop(
                                     featuring,
@@ -146,15 +168,22 @@ internal fun HomeScreen(
                             open(Page.Shelf(it))
                         }
                     }
-                    // A library's row by its id: two libraries may share a name.
-                    itemsIndexed(rows, key = { _, row -> row.library?.id ?: row.heading }) { at, row ->
-                        Appearing(row.library?.id ?: row.heading, at, seen, Modifier.animateItem()) {
-                            ShelfRow(row, open) { open(row.seeAll) }
+                    // A row by its name (a library by its id: two libraries may share a name).
+                    itemsIndexed(if (featuredTop) rows.drop(1) else rows, key = { _, row -> row.key }) { at, row ->
+                        Appearing(row.key, at, seen, Modifier.animateItem()) {
+                            when {
+                                row.featured -> FeaturedCard(row.heading, featuring) { title -> open(title.page()) }
+                                row.wide -> WideRow(row, open, { card -> model.resume(card, play, open) }) { open(row.seeAll) }
+                                else -> ShelfRow(row, open) { open(row.seeAll) }
+                            }
                         }
                     }
-                    if (rows.isEmpty()) {
+                    // Rows hidden by the viewer are not an empty server.
+                    if (rows.isEmpty() && model.slots.any { it.shown }) {
                         item(key = "empty") { Quiet("Nothing here yet: the server's libraries are empty.") }
                     }
+                    // Always there, every row hidden or not.
+                    item(key = "edit-home") { EditHomeLine { model.editing = true } }
                 }
             }
         }
@@ -243,9 +272,25 @@ private fun Libraries(
 /** A row of the Home: its heading, See all, its posters sideways. */
 @Composable
 private fun ShelfRow(row: HomeRow, open: (Page) -> Unit, seeAll: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(row.heading, color = Cream, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+    Column(Modifier.testTag("row-${row.key}"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        RowHeading(row.heading, seeAll)
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(row.cards, key = { it.key }) { card ->
+                PosterCard(card, Modifier.width(POSTER_WIDTH).animateItem()) { open(card.page()) }
+            }
+        }
+    }
+}
+
+/** A row's heading, and See all when it has one. */
+@Composable
+private fun RowHeading(heading: String, seeAll: (() -> Unit)?) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 32.dp).padding(start = 16.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(heading, color = Cream, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        if (seeAll != null) {
             Row(
                 Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = seeAll).padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -255,15 +300,133 @@ private fun ShelfRow(row: HomeRow, open: (Page) -> Unit, seeAll: () -> Unit) {
                 Icon(Icons.Forward, contentDescription = null, tint = Muted, modifier = Modifier.size(14.dp))
             }
         }
+    }
+}
+
+/** Continue watching (#284): wide cards, the titles in progress first. */
+@Composable
+private fun WideRow(row: HomeRow, open: (Page) -> Unit, resume: (Card) -> Unit, seeAll: () -> Unit) {
+    Column(Modifier.testTag("row-${row.key}"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        RowHeading(row.heading, seeAll)
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(row.cards, key = { it.key }) { card ->
-                PosterCard(card, Modifier.width(POSTER_WIDTH).animateItem()) { open(card.page()) }
+                WideCard(card, Modifier.width(WIDE_WIDTH).animateItem(), onPlay = { resume(card) }) { open(card.page()) }
             }
         }
     }
 }
 
+/**
+ * A title in progress, wide: an episode's still or a film's backdrop, a play mark, its progress;
+ * its title, then what is left of it. A tap on the picture plays from where the viewer stopped,
+ * a tap on the title opens its page, a long press on either its actions ([PosterSheet]).
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun WideCard(card: Card, modifier: Modifier, onPlay: () -> Unit, onOpen: () -> Unit) {
+    val marks = LocalMarks.current
+    var acting by remember { mutableStateOf(false) }
+    var adding by remember { mutableStateOf(false) }
+    val playlists = LocalPlaylists.current
+    if (acting && marks != null) {
+        PosterSheet(card, marks, onOpen, onAddToPlaylist = playlists?.let { { adding = true } }) { acting = false }
+    }
+    // An episode's card is keyed by the episode: the episode goes in, not its series.
+    if (adding) AddToPlaylistSheet(card.title, card.key, series = card.opens == Opens.Series && card.key == card.id) { adding = false }
+    val actions: (() -> Unit)? = marks?.let { { acting = true } }
+    val watched = marks?.watched(card) == true
+    Column(modifier.testTag("wide-${card.key}")) {
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).border(1.dp, Line, RoundedCornerShape(8.dp))
+                .combinedClickable(onClickLabel = "Play", onLongClick = actions, onClick = onPlay).testTag("wide-play-${card.key}"),
+        ) {
+            ServerImage(card.wide ?: card.poster, Images.STILL, Modifier.fillMaxSize())
+            if (card.wide == null && card.poster == null) Initial(card.title)
+            Box(
+                Modifier.align(Alignment.Center).size(38.dp).clip(CircleShape).background(Ink.copy(alpha = 0.6f)),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Play, contentDescription = null, tint = Cream, modifier = Modifier.size(18.dp)) }
+            card.progress?.takeUnless { watched }?.let { Progress(it, Modifier.align(Alignment.BottomCenter).padding(6.dp)) }
+        }
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).combinedClickable(onLongClick = actions, onClick = onOpen)
+                .padding(top = 7.dp, bottom = 2.dp).testTag("wide-title-${card.key}"),
+            verticalArrangement = Arrangement.spacedBy(1.dp),
+        ) {
+            Text(card.title, color = Cream, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            (card.left ?: card.caption)?.let { Text(it, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
+    }
+}
+
+/**
+ * The featured picture shown lower than the top (#284): a card under its heading, the titles
+ * turning in it as on top, or with a sideways swipe; a tap opens the title's page.
+ */
+@Composable
+private fun FeaturedCard(heading: String, featuring: Featuring, onOpen: (Featured) -> Unit) {
+    val shown = featuring.shown ?: return
+    val threshold = with(LocalDensity.current) { 48.dp.toPx() }
+    var dragged by remember { mutableFloatStateOf(0f) }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        RowHeading(heading, seeAll = null)
+        Box(
+            Modifier.padding(horizontal = 16.dp).fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp))
+                .border(1.dp, Line, RoundedCornerShape(12.dp))
+                .pointerInput(featuring) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { dragged = 0f },
+                        onDragEnd = { if (dragged < -threshold) featuring.next() else if (dragged > threshold) featuring.previous() },
+                    ) { change, amount ->
+                        change.consume()
+                        dragged += amount
+                    }
+                }
+                .clickable { onOpen(shown) }
+                .testTag("featured-card"),
+        ) {
+            Crossfade(shown, Modifier.matchParentSize(), animationSpec = tween(700), label = "featured-card") { title ->
+                Box(Modifier.fillMaxSize()) {
+                    ServerImage(title.backdrop, Images.BACKDROP, Modifier.fillMaxSize())
+                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Ink.copy(alpha = 0.85f))))
+                    Column(Modifier.align(Alignment.BottomStart).padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(title.title, color = Cream, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (title.facts.isNotEmpty()) {
+                            Text(title.facts.joinToString(" · "), color = Cream.copy(alpha = 0.85f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Edit Home, at the bottom of the Home: it opens the sheet that moves and hides the rows. */
+@Composable
+private fun EditHomeLine(onEdit: () -> Unit) {
+    Row(
+        Modifier.padding(horizontal = 16.dp).fillMaxWidth()
+            .drawBehind {
+                drawLine(Line, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx())
+                drawLine(Line, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
+            }
+            .clickable(onClick = onEdit).padding(vertical = 12.dp).testTag("edit-home"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(Icons.Edit, contentDescription = null, tint = Cream, modifier = Modifier.size(20.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Edit Home", color = Cream, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text("Move or hide rows", color = Muted, fontSize = 13.sp)
+        }
+        Icon(Icons.Forward, contentDescription = null, tint = Muted, modifier = Modifier.size(16.dp))
+    }
+}
+
 private val POSTER_WIDTH = 118.dp
+
+/** A card of Continue watching: 16:9, two of them and a bit on a narrow phone. */
+private val WIDE_WIDTH = 214.dp
 
 /** Rows of grey posters breathing while the Home comes. */
 @Composable

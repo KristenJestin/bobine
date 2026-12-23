@@ -32,6 +32,10 @@ data class Card(
     val favourite: Boolean? = null,
     /** The item ([key]) is watched, a series every episode of it: unknown (null) as above. */
     val watched: Boolean? = null,
+    /** Its wide picture, which Continue watching shows (#284): an episode's still, a film's backdrop. */
+    val wide: Picture? = null,
+    /** What is left of it once started, under its wide card: `1h 12m left`, `S2 · E1 · 18m left`. */
+    val left: String? = null,
 )
 
 enum class LibraryKind { Films, Series }

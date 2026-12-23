@@ -47,6 +47,8 @@ private const val SIGNED_OUT = "The server ended the session: sign in again."
  * the episode after the one that ended, whose download plays whatever its version. [trailer]: the
  * trailer file the server holds for the film or the series [item] (#245). [playlist]: it is played
  * through a playlist (#237), and these titles come after it, in order; none after the last.
+ * [resume]: it starts where the viewer stopped without asking, as the Home's titles in progress
+ * do (#284).
  */
 data class PlayRequest(
     val item: String,
@@ -54,6 +56,7 @@ data class PlayRequest(
     val next: Boolean = false,
     val trailer: Boolean = false,
     val playlist: List<Queued>? = null,
+    val resume: Boolean = false,
 )
 
 /** Blocks: the playback [request] asks for, a film or an episode at [quality]; a trailer as it is. */
@@ -137,8 +140,10 @@ private fun OpenAndPlay(
                 val playback = player.open(request, quality)
                 val pem = Authorities.forStream(playback.stream().url)
                 val authorities = pem?.let { File(context.filesDir, Authorities.FILE).apply { writeText(it) } }
-                val choices = startChoices(playback.resumeAt)
-                if (choices.isEmpty()) Opening.Ready(playback, 0.0, authorities) else Opening.Choosing(playback, choices, authorities)
+                when (val start = startWithoutAsking(playback.resumeAt, request.resume)) {
+                    null -> Opening.Choosing(playback, startChoices(playback.resumeAt), authorities)
+                    else -> Opening.Ready(playback, start, authorities)
+                }
             }
         }
         opening = opened.getOrElse { failure ->

@@ -206,7 +206,7 @@ private const val NOTICES = "THIRD-PARTY-NOTICES.md"
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun SettingsScreen(core: BobineCore, account: Account, scroll: ScrollState, back: () -> Unit) {
+internal fun SettingsScreen(core: BobineCore, account: Account, scroll: ScrollState, back: () -> Unit, home: HomeModel? = null) {
     val context = LocalContext.current
     val downloads = LocalDownloads.current
     val scope = rememberCoroutineScope()
@@ -225,6 +225,9 @@ internal fun SettingsScreen(core: BobineCore, account: Account, scroll: ScrollSt
     val seerr = remember { SeerrSettingsModel(core, scope).apply { load() } }
     var licences by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
+    // Edit Home (#284), here too: the Home's own sheet, over the Settings.
+    var editingHome by remember { mutableStateOf(false) }
+    if (editingHome && home != null) EditHomeSheet(home) { editingHome = false }
     if (licences) {
         Licences { licences = false }
         return
@@ -237,6 +240,11 @@ internal fun SettingsScreen(core: BobineCore, account: Account, scroll: ScrollSt
                 .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            if (home != null && home.slots.isNotEmpty()) {
+                SettingsCard("Home") {
+                    SettingLine("Edit Home", "Move or hide the Home's rows.", Modifier.clickable { editingHome = true }.testTag("settings-edit-home"))
+                }
+            }
             SettingsCard("Playback") {
                 SettingLine("Picture", "What the next film starts with.")
                 FlowRow(

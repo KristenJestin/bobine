@@ -150,8 +150,10 @@ private fun model(
     downloads: Downloads?,
     startDownloads: () -> Unit,
     restored: LibraryAsk? = null,
+    /** Where the Home's order is kept (#284). */
+    layouts: HomeLayouts = MemoryHomeLayouts(),
 ): Any? = when (page) {
-    Page.Home -> HomeModel(core, scope, marks = marks).apply { load() }
+    Page.Home -> HomeModel(core, scope, marks = marks, layouts = layouts).apply { load() }
     is Page.Shelf -> LibraryModel(core, page.library, scope, ask = restored ?: LibraryAsks.opening(page), marks = marks).apply { need(0) }
     is Page.All -> RowModel(core, page.row, scope, marks = marks).apply { load() }
     is Page.Film -> FilmModel(core, page.id, scope, marks = marks).apply { load() }
@@ -206,7 +208,8 @@ fun Browser(
     val marks = remember(core) { Marks(core, scope) }
     val playlists = remember(core) { Playlists(core, scope) }
     val startDownloads = { Downloading.start(context) }
-    val make = { page: Page, restored: LibraryAsk? -> Entry(page, model(page, core, scope, marks, downloads, startDownloads, restored)) }
+    val layouts = remember { SharedHomeLayouts(context.getSharedPreferences(SharedHomeLayouts.NAME, android.content.Context.MODE_PRIVATE)) }
+    val make = { page: Page, restored: LibraryAsk? -> Entry(page, model(page, core, scope, marks, downloads, startDownloads, restored, layouts)) }
     // The places outlive the activity (the system closing the app, a change of font size or
     // language) in its saved state, under a key of their own: ids and titles, nothing else.
     val registry = (context as? SavedStateRegistryOwner)?.savedStateRegistry
@@ -364,7 +367,7 @@ private fun Pages(
             is Page.Person -> PersonScreen(entry.model as PersonModel, page, entry.grid, open, back)
             Page.Collections -> CollectionsScreen(entry.model as CollectionsModel, entry.grid, open, back)
             is Page.Collection -> CollectionScreen(entry.model as CollectionModel, page, entry.scroll, open, back)
-            Page.Settings -> SettingsScreen(core, account, entry.scroll, back)
+            Page.Settings -> SettingsScreen(core, account, entry.scroll, back, places.opened(Place.Home)?.entries?.first()?.model as? HomeModel)
             Page.Discover -> DiscoverScreen(entry.model as DiscoverModel, entry.list, open, back)
             is Page.Request -> RequestScreen(entry.model as RequestModel, page.title, entry.scroll, open, back)
             Page.Downloads -> (entry.model as? DownloadsModel)?.let { model ->

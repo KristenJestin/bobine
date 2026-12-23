@@ -297,6 +297,8 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
         progress = progress,
         favourite = favourite,
         watched = watched,
+        wide = wide?.picture(),
+        left = left,
     )
 
     private fun FfiLibrary.library() = Library(
