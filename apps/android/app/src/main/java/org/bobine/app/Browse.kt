@@ -64,7 +64,11 @@ sealed interface Page {
 
     data class Film(val id: String) : Page
 
-    data class Series(val id: String, val season: String? = null) : Page
+    /**
+     * A series' page, on [season] when it names one; [toNext] when it was opened for the episode to
+     * watch (a card of an episode, a notification), which it scrolls to once.
+     */
+    data class Series(val id: String, val season: String? = null, val toNext: Boolean = false) : Page
 
     data object Search : Page
 

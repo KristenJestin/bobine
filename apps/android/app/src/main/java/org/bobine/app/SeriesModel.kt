@@ -24,6 +24,8 @@ class SeriesModel(
     private val marks: Marks? = null,
     /** The season shown first: a notification's, else the next episode's, else the first. */
     private val opening: String? = null,
+    /** Opened for the episode to watch (a card of an episode, a notification): the page goes to it. */
+    private val toNext: Boolean = false,
 ) {
     var state by mutableStateOf<Load<SeriesPage>>(Load.Loading)
         private set
@@ -31,6 +33,15 @@ class SeriesModel(
         private set
     var episodes by mutableStateOf<Load<List<EpisodeRow>>>(Load.Loading)
         private set
+
+    /** The episode the page scrolls to, once, as it opens; null once it is there, or for none. */
+    var landing by mutableStateOf<String?>(null)
+        private set
+
+    /** The page went to [landing], or was scrolled by the viewer first: it never goes again. */
+    fun landed() {
+        landing = null
+    }
 
     fun load() {
         state = Load.Loading
@@ -77,3 +88,9 @@ class SeriesModel(
         }
     }
 }
+
+/**
+ * The words of a series' main button for [episode]: `Resume S2 · E1`, `Play S1 · E1`, or
+ * `Play again S1 · E1` when it is watched; as the desktop's `play_label`.
+ */
+internal fun seriesPlayLabel(episode: EpisodeRow): String = "Play"

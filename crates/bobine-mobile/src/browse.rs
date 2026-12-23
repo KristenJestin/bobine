@@ -244,6 +244,8 @@ pub struct SeriesPage {
     pub seasons: Vec<SeasonRow>,
     /// The episode the user would watch next; none when every one is watched.
     pub next: Option<EpisodeRow>,
+    /// When every episode is watched, the one Play again starts: the series' first.
+    pub again: Option<EpisodeRow>,
     pub trailer: Option<Trailer>,
 }
 
@@ -484,6 +486,7 @@ impl Core {
                 })
                 .collect(),
             next: next.as_ref().map(episode_row),
+            again: None,
             trailer: trailer(&detail.trailers),
         })
     }

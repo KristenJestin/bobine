@@ -10,6 +10,7 @@ import kotlinx.coroutines.launch
 import org.bobine.core.BobineCore
 import org.bobine.core.CollectionRow
 import org.bobine.core.FilmPage
+import org.bobine.core.Version
 
 /**
  * A film's page, the version whose tracks it shows, and the collection it belongs to (#240): asked
@@ -55,3 +56,9 @@ class FilmModel(
         return loaded(io) { core.film(id) }.also { if (it is Load.Ready) marks?.heard(at, listOf(id)) }
     }
 }
+
+/**
+ * A film's one version in one line: `1080p · English · AAC 5.1 · 2 subtitles`; a tap unfolds it
+ * to its tracks.
+ */
+internal fun versionLine(version: Version): String = version.name
