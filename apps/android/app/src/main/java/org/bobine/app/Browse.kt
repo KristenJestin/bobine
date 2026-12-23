@@ -369,7 +369,7 @@ private fun Pages(
             is Page.All -> CardsScreen(entry.model as RowModel, entry.grid, open, back)
             is Page.Film -> FilmScreen(entry.model as FilmModel, entry.scroll, open, back)
             is Page.Series -> SeriesScreen(entry.model as SeriesModel, entry.list, open, back)
-            Page.Search -> (entry.model as SearchModel).let { SearchScreen(it, it.grid, open, back.takeUnless { first }) }
+            Page.Search -> (entry.model as SearchModel).let { SearchScreen(it, it.grid, open, back.takeUnless { first }, keyboard = places.searches) }
             Page.Lists -> ListsScreen(entry.model as ListsModel, entry.grid, open, back.takeUnless { first })
             is Page.Playlist -> PlaylistScreen(entry.model as PlaylistModel, entry.list, open, back)
             is Page.Person -> PersonScreen(entry.model as PersonModel, page, entry.grid, open, back)

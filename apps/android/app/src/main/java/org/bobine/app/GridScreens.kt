@@ -72,7 +72,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -413,13 +416,21 @@ internal fun CardsScreen(model: RowModel, grid: LazyGridState, open: (Page) -> U
 }
 
 @Composable
-internal fun SearchScreen(model: SearchModel, grid: LazyGridState, open: (Page) -> Unit, back: (() -> Unit)?) {
+internal fun SearchScreen(model: SearchModel, grid: LazyGridState, open: (Page) -> Unit, back: (() -> Unit)?, keyboard: Int = 0) {
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        model.refreshElsewhere()
-        if (!model.keyboardAsked) {
-            model.keyboardAsked = true
+    val keys = LocalSoftwareKeyboardController.current
+    // The words and where the cursor is; the words are the model's (Clear, a page made again).
+    var field by remember { mutableStateOf(TextFieldValue(model.query, TextRange(model.query.length))) }
+    if (field.text != model.query) field = TextFieldValue(model.query, TextRange(model.query.length))
+    LaunchedEffect(Unit) { model.refreshElsewhere() }
+    // Each tap on Search in the bar (#300), shown or not: the field, the keyboard, the words
+    // typed before selected. Not on the way back from a title, nor at a turn of the screen.
+    LaunchedEffect(keyboard) {
+        if (keyboard > model.keyboardAnswered) {
+            model.keyboardAnswered = keyboard
+            field = field.copy(selection = TextRange(0, field.text.length))
             focus.requestFocus()
+            keys?.show()
         }
     }
     // The results end above the keyboard.
@@ -431,8 +442,12 @@ internal fun SearchScreen(model: SearchModel, grid: LazyGridState, open: (Page) 
         ) {
             if (back != null) BackButton(back)
             OutlinedTextField(
-                value = model.query,
-                onValueChange = { model.type(it) },
+                value = field,
+                onValueChange = {
+                    val typed = it.text != model.query
+                    field = it
+                    if (typed) model.type(it.text)
+                },
                 modifier = Modifier.weight(1f).focusRequester(focus).testTag("search-field"),
                 placeholder = { Text("Films and series", color = Muted) },
                 leadingIcon = { Icon(Icons.Search, contentDescription = null, tint = Muted) },
