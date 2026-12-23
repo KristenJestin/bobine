@@ -62,6 +62,10 @@ class ServerPlay(private val playback: Playback, val server: ServerPlayback) {
         skip(playback.state.value.position)?.let { playback.seek(it.to) }
     }
 
+    fun skipByItself(position: Double): Boolean = false
+
+    val nextByItself: Boolean get() = false
+
     private var left = false
 
     /**

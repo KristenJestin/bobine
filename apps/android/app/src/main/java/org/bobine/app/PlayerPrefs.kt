@@ -6,12 +6,16 @@ import android.content.SharedPreferences
 interface PlayerPrefs {
     var fitMode: FitMode
     var subtitleScale: Double
+    var skipIntros: Boolean
+    var playNext: Boolean
 }
 
 /** Kept for this run only: a player with nothing to keep, and the tests. */
 class MemoryPlayerPrefs : PlayerPrefs {
     override var fitMode = FitMode.Fit
     override var subtitleScale = 1.0
+    override var skipIntros = false
+    override var playNext = true
 }
 
 /** Kept in the app's preferences `player`. */
@@ -23,6 +27,9 @@ class SharedPlayerPrefs(private val preferences: SharedPreferences) : PlayerPref
     override var subtitleScale: Double
         get() = preferences.getFloat(SUBTITLE_SCALE, 1f).toDouble()
         set(value) = preferences.edit().putFloat(SUBTITLE_SCALE, value.toFloat()).apply()
+
+    override var skipIntros = false
+    override var playNext = true
 
     companion object {
         /** The preferences that hold them. */

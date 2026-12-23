@@ -44,6 +44,12 @@ import org.bobine.core.Stop
  */
 object Downloading {
     const val WORK = "downloads"
+    const val PREFS = "downloads"
+
+    fun wifiOnly(context: Context): Boolean = true
+
+    @Suppress("UNUSED_PARAMETER")
+    suspend fun setWifiOnly(context: Context, on: Boolean, downloads: Downloads, io: CoroutineDispatcher = Dispatchers.IO) {}
 
     /** Runs the queue once an unmetered network is there: after a download is queued or resumed. */
     fun start(context: Context) {

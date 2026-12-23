@@ -146,6 +146,35 @@ class ServerPlayTest {
         assertEquals(Skip("Skip credits", 6600.0), play.skip(6450.0))
     }
 
+    @Test
+    fun an_intro_is_skipped_by_itself_when_the_setting_is_on() {
+        val marks = listOf(Marked(StretchKind.Intro, 90.0, 150.0), Marked(StretchKind.Credits, 6400.0, 6600.0))
+        val play = play(FakeServerPlayback(marks = marks))
+        play.loadMarked()
+        shows(100.0)
+        assertFalse("skipped with the setting off", play.skipByItself(100.0))
+
+        prefs.skipIntros = true
+        assertTrue("the intro was not skipped", play.skipByItself(100.0))
+        // The button's own call.
+        assertEquals(listOf("seek", "150.000", "absolute"), mpv.commands.last())
+
+        // Once: the viewer who comes back into it by hand watches it.
+        val seen = mpv.commands.size
+        playback.onProperty("time-pos", 95.0)
+        assertFalse("skipped again", play.skipByItself(95.0))
+        assertEquals(seen, mpv.commands.size)
+        assertFalse("the credits were skipped", play.skipByItself(6450.0))
+    }
+
+    @Test
+    fun the_next_episode_waits_for_a_tap_when_the_setting_is_off() {
+        val play = play(FakeServerPlayback(next = NextEpisode("e22", "S2 · E2 · Bell Tower")))
+        assertTrue("the next episode does not play by itself at first", play.nextByItself)
+        prefs.playNext = false
+        assertFalse("the next episode plays with no tap", play.nextByItself)
+    }
+
     /** The preferences the app keeps the player's settings in, as the screen opens them for each film. */
     private fun keptPrefs() = SharedPlayerPrefs(
         RuntimeEnvironment.getApplication().getSharedPreferences(SharedPlayerPrefs.NAME, Context.MODE_PRIVATE),
