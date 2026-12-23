@@ -36,12 +36,12 @@ data class HomeRow(val heading: String, val cards: List<Card>, val library: Libr
 }
 
 /**
- * The Home's rows, in order: the empty ones left out. A title shown [watched] (marked since the
- * Home was asked) has left Continue watching and Next up.
+ * The Home's rows, in order: the empty ones left out. A title [Marks.left] has left Continue
+ * watching and Next up.
  */
-fun homeRows(home: Home, watched: (Card) -> Boolean = { false }): List<HomeRow> = buildList {
-    val watching = home.continueWatching.filterNot(watched)
-    val next = home.nextUp.filterNot(watched)
+fun homeRows(home: Home, marks: Marks? = null): List<HomeRow> = buildList {
+    val watching = home.continueWatching.filterNot { marks?.left(it) == true }
+    val next = home.nextUp.filterNot { marks?.left(it) == true }
     if (watching.isNotEmpty()) add(HomeRow(Row.ContinueWatching.heading, watching, row = Row.ContinueWatching))
     if (next.isNotEmpty()) add(HomeRow(Row.NextUp.heading, next, row = Row.NextUp))
     home.recentlyAdded.filter { it.cards.isNotEmpty() }.forEach { shelf ->
@@ -63,7 +63,7 @@ class RowModel(
 
     /** What the page shows: a title marked watched since the row was asked has left it, as on the Home. */
     val shown: Load<List<Card>>
-        get() = state.let { now -> if (now is Load.Ready && marks != null) Load.Ready(now.value.filterNot(marks::watched)) else now }
+        get() = state.let { now -> if (now is Load.Ready && marks != null) Load.Ready(now.value.filterNot(marks::left)) else now }
 
     fun load() {
         state = Load.Loading

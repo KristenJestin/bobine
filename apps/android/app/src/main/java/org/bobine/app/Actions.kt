@@ -146,7 +146,7 @@ internal fun PosterSheet(card: Card, marks: Marks, onOpen: () -> Unit, onAddToPl
     val actions = buildList {
         add(Action("Open", Icons.Forward, "action-open", onOpen))
         if (playable) {
-            val resumes = card.progress != null && watched != true
+            val resumes = marks.progress(card) != null
             add(Action(if (resumes) "Resume" else "Play", Icons.Play, "action-play") { play(PlayRequest(card.key)) })
         }
         inList?.let { now ->

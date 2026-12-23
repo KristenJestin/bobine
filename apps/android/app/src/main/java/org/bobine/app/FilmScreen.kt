@@ -105,7 +105,7 @@ private fun FilmBody(film: FilmPage, model: FilmModel, scroll: ScrollState, open
             val marks = LocalMarks.current
             val watched = marks?.shown(film.id, Mark.Watched, film.watched) ?: film.watched
             val inList = marks?.shown(film.id, Mark.MyList, film.favourite) ?: film.favourite
-            val progress = film.progress.takeUnless { watched }
+            val progress = marks.progress(film)
             progress?.let { done ->
                 Row(Modifier.testTag("progress"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Progress(done, Modifier.weight(1f))
