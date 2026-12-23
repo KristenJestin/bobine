@@ -23,7 +23,7 @@ mod play;
 pub use browse::{
     Card, Director, EpisodeRow, FilmPage, Home, LibraryAsk, LibraryChoices, LibraryKind,
     LibrarySort, MediaLibrary, Opens, Person, Picture, PictureKind, Posters, SeasonRow, SeriesPage,
-    Shelf, Version,
+    Shelf, Trailer, Version,
 };
 pub use collections::{CollectionCard, CollectionPage, CollectionRow};
 pub use downloads::{
