@@ -323,8 +323,8 @@ class DownloadsTest {
     private class Server : ServerPlayer {
         val played = mutableListOf<String>()
 
-        override fun play(item: String, version: String?): ServerPlayback {
-            played += "$item ${version ?: "-"}"
+        override fun play(item: String, version: String?, quality: Long?): ServerPlayback {
+            played += "$item ${version ?: "-"}" + (quality?.let { " $it" } ?: "")
             return FakeServerPlayback()
         }
     }
@@ -343,6 +343,19 @@ class DownloadsTest {
         player.play("f1", "s2")
         player.play("f3", null)
         assertEquals(listOf("f2 -", "f1 s2", "f3 -"), server.played)
+    }
+
+    @Test
+    fun a_downloaded_film_ignores_the_quality() {
+        downloads.rows += row("f1", "The Quiet Harbour")
+        val server = Server()
+        val player = LocalFirst(server, downloads) { false }
+        player.play("f1", null, 1_000_000L)
+        assertEquals(listOf("play f1 online"), downloads.calls.filter { it.startsWith("play") })
+        // Not downloaded: the server's stream, at the quality asked.
+        player.play("f2", null, 8_000_000L)
+        player.playNext("e3", "s2", 8_000_000L)
+        assertEquals(listOf("f2 - 8000000", "e3 s2 8000000"), server.played)
     }
 
     @Test

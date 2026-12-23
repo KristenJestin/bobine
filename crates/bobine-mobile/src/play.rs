@@ -20,6 +20,7 @@ use bobine_core::provider::{
     PlaybackReport, ProviderError, SegmentKind, StreamUrl, Title, TranscodeRequest, Trickplay,
     following, kept_version,
 };
+use bobine_core::quality;
 use bobine_core::reports::{Playhead, Reporting, To, reached_the_end, wait};
 
 use crate::{Core, MobileError, labels};
@@ -107,8 +108,8 @@ pub struct FirstTracks {
 pub enum Step {
     /// Nothing changes.
     Plays,
-    /// The file did not play: the server converts it. The player opens [`Playing::url`] again,
-    /// from `from` seconds.
+    /// The file did not play, or the viewer chose another quality: the server sends another
+    /// stream. The player opens [`Playing::url`] again, from `from` seconds.
     Reload { from: f64 },
     /// Neither the file nor its conversion plays.
     CannotPlay,
@@ -215,6 +216,20 @@ struct State {
     /// Where mpv opens [`State::playback`]'s addresses.
     landed: Landed,
     method: PlayMethod,
+    /// The quality the viewer chose, in bits per second: none for Original.
+    quality: Option<u64>,
+    /// The cap of the conversion playing; none for the file itself or a conversion with none.
+    cap: Option<u64>,
+    /// The file did not play as it is: the server converts it whatever the quality.
+    direct_failed: bool,
+    /// The version's body is another host's: only the server's conversion plays.
+    remote: bool,
+    /// A conversion asked at a quality did not play: only the file itself plays.
+    conversion_failed: bool,
+    /// The subtitle the conversion playing draws into the picture, which mpv does not list.
+    drawn: Option<i32>,
+    /// The player said which tracks it shows: they are the viewer's, "off" included.
+    tracks_seen: bool,
     /// Where the player was told to start.
     start: Duration,
     reporting: Option<Reporting>,
@@ -237,8 +252,15 @@ struct State {
 #[uniffi::export]
 impl Core {
     /// Opens a playback of the film or the episode `item`, of its version `version` (its first
-    /// when none is named): the file as it is. Nothing is told the server until [`Playing::begin`].
-    pub fn play(&self, item: String, version: Option<String>) -> Result<Arc<Playing>, MobileError> {
+    /// when none is named), at the quality `quality` in bits per second: the file as it is when
+    /// none, or when the file is under it; else the server's conversion under it. Nothing is told
+    /// the server until [`Playing::begin`].
+    pub fn play(
+        &self,
+        item: String,
+        version: Option<String>,
+        quality: Option<u64>,
+    ) -> Result<Arc<Playing>, MobileError> {
         let server = self.signed_in()?;
         let id = ItemId(item);
         let (title, resume, versions, episode, year, poster) =
@@ -283,28 +305,38 @@ impl Core {
             why: "the server has no such version to play".into(),
         })?;
         let (heading, line) = heading(&title, year, episode.as_ref(), &source);
-        let opened = server.play(&id, &source.id).map_err(opening)?;
         let shown = (source.default_audio, source.default_subtitle.flatten());
-        // A body another host gives may be a playlist naming further hosts, which mpv would ask
-        // with the token's header: the server's own conversion plays instead.
-        let (playback, method) = if opened.remote {
-            let request = TranscodeRequest {
-                film: id.clone(),
-                source: source.id.clone(),
-                start: Duration::ZERO,
-                audio_track: shown.0,
-                subtitle_track: shown.1.filter(|index| {
-                    source
-                        .subtitles
-                        .iter()
-                        .any(|t| t.index == *index && !t.external)
-                }),
-                max_bitrate: None,
-            };
-            let converted = server.transcode(&request).map_err(opening)?;
-            (converted, PlayMethod::Transcode)
-        } else {
-            (opened, PlayMethod::DirectPlay)
+        let cap = quality::conversion_cap(quality, source.bitrate);
+        let request = |cap| conversion(&id, &source, shown, Duration::ZERO, cap);
+        // Above the cap, the server's conversion at once: a server that gives none leaves the
+        // file as it is, as on the desktop (`open_first`).
+        let capped = cap.and_then(|_| {
+            server
+                .transcode(&request(cap))
+                .inspect_err(|error| {
+                    eprintln!("bobine: the server does not give the quality asked: {error}")
+                })
+                .ok()
+        });
+        let (playback, method, remote) = match capped {
+            Some(converted) => (converted, PlayMethod::Transcode, false),
+            None => {
+                let opened = server.play(&id, &source.id).map_err(opening)?;
+                // A body another host gives may be a playlist naming further hosts, which mpv
+                // would ask with the token's header: the server's own conversion plays instead.
+                if opened.remote {
+                    let converted = server.transcode(&request(quality)).map_err(opening)?;
+                    (converted, PlayMethod::Transcode, true)
+                } else {
+                    (opened, PlayMethod::DirectPlay, false)
+                }
+            }
+        };
+        // A conversion is the one asked at the quality chosen.
+        let cap = quality.filter(|_| method == PlayMethod::Transcode);
+        let drawn = match method {
+            PlayMethod::Transcode => drawn(request(cap).subtitle_track, &playback),
+            PlayMethod::DirectPlay => None,
         };
         let landed = Landed::of(&*server, &playback);
         Ok(Arc::new(Playing {
@@ -321,6 +353,13 @@ impl Core {
                 playback,
                 landed,
                 method,
+                quality,
+                cap,
+                direct_failed: false,
+                remote,
+                conversion_failed: false,
+                drawn,
+                tracks_seen: false,
                 start: Duration::ZERO,
                 reporting: None,
                 opened_at: Instant::now(),
@@ -354,20 +393,118 @@ impl Playing {
     }
 
     /// The line under it: `1998 · 4K HDR10 · direct play`, which says `converted by the server`
-    /// once the server converts; `S2 · E1 · Low Water · 1080p` for an episode, as on the desktop.
+    /// once the server converts, and `1998 · converted, 8 Mb/s` in place of the version for a
+    /// conversion under a cap; `S2 · E1 · Low Water · 1080p` for an episode, as on the desktop.
     pub fn line(&self) -> String {
         let mut line = self.line.clone();
         if self.episode.is_none() {
-            line.push(
-                match (self.downloaded(), self.state().method) {
-                    (true, _) => "downloaded",
-                    (false, PlayMethod::DirectPlay) => "direct play",
-                    (false, PlayMethod::Transcode) => "converted by the server",
+            let state = self.state();
+            let how = match (self.downloaded(), state.method, state.cap) {
+                (true, ..) => String::from("downloaded"),
+                (false, PlayMethod::DirectPlay, _) => String::from("direct play"),
+                (false, PlayMethod::Transcode, None) => String::from("converted by the server"),
+                (false, PlayMethod::Transcode, Some(cap)) => {
+                    // What plays is no longer the version's picture.
+                    line.pop();
+                    format!("converted, {}", quality::label(Some(cap)))
                 }
-                .into(),
-            );
+            };
+            line.push(how);
         }
         line.join(" · ")
+    }
+
+    /// The quality the viewer chose, in bits per second: none for Original. A cap above the
+    /// file's own bitrate plays the file, but stays the one chosen.
+    pub fn quality(&self) -> Option<u64> {
+        self.state().quality
+    }
+
+    /// The qualities offered under Original, in bits per second; none for a download, whose file
+    /// always plays.
+    pub fn qualities(&self) -> Vec<u64> {
+        match self.downloaded() {
+            true => Vec::new(),
+            false => quality::CAPS.to_vec(),
+        }
+    }
+
+    /// The viewer chose the quality `quality` (none: Original), the player showing `tick`.
+    /// Blocks while the server is asked for it, from where the film is, with the tracks shown:
+    /// [`Step::Reload`] once it answered, the server told the film stopped there and that the
+    /// new stream plays from there once it is loaded. [`Step::Plays`] when nothing changes (a
+    /// cap above the file's bitrate, a download), or when the server gives no such stream: the
+    /// film plays on as it was.
+    pub fn choose_quality(&self, quality: Option<u64>, tick: PlayerTick) -> Step {
+        let mut state = self.state();
+        if self.downloaded() || !state.begun || state.left || state.cannot {
+            return Step::Plays;
+        }
+        if tick.tracks_known {
+            state.shown = self.shown(&state, &tick);
+            state.tracks_seen = true;
+        }
+        // A file that did not play, or another host's, only plays converted; then at the
+        // quality chosen, even above the file's bitrate.
+        let converts = quality::conversion_cap(quality, self.source.bitrate).is_some()
+            || state.direct_failed
+            || state.remote;
+        let cap = quality.filter(|_| converts);
+        let unchanged = match state.method {
+            PlayMethod::DirectPlay => !converts,
+            PlayMethod::Transcode => converts && state.cap == cap,
+        };
+        if unchanged {
+            state.quality = quality;
+            return Step::Plays;
+        }
+        let from = tick
+            .position
+            .map(|p| Duration::from_secs_f64(p.max(0.)))
+            .unwrap_or(state.start);
+        let (film, shown) = (state.playback.film.clone(), state.shown);
+        let request = |cap| conversion(&film, &self.source, shown, from, cap);
+        let mut remote = false;
+        let opened = match converts {
+            true => self.server.transcode(&request(cap)),
+            false => self.server.play(&film, &self.source.id).and_then(|opened| {
+                match opened.remote {
+                    // Another host's body: the server's own conversion, at the quality chosen.
+                    true => {
+                        remote = true;
+                        self.server.transcode(&request(quality))
+                    }
+                    false => Ok(opened),
+                }
+            }),
+        };
+        let opened = match opened {
+            Ok(opened) => opened,
+            Err(error) => {
+                eprintln!("bobine: the server does not give the quality asked: {error}");
+                return match error {
+                    ProviderError::SessionExpired => Step::SignedOut,
+                    _ => Step::Plays,
+                };
+            }
+        };
+        let (method, cap) = match (converts, remote) {
+            (true, _) => (PlayMethod::Transcode, cap),
+            (false, true) => (PlayMethod::Transcode, quality),
+            (false, false) => (PlayMethod::DirectPlay, None),
+        };
+        state.drawn = match method {
+            PlayMethod::Transcode => drawn(request(cap).subtitle_track, &opened),
+            PlayMethod::DirectPlay => None,
+        };
+        state.method = method;
+        state.cap = cap;
+        state.remote |= remote;
+        state.quality = quality;
+        self.swap(&mut state, opened, &tick, from);
+        Step::Reload {
+            from: from.as_secs_f64(),
+        }
     }
 
     /// Blocks: how the server cut the version playing into thumbnails; none when it made none,
@@ -525,7 +662,11 @@ impl Playing {
                     .position(|track_index| track_index == index)
             })),
             external,
-            none: self.source.default_subtitle == Some(None),
+            // Once the player said what it shows, the viewer's "off" stays off.
+            none: match state.tracks_seen {
+                true => subtitle.is_none(),
+                false => self.source.default_subtitle == Some(None),
+            },
         }
     }
 
@@ -581,6 +722,7 @@ impl Playing {
         }
         if tick.tracks_known {
             state.shown = self.shown(&state, &tick);
+            state.tracks_seen = true;
         }
         // mpv says the end at a stream cut short too, and plays on once the viewer seeks back:
         // the server, told it stopped, is told it plays again, from there.
@@ -617,7 +759,7 @@ impl Playing {
             return Step::Plays;
         }
         // No conversion is asked for a download: its file is the one the viewer kept.
-        if state.method == PlayMethod::Transcode || self.downloaded() {
+        if self.downloaded() {
             state.cannot = true;
             return Step::CannotPlay;
         }
@@ -625,45 +767,9 @@ impl Playing {
             .position
             .map(|p| Duration::from_secs_f64(p.max(0.)))
             .unwrap_or(state.start);
-        let request = TranscodeRequest {
-            film: state.playback.film.clone(),
-            source: state.playback.source.clone(),
-            start: from,
-            audio_track: state.shown.0,
-            // The embedded subtitle shown, which the server extracts or draws, as the desktop
-            // asks it (`transcode_request`); a subtitle file stays beside the conversion.
-            subtitle_track: state
-                .shown
-                .1
-                .filter(|index| self.embedded_subtitles().any(|e| e == *index)),
-            max_bitrate: None,
-        };
-        match self.server.transcode(&request) {
-            Ok(converted) => {
-                let previous = state.reporting.take().map(|r| r.finish(&tick));
-                state.landed = Landed::of(&*self.server, &converted);
-                state.playback = converted;
-                state.method = PlayMethod::Transcode;
-                state.start = from;
-                // After the landing, which the wait for the conversion does not count.
-                state.opened_at = Instant::now();
-                state.loaded_at = None;
-                let base = self.base(&state);
-                state.reporting = Some(Reporting::to_after(self.to(), base, previous));
-                Step::Reload {
-                    from: from.as_secs_f64(),
-                }
-            }
-            Err(error) => {
-                eprintln!("bobine: the server does not convert the film: {error}");
-                state.cannot = true;
-                // The file may well play: the server is what failed.
-                match error {
-                    ProviderError::Unreachable(_) => Step::Unreachable,
-                    ProviderError::SessionExpired => Step::SignedOut,
-                    _ => Step::CannotPlay,
-                }
-            }
+        match state.method {
+            PlayMethod::Transcode => self.direct_after_conversion(&mut state, &tick, from),
+            PlayMethod::DirectPlay => self.conversion_after_direct(&mut state, &tick, from),
         }
     }
 
@@ -815,6 +921,13 @@ impl Playing {
                 playback,
                 landed,
                 method: PlayMethod::DirectPlay,
+                quality: None,
+                cap: None,
+                direct_failed: false,
+                remote: false,
+                conversion_failed: false,
+                drawn: None,
+                tracks_seen: false,
                 start: Duration::ZERO,
                 reporting: None,
                 opened_at: Instant::now(),
@@ -827,6 +940,92 @@ impl Playing {
                 trickplay: None,
             }),
         })
+    }
+
+    /// The conversion of a quality chosen did not play: the file itself, unless it did not play
+    /// either, or is another host's.
+    fn direct_after_conversion(
+        &self,
+        state: &mut State,
+        tick: &PlayerTick,
+        from: Duration,
+    ) -> Step {
+        state.cannot = true;
+        if state.direct_failed || state.remote || state.conversion_failed {
+            return Step::CannotPlay;
+        }
+        let opened = match self.server.play(&state.playback.film, &self.source.id) {
+            Ok(opened) if !opened.remote => opened,
+            Ok(_) => return Step::CannotPlay,
+            Err(error) => {
+                eprintln!("bobine: the server does not give the film: {error}");
+                return failing(error);
+            }
+        };
+        state.cannot = false;
+        state.conversion_failed = true;
+        state.method = PlayMethod::DirectPlay;
+        state.quality = None;
+        state.cap = None;
+        state.drawn = None;
+        self.swap(state, opened, tick, from);
+        Step::Reload {
+            from: from.as_secs_f64(),
+        }
+    }
+
+    /// The file did not play: the server's conversion, under the cap chosen if one was; once.
+    fn conversion_after_direct(
+        &self,
+        state: &mut State,
+        tick: &PlayerTick,
+        from: Duration,
+    ) -> Step {
+        state.cannot = true;
+        if state.conversion_failed {
+            return Step::CannotPlay;
+        }
+        let request = conversion(
+            &state.playback.film,
+            &self.source,
+            state.shown,
+            from,
+            state.quality,
+        );
+        match self.server.transcode(&request) {
+            Ok(converted) => {
+                state.cannot = false;
+                state.drawn = drawn(request.subtitle_track, &converted);
+                state.method = PlayMethod::Transcode;
+                state.cap = state.quality;
+                state.direct_failed = true;
+                self.swap(state, converted, tick, from);
+                Step::Reload {
+                    from: from.as_secs_f64(),
+                }
+            }
+            Err(error) => {
+                eprintln!("bobine: the server does not convert the film: {error}");
+                // The file may well play: the server is what failed.
+                failing(error)
+            }
+        }
+    }
+
+    /// The player opens `opened` from `from`: its addresses land first, then the reports of the
+    /// stream it leaves end (the server stopping its conversion), and the new one's follow.
+    fn swap(&self, state: &mut State, opened: Playback, tick: &PlayerTick, from: Duration) {
+        let landed = Landed::of(&*self.server, &opened);
+        let previous = state.reporting.take().map(|r| r.finish(tick));
+        state.landed = landed;
+        state.playback = opened;
+        state.start = from;
+        state.ended = false;
+        // After the landing, which the wait for the server does not count.
+        state.opened_at = Instant::now();
+        state.loaded_at = None;
+        let base = self.base(state);
+        state.reporting = Some(Reporting::to_after(self.to(), base, previous));
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -885,6 +1084,8 @@ impl Playing {
         let subtitle = match (tick.external_subtitle, tick.subtitle) {
             (Some(index), _) => Some(index),
             (None, Some(n)) if !converted => self.embedded_subtitles().nth(n as usize),
+            // Drawn into the picture by the server, it is shown until the viewer picks another.
+            (None, None) if converted => state.drawn,
             _ => None,
         };
         (audio, subtitle)
@@ -946,6 +1147,52 @@ impl Landed {
                 .map(|external| (external.index, given(&external.url)))
                 .collect(),
         }
+    }
+}
+
+/// What a step is when the server failed to answer `error`.
+fn failing(error: ProviderError) -> Step {
+    match error {
+        ProviderError::Unreachable(_) => Step::Unreachable,
+        ProviderError::SessionExpired => Step::SignedOut,
+        _ => Step::CannotPlay,
+    }
+}
+
+/// The subtitle `asked` of the conversion `playback`, when it comes as no file: the server draws
+/// it into the picture.
+fn drawn(asked: Option<i32>, playback: &Playback) -> Option<i32> {
+    asked.filter(|index| {
+        !playback
+            .external_subtitles
+            .iter()
+            .any(|e| e.index == *index)
+    })
+}
+
+/// What the server is asked to convert: `source` of `film` from `start`, with the audio and the
+/// subtitle `shown`, under `cap`. The subtitle only when it is one of the file's own, which the
+/// server extracts or draws, as the desktop asks it (`transcode_request`): a subtitle file stays
+/// beside the conversion.
+fn conversion(
+    film: &ItemId,
+    source: &MediaSource,
+    shown: (Option<i32>, Option<i32>),
+    start: Duration,
+    cap: Option<u64>,
+) -> TranscodeRequest {
+    TranscodeRequest {
+        film: film.clone(),
+        source: source.id.clone(),
+        start,
+        audio_track: shown.0,
+        subtitle_track: shown.1.filter(|index| {
+            source
+                .subtitles
+                .iter()
+                .any(|t| t.index == *index && !t.external)
+        }),
+        max_bitrate: cap,
     }
 }
 

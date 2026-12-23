@@ -668,6 +668,10 @@ pub struct MediaSource {
     pub id: MediaSourceId,
     pub name: String,
     pub container: Option<String>,
+    /// The file's bits per second, as the server measured it; none when it did not say. Absent
+    /// from the downloads kept before it was.
+    #[serde(default)]
+    pub bitrate: Option<u64>,
     pub video: Option<VideoTrack>,
     pub audio: Vec<AudioTrack>,
     pub subtitles: Vec<SubtitleTrack>,
