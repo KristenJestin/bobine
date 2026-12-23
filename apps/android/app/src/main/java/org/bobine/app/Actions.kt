@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import org.bobine.core.Card
+import org.bobine.core.DownloadState
 import org.bobine.core.Opens
 
 /** One line of a sheet of actions: its icon, its words, and what it does. */
@@ -176,6 +177,15 @@ internal fun favoriteAction(now: Boolean): String = if (now) "Remove from My lis
 
 /** The mark of Favorite on a title's page: on, or not. */
 internal fun favoriteIcon(on: Boolean): ImageVector = if (on) Icons.Check else Icons.Plus
+
+/** The mark of Watched: on, or not. */
+internal fun watchedIcon(on: Boolean): ImageVector = if (on) Icons.Check else Icons.CheckRing
+
+/** Trailer's icon among a page's actions. */
+internal val TRAILER_ICON: ImageVector get() = Icons.Play
+
+/** The mark of a download in [state] (none yet: null), but while it comes, a ring that fills. */
+internal fun downloadMark(state: DownloadState?): ImageVector = if (state == DownloadState.Done) Icons.Check else Icons.Download
 
 /**
  * An action of a title's page under Play: an icon over its name. [on], for one that is on or off
