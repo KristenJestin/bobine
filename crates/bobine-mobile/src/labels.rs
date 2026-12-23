@@ -1,6 +1,7 @@
 //! How the phone names a version and its tracks, the way the desktop does (`src/film_page.rs`,
 //! `src/player/tracks.rs`): `4K HDR10`, `English · TrueHD 7.1`, `French · SRT · forced`. The
 //! desktop's functions live in its own crate, over mpv's tracks; these are the few the phone needs.
+//! A track is named among the others of its list: two that would read the same carry a number.
 
 use bobine_core::provider::{AudioTrack, MediaSource, SubtitleTrack, VideoRange, definition};
 
@@ -20,19 +21,19 @@ pub fn version(source: &MediaSource) -> String {
     format!("{resolution}{range}")
 }
 
-/// The names of a version's audio tracks, in its order.
+/// The names of a version's audio tracks, in its order: what the film's page lists and the player
+/// offers.
 pub fn audios(tracks: &[AudioTrack]) -> Vec<String> {
-    tracks.iter().map(audio).collect()
+    told_apart(tracks.iter().map(audio).collect())
 }
 
 /// The names of a version's subtitles, in its order, the files beside it included.
 pub fn subtitles(tracks: &[SubtitleTrack]) -> Vec<String> {
-    tracks.iter().map(subtitle).collect()
+    told_apart(tracks.iter().map(subtitle).collect())
 }
 
-pub fn audio(track: &AudioTrack) -> String {
-    let mut parts: Vec<String> = Vec::new();
-    parts.extend(track.language.as_deref().and_then(language));
+fn audio(track: &AudioTrack) -> String {
+    let mut parts = vec![spoken(track.language.as_deref())];
     if let Some(codec) = &track.codec {
         let codec = codec_name(codec);
         parts.push(match track.channels.and_then(layout) {
@@ -41,12 +42,11 @@ pub fn audio(track: &AudioTrack) -> String {
         });
     }
     parts.extend(own_title(track.title.as_deref()));
-    joined(parts, track.index)
+    parts.join(" · ")
 }
 
-pub fn subtitle(track: &SubtitleTrack) -> String {
-    let mut parts: Vec<String> = Vec::new();
-    parts.extend(track.language.as_deref().and_then(language));
+fn subtitle(track: &SubtitleTrack) -> String {
+    let mut parts = vec![spoken(track.language.as_deref())];
     parts.extend(track.codec.as_deref().map(codec_name));
     // An external file's title can be made from its address: it is left out.
     if !track.external {
@@ -60,7 +60,31 @@ pub fn subtitle(track: &SubtitleTrack) -> String {
     if track.external {
         parts.push("external file".into());
     }
-    joined(parts, track.index)
+    parts.join(" · ")
+}
+
+/// The language's name; said unknown when the file gives none, so the track does not pass for
+/// one that has none to say.
+fn spoken(code: Option<&str>) -> String {
+    code.and_then(language)
+        .unwrap_or_else(|| "Unknown language".into())
+}
+
+/// `names`, each that reads as another one followed by its number among them: `· #2`. A name
+/// already alone keeps it.
+fn told_apart(names: Vec<String>) -> Vec<String> {
+    names
+        .iter()
+        .enumerate()
+        .map(|(at, name)| {
+            let same = names.iter().filter(|other| *other == name).count();
+            if same < 2 {
+                return name.clone();
+            }
+            let number = names[..at].iter().filter(|other| *other == name).count() + 1;
+            format!("{name} · #{number}")
+        })
+        .collect()
 }
 
 /// A track's own title (`English Atmos`), not the description Jellyfin makes up when it has none
@@ -69,13 +93,6 @@ fn own_title(title: Option<&str>) -> Option<String> {
     title
         .filter(|title| !title.is_empty() && !title.contains(" - "))
         .map(str::to_owned)
-}
-
-fn joined(parts: Vec<String>, index: i32) -> String {
-    if parts.is_empty() {
-        return format!("Track {index}");
-    }
-    parts.join(" · ")
 }
 
 /// English names of the common languages from their ISO 639 codes; others keep their code.

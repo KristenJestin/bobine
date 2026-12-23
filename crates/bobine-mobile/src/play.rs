@@ -143,14 +143,16 @@ pub struct ServerSubtitle {
     pub index: i32,
     pub title: String,
     pub language: Option<String>,
-    /// What the player calls it: the film's page's name for it.
+    /// What the player calls it: the film's page's name for it (`Spanish · SRT · external file`).
     pub name: String,
 }
 
-/// What the player calls the file's own tracks, in the file's order.
+/// What the player calls the file's own tracks, in the file's order: the film's page's names, so
+/// both say the same. None while the server converts, whose stream holds other tracks.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct TrackNames {
     pub audio: Vec<String>,
+    /// The subtitles inside the file; those beside it are named by [`ServerSubtitle::name`].
     pub subtitles: Vec<String>,
 }
 
@@ -662,23 +664,25 @@ impl Playing {
     /// host is left out: mpv would send it the header.
     pub fn subtitles(&self) -> Vec<ServerSubtitle> {
         let state = self.state();
+        let names = labels::subtitles(&self.source.subtitles);
         state
             .playback
             .external_subtitles
             .iter()
             .filter(|external| self.downloaded() || has_token(&external.url))
             .map(|external| {
-                let track = self
+                let at = self
                     .source
                     .subtitles
                     .iter()
-                    .find(|t| t.index == external.index);
+                    .position(|t| t.index == external.index);
+                let track = at.map(|at| &self.source.subtitles[at]);
                 let title = track
                     .and_then(|t| t.title.clone().or(t.codec.clone()))
                     .unwrap_or_else(|| format!("Subtitle {}", external.index));
                 ServerSubtitle {
                     index: external.index,
-                    name: title.clone(),
+                    name: at.map_or_else(|| title.clone(), |at| names[at].clone()),
                     title,
                     language: track.and_then(|t| t.language.clone()),
                 }
@@ -686,11 +690,25 @@ impl Playing {
             .collect()
     }
 
-    /// What the player calls the file's own tracks: not yet the film's page's names.
+    /// What the player calls the file's own tracks: the names of the film's page.
     pub fn track_names(&self) -> TrackNames {
+        if self.state().method == PlayMethod::Transcode {
+            return TrackNames {
+                audio: Vec::new(),
+                subtitles: Vec::new(),
+            };
+        }
+        let subtitles = labels::subtitles(&self.source.subtitles);
         TrackNames {
-            audio: Vec::new(),
-            subtitles: Vec::new(),
+            audio: labels::audios(&self.source.audio),
+            subtitles: self
+                .source
+                .subtitles
+                .iter()
+                .zip(subtitles)
+                .filter(|(track, _)| !track.external)
+                .map(|(_, name)| name)
+                .collect(),
         }
     }
 
