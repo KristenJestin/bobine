@@ -61,6 +61,10 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     app's cache, by item, kind, tag and width. `Icons`: the app's few filled icons.
   - `Mpv` is the player as the logic sees it; `LibMpv` is the real one, over the prebuilt AAR
     `dev.jdtech.mpv:libmpv` (THIRD-PARTY-NOTICES.md). The tests use a fake (`app/src/test`).
+    Every call to mpv waits for its core, which a stalled decoder can hold for ever (#260): the
+    main thread's calls go in order to a thread of their own (`mpv-calls`), the tracks are read
+    there, and the main thread waits only for mpv to let go of the surface, two seconds at most;
+    past that the player is given up, the server told where the film stopped, and the film closes.
   - `MpvOptions`: every option the app sets on mpv, and why: the renderer and the hardware decoder,
     the scalers (bilinear: no table of weights, #226), the subtitles kept on the screen, the fit
     modes, the fonts.
