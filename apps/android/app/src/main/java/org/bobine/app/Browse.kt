@@ -159,7 +159,7 @@ private fun model(
     Page.Home -> HomeModel(core, scope, marks = marks, layouts = layouts).apply { load() }
     is Page.Shelf -> LibraryModel(core, page.library, scope, ask = restored ?: LibraryAsks.opening(page), marks = marks).apply { need(0) }
     is Page.All -> RowModel(core, page.row, scope, marks = marks).apply { load() }
-    is Page.Film -> FilmModel(core, page.id, scope, marks = marks).apply { load() }
+    is Page.Film -> FilmModel(core, page.id, scope, marks = marks, downloads = downloads).apply { load() }
     is Page.Series -> SeriesModel(core, page.id, scope, marks = marks, opening = page.season, toNext = page.toNext).apply { load() }
     Page.Search -> SearchModel(core, scope, marks = marks)
     Page.Lists -> ListsModel(core, scope, marks = marks, choice = listsChoice).apply { load() }
