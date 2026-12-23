@@ -276,9 +276,14 @@ abstract class EmulatorTest {
     fun waitFor(what: String, timeoutMs: Long, condition: () -> Boolean) {
         // What was seen is kept: a condition that lasts a few seconds (Skip intro) may be gone
         // when asked again on a slow emulator.
-        val seen = runCatching { rule.waitUntil(timeoutMs) { condition() } }.isSuccess
-        if (!seen) screenshot("timeout")
-        assertTrue(what, seen)
+        // A question the screen could not answer that time is asked again, and said if it never could.
+        var unanswered: Throwable? = null
+        val seen = runCatching {
+            rule.waitUntil(timeoutMs) { runCatching(condition).onFailure { unanswered = it }.getOrDefault(false) }
+        }.isSuccess
+        if (seen) return
+        screenshot("timeout")
+        throw AssertionError(what, unanswered)
     }
 
     /** The settings sheet open: the picture's fit, the speed, the statistics. */
