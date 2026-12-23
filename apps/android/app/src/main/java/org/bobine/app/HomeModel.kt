@@ -88,6 +88,7 @@ class HomeModel(
         state = Load.Loading
         scope.launch {
             state = asked()
+            seerr()
         }
     }
 
@@ -103,7 +104,13 @@ class HomeModel(
             val now = asked()
             if (now is Load.Ready || (now is Load.Failed && now.signedOut)) state = now
             pulled = false
+            seerr()
         }
+    }
+
+    /** Whether Seerr is set up, from what the core keeps: no request. */
+    private suspend fun seerr() {
+        discover = runCatching { withContext(io) { core.seerrSettings().configured } }.getOrDefault(false)
     }
 
     private suspend fun asked(): Load<Home> {

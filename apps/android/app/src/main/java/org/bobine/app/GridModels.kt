@@ -234,7 +234,10 @@ class SearchModel(
                 // New results start at the top, not where the last ones were left.
                 grid.requestScrollToItem(0)
             }
-
+            // Seerr is asked once the server answered: its section ends the results. Out of reach,
+            // it shows nothing rather than a failure under the server's results.
+            val seerr = (loaded(io) { core.seerrSearch(typed) } as? Load.Ready)?.value.orEmpty()
+            if (query.trim() == typed && found is Load.Ready) elsewhere = seerr
         }
     }
 }

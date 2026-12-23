@@ -20,10 +20,12 @@ import org.bobine.core.SeerrTitle
 // Seerr (#246): the desktop's Discover and request pages, its words, over the core's records.
 
 /** The page a card of Seerr opens: the library's own when the server holds the title, else its request page. */
-internal fun SeerrCard.page(): Page = Page.Request(kind, tmdb, title)
+internal fun SeerrCard.page(): Page = libraryPage(kind, inLibrary) ?: Page.Request(kind, tmdb, title)
+
+private fun libraryPage(kind: SeerrKind, item: String?): Page? = item?.let { if (kind == SeerrKind.Movie) Page.Film(it) else Page.Series(it) }
 
 /** The library's page of a title's request page, when the server holds it: "Open in library". */
-internal fun SeerrTitle.libraryPage(): Page? = null
+internal fun SeerrTitle.libraryPage(): Page? = libraryPage(kind, inLibrary)
 
 /**
  * Seerr's card of the Settings: its address, its API key, Save and Test, and what they found. The
@@ -58,12 +60,71 @@ class SeerrSettingsModel(
     var busy by mutableStateOf(false)
         private set
 
-    /** Not done yet: the red run of #246's tests. */
-    fun load() {}
+    /** The address and whether a key is kept, as the core keeps them. */
+    fun load() {
+        scope.launch {
+            runCatching { withContext(io) { core.seerrSettings() } }.onSuccess {
+                address = it.address.orEmpty()
+                keySaved = it.keySaved
+            }
+        }
+    }
 
-    fun save() {}
+    /**
+     * Save: the address and the key typed are tested, and kept when Seerr accepts them. Both fields
+     * emptied forget Seerr.
+     */
+    fun save() {
+        val typedKey = key.trim().ifEmpty { null }
+        val typedAddress = address.trim()
+        if (typedAddress.isEmpty() && typedKey == null) {
+            forget()
+            return
+        }
+        checking({ core.saveSeerr(typedAddress, typedKey) }) {
+            key = ""
+            load()
+        }
+    }
 
-    fun test() {}
+    /** Test: the Seerr kept, asked again. */
+    fun test() = checking({ core.testSeerr() }) {}
+
+    private fun forget() {
+        if (busy) return
+        busy = true
+        scope.launch {
+            runCatching { withContext(io) { core.forgetSeerr() } }
+            busy = false
+            keySaved = false
+            said = null
+            ownerLine = null
+            failed = false
+        }
+    }
+
+    private fun checking(call: () -> SeerrCheck, then: () -> Unit) {
+        if (busy) return
+        busy = true
+        said = null
+        failed = false
+        ownerLine = null
+        scope.launch {
+            val checked = runCatching { withContext(io) { call() } }
+            busy = false
+            checked.fold(
+                { check ->
+                    said = check.line
+                    ownerLine = check.ownerLine
+                    then()
+                },
+                { failure ->
+                    said = (failure as? CoreException)?.message ?: "Seerr cannot be reached."
+                    failed = true
+                },
+            )
+        }
+    }
 
     /** Says what it is, never what it holds. */
     override fun toString() = "SeerrSettingsModel"
@@ -80,10 +141,25 @@ class DiscoverModel(
     var mine by mutableStateOf<Load<List<SeerrRequest>>>(Load.Loading)
         private set
 
-    /** Not done yet: the red run of #246's tests. */
-    fun load() {}
+    fun load() {
+        rows = Load.Loading
+        mine = Load.Loading
+        scope.launch { rows = loaded(io) { core.seerrDiscover() } }
+        scope.launch { mine = loaded(io) { core.seerrRequests() } }
+    }
 
-    fun refresh() {}
+    /** Back from a title's page: what was asked shows, what is shown stays when Seerr fails. */
+    fun refresh() {
+        if (rows !is Load.Ready) return
+        scope.launch {
+            val now = loaded(io) { core.seerrDiscover() }
+            if (now is Load.Ready || (now is Load.Failed && now.signedOut)) rows = now
+        }
+        scope.launch {
+            val now = loaded(io) { core.seerrRequests() }
+            if (now is Load.Ready || mine !is Load.Ready) mine = now
+        }
+    }
 }
 
 /**
@@ -110,12 +186,45 @@ class RequestModel(
     var error by mutableStateOf<String?>(null)
         private set
 
-    /** Not done yet: the red run of #246's tests. */
-    fun load() {}
+    fun load() {
+        state = Load.Loading
+        scope.launch { shown(loaded(io) { core.seerrTitle(kind, tmdb) }) }
+    }
 
-    fun toggle(season: Int) {}
+    private fun shown(page: Load<SeerrTitle>) {
+        state = page
+        if (page is Load.Ready) chosen = page.value.seasons.map { it.number }.toSet()
+    }
 
-    val button: String get() = ""
+    fun toggle(season: Int) {
+        chosen = if (season in chosen) chosen - season else chosen + season
+    }
 
-    fun request() {}
+    /** The button that sends the request, as the desktop's says it. */
+    val button: String
+        get() = when {
+            asking -> "Requesting…"
+            kind == SeerrKind.Movie -> "Request"
+            chosen.isEmpty() -> "Choose a season"
+            chosen.size == 1 -> "Request season ${chosen.first()}"
+            else -> "Request ${chosen.size} seasons"
+        }
+
+    fun request() {
+        val page = (state as? Load.Ready)?.value ?: return
+        if (asking || !page.canRequest) return
+        val seasons = if (kind == SeerrKind.Tv) chosen.sorted() else emptyList()
+        if (kind == SeerrKind.Tv && seasons.isEmpty()) return
+        asking = true
+        error = null
+        scope.launch {
+            val done = loaded(io) { core.seerrRequest(kind, tmdb, seasons) }
+            asking = false
+            when {
+                done is Load.Ready -> shown(done)
+                done is Load.Failed && done.signedOut -> state = done
+                done is Load.Failed -> error = done.why
+            }
+        }
+    }
 }

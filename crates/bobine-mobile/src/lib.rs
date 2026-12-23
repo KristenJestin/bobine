@@ -1,7 +1,8 @@
 //! Bobine's core for the Android app (#147): `bobine-core` behind a coarse boundary the Kotlin app
 //! reaches through UniFFI: what signing in needs (a server's public information, the sign-in
 //! itself, the session of the last start and a call that proves its token still works), then
-//! what the screens browse (`browse`, #194) and mark (`marks`, #236).
+//! what the screens browse (`browse`, #194) and mark (`marks`, #236), and Seerr's Discover and
+//! requests (`requests`, #246).
 //!
 //! The token crosses to Kotlin once, as bytes handed to the app's [`TokenVault`], which seals them
 //! with the Android Keystore at once and keeps only the sealed form. The password is a parameter
@@ -40,7 +41,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use bobine_core::jellyfin::JellyfinConnector;
-use bobine_core::provider::{Connector, MediaServer, ProviderError, Token, TokenStore};
+use bobine_core::provider::{Connector, MediaServer, ProviderError, TmdbIndex, Token, TokenStore};
 
 /// Why the core could not do what it was asked: a sentence for the user, never the token.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Error)]
@@ -95,8 +96,9 @@ pub trait TokenVault: Send + Sync {
     fn forget(&self, account: String) -> Result<(), MobileError>;
 }
 
-/// The core's keyring port over the app's vault.
-struct Vault(Arc<dyn TokenVault>);
+/// The core's keyring port over the app's vault: the token, and Seerr's API key under a name of
+/// its own.
+pub(crate) struct Vault(pub(crate) Arc<dyn TokenVault>);
 
 fn keyring(error: MobileError) -> ProviderError {
     ProviderError::Keyring(error.to_string())
@@ -157,6 +159,14 @@ pub struct Core {
     /// The app's private folder: the account file, what the checks of new episodes saw.
     folder: PathBuf,
     session: Mutex<Option<Arc<dyn MediaServer>>>,
+    /// The app's vault, where Seerr's key is kept beside the token.
+    vault: Arc<dyn TokenVault>,
+    /// The client of the Seerr configured, made at the first call that needs it.
+    seerr: Mutex<Option<requests::Connected>>,
+    /// The library by TMDb id, read with Discover's rows.
+    tmdb_index: Mutex<Option<TmdbIndex>>,
+    /// Where TMDb's pictures come from in a test; TMDb itself otherwise.
+    tmdb_images: Mutex<Option<String>>,
 }
 
 impl Core {
@@ -179,8 +189,11 @@ impl Core {
         })
     }
 
+    /// What was read of Seerr and of the library goes with the session it was read for.
     fn set_session(&self, session: Option<Arc<dyn MediaServer>>) {
         *self.session.lock().unwrap_or_else(|e| e.into_inner()) = session;
+        *requests::lock(&self.seerr) = None;
+        *requests::lock(&self.tmdb_index) = None;
     }
 }
 
@@ -197,13 +210,17 @@ impl Core {
         let folder = PathBuf::from(folder);
         let connector = JellyfinConnector::open_on_device(
             folder.join("jellyfin.toml"),
-            Arc::new(Vault(vault)),
+            Arc::new(Vault(vault.clone())),
             device_name,
         )?;
         Ok(Arc::new(Core {
             connector,
             folder,
             session: Mutex::new(None),
+            vault,
+            seerr: Mutex::new(None),
+            tmdb_index: Mutex::new(None),
+            tmdb_images: Mutex::new(None),
         }))
     }
 
@@ -249,13 +266,15 @@ impl Core {
         Ok(account(session.as_ref()))
     }
 
-    /// Ends the session: the server is told when it can be reached, the token is forgotten. When
-    /// the account file cannot be saved, the session stays and the error says so: the next start
-    /// would sign back in, so the screen must not show the user signed out.
+    /// Ends the session: Seerr's key and address are forgotten, the server is told when it can be
+    /// reached, the token is forgotten. When the account file cannot be saved, the session stays
+    /// and the error says so: the next start would sign back in, so the screen must not show the
+    /// user signed out.
     pub fn sign_out(&self) -> Result<(), MobileError> {
         let Some(session) = self.session() else {
             return Ok(());
         };
+        self.forget_seerr_of(&episodes::account_key(session.as_ref()))?;
         session.logout()?;
         self.set_session(None);
         Ok(())
