@@ -4,7 +4,9 @@ import android.os.SystemClock
 import android.view.WindowManager
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import org.junit.Assert.assertEquals
@@ -24,6 +26,13 @@ class PlayerGesturesOnTheEmulatorTest : EmulatorTest() {
         openFilm(FILM_4X3)
         waitForSubtitle(SubtitleInk.Yellow, "playing")
         pause()
+        // From the start: on a slow emulator the pause comes late in the film, and a skip stops a
+        // second before its end, so ten seconds forward could not be reached from there.
+        while (elapsed() > 0) {
+            val at = elapsed()
+            rule.onNode(hasContentDescription("Back 10 seconds")).performClick()
+            waitFor("Back 10 seconds did not move back from ${clock(at.toDouble())}", 10_000) { elapsed() < at }
+        }
         val before = elapsed()
         hideControls()
         rule.onRoot().performTouchInput { doubleClick(Offset(width * 0.8f, height * 0.5f)) }

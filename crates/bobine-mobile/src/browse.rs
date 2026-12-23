@@ -7,6 +7,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use bobine_core::library::Sort;
 use bobine_core::provider::{
     self, CastMember, Episode, Film, FilmQuery, FilmSort, Filters, ImageKind, ImageRef, ItemId,
     MediaServer, MediaSource, Series, Title,
@@ -98,6 +99,42 @@ pub struct Home {
 pub struct Posters {
     pub cards: Vec<Card>,
     pub total: u32,
+    /// Where the first card stands in the whole library: the start asked, or the first title of
+    /// the letter asked.
+    pub start: u32,
+}
+
+/// How a library's grid is ordered, each way in the desktop's direction: the newest, the latest
+/// year, the best rated first, the titles from A to Z.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum LibrarySort {
+    Added,
+    Title,
+    Year,
+    Rating,
+}
+
+/// What a library's grid asks: its order and what narrows it, which the server applies over the
+/// whole library, and the letter to jump to.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct LibraryAsk {
+    pub sort: LibrarySort,
+    /// Only what the user has not watched.
+    pub unwatched: bool,
+    pub genre: Option<String>,
+    /// The first year of a decade, `1990` for the nineties.
+    pub decade: Option<i32>,
+    /// `A` to `Z`, or `#`: the page starts at the first title of that letter in the library's
+    /// order, wherever it is, and [`Posters::start`] says where.
+    pub letter: Option<String>,
+}
+
+/// What a library offers to filter by.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct LibraryChoices {
+    pub genres: Vec<String>,
+    /// The first year of each decade that holds a title, the latest first.
+    pub decades: Vec<i32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -195,41 +232,83 @@ impl Core {
         })
     }
 
-    /// One page of a library's films or series, in the order given.
+    /// One page of a library's films or series, from `start` or from the letter asked.
     fn posters(
         &self,
         library: String,
         kind: LibraryKind,
-        (sort, descending): (FilmSort, bool),
+        ask: &LibraryAsk,
         start: u32,
         limit: u32,
     ) -> Result<Posters, MobileError> {
         let session = self.signed_in()?;
-        let query = FilmQuery {
+        let library = ItemId(library);
+        let (mut sort, descending) = Sort::from(ask.sort).order();
+        // A series gains episodes: it was added when its newest one was, as on the Home's row.
+        if kind == LibraryKind::Series && sort == FilmSort::DateAdded {
+            sort = FilmSort::LastAdded;
+        }
+        let mut query = FilmQuery {
             sort,
             descending,
-            filters: Filters::default(),
+            filters: Filters {
+                genre: ask.genre.clone(),
+                decade: ask.decade,
+                unwatched: ask.unwatched,
+            },
             before: None,
             start,
             limit,
         };
-        let library = ItemId(library);
-        Ok(match kind {
-            LibraryKind::Films => {
-                let page = session.films(&library, &query)?;
-                Posters {
-                    cards: page.items.iter().map(card_of_film).collect(),
-                    total: page.total,
+        let page = |query: &FilmQuery| -> Result<Posters, MobileError> {
+            Ok(match kind {
+                LibraryKind::Films => {
+                    let page = session.films(&library, query)?;
+                    Posters {
+                        cards: page.items.iter().map(card_of_film).collect(),
+                        total: page.total,
+                        start: query.start,
+                    }
                 }
-            }
-            LibraryKind::Series => {
-                let page = session.series(&library, &query)?;
-                Posters {
-                    cards: page.items.iter().map(card_of_series).collect(),
-                    total: page.total,
+                LibraryKind::Series => {
+                    let page = session.series(&library, query)?;
+                    Posters {
+                        cards: page.items.iter().map(card_of_series).collect(),
+                        total: page.total,
+                        start: query.start,
+                    }
                 }
-            }
-        })
+            })
+        };
+        if let Some(letter) = letter(ask) {
+            // As the desktop finds it: how many titles sort before the letter, under the same
+            // filters, is where its first one stands. One title is enough to learn the count.
+            let before = FilmQuery {
+                before: Some(letter),
+                start: 0,
+                limit: 1,
+                ..query.clone()
+            };
+            query.start = page(&before)?.total;
+        }
+        page(&query)
+    }
+}
+
+/// The letter asked, in capitals; none for `#`, which starts the list.
+fn letter(ask: &LibraryAsk) -> Option<char> {
+    let letter = ask.letter.as_deref()?.chars().next()?.to_ascii_uppercase();
+    letter.is_ascii_alphabetic().then_some(letter)
+}
+
+impl From<LibrarySort> for Sort {
+    fn from(sort: LibrarySort) -> Sort {
+        match sort {
+            LibrarySort::Added => Sort::Added,
+            LibrarySort::Title => Sort::Title,
+            LibrarySort::Year => Sort::Year,
+            LibrarySort::Rating => Sort::Rating,
+        }
     }
 }
 
@@ -300,33 +379,29 @@ impl Core {
         Ok(next_cards(session.as_ref(), &watching, NEXT_UP_ALL)?)
     }
 
-    /// `limit` posters of a library from `start`, by title.
+    /// `limit` posters of a library, in the order and under the filters asked, from `start`,
+    /// or from the first title of the letter asked. Recently added's See all asks it by date
+    /// added: a film by the day it was added, a series by its newest episode.
     pub fn library(
         &self,
         library: String,
         kind: LibraryKind,
+        ask: LibraryAsk,
         start: u32,
         limit: u32,
     ) -> Result<Posters, MobileError> {
-        self.posters(library, kind, (FilmSort::Title, false), start, limit)
+        self.posters(library, kind, &ask, start, limit)
     }
 
-    /// `limit` posters of a library from `start`, the newest first: what Recently added's See
-    /// all opens. A film by the day it was added, a series by its newest episode, as the
-    /// desktop's Home sorts them.
-    pub fn recently_added(
-        &self,
-        library: String,
-        kind: LibraryKind,
-        start: u32,
-        limit: u32,
-    ) -> Result<Posters, MobileError> {
-        let sort = match kind {
-            LibraryKind::Films => FilmSort::DateAdded,
-            LibraryKind::Series => FilmSort::LastAdded,
-        };
-        self.posters(library, kind, (sort, true), start, limit)
+    /// The genres and decades a library's grid can be narrowed to.
+    pub fn library_choices(&self, library: String) -> Result<LibraryChoices, MobileError> {
+        let choices = self.signed_in()?.filter_choices(&ItemId(library))?;
+        Ok(LibraryChoices {
+            genres: choices.genres,
+            decades: choices.decades,
+        })
     }
+
     pub fn film(&self, id: String) -> Result<FilmPage, MobileError> {
         let detail = self.signed_in()?.film(&ItemId(id))?;
         let film = &detail.film;

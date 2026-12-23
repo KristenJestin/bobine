@@ -170,4 +170,17 @@ class MarksTest {
         model.refresh()
         assertEquals(listOf("The Quiet Harbour"), watching(ready(model.state)))
     }
+
+    @Test
+    fun a_library_or_a_search_read_after_a_press_has_the_last_word() {
+        val marks = Marks(core, scope, io)
+        assertTrue(marks.toggleWatched("f1", listed = false))
+        // Unmarked elsewhere since: the grid, read after the press, says what the server says.
+        LibraryModel(core, FakeCore.FILMS, scope, io, marks = marks).need(0)
+        assertFalse("the grid's page did not have the last word", marks.shown("f1", Mark.Watched, false))
+
+        assertTrue(marks.toggleWatched("f1", listed = false))
+        SearchModel(core, scope, io, pause = 0, marks = marks).type("harbour")
+        assertFalse("the search did not have the last word", marks.shown("f1", Mark.Watched, false))
+    }
 }
