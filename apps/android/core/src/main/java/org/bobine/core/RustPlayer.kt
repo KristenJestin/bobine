@@ -8,8 +8,8 @@ import org.bobine.core.ffi.Stretch
 
 /** [ServerPlayer] over the Rust core's session: the one [RustCore] signed in. */
 class RustPlayer(private val core: RustCore) : ServerPlayer {
-    override fun play(item: String, version: String?): ServerPlayback =
-        refused { RustPlayback(core.core.play(item, version)) }
+    override fun play(item: String, version: String?, quality: Long?): ServerPlayback =
+        refused { RustPlayback(core.core.play(item, version, quality?.toULong())) }
 
     override fun trailer(item: String): ServerPlayback = refused { RustPlayback(core.core.trailer(item)) }
 
@@ -55,9 +55,17 @@ class RustPlayer(private val core: RustCore) : ServerPlayer {
 
         override fun begin(at: Double) = playing.begin(at)
 
-        override fun update(tick: Tick): PlayStep = when (val step = playing.update(tick.ffi())) {
+        override fun update(tick: Tick): PlayStep = playing.update(tick.ffi()).step()
+
+        override fun quality(): Long? = playing.quality()?.toLong()
+
+        override fun qualities(): List<Long> = playing.qualities().map { it.toLong() }
+
+        override fun chooseQuality(quality: Long?, tick: Tick): PlayStep = playing.chooseQuality(quality?.toULong(), tick.ffi()).step()
+
+        private fun Step.step(): PlayStep = when (this) {
             is Step.Plays -> PlayStep.Plays
-            is Step.Reload -> PlayStep.Reload(step.from)
+            is Step.Reload -> PlayStep.Reload(this.from)
             is Step.CannotPlay -> PlayStep.CannotPlay
             is Step.Unreachable -> PlayStep.Unreachable
             is Step.SignedOut -> PlayStep.SignedOut

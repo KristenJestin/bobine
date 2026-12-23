@@ -5,6 +5,7 @@
       "Id": "5a000000000000000000000000000001",
       "Type": "Default",
       "Container": "mkv",
+      "Bitrate": 18000000,
       "Name": "The Quiet Harbour - 2160p",
       "IsRemote": false,
       "RunTimeTicks": 66000000000,

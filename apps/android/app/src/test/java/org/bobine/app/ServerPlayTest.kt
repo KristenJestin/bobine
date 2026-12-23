@@ -267,6 +267,54 @@ class ServerPlayTest {
     }
 
     @Test
+    fun changing_the_quality_goes_on_from_the_same_place_with_the_same_tracks() {
+        val server = FakeServerPlayback()
+        val play = play(server)
+        shows(600.0)
+        play.choose(8_000_000L)
+        assertTrue("the quality chosen is not waiting for the core", play.choosing)
+        // The core answers with the conversion, from where the film is, with the tracks shown.
+        server.url = "https://media.invalid/videos/f1/master.m3u8?PlaySessionId=t2"
+        server.first = FirstTracks(audio = 1, subtitle = 2)
+        server.choice = PlayStep.Reload(600.0)
+        val step = play.update(playback.tick())
+        assertEquals(PlayStep.Reload(600.0), step)
+        assertEquals(listOf<Long?>(8_000_000L), server.chosen.map { it.first })
+        assertEquals(600.0, server.chosen.single().second.position!!, 0.0)
+        assertTrue("the tick of the stream left went to the core as an update", server.ticks.isEmpty())
+        assertFalse(play.choosing)
+
+        play.apply(step)
+        assertEquals(listOf("loadfile", server.url), mpv.commands.last())
+        assertEquals("600.000", mpv.properties["start"])
+        assertEquals("1", mpv.properties["aid"])
+        assertEquals("2", mpv.properties["sid"])
+        // Then the updates go on, to the new stream.
+        play.update(playback.tick())
+        assertEquals(1, server.ticks.size)
+        assertFalse("loaded before mpv said so", server.ticks.last().loaded)
+    }
+
+    @Test
+    fun a_seek_made_while_the_server_answers_is_kept() {
+        val server = FakeServerPlayback()
+        val play = play(server)
+        shows(600.0)
+        play.choose(4_000_000L)
+        server.choice = PlayStep.Reload(600.0)
+        // The viewer seeks while the server is asked.
+        server.answering = {
+            playback.seek(900.0)
+            playback.onEvent(MpvEvent.PLAYBACK_RESTART)
+            playback.onProperty("time-pos", 900.0)
+        }
+        val step = play.update(playback.tick())
+        play.apply(step)
+        assertEquals(PlayStep.Reload(900.0), step)
+        assertEquals("900.000", mpv.properties["start"])
+    }
+
+    @Test
     fun a_film_the_server_converts_opens_again_from_where_it_was() {
         val server = FakeServerPlayback()
         val play = play(server)

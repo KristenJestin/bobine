@@ -38,12 +38,12 @@ class TrailerTest {
     private class Asked : ServerPlayer {
         val asked = mutableListOf<String>()
 
-        override fun play(item: String, version: String?): ServerPlayback {
+        override fun play(item: String, version: String?, quality: Long?): ServerPlayback {
             asked += "play $item"
             return FakeServerPlayback()
         }
 
-        override fun playNext(item: String, version: String?): ServerPlayback {
+        override fun playNext(item: String, version: String?, quality: Long?): ServerPlayback {
             asked += "next $item"
             return FakeServerPlayback()
         }

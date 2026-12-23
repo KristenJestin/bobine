@@ -146,6 +146,8 @@ done
 # The system's "Viewing full screen" hint, shown the first time an app hides the bars, dims the
 # screen under it: told it was seen already.
 "$adb" shell settings put secure immersive_mode_confirmations confirmed
+# On a slow runner the system's own "System UI isn't responding" stayed over every test after it.
+"$adb" shell settings put global hide_error_dialogs 1
 "$adb" shell wm dismiss-keyguard || true
 
 step "the instrumentation tests"

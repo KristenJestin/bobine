@@ -1,5 +1,6 @@
 package org.bobine.app
 
+import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -48,11 +49,11 @@ private const val SIGNED_OUT = "The server ended the session: sign in again."
  */
 data class PlayRequest(val item: String, val version: String? = null, val next: Boolean = false, val trailer: Boolean = false)
 
-/** Blocks: the playback [request] asks for. */
-internal fun ServerPlayer.open(request: PlayRequest): ServerPlayback = when {
+/** Blocks: the playback [request] asks for, a film or an episode at [quality]; a trailer as it is. */
+internal fun ServerPlayer.open(request: PlayRequest, quality: Long? = null): ServerPlayback = when {
     request.trailer -> trailer(request.item)
-    request.next -> playNext(request.item, request.version)
-    else -> play(request.item, request.version)
+    request.next -> playNext(request.item, request.version, quality)
+    else -> play(request.item, request.version, quality)
 }
 
 /** Where the opening of a film of the server is. */
@@ -72,7 +73,8 @@ private sealed interface Opening {
  * Plays [request] from the server: what a film or an episode page calls. A title started elsewhere
  * offers to resume or to start again; the end of an episode offers the next, which plays here. A
  * server out of reach offers to try again; one that no longer accepts the token calls [onSignedOut]
- * with why.
+ * with why. A title starts at the quality kept for the network it starts on ([metered]: mobile
+ * data's, else Wi-Fi's).
  */
 @Composable
 fun PlayFromServer(
@@ -81,12 +83,13 @@ fun PlayFromServer(
     onClose: () -> Unit,
     onRemove: ((String) -> Unit)? = null,
     onSignedOut: (String) -> Unit = {},
+    metered: Metered? = null,
 ) {
     var playing by remember { mutableStateOf(request) }
     // Each try opens the title again, as the first did.
     var tries by remember { mutableIntStateOf(0) }
     key(playing, tries) {
-        OpenAndPlay(player, playing, onClose, onNext = { playing = PlayRequest(it.id, it.version, next = true) }, onRemove, onRetry = { tries++ }, onSignedOut)
+        OpenAndPlay(player, playing, onClose, onNext = { playing = PlayRequest(it.id, it.version, next = true) }, onRemove, onRetry = { tries++ }, onSignedOut, metered)
     }
 }
 
@@ -99,13 +102,16 @@ private fun OpenAndPlay(
     onRemove: ((String) -> Unit)?,
     onRetry: () -> Unit,
     onSignedOut: (String) -> Unit,
+    metered: Metered?,
 ) {
     val context = LocalContext.current
     var opening by remember { mutableStateOf<Opening>(Opening.Asking) }
     LaunchedEffect(request) {
         val opened = runCatching {
             withContext(Dispatchers.IO) {
-                val playback = player.open(request)
+                val prefs = SharedPlayerPrefs(context.getSharedPreferences(SharedPlayerPrefs.NAME, Context.MODE_PRIVATE))
+                val quality = startingQuality(prefs, (metered ?: PhoneMetered(context)).now())
+                val playback = player.open(request, quality)
                 val pem = Authorities.forStream(playback.stream().url)
                 val authorities = pem?.let { File(context.filesDir, Authorities.FILE).apply { writeText(it) } }
                 val choices = startChoices(playback.resumeAt)

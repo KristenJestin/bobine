@@ -4,13 +4,14 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use bobine_core::downloads::Disk;
 use bobine_core::jellyfin::fake::{
     EPISODE, FILM, FakeServer, IMAGE, LATER_SEASON_EPISODE, PASSWORD, SERIES, SOURCE, Seen, TILE,
-    TOKEN, TRAILER, USER,
+    TOKEN, TRAILER, TRANSCODE_SESSION, USER,
 };
 use bobine_mobile::{
-    Core, FirstTracks, Marked, MobileError, NextEpisode, PlayerTick, Playing, Step, Stretch,
-    Thumbnails, TokenVault,
+    Core, Downloader, FirstTracks, Marked, MobileError, NextEpisode, PlayerTick, Playing, RunEnd,
+    RunStop, Step, Stretch, Thumbnails, TokenVault,
 };
 use tempfile::TempDir;
 
@@ -62,7 +63,22 @@ impl Phone {
     }
 
     fn play(&self, item: &str) -> Arc<Playing> {
-        self.core.play(item.into(), None).unwrap()
+        self.play_at(item, None)
+    }
+
+    /// `item` at the quality `cap`, in bits per second: none for Original.
+    fn play_at(&self, item: &str, cap: Option<u64>) -> Arc<Playing> {
+        self.core.play(item.into(), None, cap).unwrap()
+    }
+
+    /// The bodies of the server's PlaybackInfo asked for the film, in order.
+    fn asked_playback(&self) -> Vec<serde_json::Value> {
+        self.fake
+            .seen()
+            .into_iter()
+            .filter(|seen| seen.path == format!("/Items/{FILM}/PlaybackInfo"))
+            .map(|seen| seen.json())
+            .collect()
     }
 
     /// The reports the server was sent, in order.
@@ -282,6 +298,7 @@ fn the_next_episode_keeps_the_version() {
         .play(
             EPISODE.into(),
             Some("5a000000000000000000000000002101".into()),
+            None,
         )
         .unwrap();
     let next = playing
@@ -583,7 +600,7 @@ fn a_server_out_of_reach_is_not_a_film_that_cannot_play() {
         _folder,
         core,
     } = Phone::new();
-    let playing = core.play(FILM.into(), None).unwrap();
+    let playing = core.play(FILM.into(), None, None).unwrap();
     playing.begin(0.);
     // The server goes away before mpv reads the film.
     drop(fake);
@@ -615,7 +632,7 @@ fn a_server_out_of_reach_at_the_opening_says_so() {
         core,
     } = Phone::new();
     drop(fake);
-    let opened = core.play(FILM.into(), None);
+    let opened = core.play(FILM.into(), None, None);
     assert!(
         matches!(opened, Err(MobileError::Unreachable { .. })),
         "a server out of reach is said as a refusal: {:?}",
@@ -768,6 +785,355 @@ fn leaving_starts_no_conversion() {
         seen.path.ends_with("/PlaybackInfo") && seen.json()["EnableTranscoding"] == true
     });
     assert!(!converting, "a conversion was asked after the viewer left");
+}
+
+/// Over mobile data, 8 Mb/s.
+const MOBILE_DATA: u64 = 8_000_000;
+
+#[test]
+fn over_mobile_data_a_film_above_the_cap_is_converted_at_the_cap() {
+    let phone = Phone::new();
+    // The film's 4K version runs at 18 Mb/s.
+    let playing = phone.play_at(FILM, Some(MOBILE_DATA));
+    let url = playing.url();
+    assert!(url.contains("master.m3u8"), "{url}");
+    assert!(
+        !url.contains(TOKEN),
+        "the token is in the conversion's address"
+    );
+    assert!(!url.to_lowercase().contains("apikey"), "{url}");
+    assert_eq!(
+        playing.header(),
+        Some(format!("Authorization: MediaBrowser Token=\"{TOKEN}\""))
+    );
+    // Asked once, converted: the file itself was never opened.
+    let asked = phone.asked_playback();
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert_eq!(asked[0]["EnableDirectPlay"], false);
+    assert_eq!(asked[0]["MaxStreamingBitrate"], MOBILE_DATA);
+    assert_eq!(playing.quality(), Some(MOBILE_DATA));
+    assert_eq!(playing.line(), "1998 · converted, 8 Mb/s");
+}
+
+#[test]
+fn on_wifi_the_file_itself_plays() {
+    let phone = Phone::new();
+    let playing = phone.play_at(FILM, None);
+    assert!(playing.url().contains("static=true"), "{}", playing.url());
+    assert_eq!(playing.quality(), None);
+    assert_eq!(playing.line(), "1998 · 4K HDR10 · direct play");
+    // What the settings offer under Original.
+    assert_eq!(
+        playing.qualities(),
+        [
+            40_000_000, 20_000_000, 10_000_000, 8_000_000, 6_000_000, 4_000_000, 2_000_000,
+            1_000_000
+        ]
+    );
+}
+
+#[test]
+fn a_cap_above_the_files_bitrate_plays_the_file_itself() {
+    let phone = Phone::new();
+    let playing = phone.play_at(FILM, Some(20_000_000));
+    assert!(playing.url().contains("static=true"), "{}", playing.url());
+    assert!(
+        phone
+            .asked_playback()
+            .iter()
+            .all(|body| body["EnableTranscoding"] != true),
+        "a conversion was asked"
+    );
+    assert_eq!(playing.quality(), Some(20_000_000));
+    assert_eq!(playing.line(), "1998 · 4K HDR10 · direct play");
+
+    // 40 Mb/s is above the file too: nothing to ask, nothing to tell the server.
+    playing.begin(0.);
+    let asked = phone.asked_playback().len();
+    assert_eq!(
+        playing.choose_quality(Some(40_000_000), at(6.)),
+        Step::Plays
+    );
+    assert_eq!(playing.quality(), Some(40_000_000));
+    assert_eq!(phone.asked_playback().len(), asked, "the server was asked");
+    assert_eq!(playing.line(), "1998 · 4K HDR10 · direct play");
+}
+
+#[test]
+fn changing_the_quality_goes_on_from_the_same_place_with_the_same_tracks() {
+    let phone = Phone::new();
+    let playing = phone.play(FILM);
+    playing.begin(0.);
+    // The viewer shows the English audio and the English subtitle of the file (their first own:
+    // the server's 1 and 3).
+    let shown = PlayerTick {
+        tracks_known: true,
+        audio: Some(0),
+        subtitle: Some(0),
+        ..at(600.)
+    };
+    playing.update(shown.clone());
+    assert_eq!(
+        playing.choose_quality(Some(4_000_000), shown),
+        Step::Reload { from: 600. }
+    );
+    let asked = phone.asked_playback().pop().unwrap();
+    assert_eq!(asked["MaxStreamingBitrate"], 4_000_000);
+    assert_eq!(asked["StartTimeTicks"], ticks(600.));
+    assert_eq!(asked["AudioStreamIndex"], 1);
+    assert_eq!(asked["SubtitleStreamIndex"], 3);
+    let url = playing.url();
+    assert!(url.contains("master.m3u8"), "{url}");
+    assert!(
+        !url.contains(TOKEN),
+        "the token is in the conversion's address"
+    );
+    assert_eq!(playing.quality(), Some(4_000_000));
+    assert_eq!(playing.line(), "1998 · converted, 4 Mb/s");
+    // The conversion holds the audio asked, and the subtitle as the file the server extracted.
+    assert_eq!(
+        playing.first_tracks(),
+        FirstTracks {
+            audio: None,
+            subtitle: None,
+            external: Some(3),
+            none: false,
+        }
+    );
+
+    // Back to the file itself, from where the conversion is, with the same tracks.
+    let converted = PlayerTick {
+        tracks_known: true,
+        audio: Some(0),
+        external_subtitle: Some(3),
+        ..at(700.)
+    };
+    playing.update(converted.clone());
+    assert_eq!(
+        playing.choose_quality(None, converted),
+        Step::Reload { from: 700. }
+    );
+    assert!(playing.url().contains("static=true"), "{}", playing.url());
+    assert_eq!(playing.quality(), None);
+    assert_eq!(playing.line(), "1998 · 4K HDR10 · direct play");
+    assert_eq!(
+        playing.first_tracks(),
+        FirstTracks {
+            audio: Some(1),
+            subtitle: Some(1),
+            external: None,
+            none: false,
+        }
+    );
+}
+
+#[test]
+fn the_server_is_told_where_the_film_is_once_not_twice_across_a_change() {
+    let phone = Phone::new();
+    let playing = phone.play(FILM);
+    playing.begin(0.);
+    playing.update(at(1.));
+    playing.update(at(600.));
+    assert_eq!(
+        playing.choose_quality(Some(MOBILE_DATA), at(600.)),
+        Step::Reload { from: 600. }
+    );
+    // A tick of the conversion before it loaded tells nothing; then it plays from there.
+    playing.update(PlayerTick {
+        loaded: false,
+        position: None,
+        picture: false,
+        ..at(0.)
+    });
+    playing.update(at(600.));
+    assert!(playing.finish(at(610.)));
+
+    assert_eq!(
+        phone.paths(),
+        [
+            "/Sessions/Playing",
+            "/Sessions/Playing/Stopped",
+            "/Sessions/Playing",
+            "/Sessions/Playing/Stopped"
+        ]
+    );
+    let reports = phone.reports();
+    assert_eq!(reports[1].json()["PositionTicks"], ticks(600.));
+    assert_eq!(reports[2].json()["PositionTicks"], ticks(600.));
+    assert_eq!(reports[2].json()["PlaySessionId"], TRANSCODE_SESSION);
+    assert_eq!(reports[2].json()["PlayMethod"], "Transcode");
+    assert_eq!(reports[3].json()["PositionTicks"], ticks(610.));
+}
+
+/// A disk with room for every download.
+struct Roomy;
+
+impl Disk for Roomy {
+    fn free(&self, _path: &std::path::Path) -> std::io::Result<u64> {
+        Ok(1 << 40)
+    }
+}
+
+#[test]
+fn a_downloaded_film_ignores_the_quality() {
+    let phone = Phone::new();
+    let downloads = tempfile::tempdir().unwrap();
+    let downloader = Downloader::on_disk(
+        phone.core.clone(),
+        downloads.path().to_path_buf(),
+        Arc::new(Roomy),
+    );
+    downloader.download_film(FILM.into(), None).unwrap();
+    assert_eq!(downloader.run(RunStop::new()).unwrap(), RunEnd::Finished);
+
+    let playing = downloader.play(FILM.into(), true).unwrap();
+    assert!(
+        playing.qualities().is_empty(),
+        "a download offers qualities"
+    );
+    let url = playing.url();
+    playing.begin(0.);
+    let asked = phone.fake.seen().len();
+    assert_eq!(
+        playing.choose_quality(Some(1_000_000), at(60.)),
+        Step::Plays
+    );
+    assert_eq!(playing.url(), url, "the download's file was left");
+    assert_eq!(playing.quality(), None);
+    assert_eq!(phone.fake.seen().len(), asked, "the server was asked");
+}
+
+#[test]
+fn a_subtitle_the_server_draws_stays_shown_across_a_change() {
+    let phone = Phone::new();
+    // The server's choice: the French picture subtitle (PGS, the server's 4), which a conversion
+    // draws into the picture.
+    let playing = phone.play_at(FILM, Some(MOBILE_DATA));
+    assert_eq!(phone.asked_playback()[0]["SubtitleStreamIndex"], 4);
+    playing.begin(0.);
+    // mpv lists no subtitle: it is in the picture.
+    let drawn = PlayerTick {
+        tracks_known: true,
+        audio: Some(0),
+        ..at(600.)
+    };
+    playing.update(drawn.clone());
+    assert_eq!(
+        playing.choose_quality(Some(4_000_000), drawn),
+        Step::Reload { from: 600. }
+    );
+    assert_eq!(
+        phone.asked_playback().pop().unwrap()["SubtitleStreamIndex"],
+        4
+    );
+    let again = PlayerTick {
+        tracks_known: true,
+        audio: Some(0),
+        ..at(700.)
+    };
+    playing.update(again.clone());
+    // Back to the file itself, the subtitle is the file's own second.
+    assert_eq!(
+        playing.choose_quality(None, again),
+        Step::Reload { from: 700. }
+    );
+    assert_eq!(playing.first_tracks().subtitle, Some(2));
+    assert!(playing.finish(at(710.)));
+    let started: Vec<Seen> = phone
+        .reports()
+        .into_iter()
+        .filter(|seen| seen.path == "/Sessions/Playing")
+        .collect();
+    assert_eq!(started.len(), 2);
+    for report in started {
+        assert_eq!(report.json()["SubtitleStreamIndex"], 4, "told none");
+    }
+}
+
+#[test]
+fn subtitles_turned_off_stay_off_across_a_change() {
+    let phone = Phone::new();
+    let playing = phone.play(FILM);
+    playing.begin(0.);
+    // The viewer turned the subtitles off, the French audio on (the file's second).
+    let off = PlayerTick {
+        tracks_known: true,
+        audio: Some(1),
+        ..at(600.)
+    };
+    playing.update(off.clone());
+    assert_eq!(
+        playing.choose_quality(Some(MOBILE_DATA), off),
+        Step::Reload { from: 600. }
+    );
+    assert!(phone.asked_playback().pop().unwrap()["SubtitleStreamIndex"].is_null());
+    let converted = PlayerTick {
+        tracks_known: true,
+        audio: Some(0),
+        ..at(700.)
+    };
+    playing.update(converted.clone());
+    assert_eq!(
+        playing.choose_quality(None, converted),
+        Step::Reload { from: 700. }
+    );
+    assert_eq!(
+        playing.first_tracks(),
+        FirstTracks {
+            audio: Some(2),
+            subtitle: None,
+            external: None,
+            none: true,
+        }
+    );
+}
+
+#[test]
+fn a_quality_whose_conversion_does_not_play_falls_back_on_the_file() {
+    let phone = Phone::new();
+    let playing = phone.play_at(FILM, Some(MOBILE_DATA));
+    playing.begin(0.);
+    assert_eq!(
+        playing.update(PlayerTick {
+            position: Some(42.),
+            ..failed()
+        }),
+        Step::Reload { from: 42. }
+    );
+    assert!(playing.url().contains("static=true"), "{}", playing.url());
+    assert_eq!(playing.quality(), None);
+    assert_eq!(playing.line(), "1998 · 4K HDR10 · direct play");
+    // The file does not play either: nothing more is tried.
+    assert_eq!(playing.update(failed()), Step::CannotPlay);
+}
+
+#[test]
+fn a_file_that_did_not_play_is_converted_under_a_cap_above_its_bitrate() {
+    let phone = Phone::new();
+    // 20 Mb/s is above the file's 18: the file itself plays, then does not.
+    let playing = phone.play_at(FILM, Some(20_000_000));
+    playing.begin(0.);
+    assert_eq!(
+        playing.update(PlayerTick {
+            position: Some(42.),
+            ..failed()
+        }),
+        Step::Reload { from: 42. }
+    );
+    assert_eq!(
+        phone.asked_playback().pop().unwrap()["MaxStreamingBitrate"],
+        20_000_000
+    );
+    playing.update(at(50.));
+    assert_eq!(
+        playing.choose_quality(Some(40_000_000), at(60.)),
+        Step::Reload { from: 60. }
+    );
+    assert_eq!(
+        phone.asked_playback().pop().unwrap()["MaxStreamingBitrate"],
+        40_000_000
+    );
+    assert_eq!(playing.line(), "1998 · converted, 40 Mb/s");
 }
 
 /// The phone signed in to a server that holds a trailer file for the film and the series.

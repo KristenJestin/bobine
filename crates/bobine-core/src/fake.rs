@@ -574,6 +574,7 @@ pub fn versions() -> Vec<MediaSource> {
             id: MediaSourceId("source-4k".into()),
             name: "Le Dernier Hiver 4K".into(),
             container: Some("mkv".into()),
+            bitrate: None,
             video: Some(VideoTrack {
                 codec: Some("hevc".into()),
                 width: Some(3840),
@@ -597,6 +598,7 @@ pub fn versions() -> Vec<MediaSource> {
             id: MediaSourceId("source-1080".into()),
             name: "Le Dernier Hiver 1080p".into(),
             container: Some("mp4".into()),
+            bitrate: None,
             video: Some(VideoTrack {
                 codec: Some("h264".into()),
                 width: Some(1920),

@@ -6,14 +6,18 @@ package org.bobine.core
  * it off the main thread.
  */
 interface ServerPlayer {
-    /** A playback of the film or the episode [item], of its [version] (its first when null). */
-    fun play(item: String, version: String? = null): ServerPlayback
+    /**
+     * A playback of the film or the episode [item], of its [version] (its first when null), at the
+     * [quality] in bits per second (null: Original, the file as it is). A download plays its file
+     * whatever the quality.
+     */
+    fun play(item: String, version: String? = null, quality: Long? = null): ServerPlayback
 
     /**
      * The next episode [item], at the end of the one before, in the [version] that goes on with it:
      * a player that keeps downloads plays a downloaded one from its file, whatever its version.
      */
-    fun playNext(item: String, version: String?): ServerPlayback = play(item, version)
+    fun playNext(item: String, version: String?, quality: Long? = null): ServerPlayback = play(item, version, quality)
 
     /**
      * The trailer file the server holds for the film or the series [item] (#245): no resume, no
@@ -83,6 +87,19 @@ interface ServerPlayback {
     /** What the player sees: blocks while the server is asked for a conversion. */
     fun update(tick: Tick): PlayStep
 
+    /** The quality chosen, in bits per second: null for Original. */
+    fun quality(): Long? = null
+
+    /** The qualities offered under Original, in bits per second; none for a download, whose file always plays. */
+    fun qualities(): List<Long> = emptyList()
+
+    /**
+     * The viewer chose [quality] (null: Original), the player showing [tick]: blocks while the server
+     * is asked for it. [PlayStep.Reload] goes on from where the film is, with the same tracks;
+     * [PlayStep.Plays] when nothing changes, or the server gives no such stream.
+     */
+    fun chooseQuality(quality: Long?, tick: Tick): PlayStep = PlayStep.Plays
+
     /** The viewer leaves: the last report, waited for a few seconds. Whether it went. */
     fun finish(tick: Tick): Boolean
 
@@ -132,7 +149,7 @@ data class FirstTracks(val audio: Long? = null, val subtitle: Long? = null, val 
 sealed interface PlayStep {
     data object Plays : PlayStep
 
-    /** The server converts the film: the player opens [ServerPlayback.stream] again, from [from]. */
+    /** The server sends another stream (a conversion, another quality): the player opens [ServerPlayback.stream] again, from [from]. */
     data class Reload(val from: Double) : PlayStep
 
     data object CannotPlay : PlayStep
