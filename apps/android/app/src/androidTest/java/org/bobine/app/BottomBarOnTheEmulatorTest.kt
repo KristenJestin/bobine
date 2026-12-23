@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
@@ -23,10 +25,12 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -246,6 +250,12 @@ class BottomBarOnTheEmulatorTest : EmulatorTest() {
             val play = bounds("featured-play")
             val bar = bounds("places")
             assertTrue("Play is under the bar: $play, $bar", play.bottom <= bar.top)
+            // The bar's names grow no more than the system's bars' do: none is cut.
+            val layouts = mutableListOf<TextLayoutResult>()
+            rule.onNode(hasText("Downloads") and hasAnyAncestor(hasTestTag("places")), useUnmergedTree = true)
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val downloads = layouts.single()
+            assertFalse("the bar's Downloads is cut at the largest font", downloads.hasVisualOverflow || downloads.isLineEllipsized(0))
         }
     }
 

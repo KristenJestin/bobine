@@ -24,17 +24,20 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -42,7 +45,8 @@ import androidx.compose.ui.unit.sp
  * The bottom bar (#238): the app's places, a filled icon and its name under it each, the current
  * one in full ink, the others muted; the change eases as the desktop's bar does. No pill, no
  * Material colours: the app's ground with a line above it. It keeps clear of the navigation bar
- * and, in landscape, of a camera's cutout.
+ * and, in landscape, of a camera's cutout. Its names grow with the phone's font up to [BAR_FONT_SCALE],
+ * as the system's own bars do, so that the four fit a narrow phone.
  */
 @Composable
 internal fun PlacesBar(places: List<Place>, current: Place, onTap: (Place) -> Unit) {
@@ -51,9 +55,12 @@ internal fun PlacesBar(places: List<Place>, current: Place, onTap: (Place) -> Un
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)),
     ) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(Line))
-        Row(Modifier.fillMaxWidth().selectableGroup().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-            places.forEach { place ->
-                PlaceItem(place, place == current, Modifier.weight(1f)) { onTap(place) }
+        val density = LocalDensity.current
+        CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(BAR_FONT_SCALE))) {
+            Row(Modifier.fillMaxWidth().selectableGroup().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                places.forEach { place ->
+                    PlaceItem(place, place == current, Modifier.weight(1f)) { onTap(place) }
+                }
             }
         }
     }
@@ -88,6 +95,9 @@ private fun PlaceItem(place: Place, selected: Boolean, modifier: Modifier, onCli
         )
     }
 }
+
+/** The largest the bar's names grow with the phone's font. */
+internal const val BAR_FONT_SCALE = 1.3f
 
 private val Place.icon: ImageVector
     get() = when (this) {
