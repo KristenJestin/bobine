@@ -119,6 +119,28 @@ class PeopleAndCollectionsTest {
     }
 
     @Test
+    fun a_poster_marked_then_unmarked_elsewhere_shows_what_the_server_says() {
+        val marks = Marks(core, scope, io)
+        // Marked here, then unmarked on another device: the pages read after it have the last word.
+        assertTrue(marks.toggleWatched("f8", listed = false))
+        assertTrue(marks.toggleWatched("f7", listed = false))
+        core.watchedNow["f8"] = false
+        core.watchedNow["f7"] = false
+
+        val person = ready(PersonModel(core, "p2", scope, io, marks).apply { load() }.state)
+        assertFalse("the person's page shows a mark the server no longer has", marks.watched(person.films.first { it.key == "f8" }))
+
+        val film = FilmModel(core, "f1", scope, io, marks).apply { load() }
+        val row = film.collection?.films.orEmpty()
+        assertFalse("the collection's row shows a mark the server no longer has", marks.watched(row.first { it.key == "f7" }))
+
+        assertTrue(marks.toggleWatched("f6", listed = false))
+        core.watchedNow["f6"] = false
+        val page = ready(CollectionModel(core, "c1", scope, io, marks).apply { load() }.state)
+        assertFalse("the collection's page shows a mark the server no longer has", marks.watched(page.films.first { it.key == "f6" }))
+    }
+
+    @Test
     fun the_pages_survive_the_app_being_closed_by_the_system() {
         val pages = listOf(
             Page.Home,

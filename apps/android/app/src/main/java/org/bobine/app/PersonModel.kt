@@ -16,12 +16,19 @@ class PersonModel(
     val id: String,
     private val scope: CoroutineScope,
     private val io: CoroutineContext = Dispatchers.IO,
+    /** The marks the posters show over what the server said ([Marks.heard]). */
+    private val marks: Marks? = null,
 ) {
     var state by mutableStateOf<Load<PersonPage>>(Load.Loading)
         private set
 
     fun load() {
         state = Load.Loading
-        scope.launch { state = loaded(io) { core.person(id) } }
+        scope.launch {
+            val at = marks?.stamp() ?: 0L
+            state = loaded(io) { core.person(id) }.also { page ->
+                if (page is Load.Ready) marks?.heardCards(at, page.value.films + page.value.series)
+            }
+        }
     }
 }

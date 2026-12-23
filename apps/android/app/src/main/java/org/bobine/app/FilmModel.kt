@@ -35,7 +35,13 @@ class FilmModel(
         state = Load.Loading
         scope.launch { state = asked() }
         if (collection == null) {
-            scope.launch { (loaded(io) { core.collectionOf(id) } as? Load.Ready)?.value?.let { collection = it } }
+            scope.launch {
+                val at = marks?.stamp() ?: 0L
+                (loaded(io) { core.collectionOf(id) } as? Load.Ready)?.value?.let { row ->
+                    marks?.heardCards(at, row.films)
+                    collection = row
+                }
+            }
         }
     }
 

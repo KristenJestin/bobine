@@ -93,9 +93,9 @@ private fun model(page: Page, core: BobineCore, scope: CoroutineScope, marks: Ma
     is Page.Film -> FilmModel(core, page.id, scope, marks = marks).apply { load() }
     is Page.Series -> SeriesModel(core, page.id, scope, marks = marks, opening = page.season).apply { load() }
     Page.Search -> SearchModel(core, scope)
-    is Page.Person -> PersonModel(core, page.id, scope).apply { load() }
+    is Page.Person -> PersonModel(core, page.id, scope, marks = marks).apply { load() }
     Page.Collections -> CollectionsModel(core, scope).apply { load() }
-    is Page.Collection -> CollectionModel(core, page.id, scope).apply { load() }
+    is Page.Collection -> CollectionModel(core, page.id, scope, marks = marks).apply { load() }
 }
 
 /**

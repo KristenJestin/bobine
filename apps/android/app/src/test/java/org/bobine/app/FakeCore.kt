@@ -231,8 +231,11 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
     override fun person(person: String): PersonPage {
         asked += "person $person"
         signedIn()
-        return PersonPage(films = listOf(film(8, "Northbound", 2019), QUIET_HARBOUR), series = SERIES_CARDS.take(1))
+        return PersonPage(films = listOf(film(8, "Northbound", 2019), QUIET_HARBOUR).now(), series = SERIES_CARDS.take(1))
     }
+
+    /** The cards as the server has them now: watched as marked since the start. */
+    private fun List<Card>.now() = map { card -> watchedNow[card.key]?.let { card.copy(watched = it) } ?: card }
 
     /** The collection lookup fails, as a server that drops it. */
     @Volatile
@@ -247,7 +250,7 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
         asked += "collection of $film"
         signedIn()
         if (collectionFails) throw CoreException("the server cannot be reached: timed out", unreachable = true)
-        return if (film == QUIET_HARBOUR.id) HARBOUR_TRILOGY.copy(films = HARBOUR_TRILOGY.films.drop(1)) else null
+        return if (film == QUIET_HARBOUR.id) HARBOUR_TRILOGY.copy(films = HARBOUR_TRILOGY.films.drop(1).now()) else null
     }
 
     override fun collections(): List<CollectionCard> {
@@ -270,7 +273,7 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
             HARBOUR_TRILOGY.name,
             "A lighthouse, a return, and the lights that follow.",
             Picture(collection, PictureKind.Backdrop, "backdrop-$collection"),
-            HARBOUR_TRILOGY.films,
+            HARBOUR_TRILOGY.films.now(),
         )
     }
 
