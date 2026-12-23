@@ -271,7 +271,16 @@ internal fun SettingsScreen(core: BobineCore, account: Account, scroll: ScrollSt
                 SettingLine("Version", "Bobine $version")
                 val server = model.server
                 SettingLine("Server", listOfNotNull(server?.name ?: account.serverName, server?.version?.let { "Jellyfin $it" }).joinToString(" · "))
-                // "Check for updates" (#242) comes here.
+                // A build that looks for its next version (#242): it looks now, its card under it.
+                val updates = remember { Updates.model(context) }
+                if (updates != null) {
+                    SettingLine(
+                        "Check for updates",
+                        "Bobine looks for its next version by itself. This looks now.",
+                        Modifier.clickable { updates.check() }.testTag("check-updates"),
+                    )
+                    UpdateCard(updates, padding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp))
+                }
                 SettingLine(
                     "Licences",
                     "The libraries Bobine carries, and their licences.",

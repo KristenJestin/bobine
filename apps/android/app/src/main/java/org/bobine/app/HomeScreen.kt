@@ -144,7 +144,6 @@ private fun Menu(account: Account, onOpenFile: () -> Unit, onSettings: () -> Uni
             LocalOpenDownloads.current?.let { go ->
                 DropdownMenuItem(text = { Text("Downloads", color = Cream) }, onClick = { open = false; go() }, modifier = Modifier.testTag("downloads-page"))
             }
-            CheckForUpdates { open = false }
             DropdownMenuItem(
                 text = { Text("Settings", color = Cream) },
                 onClick = { open = false; onSettings() },

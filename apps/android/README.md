@@ -93,7 +93,7 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     the next (`PlayerPrefs`).
   - `Update` (#242): the app offers its next version. A release's or a beta's build, on a phone
     (never a debug build or an emulator), reads the public releases on GitHub at a start (at most
-    once in six hours) or when asked, with its own `HttpsURLConnection` (no account, nothing of the
+    once in six hours) or when asked (Check for updates, in the Settings' About), with its own `HttpsURLConnection` (no account, nothing of the
     server's client, redirects followed by hand to GitHub's hosts only). Its card on the Home
     downloads the APK into the cache, checks its package, its version code and its signers against
     the installed app's (`PackageManager`, SHA-256), then hands it to `PackageInstaller`, which asks.
