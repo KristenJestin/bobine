@@ -300,6 +300,11 @@ impl Local {
         let trickplay = self.manifest.trickplay.ok_or(io::ErrorKind::NotFound)?;
         fs::read(self.folder.join(tile_name(&trickplay, tile)))
     }
+
+    /// An image kept with the title, at the width it was downloaded at.
+    pub fn image(&self, image: &ImageRef, width: u32) -> io::Result<Vec<u8>> {
+        fs::read(self.folder.join(image_name(image, width)))
+    }
 }
 
 /// A title as the viewer left it: the journal's last play over what was downloaded, before the
