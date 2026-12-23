@@ -312,10 +312,12 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
                     else -> {
                         server.apply(step)
                         if (step is PlayStep.Reload && source is PlayerSource.Server) line = source.playback.line()
-                        // A quality the core answered: the one it plays now. Refused, the film plays on.
-                        if (changing && !server.choosing && source is PlayerSource.Server) {
+                        // A quality the core answered: the one checked is the one it plays now, a refused
+                        // one leaving it as it was. The turning mark stays while a new stream loads or
+                        // another choice waits.
+                        if (server.answeredChoice && source is PlayerSource.Server) {
                             quality = source.playback.quality()
-                            if (step !is PlayStep.Reload) changing = false
+                            changing = step is PlayStep.Reload || server.choosing
                         }
                     }
                 }
@@ -592,7 +594,6 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
                 onQuality = { chosen ->
                     if (server != null && chosen != quality) {
                         server.choose(chosen)
-                        quality = chosen
                         changing = true
                         panel = Panel.None
                     }
@@ -613,7 +614,7 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
         }
         val drawn = state.picture && (state.restarted || waited)
         LaunchedEffect(drawn) {
-            if (drawn) changing = false
+            if (drawn && server?.choosing != true) changing = false
         }
         // A change of quality keeps the last picture, the turning mark over it.
         AnimatedVisibility(!drawn && failure == null && !changing, enter = fadeIn(tween(0)), exit = fadeOut(tween(300))) {
