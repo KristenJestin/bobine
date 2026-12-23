@@ -44,9 +44,17 @@ private const val SIGNED_OUT = "The server ended the session: sign in again."
 
 /**
  * A film or an episode of the server to play: its id, and the version chosen, if one was. [next]:
- * the episode after the one that ended, whose download plays whatever its version.
+ * the episode after the one that ended, whose download plays whatever its version. [trailer]: the
+ * trailer file the server holds for the film or the series [item] (#245).
  */
-data class PlayRequest(val item: String, val version: String? = null, val next: Boolean = false)
+data class PlayRequest(val item: String, val version: String? = null, val next: Boolean = false, val trailer: Boolean = false)
+
+/** Blocks: the playback [request] asks for, a film or an episode at [quality]; a trailer as it is. */
+internal fun ServerPlayer.open(request: PlayRequest, quality: Long? = null): ServerPlayback = when {
+    request.trailer -> trailer(request.item)
+    request.next -> playNext(request.item, request.version, quality)
+    else -> play(request.item, request.version, quality)
+}
 
 /** Where the opening of a film of the server is. */
 private sealed interface Opening {
@@ -103,10 +111,7 @@ private fun OpenAndPlay(
             withContext(Dispatchers.IO) {
                 val prefs = SharedPlayerPrefs(context.getSharedPreferences(SharedPlayerPrefs.NAME, Context.MODE_PRIVATE))
                 val quality = startingQuality(prefs, (metered ?: PhoneMetered(context)).now())
-                val playback = when {
-                    request.next -> player.playNext(request.item, request.version, quality)
-                    else -> player.play(request.item, request.version, quality)
-                }
+                val playback = player.open(request, quality)
                 val pem = Authorities.forStream(playback.stream().url)
                 val authorities = pem?.let { File(context.filesDir, Authorities.FILE).apply { writeText(it) } }
                 val choices = startChoices(playback.resumeAt)

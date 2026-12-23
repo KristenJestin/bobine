@@ -2811,8 +2811,67 @@ fn a_collection_with_no_picture_shows_the_poster_of_its_first_film() {
     );
     assert_eq!(asked.param("limit"), Some("1"));
     assert_eq!(asked.param("imageTypes"), Some("Primary"));
-    assert_eq!(asked.param("includeItemTypes"), Some("Movie,Series"));
+    // Any kind of item: a collection may hold collections, or titles that are neither.
+    assert_eq!(asked.param("includeItemTypes"), None);
     assert_eq!(asked.param("userId"), Some(USER_ID));
+    // The first request found one: nothing more is asked.
+    assert_eq!(boxset_lookups(&s).len(), 1);
+}
+
+const NIGHT_SHELF: &str = "b0000000000000000000000000000006";
+const REEL_ODDS: &str = "b0000000000000000000000000000007";
+const QUIET_ROOMS: &str = "b0000000000000000000000000000008";
+
+#[test]
+fn a_collection_whose_items_are_collections_shows_the_poster_of_the_first_one_with_one() {
+    let s = Setup::new();
+    let poster = s.signed_in().collection_poster(&ItemId(NIGHT_SHELF.into()));
+    // The first nested collection has no picture, the second has one.
+    assert_eq!(
+        poster.unwrap(),
+        Some(ImageRef {
+            item: ItemId("b000000000000000000000000000000b".into()),
+            kind: ImageKind::Primary,
+            tag: "poster-fm".into()
+        })
+    );
+}
+
+#[test]
+fn a_collection_of_items_neither_films_nor_series_shows_the_poster_of_one() {
+    let s = Setup::new();
+    let poster = s.signed_in().collection_poster(&ItemId(REEL_ODDS.into()));
+    assert_eq!(
+        poster.unwrap(),
+        Some(ImageRef {
+            item: ItemId("f00000000000000000000000000000c0".into()),
+            kind: ImageKind::Primary,
+            tag: "poster-ro".into()
+        })
+    );
+}
+
+#[test]
+fn a_collection_of_collections_without_pictures_shows_the_poster_of_their_first_film() {
+    let s = Setup::new();
+    let poster = s.signed_in().collection_poster(&ItemId(QUIET_ROOMS.into()));
+    assert_eq!(
+        poster.unwrap(),
+        Some(ImageRef {
+            item: ItemId("f00000000000000000000000000000d0".into()),
+            kind: ImageKind::Primary,
+            tag: "poster-qr".into()
+        })
+    );
+    // One more request, only because the first found nothing: the films one level down.
+    let asked = boxset_lookups(&s);
+    assert_eq!(asked.len(), 2, "{asked:?}");
+    let asked = &asked[1];
+    assert_eq!(asked.param("parentId"), Some(QUIET_ROOMS));
+    assert_eq!(asked.param("recursive"), Some("true"));
+    assert_eq!(asked.param("includeItemTypes"), Some("Movie,Series"));
+    assert_eq!(asked.param("imageTypes"), Some("Primary"));
+    assert_eq!(asked.param("limit"), Some("1"));
 }
 
 #[test]

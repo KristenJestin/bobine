@@ -70,6 +70,10 @@ fn fixture(name: &str) -> Value {
         "boxset_lone_wolves" => include_str!("fixtures/boxset_lone_wolves.json"),
         "boxset_harbour_trilogy" => include_str!("fixtures/boxset_harbour_trilogy.json"),
         "boxset_tide_tales" => include_str!("fixtures/boxset_tide_tales.json"),
+        "boxset_night_shelf" => include_str!("fixtures/boxset_night_shelf.json"),
+        "boxset_reel_odds" => include_str!("fixtures/boxset_reel_odds.json"),
+        "boxset_quiet_rooms" => include_str!("fixtures/boxset_quiet_rooms.json"),
+        "boxset_quiet_rooms_early" => include_str!("fixtures/boxset_quiet_rooms_early.json"),
         "similar" => include_str!("fixtures/similar.json"),
         "resume" => include_str!("fixtures/resume.json"),
         "search_series" => include_str!("fixtures/search_series.json"),
@@ -850,6 +854,32 @@ fn answer(state: &State, seen: &Seen) -> Answer {
                     seen,
                 ),
             ),
+            // Collections of collections, and one holding neither a film nor a series. They
+            // are not in `boxsets`, so the grid's cards stay as they are.
+            (
+                Some(
+                    b @ ("b0000000000000000000000000000006"
+                    | "b0000000000000000000000000000007"
+                    | "b0000000000000000000000000000008"),
+                ),
+                _,
+            ) => {
+                let mut list = fixture(match b {
+                    "b0000000000000000000000000000006" => "boxset_night_shelf",
+                    "b0000000000000000000000000000007" => "boxset_reel_odds",
+                    _ => "boxset_quiet_rooms",
+                });
+                // `Recursive` reaches the films of the nested collections too.
+                if b == "b0000000000000000000000000000008"
+                    && seen.param("Recursive") == Some("true")
+                {
+                    let nested = fixture("boxset_quiet_rooms_early")["Items"].clone();
+                    let items = list["Items"].as_array_mut().unwrap();
+                    items.extend(nested.as_array().unwrap().iter().cloned());
+                    list["TotalRecordCount"] = json!(items.len());
+                }
+                Answer::Json(200, limited(with_images(of_types(list, seen), seen), seen))
+            }
             _ => Answer::Json(200, json!({ "Items": [], "TotalRecordCount": 0 })),
         },
         ("GET", path) if path == format!("/Items/{SOURCE}/Download") => {
