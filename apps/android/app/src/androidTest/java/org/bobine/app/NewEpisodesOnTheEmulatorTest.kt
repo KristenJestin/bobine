@@ -54,14 +54,23 @@ class NewEpisodesOnTheEmulatorTest : EmulatorTest() {
             ),
         )
         NewEpisodeNotices(context).show(check) { poster }
-        val titles = manager.activeNotifications
-            .filter { it.notification.channelId == NewEpisodeNotices.CHANNEL && it.notification.group == NewEpisodeNotices.GROUP }
-            .mapNotNull { it.notification.extras.getString("android.title") }
-            .toSet()
-        assertEquals(setOf("Tidewater", "Glass Orchard", "New episodes"), titles)
+        // The system posts them after `notify` has returned.
+        val until = SystemClock.uptimeMillis() + 10_000
+        while (titles() != TITLES && SystemClock.uptimeMillis() < until) SystemClock.sleep(50)
+        assertEquals(TITLES, titles())
 
         instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
         SystemClock.sleep(2_000)
         screenshot("shade")
+    }
+
+    /** The titles of the notifications of new episodes the phone shows now. */
+    private fun titles(): Set<String> = manager.activeNotifications
+        .filter { it.notification.channelId == NewEpisodeNotices.CHANNEL && it.notification.group == NewEpisodeNotices.GROUP }
+        .mapNotNull { it.notification.extras.getString("android.title") }
+        .toSet()
+
+    private companion object {
+        val TITLES = setOf("Tidewater", "Glass Orchard", "New episodes")
     }
 }
