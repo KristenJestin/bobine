@@ -87,9 +87,6 @@ class LibMpv(context: Context, fontsConf: File, header: String? = null, authorit
         attached = true
     }
 
-    /** `--android-surface-size`: mpv is told, the surface does not say it itself. */
-    fun resize(width: Int, height: Int) = setProperty("android-surface-size", "${width}x$height")
-
     /**
      * The surface is going away (the app left the screen): mpv stops drawing into it first.
      * Without a surface mpv would reopen the decoder as `mediacodec-copy`, which can spin in

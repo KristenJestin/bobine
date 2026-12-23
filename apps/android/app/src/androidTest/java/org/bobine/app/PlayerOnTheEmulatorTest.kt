@@ -62,7 +62,7 @@ class PlayerOnTheEmulatorTest : EmulatorTest() {
         rule.onNodeWithText("Styled", substring = true).assertExists()
         screenshot("menu")
         rule.onNodeWithText("Styled", substring = true).performClick()
-        rule.waitForIdle()
+        idle()
         hideControls()
         val styled = waitForSubtitle(SubtitleInk.Magenta, "styled")
         assertSubtitleInside(styled, SubtitleInk.Magenta, "Styled")
@@ -171,7 +171,9 @@ class PlayerOnTheEmulatorTest : EmulatorTest() {
         openSettings()
         rule.onNode(hasText(current) and isSelected()).assertExists()
         rule.onNodeWithText(next).performClick()
-        rule.onNode(hasText(next) and isSelected()).assertExists()
+        waitFor("$next is not ticked once pressed", 5_000) {
+            rule.onAllNodes(hasText(next) and isSelected()).fetchSemanticsNodes().isNotEmpty()
+        }
         hideControls()
         settle()
     }
