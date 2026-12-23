@@ -36,6 +36,15 @@ import org.bobine.core.SeasonRow
 import org.bobine.core.SeriesPage
 import org.bobine.core.Shelf
 import org.bobine.core.Version
+import org.bobine.core.SeerrCard
+import org.bobine.core.SeerrCheck
+import org.bobine.core.SeerrKind
+import org.bobine.core.SeerrPerson
+import org.bobine.core.SeerrRequest
+import org.bobine.core.SeerrSeason
+import org.bobine.core.SeerrSettings
+import org.bobine.core.SeerrShelf
+import org.bobine.core.SeerrTitle
 import org.bobine.core.SealedTokens
 import org.bobine.core.Sealer
 import org.bobine.core.Server
@@ -77,7 +86,12 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
         return zoe
     }
 
-    override fun signOut() = tokens.forget(ACCOUNT)
+    override fun signOut() {
+        tokens.forget(ACCOUNT)
+        // As the core does: signing out forgets Seerr's key and address.
+        tokens.forget(SEERR_ACCOUNT)
+        seerrAddress = null
+    }
 
     override fun lastAddress(): String? = null
 
@@ -397,6 +411,121 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
         return images[picture.tag] ?: ByteArray(0)
     }
 
+    // Seerr (#246), invented, as the core's fake Seerr: the key sealed as the token is, under a name
+    // of its own.
+
+    /** Seerr's address, once Seerr accepted it. */
+    @Volatile
+    var seerrAddress: String? = null
+
+    /** The viewer may ask for no more films. */
+    @Volatile
+    var seerrQuotaReached = false
+
+    /** What was asked of Seerr, in order: `movie 9003`, `tv 7002 [1, 3]`. */
+    val seerrAsked: MutableList<String> = Collections.synchronizedList(mutableListOf())
+
+    /** The titles asked for so far: pending from then on. */
+    private val seerrPending: MutableSet<Long> = Collections.synchronizedSet(mutableSetOf())
+
+    /** The seasons asked for so far, by series. */
+    private val seerrSeasonsAsked: MutableMap<Long, Set<Int>> = Collections.synchronizedMap(mutableMapOf())
+
+    /** Forgetting Seerr fails: the address file cannot be written. */
+    @Volatile
+    var seerrForgetFails = false
+
+    override fun seerrSettings(): SeerrSettings {
+        signedIn()
+        return SeerrSettings(seerrAddress, tokens.read(SEERR_ACCOUNT) != null)
+    }
+
+    override fun saveSeerr(address: String, key: String?): SeerrCheck {
+        signedIn()
+        val typed = key?.trim()?.ifEmpty { null }
+        if (typed == null && tokens.read(SEERR_ACCOUNT) == null) throw CoreException("Add the API key to connect.")
+        if (address.isBlank()) throw CoreException("Add the address to connect.")
+        if (typed != null && typed != SEERR_KEY) throw CoreException("Seerr refused the API key.")
+        if (typed != null) tokens.keep(SEERR_ACCOUNT, typed.toByteArray())
+        seerrAddress = address.trim()
+        return SeerrCheck("Connected to Seerr 2.7.3.", null)
+    }
+
+    override fun testSeerr(): SeerrCheck {
+        seerr()
+        return SeerrCheck("Connected to Seerr 2.7.3.", null)
+    }
+
+    override fun forgetSeerr() {
+        if (seerrForgetFails) throw CoreException("Seerr's address cannot be kept: no space left")
+        tokens.forget(SEERR_ACCOUNT)
+        seerrAddress = null
+    }
+
+    override fun seerrDiscover(): List<SeerrShelf> {
+        seerr()
+        val all = SEERR_TITLES.map { seerrCard(it) }
+        return listOf(
+            SeerrShelf("Trending", all),
+            SeerrShelf("Popular movies", all.filter { it.kind == SeerrKind.Movie }),
+            SeerrShelf("Popular series", all.filter { it.kind == SeerrKind.Tv }),
+            SeerrShelf("Upcoming", emptyList()),
+        )
+    }
+
+    override fun seerrRequests(): List<SeerrRequest> {
+        seerr()
+        return seerrPending.mapNotNull { id -> SEERR_TITLES.find { it.tmdb == id } }.map { SeerrRequest(seerrCard(it), "Pending") }
+    }
+
+    override fun seerrTitle(kind: SeerrKind, tmdb: Long): SeerrTitle {
+        seerr()
+        return seerrPage(SEERR_TITLES.first { it.kind == kind && it.tmdb == tmdb })
+    }
+
+    override fun seerrRequest(kind: SeerrKind, tmdb: Long, seasons: List<Int>): SeerrTitle {
+        seerr()
+        seerrAsked += if (kind == SeerrKind.Movie) "movie $tmdb" else "tv $tmdb $seasons"
+        if (kind == SeerrKind.Movie && seerrQuotaReached) throw CoreException("Your request quota is reached.")
+        if (tmdb in seerrPending && kind == SeerrKind.Movie) throw CoreException("It was requested already.")
+        seerrPending += tmdb
+        if (kind == SeerrKind.Tv) seerrSeasonsAsked[tmdb] = seerrSeasonsAsked[tmdb].orEmpty() + seasons
+        return seerrPage(SEERR_TITLES.first { it.kind == kind && it.tmdb == tmdb })
+    }
+
+    override fun seerrSearch(query: String): List<SeerrCard> {
+        if (seerrAddress == null || tokens.read(SEERR_ACCOUNT) == null) return emptyList()
+        seerrAsked += "search ${query.trim()}"
+        return SEERR_TITLES.filter { it.title.contains(query.trim(), ignoreCase = true) && it.inLibrary == null }.map { seerrCard(it) }
+    }
+
+    override fun seerrImage(path: String, width: Int): ByteArray {
+        seerr()
+        return images[path] ?: ByteArray(0)
+    }
+
+    private fun seerr() {
+        signedIn()
+        if (seerrAddress == null || tokens.read(SEERR_ACCOUNT) == null) throw CoreException("Add the address and the API key to connect.")
+    }
+
+    private fun seerrCard(title: SeerrTitle) = SeerrCard(
+        title.kind,
+        title.tmdb,
+        title.title,
+        "${title.facts.take(4)} · ${if (title.kind == SeerrKind.Movie) "Movie" else "Series"}",
+        title.poster,
+        if (title.inLibrary != null) "In library" else if (title.tmdb in seerrPending) "Pending" else title.status,
+        title.inLibrary,
+    )
+
+    /** A title asked for is pending; a series offers the seasons not asked for yet. */
+    private fun seerrPage(title: SeerrTitle): SeerrTitle {
+        if (title.tmdb !in seerrPending) return title
+        val left = title.seasons.filterNot { it.number in seerrSeasonsAsked[title.tmdb].orEmpty() }
+        return title.copy(status = "Pending", canRequest = title.kind == SeerrKind.Tv && left.isNotEmpty(), seasons = left)
+    }
+
     private fun signedIn() {
         val token = tokens.read(ACCOUNT) ?: throw CoreException("no one is signed in", signedOut = true)
         if (String(token) != TOKEN) throw CoreException("the server ended the session: sign in again", signedOut = true)
@@ -413,6 +542,31 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
 
         /** Its rating, out of 100: a shuffle of the list's order. */
         fun ratingOf(card: Card) = number(card) * 37 % 100
+
+        /** Seerr's key, invented; the core's vault keeps it under a name of its own. */
+        const val SEERR_KEY = "seerr-k3y-5f0c9a7d2e4b6180"
+        private const val SEERR_ACCOUNT = "seerr-api-key:lighthouse:zoe"
+        const val HARBOUR_NIGHTS = 9003L
+        const val COPPER_COAST = 7002L
+        const val QUIET_HARBOUR_TMDB = 9001L
+
+        private fun invented(kind: SeerrKind, tmdb: Long, title: String, facts: String, status: String?, inLibrary: String?, seasons: List<SeerrSeason> = emptyList()) =
+            SeerrTitle(
+                kind, tmdb, title, facts, 7.1f, "An invented title called $title.", listOf("Drama"), "/poster-$tmdb.jpg", "/backdrop-$tmdb.jpg",
+                listOf(SeerrPerson("Ines Varga", "The keeper", "/ines.jpg")), status, inLibrary,
+                canRequest = inLibrary == null && status == null, seasons = seasons,
+            )
+
+        /** Seerr's titles: one the server holds, one nobody asked for, one pending, a series of three seasons. */
+        val SEERR_TITLES = listOf(
+            invented(SeerrKind.Movie, QUIET_HARBOUR_TMDB, "The Quiet Harbour", "1998 · 1h 50m", "Available", inLibrary = "f1"),
+            invented(SeerrKind.Movie, HARBOUR_NIGHTS, "Harbour Nights", "2022 · 1h 52m", null, null),
+            invented(SeerrKind.Movie, 9005L, "Paper Moons", "2023 · 1h 40m", "Pending", null),
+            invented(
+                SeerrKind.Tv, COPPER_COAST, "Copper Coast", "2024 · 3 seasons", null, null,
+                listOf(SeerrSeason(1, "Season 1", 8), SeerrSeason(2, "Season 2", 8), SeerrSeason(3, "Season 3", 10)),
+            ),
+        )
 
         val FILMS = Library("11111111111111111111111111111111", "Films", LibraryKind.Films)
         val SERIES = Library("22222222222222222222222222222222", "Series", LibraryKind.Series)

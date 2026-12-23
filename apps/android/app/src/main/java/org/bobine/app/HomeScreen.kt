@@ -111,7 +111,9 @@ internal fun HomeScreen(
                     verticalArrangement = Arrangement.spacedBy(24.dp),
                 ) {
                     item(key = "libraries") {
-                        Libraries(state.value.libraries, state.value.collections, { open(Page.Lists) }, { open(Page.Collections) }) { open(Page.Shelf(it)) }
+                        Libraries(state.value.libraries, state.value.collections, model.discover, { open(Page.Lists) }, { open(Page.Collections) }, { open(Page.Discover) }) {
+                            open(Page.Shelf(it))
+                        }
                     }
                     // A library's row by its id: two libraries may share a name.
                     itemsIndexed(rows, key = { _, row -> row.library?.id ?: row.heading }) { at, row ->
@@ -160,9 +162,20 @@ private fun Menu(account: Account, onOpenFile: () -> Unit, onSettings: () -> Uni
     }
 }
 
-/** My list, then the libraries, as pills: each opens its page; then Collections, when the server has some. */
+/**
+ * My list, then the libraries, as pills: each opens its page; then Collections, when the server has
+ * some, and Discover once Seerr is set up (#246).
+ */
 @Composable
-private fun Libraries(libraries: List<Library>, collections: Boolean, onLists: () -> Unit, onCollections: () -> Unit, onOpen: (Library) -> Unit) {
+private fun Libraries(
+    libraries: List<Library>,
+    collections: Boolean,
+    discover: Boolean,
+    onLists: () -> Unit,
+    onCollections: () -> Unit,
+    onDiscover: () -> Unit,
+    onOpen: (Library) -> Unit,
+) {
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         item(key = "my-list") { Pill("My list", selected = false, Modifier.testTag("my-list-page"), onClick = onLists) }
         items(libraries, key = { it.id }) { library ->
@@ -170,6 +183,9 @@ private fun Libraries(libraries: List<Library>, collections: Boolean, onLists: (
         }
         if (collections) {
             item(key = "collections") { Pill("Collections", selected = false, Modifier.testTag("collections"), onClick = onCollections) }
+        }
+        if (discover) {
+            item(key = "discover") { Pill("Discover", selected = false, Modifier.testTag("discover"), onClick = onDiscover) }
         }
     }
 }

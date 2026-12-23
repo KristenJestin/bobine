@@ -48,6 +48,7 @@ import org.bobine.core.LibrarySort
 import org.bobine.core.Opens
 import org.bobine.core.Picture
 import org.bobine.core.PictureKind
+import org.bobine.core.SeerrKind
 
 /** A page of the browser: what the back stack holds. */
 sealed interface Page {
@@ -87,6 +88,12 @@ sealed interface Page {
     data class Collection(val id: String, val name: String) : Page
 
     data object Settings : Page
+
+    /** Seerr's rows and the viewer's requests (#246): opened from the Home's pills once Seerr is set up. */
+    data object Discover : Page
+
+    /** A title of Seerr the server does not hold, to request it; [title] names it while it loads. */
+    data class Request(val kind: SeerrKind, val tmdb: Long, val title: String) : Page
 }
 
 /** A page on the stack, with its model and where it was scrolled, kept while it is under another. */
@@ -127,6 +134,8 @@ private fun model(page: Page, core: BobineCore, scope: CoroutineScope, marks: Ma
     is Page.Collection -> CollectionModel(core, page.id, scope, marks = marks).apply { load() }
     // Made by its screen, with the downloads it shows.
     Page.Settings -> null
+    Page.Discover -> DiscoverModel(core, scope).apply { load() }
+    is Page.Request -> RequestModel(core, page.kind, page.tmdb, scope).apply { load() }
 }
 
 /**
@@ -232,6 +241,8 @@ fun Browser(
                     Page.Collections -> CollectionsScreen(entry.model as CollectionsModel, entry.grid, open, back)
                     is Page.Collection -> CollectionScreen(entry.model as CollectionModel, page, entry.scroll, open, back)
                     Page.Settings -> SettingsScreen(core, account, entry.scroll, back)
+                    Page.Discover -> DiscoverScreen(entry.model as DiscoverModel, entry.list, open, back)
+                    is Page.Request -> RequestScreen(entry.model as RequestModel, page.title, entry.scroll, open, back)
                 }
             }
             MarkFailure(marks, Modifier.align(Alignment.BottomCenter))
@@ -283,6 +294,8 @@ internal fun saved(pages: List<Kept>): Bundle = Bundle().apply {
                     Page.Collections -> bundleOf("page" to "collections")
                     is Page.Collection -> bundleOf("page" to "collection", "id" to page.id, "name" to page.name)
                     Page.Settings -> bundleOf("page" to "settings")
+                    Page.Discover -> bundleOf("page" to "discover")
+                    is Page.Request -> bundleOf("page" to "request", "kind" to page.kind.name, "tmdb" to page.tmdb, "title" to page.title)
                 }
             },
         ),
@@ -326,6 +339,8 @@ internal fun pagesOf(saved: Bundle?): List<Kept> =
                 "collections" -> Kept(Page.Collections)
                 "collection" -> Kept(Page.Collection(page.getString("id")!!, page.getString("name")!!))
                 "settings" -> Kept(Page.Settings)
+                "discover" -> Kept(Page.Discover)
+                "request" -> Kept(Page.Request(SeerrKind.valueOf(page.getString("kind")!!), page.getLong("tmdb"), page.getString("title")!!))
                 else -> null
             }
         }.getOrNull()

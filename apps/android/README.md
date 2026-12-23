@@ -147,6 +147,17 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
   Wi-Fi (`Downloading.setWifiOnly`: off starts a waiting queue, on stops a run, its part kept), the
   space, and the watched downloads removed (finished and watched, offline plays counted). About: the
   version, the server's name and version, the licences.
+- Seerr (#246): the desktop's Discover and requests (`SeerrModels`, `SeerrScreens`, over
+  `crates/bobine-mobile/src/requests.rs`, which holds the desktop's words; the rules are the core's).
+  The Settings' Integrations card takes Seerr's address and API key, typed as the sign-in's address
+  is (`http://` reaches a server of the home network, the core's own requests): Save tests them and
+  keeps them only when Seerr accepts them. The key crosses into the core once, is sealed by the
+  vault as the token is, under a name of its own (`seerr-api-key:<account>`), and never comes back
+  to Kotlin: the field empties, then says a key is saved. Once set up, the Home's pills open
+  Discover (its rows, then My requests); a title's page asks for a film, or a series by season; one
+  the server holds opens its own page; the search ends with "Not on your server". TMDb's pictures
+  come from the core as bytes, without the key (`Images`, `tmdbPicture`). Signing out forgets the
+  key and the address (`SeerrTest`, `SeerrOnTheEmulatorTest`, `crates/bobine-mobile/tests/requests.rs`).
 - The debug APK is signed with `app/debug.keystore`, kept in the repository (debug only, public by
   nature, its password `android`): two debug builds of CI install over each other, downloads kept.
   It signs nothing that is released.
