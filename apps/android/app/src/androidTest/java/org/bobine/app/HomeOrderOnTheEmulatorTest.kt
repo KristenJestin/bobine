@@ -161,9 +161,9 @@ class HomeOrderOnTheEmulatorTest : EmulatorTest() {
             rule.onNodeWithTag("grip-$FILMS_ROW", useUnmergedTree = true).performTouchInput {
                 val row = 52.dp.toPx()
                 down(center)
-                repeat(40) { moveBy(Offset(0f, -row * 2.3f / 40)) }
-                // The touch slop, then a little more: nothing past the next row.
-                repeat(6) { moveBy(Offset(0f, -4.dp.toPx())) }
+                // Two rows and the touch slop: past one and a half rows, short of two and a half.
+                repeat(40) { moveBy(Offset(0f, -row * 2f / 40)) }
+                repeat(4) { moveBy(Offset(0f, -4.dp.toPx())) }
                 up()
             }
             idle()
