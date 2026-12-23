@@ -298,6 +298,8 @@ class DownloadsTest {
         assertEquals("Resume", button.label)
         assertEquals("Not enough space", button.why)
         button.tap()
+        assertTrue("the press opens no sheet", button.choosing)
+        button.goOn()
         assertEquals(DownloadState.Queued, downloads.status("f1")!!.state)
         assertEquals(1, started)
         assertEquals("Queued", button.label)

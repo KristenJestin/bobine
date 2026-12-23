@@ -124,6 +124,10 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     Downloads page (each download's version and size, Play when it is whole, its progress while
     it comes, an update available started from it) and a downloaded title's page, with a film
     page's look; `DownloadButton`: Download under Play, then its progress, then Downloaded. A
+    press on a download, the film's button or an episode's mark, opens what is on the phone (the
+    version and its size) with Remove, Cancel while it comes, Resume or Try again (#298); a
+    series' Download sheet removes a season's downloads after a confirmation. The title playing
+    is never removed (`LocalPlaying`). A
     start whose server does not answer opens on the Downloads page (`Offline`), shown while the
     server is asked. With the phone's storage missing nothing downloads and the page says so
     (`NoStorage`): never the app's internal folder, where the downloads would look gone. Signing
