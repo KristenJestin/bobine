@@ -31,6 +31,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -83,12 +84,14 @@ internal fun ActionSheet(title: String, caption: String?, actions: List<Action>,
 
 /**
  * A sheet from the bottom, the look of every sheet of the app: its [title], [caption] under it,
- * then [content], which scrolls when it is long. [tag] names it to the tests.
+ * then [content], which scrolls when it is long; a long one opens whole, so its last line is
+ * reached by scrolling it. [tag] names it to the tests.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun Sheet(title: String, caption: String?, tag: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Raised, contentColor = Cream) {
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = Raised, contentColor = Cream) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 12.dp).testTag(tag)) {
             Text(
                 title,
