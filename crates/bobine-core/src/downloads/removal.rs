@@ -114,7 +114,7 @@ impl Downloads {
             .filter(|manifest| {
                 let play = plays.iter().find(|play| play.item == *manifest.item());
                 manifest.watched_at.is_none() && leaves(manifest, play, after).is_none() && {
-                    let mut dated = manifest.clone();
+                    let mut dated = Manifest::clone(manifest);
                     dated.watched_at = Some(now);
                     leaves(&dated, play, after).is_some()
                 }
