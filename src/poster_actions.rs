@@ -38,6 +38,9 @@ struct Mark {
     pending: bool,
     /// When it last changed, on the clock of `Marks::stamp`.
     at: u64,
+    /// Set by a press here or on a page, not by a list read since: marking a title watched
+    /// takes away its resume point on the server.
+    pressed: bool,
 }
 
 /// What the posters show of their titles that the lists they come from do not say yet.
@@ -64,6 +67,7 @@ impl Marks {
             on: listed,
             pending: false,
             at,
+            pressed: true,
         });
         if mark.pending {
             return None;
@@ -71,6 +75,7 @@ impl Marks {
         mark.on = !mark.on;
         mark.pending = true;
         mark.at = at;
+        mark.pressed = true;
         Some(mark.on)
     }
 
@@ -103,17 +108,23 @@ impl Marks {
             on: now,
             pending: false,
             at,
+            pressed: true,
         });
         if !mark.pending {
             mark.on = now;
             mark.at = at;
+            mark.pressed = true;
         }
     }
 
-    /// How far `film` shows watched on its poster, from 0 to 1.
+    /// How far `film` shows watched on its poster, from 0 to 1: the server's, watched or not (a
+    /// film watched before can be started again), until a press here marks it watched.
     pub fn progress(&self, film: &Film) -> Option<f32> {
-        // A film marked watched has no progress left to show.
-        if self.shown(&film.id, Action::Watched, film.watched) {
+        let marked = self
+            .changed
+            .get(&(film.id.clone(), Action::Watched))
+            .is_some_and(|mark| mark.on && mark.pressed);
+        if marked {
             return None;
         }
         film_page::progress(film)
@@ -133,6 +144,7 @@ impl Marks {
             && mark.at <= asked
         {
             mark.on = now;
+            mark.pressed = false;
         }
     }
 
