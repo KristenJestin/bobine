@@ -34,6 +34,9 @@ class FilmModel(
     fun load() {
         state = Load.Loading
         scope.launch { state = asked() }
+        if (collection == null) {
+            scope.launch { (loaded(io) { core.collectionOf(id) } as? Load.Ready)?.value?.let { collection = it } }
+        }
     }
 
     /** Asked again, back from the player: the page stays as it is until the server answers. */

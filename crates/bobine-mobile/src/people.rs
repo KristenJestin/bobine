@@ -5,6 +5,7 @@
 
 use bobine_core::provider::ItemId;
 
+use crate::browse::{card_of_film, card_of_series_hit};
 use crate::{Card, Core, MobileError};
 
 /// What a person took part in on this server, the newest first.
@@ -18,10 +19,10 @@ pub struct PersonPage {
 impl Core {
     /// The films and the series `person` took part in, the newest first.
     pub fn person(&self, person: String) -> Result<PersonPage, MobileError> {
-        self.signed_in()?.person_titles(&ItemId(person))?;
+        let found = self.signed_in()?.person_titles(&ItemId(person))?;
         Ok(PersonPage {
-            films: Vec::new(),
-            series: Vec::new(),
+            films: found.films.iter().map(card_of_film).collect(),
+            series: found.series.iter().map(card_of_series_hit).collect(),
         })
     }
 }

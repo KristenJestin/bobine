@@ -249,6 +249,13 @@ internal fun pagesOf(saved: Bundle?): List<Page> =
                 "film" -> Page.Film(page.getString("id")!!)
                 "series" -> Page.Series(page.getString("id")!!, page.getString("season"))
                 "search" -> Page.Search
+                "person" -> Page.Person(
+                    page.getString("id")!!,
+                    page.getString("name")!!,
+                    page.getString("photo")?.let { item -> page.getString("tag")?.let { Picture(item, PictureKind.Primary, it) } },
+                )
+                "collections" -> Page.Collections
+                "collection" -> Page.Collection(page.getString("id")!!, page.getString("name")!!)
                 else -> null
             }
         }.getOrNull()

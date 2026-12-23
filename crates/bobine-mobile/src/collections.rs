@@ -3,8 +3,9 @@
 //! the core looks through them ([`Core::collection_of`]), so the film's page asks it after it
 //! shows, and a failure only leaves the row out.
 
-use bobine_core::provider::ItemId;
+use bobine_core::provider::{Film, ItemId};
 
+use crate::browse::{card_of_film, picture};
 use crate::{Card, Core, MobileError, Picture};
 
 /// The collection a film belongs to, with its other films, by year.
@@ -41,34 +42,53 @@ pub struct CollectionPage {
 impl Core {
     /// The collection `film` belongs to, with its other films by year; none when it is in none.
     pub fn collection_of(&self, film: String) -> Result<Option<CollectionRow>, MobileError> {
-        self.signed_in()?.collection_of(&ItemId(film))?;
-        Ok(None)
+        let found = self.signed_in()?.collection_of(&ItemId(film))?;
+        Ok(found.map(|collection| CollectionRow {
+            id: collection.id.0,
+            name: collection.name,
+            films: by_year(&collection.others),
+        }))
     }
 
     /// Every collection of the server, by name, with its own poster: one request, so the grid
     /// shows at once and the bare ones ask [`Core::collection_poster`] after.
     pub fn collections(&self) -> Result<Vec<CollectionCard>, MobileError> {
-        self.signed_in()?;
-        Ok(Vec::new())
+        let found = self.signed_in()?.collections()?;
+        Ok(found
+            .into_iter()
+            .map(|card| CollectionCard {
+                id: card.id.0,
+                name: card.name,
+                films: card.films,
+                poster: picture(card.poster.as_ref()),
+            })
+            .collect())
     }
 
     /// The poster of the first film (or series) of `collection` that has one: what a collection
     /// with no picture of its own shows.
     pub fn collection_poster(&self, collection: String) -> Result<Option<Picture>, MobileError> {
-        let _ = collection;
-        self.signed_in()?;
-        Ok(None)
+        let poster = self.signed_in()?.collection_poster(&ItemId(collection))?;
+        Ok(picture(poster.as_ref()))
     }
 
     /// A collection: its backdrop, its name, its overview and its films by year.
     pub fn collection(&self, collection: String) -> Result<CollectionPage, MobileError> {
-        self.signed_in()?;
+        let found = self.signed_in()?.collection(&ItemId(collection))?;
         Ok(CollectionPage {
-            id: collection,
-            name: String::new(),
-            overview: None,
-            backdrop: None,
-            films: Vec::new(),
+            id: found.id.0,
+            name: found.name,
+            overview: found.overview,
+            backdrop: picture(found.backdrop.as_ref()),
+            films: by_year(&found.films),
         })
     }
+}
+
+/// The films as cards, the oldest first; those with no year last, the server's order kept
+/// among equals.
+fn by_year(films: &[Film]) -> Vec<Card> {
+    let mut sorted: Vec<&Film> = films.iter().collect();
+    sorted.sort_by_key(|film| (film.year.is_none(), film.year));
+    sorted.into_iter().map(card_of_film).collect()
 }

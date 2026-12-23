@@ -32,6 +32,14 @@ class CollectionsModel(
         scope.launch {
             val found = loaded(io) { core.collections() }
             state = found
+            if (found is Load.Ready) {
+                found.value.filter { it.poster == null }.forEach { bare ->
+                    scope.launch {
+                        val poster = loaded(io) { core.collectionPoster(bare.id) }
+                        if (poster is Load.Ready) poster.value?.let { firstFilms[bare.id] = it }
+                    }
+                }
+            }
         }
     }
 
@@ -51,6 +59,6 @@ class CollectionModel(
 
     fun load() {
         state = Load.Loading
-        state = Load.Failed("not yet")
+        scope.launch { state = loaded(io) { core.collection(id) } }
     }
 }

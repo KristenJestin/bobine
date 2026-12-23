@@ -289,7 +289,7 @@ impl Core {
             next_up,
             recently_added,
             libraries,
-            collections: false,
+            collections: session.collections().is_ok_and(|found| !found.is_empty()),
         })
     }
 
@@ -590,11 +590,14 @@ fn person(member: &CastMember) -> Person {
 }
 
 /// The directors named, each with their id when the server gave one.
-fn directors(names: &[String], _people: &[CastMember]) -> Vec<Director> {
+fn directors(names: &[String], people: &[CastMember]) -> Vec<Director> {
     names
         .iter()
         .map(|name| Director {
-            id: None,
+            id: people
+                .iter()
+                .find(|person| person.name == *name && !person.id.0.is_empty())
+                .map(|person| person.id.0.clone()),
             name: name.clone(),
         })
         .collect()

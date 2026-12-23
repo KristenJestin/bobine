@@ -22,6 +22,6 @@ class PersonModel(
 
     fun load() {
         state = Load.Loading
-        state = Load.Ready(PersonPage(emptyList(), emptyList()))
+        scope.launch { state = loaded(io) { core.person(id) } }
     }
 }
