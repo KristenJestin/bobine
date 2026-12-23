@@ -18,6 +18,12 @@ interface ServerPlayer {
      * a player that keeps downloads plays a downloaded one from its file, whatever its version.
      */
     fun playNext(item: String, version: String?, quality: Long? = null): ServerPlayback = play(item, version, quality)
+
+    /**
+     * The trailer file the server holds for the film or the series [item] (#245): no resume, no
+     * stretches, no next episode, and nothing told the server.
+     */
+    fun trailer(item: String): ServerPlayback = throw CoreException("There is no trailer to play.")
 }
 
 /**

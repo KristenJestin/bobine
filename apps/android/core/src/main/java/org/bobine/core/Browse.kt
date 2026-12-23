@@ -83,6 +83,17 @@ data class LibraryChoices(val genres: List<String>, val decades: List<Int>)
 
 data class Person(val id: String, val name: String, val role: String?, val photo: Picture?)
 
+/**
+ * The trailer a film's or a series' page offers (#245): the file the server holds, played in the
+ * app's player ([ServerPlayer.trailer]), or a page of YouTube or Vimeo over `https`, which the
+ * phone's own app for it opens.
+ */
+sealed interface Trailer {
+    data object Server : Trailer
+
+    data class Web(val address: String) : Trailer
+}
+
 /** One version of a film, `4K HDR10`, with its tracks named (`English · TrueHD 7.1`). */
 data class Version(val id: String, val name: String, val audio: List<String>, val subtitles: List<String>)
 
@@ -106,6 +117,7 @@ data class FilmPage(
     val favourite: Boolean = false,
     /** The server lets the user download it: the page shows Download (#149). */
     val downloadable: Boolean = false,
+    val trailer: Trailer? = null,
 )
 
 data class SeasonRow(val id: String, val name: String, val unwatched: Int)
@@ -143,4 +155,5 @@ data class SeriesPage(
     val next: EpisodeRow?,
     /** In the user's list. */
     val favourite: Boolean = false,
+    val trailer: Trailer? = null,
 )

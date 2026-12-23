@@ -30,5 +30,8 @@ class LocalFirst(
         return play(item, version, quality)
     }
 
+    /** A trailer is never downloaded: the server's. */
+    override fun trailer(item: String): ServerPlayback = server?.trailer(item) ?: throw CoreException("This trailer is on the server.")
+
     override fun toString() = "LocalFirst"
 }
