@@ -335,6 +335,9 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
     }
     LaunchedEffect(thumbs) { thumbs?.load() }
 
+    // mpv did not let go of the surface in time (#260): the server is told where the film stopped, and it closes.
+    var givenUp by remember { mutableStateOf(false) }
+    LaunchedEffect(givenUp) { if (givenUp) close() }
     val surface = remember {
         object : SurfaceHolder.Callback {
             private var opened = false
@@ -358,7 +361,7 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
 
             override fun surfaceDestroyed(holder: SurfaceHolder) {
                 player.setProperty("pause", "yes")
-                player.detach()
+                if (!player.detach()) givenUp = true
             }
         }
     }
