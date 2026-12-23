@@ -129,7 +129,7 @@ class WatchedRemovalOnTheEmulatorTest : EmulatorTest() {
 
             narrowAppWith(shown)
             waitFor("home")
-            rule.onNodeWithTag("place-downloads").performClick()
+            openDownloads()
             waitFor("leaving:$EPISODE", "Removed in 3 days")
             SystemClock.sleep(800)
             screenshot("downloads")
