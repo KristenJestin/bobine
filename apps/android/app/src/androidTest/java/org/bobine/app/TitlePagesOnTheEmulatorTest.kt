@@ -20,7 +20,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasNoClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
@@ -260,7 +260,7 @@ class TitlePagesOnTheEmulatorTest : EmulatorTest() {
             screenshot("tracks-sheet")
             // Many tracks: the sheet scrolls to the last one.
             rule.onNodeWithTag("tracks-sheet").performScrollToNode(hasText("Russian"))
-            rule.onAllNodes(hasText("Russian") and hasAnyAncestor(hasTestTag("tracks-sheet")), useUnmergedTree = true).onFirst().assert(isDisplayed())
+            rule.onAllNodes(hasText("Russian") and hasAnyAncestor(hasTestTag("tracks-sheet")), useUnmergedTree = true).onFirst().assertIsDisplayed()
             SystemClock.sleep(600)
             screenshot("tracks-sheet-scrolled")
         }
