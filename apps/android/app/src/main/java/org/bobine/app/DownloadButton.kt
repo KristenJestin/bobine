@@ -258,9 +258,9 @@ private fun DownloadChoices(model: DownloadButtonModel) {
 }
 
 /**
- * An episode's download mark, at its right (#283): the arrow, a ring that fills, a check once on
- * the phone; a thumb wide, its state said to the accessibility services. Why it was refused or
- * stopped is the episode's to show ([DownloadWhy]).
+ * An episode's download mark, at its right (#283): the arrow, a ring that fills, the arrow in a
+ * disc once on the phone; a thumb wide, its state said to the accessibility services. Why it was
+ * refused or stopped is the episode's to show ([DownloadWhy]).
  */
 @Composable
 internal fun EpisodeDownloadMark(model: DownloadButtonModel, press: () -> Unit) {
