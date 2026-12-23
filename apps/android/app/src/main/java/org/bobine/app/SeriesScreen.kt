@@ -55,16 +55,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.bobine.core.EpisodeRow
+import org.bobine.core.LibraryKind
 import org.bobine.core.Version
 import org.bobine.core.SeriesPage
 
 @Composable
-internal fun SeriesScreen(model: SeriesModel, list: LazyListState, back: () -> Unit) {
+internal fun SeriesScreen(model: SeriesModel, list: LazyListState, open: (Page) -> Unit, back: () -> Unit) {
     AnimatedContent(model.state, contentKey = { it.javaClass }, label = "series", modifier = Modifier.fillMaxSize().background(Ink)) { state ->
         when (state) {
             Load.Loading -> Column { Bar("", back); LoadingGrid() }
             is Load.Failed -> Column { Bar("", back); Failure(state) { model.load() } }
-            is Load.Ready -> SeriesBody(state.value, model, list, back)
+            is Load.Ready -> SeriesBody(state.value, model, list, open, back)
         }
     }
 }
@@ -80,7 +81,7 @@ private fun EpisodeRow.place(): String = listOfNotNull(seasonNumber?.let { "S$it
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListState, back: () -> Unit) {
+private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListState, open: (Page) -> Unit, back: () -> Unit) {
     val seen = remember { mutableSetOf<Any>() }
     val play = LocalPlay.current
     val marks = LocalMarks.current
@@ -110,7 +111,7 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
         item(key = "header") {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Header(series.backdrop, series.poster, series.title, listOfNotNull(years(series), series.ageRating).joinToString(" · "), series.rating, back)
-                if (series.genres.isNotEmpty()) Text(series.genres.joinToString(", "), color = Muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
+                if (series.genres.isNotEmpty()) Genres(series.genres, LibraryKind.Series, open)
                 series.overview?.let { Paragraph(it) }
                 if (marks != null || series.trailer != null) {
                     FlowRow(Modifier.padding(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -168,6 +169,7 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
                 }
             }
         }
+        if (series.cast.isNotEmpty()) item(key = "cast") { Section("Cast") { Cast(series.cast, open) } }
     }
 }
 

@@ -112,7 +112,14 @@ private enum class Sheet { Sort, Genre, Decade }
 internal val LETTERS = listOf('#') + ('A'..'Z')
 
 @Composable
-internal fun LibraryScreen(model: LibraryModel, grid: LazyGridState, open: (Page) -> Unit, back: () -> Unit) {
+internal fun LibraryScreen(
+    model: LibraryModel,
+    grid: LazyGridState,
+    open: (Page) -> Unit,
+    back: () -> Unit,
+    /** The library's name, or the genre a film's page opened it on (#240). */
+    title: String = model.library.name,
+) {
     var sheet by remember { mutableStateOf<Sheet?>(null) }
     BackHandler(enabled = sheet != null) { sheet = null }
     // The page of the first place in view, or a dozen posters ahead, that has no poster yet.
@@ -136,7 +143,7 @@ internal fun LibraryScreen(model: LibraryModel, grid: LazyGridState, open: (Page
     val letters = ask.sort == LibrarySort.Title
     Box(Modifier.fillMaxSize().background(Ink)) {
         Column(Modifier.fillMaxSize()) {
-            Bar(model.library.name, back) {
+            Bar(title, back) {
                 model.total?.let { Text("$it", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(end = 16.dp).testTag("count")) }
             }
             Tools(ask, sheet = { sheet = it; if (it != Sheet.Sort) model.loadChoices() }, change = model::change, clear = model::clear)

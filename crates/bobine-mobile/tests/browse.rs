@@ -172,7 +172,7 @@ fn a_film_page_holds_its_versions_tracks_and_cast() {
     assert_eq!(film.title, "The Quiet Harbour");
     assert_eq!(film.year, Some(1998));
     assert_eq!(film.age_rating.as_deref(), Some("PG-13"));
-    assert_eq!(film.directors, ["Ines Varga"]);
+    assert_eq!(film.directors[0].name, "Ines Varga");
     assert!(film.backdrop.is_some());
 
     let versions: Vec<&str> = film.versions.iter().map(|v| v.name.as_str()).collect();

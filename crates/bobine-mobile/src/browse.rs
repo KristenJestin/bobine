@@ -10,7 +10,7 @@ use std::time::Duration;
 use bobine_core::library::Sort;
 use bobine_core::provider::{
     self, CastMember, Episode, Film, FilmQuery, FilmSort, Filters, ImageKind, ImageRef, ItemId,
-    MediaServer, MediaSource, Series, Title, Trailers,
+    MediaServer, MediaSource, Series, SeriesHit, Title, Trailers,
 };
 
 use crate::{Core, MobileError, labels};
@@ -92,6 +92,9 @@ pub struct Home {
     /// One row per library of films or series, the newest first.
     pub recently_added: Vec<Shelf>,
     pub libraries: Vec<MediaLibrary>,
+    /// The server has collections: the libraries' pills end with Collections (#240). False too
+    /// when they could not be asked: the Home shows without them.
+    pub collections: bool,
 }
 
 /// One page of a library's posters, and how many there are in all.
@@ -145,6 +148,13 @@ pub struct Person {
     pub photo: Option<Picture>,
 }
 
+/// A film's director, with the id that opens their page when the server gives one.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Director {
+    pub id: Option<String>,
+    pub name: String,
+}
+
 /// One version of a film or an episode, named as the desktop names it (`4K HDR10`), with its
 /// tracks (`English · TrueHD 7.1`, `French · SRT · forced`).
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -175,7 +185,7 @@ pub struct FilmPage {
     /// The age rating, `PG-13`.
     pub age_rating: Option<String>,
     pub genres: Vec<String>,
-    pub directors: Vec<String>,
+    pub directors: Vec<Director>,
     pub overview: Option<String>,
     pub poster: Option<Picture>,
     pub backdrop: Option<Picture>,
@@ -329,47 +339,53 @@ impl Core {
     /// The Home: Continue watching, Next up, what each library gained, and the libraries.
     pub fn home(&self) -> Result<Home, MobileError> {
         let session = self.signed_in()?;
-        let continue_watching: Vec<Card> = session
-            .continue_watching()?
-            .iter()
-            .map(card_of_title)
-            .collect();
-        let next_up = next_cards(session.as_ref(), &continue_watching, HOME_ROW)?;
-        let libraries: Vec<MediaLibrary> = session
-            .libraries()?
-            .into_iter()
-            .filter_map(|library| {
-                let kind = match library.kind {
-                    provider::LibraryKind::Films => LibraryKind::Films,
-                    provider::LibraryKind::Series => LibraryKind::Series,
-                    provider::LibraryKind::Other => return None,
-                };
-                Some(MediaLibrary {
-                    id: library.id.0,
-                    name: library.name,
-                    kind,
-                })
-            })
-            .collect();
-        let mut recently_added = Vec::new();
-        for library in &libraries {
-            let cards: Vec<Card> = session
-                .latest(&ItemId(library.id.clone()), HOME_ROW)?
+        // Whether the server has collections is asked beside the rows, never after them: the
+        // Home is not one request slower for its Collections pill.
+        std::thread::scope(|scope| -> Result<Home, MobileError> {
+            let asked = scope.spawn(|| session.collections().is_ok_and(|found| !found.is_empty()));
+            let continue_watching: Vec<Card> = session
+                .continue_watching()?
                 .iter()
                 .map(card_of_title)
                 .collect();
-            if !cards.is_empty() {
-                recently_added.push(Shelf {
-                    library: library.clone(),
-                    cards,
-                });
+            let next_up = next_cards(session.as_ref(), &continue_watching, HOME_ROW)?;
+            let libraries: Vec<MediaLibrary> = session
+                .libraries()?
+                .into_iter()
+                .filter_map(|library| {
+                    let kind = match library.kind {
+                        provider::LibraryKind::Films => LibraryKind::Films,
+                        provider::LibraryKind::Series => LibraryKind::Series,
+                        provider::LibraryKind::Other => return None,
+                    };
+                    Some(MediaLibrary {
+                        id: library.id.0,
+                        name: library.name,
+                        kind,
+                    })
+                })
+                .collect();
+            let mut recently_added = Vec::new();
+            for library in &libraries {
+                let cards: Vec<Card> = session
+                    .latest(&ItemId(library.id.clone()), HOME_ROW)?
+                    .iter()
+                    .map(card_of_title)
+                    .collect();
+                if !cards.is_empty() {
+                    recently_added.push(Shelf {
+                        library: library.clone(),
+                        cards,
+                    });
+                }
             }
-        }
-        Ok(Home {
-            continue_watching,
-            next_up,
-            recently_added,
-            libraries,
+            Ok(Home {
+                continue_watching,
+                next_up,
+                recently_added,
+                libraries,
+                collections: asked.join().unwrap_or(false),
+            })
         })
     }
 
@@ -425,7 +441,7 @@ impl Core {
             minutes: minutes(film.runtime),
             age_rating: detail.official_rating.clone(),
             genres: detail.genres.clone(),
-            directors: detail.directors.clone(),
+            directors: directors(&detail.directors, &detail.director_people),
             overview: detail.overview.clone(),
             poster: picture(film.poster.as_ref()),
             backdrop: picture(film.backdrop.as_ref()),
@@ -484,17 +500,7 @@ impl Core {
     pub fn search(&self, query: String) -> Result<Vec<Card>, MobileError> {
         let found = self.signed_in()?.search(&query, SEARCH_GROUP)?;
         let films = found.films.iter().map(card_of_film);
-        let series = found.series.iter().map(|hit| Card {
-            key: hit.id.0.clone(),
-            opens: Opens::Series,
-            id: hit.id.0.clone(),
-            title: hit.title.clone(),
-            caption: hit.year.map(|year| year.to_string()),
-            poster: picture(hit.poster.as_ref()),
-            progress: None,
-            favourite: hit.favourite,
-            watched: hit.watched,
-        });
+        let series = found.series.iter().map(card_of_series_hit);
         Ok(films.chain(series).collect())
     }
 
@@ -602,7 +608,7 @@ fn progress(film: &Film) -> Option<f32> {
     Some((resume.as_secs_f32() / runtime.as_secs_f32()).clamp(0., 1.))
 }
 
-fn card_of_film(film: &Film) -> Card {
+pub(crate) fn card_of_film(film: &Film) -> Card {
     Card {
         key: film.id.0.clone(),
         opens: Opens::Film,
@@ -613,6 +619,21 @@ fn card_of_film(film: &Film) -> Card {
         progress: progress(film),
         favourite: Some(film.favourite),
         watched: Some(film.watched),
+    }
+}
+
+/// A series as a search or a person's page lists it.
+pub(crate) fn card_of_series_hit(hit: &SeriesHit) -> Card {
+    Card {
+        key: hit.id.0.clone(),
+        opens: Opens::Series,
+        id: hit.id.0.clone(),
+        title: hit.title.clone(),
+        caption: hit.year.map(|year| year.to_string()),
+        poster: picture(hit.poster.as_ref()),
+        progress: None,
+        favourite: hit.favourite,
+        watched: hit.watched,
     }
 }
 
@@ -700,6 +721,20 @@ fn person(member: &CastMember) -> Person {
         role: member.role.clone(),
         photo: picture(member.photo.as_ref()),
     }
+}
+
+/// The directors named, each with their id when the server gave one.
+fn directors(names: &[String], people: &[CastMember]) -> Vec<Director> {
+    names
+        .iter()
+        .map(|name| Director {
+            id: people
+                .iter()
+                .find(|person| person.name == *name && !person.id.0.is_empty())
+                .map(|person| person.id.0.clone()),
+            name: name.clone(),
+        })
+        .collect()
 }
 
 fn version(source: &MediaSource) -> Version {

@@ -36,6 +36,13 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     `crates/bobine-mobile/src/marks.rs`); a refusal puts it back and says so at the bottom, a second
     press on its way asks nothing, and a list or a page read after the change has the last word, as
     the desktop's posters do (`MarksTest`).
+  - People and collections (#240): a face of a cast, or a director's name, opens the person's page
+    (`PersonScreen`: their films then their series, the newest first). A film of a collection
+    shows the row "In this collection" under its tracks, asked beside the page and left out when
+    it cannot be had (`FilmModel`); its heading opens the collection's page. The Home's library
+    pills end with Collections when the server has some (`CollectionScreens`: each with its own
+    poster, else its first film's, asked after the grid shows). Over
+    `crates/bobine-mobile/src/people.rs` and `collections.rs`.
   - Trailer (#245) beside a film's and a series' other actions, when it has one (`Trailer`): the
     server's own file first, played in the app's player with nothing reported (`Core::trailer`), else
     an `https` page of YouTube or Vimeo, opened by the phone's app for it (`ACTION_VIEW`), never by

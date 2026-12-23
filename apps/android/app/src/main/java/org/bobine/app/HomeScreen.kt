@@ -110,7 +110,9 @@ internal fun HomeScreen(
                     contentPadding = PaddingValues(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(24.dp),
                 ) {
-                    item(key = "libraries") { Libraries(state.value.libraries) { open(Page.Shelf(it)) } }
+                    item(key = "libraries") {
+                        Libraries(state.value.libraries, state.value.collections, { open(Page.Collections) }) { open(Page.Shelf(it)) }
+                    }
                     // A library's row by its id: two libraries may share a name.
                     itemsIndexed(rows, key = { _, row -> row.library?.id ?: row.heading }) { at, row ->
                         Appearing(row.library?.id ?: row.heading, at, seen, Modifier.animateItem()) {
@@ -158,12 +160,15 @@ private fun Menu(account: Account, onOpenFile: () -> Unit, onSettings: () -> Uni
     }
 }
 
-/** The libraries, as pills: each opens its grid. */
+/** The libraries, as pills: each opens its grid; then Collections, when the server has some. */
 @Composable
-private fun Libraries(libraries: List<Library>, onOpen: (Library) -> Unit) {
+private fun Libraries(libraries: List<Library>, collections: Boolean, onCollections: () -> Unit, onOpen: (Library) -> Unit) {
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(libraries, key = { it.id }) { library ->
             Pill(library.name, selected = false, Modifier.testTag("library-${library.name}")) { onOpen(library) }
+        }
+        if (collections) {
+            item(key = "collections") { Pill("Collections", selected = false, Modifier.testTag("collections"), onClick = onCollections) }
         }
     }
 }
