@@ -69,6 +69,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -215,6 +217,15 @@ fun PlayerScreen(film: Uri, onClose: () -> Unit) = PlayerScreen(PlayerSource.Fil
 /** A film, full screen, immersive, the screen kept on. Back closes it. */
 @Composable
 fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
+    // The player's words keep Material's line height: the pages' tighter one is not theirs (#282).
+    ProvideTextStyle(LocalTextStyle.current.copy(lineHeight = PLAYER_LINE_HEIGHT)) { Player(source, onClose) }
+}
+
+/** Material's line height, which the player's words were set with. */
+private val PLAYER_LINE_HEIGHT = 24.sp
+
+@Composable
+private fun Player(source: PlayerSource, onClose: () -> Unit) {
     val context = LocalContext.current
     val newPlayer = { hwdec: String ->
         val fonts = File(context.filesDir, "fonts.conf")

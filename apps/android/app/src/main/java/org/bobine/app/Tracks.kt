@@ -10,9 +10,11 @@ data class Track(
     /** Added beside the film (`sub-add`), from [externalFilename]. */
     val external: Boolean = false,
     val externalFilename: String? = null,
+    /** The film's page's name for it, when the core gave one ([org.bobine.core.TrackNames]). */
+    val name: String? = null,
 ) {
     val label: String
-        get() = listOfNotNull(lang, title).joinToString(" · ").ifEmpty { "Track $id" }
+        get() = name ?: listOfNotNull(lang, title).joinToString(" · ").ifEmpty { "Track $id" }
 }
 
 /** Every track of the file playing, read property by property (`track-list/<n>/<field>`). */

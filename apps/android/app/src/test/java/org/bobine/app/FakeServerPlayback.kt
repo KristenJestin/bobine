@@ -9,6 +9,7 @@ import org.bobine.core.ServerSubtitle
 import org.bobine.core.Stream
 import org.bobine.core.Thumbnails
 import org.bobine.core.Tick
+import org.bobine.core.TrackNames
 
 /** Invented: the address mpv opens, which carries no token, and the header that does. */
 const val STREAM = "https://media.invalid/Videos/f1/stream?static=true&mediaSourceId=s1"
@@ -24,6 +25,7 @@ class FakeServerPlayback(
     var first: FirstTracks = FirstTracks(),
     private val cut: Thumbnails? = null,
     private val tiles: (Int) -> ByteArray = { ByteArray(0) },
+    private val names: TrackNames = TrackNames(),
 ) : ServerPlayback {
     override val title = "The Quiet Harbour"
     override val heading = "The Quiet Harbour"
@@ -47,9 +49,11 @@ class FakeServerPlayback(
     override fun firstTracks() = first
 
     override fun subtitles() = listOf(
-        ServerSubtitle(5, "Spanish - SUBRIP - External", "spa"),
-        ServerSubtitle(6, "German - ASS - External", "ger"),
+        ServerSubtitle(5, "Spanish - SUBRIP - External", "spa", "Spanish · SRT · external file"),
+        ServerSubtitle(6, "German - ASS - External", "ger", "German · ASS · forced · external file"),
     )
+
+    override fun trackNames() = names
 
     override fun subtitleUrl(index: Int) = when (index) {
         5 -> SPANISH

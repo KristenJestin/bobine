@@ -2,6 +2,7 @@ package org.bobine.app
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -25,9 +26,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -37,16 +41,21 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -142,9 +151,11 @@ internal fun Quiet(line: String) {
 internal fun Pill(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val ground by animateColorAsState(if (selected) Cream else Raised, tween(200), label = "pill")
     val ink by animateColorAsState(if (selected) Ink else Cream, tween(200), label = "pill-ink")
+    // Its height was its line's: the tighter lines leave it as it was (#282).
     Box(
         modifier.clip(CircleShape).background(ground).border(1.dp, Line, CircleShape).clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .heightIn(min = 40.dp).padding(horizontal = 14.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
     ) {
         Text(label, color = ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
     }
@@ -180,6 +191,24 @@ internal fun LoadingGrid() {
                 repeat(3) { Box(Modifier.weight(1f).aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp)).background(Raised)) }
             }
         }
+    }
+}
+
+/**
+ * Over a page whose picture runs up behind the status bar: once [scrolled] says the page left its
+ * top, the ground fades in under the clock, so what passes there never mixes with it (#282). Put
+ * before the page's scroll, so it stays at the window's top.
+ */
+@Composable
+internal fun Modifier.statusBarShade(scrolled: () -> Boolean): Modifier {
+    val asked by rememberUpdatedState(scrolled)
+    val shaded by remember { derivedStateOf { asked() } }
+    val shade = animateFloatAsState(if (shaded) 1f else 0f, tween(220), label = "status-bar")
+    val top = WindowInsets.statusBars.getTop(LocalDensity.current).toFloat()
+    // Read while drawing: a scroll redraws the shade, never the page.
+    return drawWithContent {
+        drawContent()
+        if (shade.value > 0f) drawRect(Ink.copy(alpha = shade.value), size = Size(size.width, top))
     }
 }
 

@@ -8,6 +8,7 @@ import kotlin.math.roundToInt
 import org.bobine.core.FirstTracks
 import org.bobine.core.Stream
 import org.bobine.core.ServerSubtitle
+import org.bobine.core.TrackNames
 import org.bobine.core.Tick
 
 /** What the screen shows of the player. */
@@ -151,6 +152,10 @@ class Playback(
     /** The server's index of each of its subtitle files, by the address mpv was given. */
     @Volatile private var serverIndexes: Map<String, Int> = emptyMap()
 
+    /** What the film's page calls the stream's own tracks, and each of the server's files by its address. */
+    @Volatile private var names = TrackNames()
+    @Volatile private var serverNames: Map<String, String> = emptyMap()
+
     /** The subtitle files added from the phone: (the address mpv was given, the file). */
     @Volatile private var phoneSubtitles: List<Pair<String, Uri>> = emptyList()
 
@@ -192,7 +197,13 @@ class Playback(
      * token, since mpv logs it: the token went to mpv as a header field before it started
      * ([MpvOptions.initial]), never as a property, whose value mpv logs too.
      */
-    fun openStream(stream: Stream, start: Double, subtitles: List<Pair<String, ServerSubtitle>>, first: FirstTracks = FirstTracks()) {
+    fun openStream(
+        stream: Stream,
+        start: Double,
+        subtitles: List<Pair<String, ServerSubtitle>>,
+        first: FirstTracks = FirstTracks(),
+        names: TrackNames = TrackNames(),
+    ) {
         applyKept()
         val shown = current.value.subtitleTracks.firstOrNull { it.selected && it.external }?.externalFilename
         phoneSubtitlesAgain = phoneSubtitles.map { (url, uri) -> uri to (url == shown) }
@@ -200,6 +211,8 @@ class Playback(
         heardAt = now()
         serverSubtitles = subtitles
         serverIndexes = subtitles.associate { (url, subtitle) -> url to subtitle.index }
+        this.names = names
+        serverNames = subtitles.associate { (url, subtitle) -> url to subtitle.name }
         firstExternal = first.external
         fetching = first.external?.takeIf { index -> subtitles.any { it.second.index == index } }
         // The server's choice of tracks, as the desktop starts with it; a file of the server is
@@ -422,9 +435,31 @@ class Playback(
     }
 
     fun refreshTracks() = mpv.ask {
-        val tracks = readTracks(mpv)
+        val tracks = named(readTracks(mpv))
         current.update { state ->
             state.copy(audioTracks = tracks.filter { it.type == "audio" }, subtitleTracks = tracks.filter { it.type == "sub" })
+        }
+    }
+
+    /**
+     * [tracks] with the film's page's names: the file's own by their place among those of their
+     * kind, the server's files by their address. A list that is not the one the names are for
+     * keeps mpv's names.
+     */
+    private fun named(tracks: List<Track>): List<Track> {
+        val own = { type: String -> tracks.filter { it.type == type && !it.external }.sortedBy { it.id } }
+        val audio = own("audio")
+        val subtitles = own("sub")
+        val audioNames = names.audio.takeIf { it.size == audio.size }
+        val subtitleNames = names.subtitles.takeIf { it.size == subtitles.size }
+        return tracks.map { track ->
+            val name = when {
+                track.external -> track.externalFilename?.let { serverNames[it] }
+                track.type == "audio" -> audioNames?.getOrNull(audio.indexOf(track))
+                track.type == "sub" -> subtitleNames?.getOrNull(subtitles.indexOf(track))
+                else -> null
+            }
+            if (name != null) track.copy(name = name) else track
         }
     }
 

@@ -144,7 +144,7 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
     }
     LazyColumn(
         state = list,
-        modifier = Modifier.fillMaxSize().testTag("series"),
+        modifier = Modifier.fillMaxSize().statusBarShade { list.canScrollBackward }.testTag("series"),
         contentPadding = PaddingValues(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
