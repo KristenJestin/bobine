@@ -3,6 +3,7 @@ package org.bobine.app
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.pm.ServiceInfo
 import android.os.Build
@@ -232,6 +233,8 @@ class DownloadNotices(private val context: Context) {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
+            // A tap opens the Downloads, over the Home (#294).
+            .setContentIntent(PendingIntent.getActivity(context, ID, DownloadsTap.intent(context), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             .build()
     }
 

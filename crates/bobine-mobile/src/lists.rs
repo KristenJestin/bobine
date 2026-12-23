@@ -1,6 +1,7 @@
-//! My list and the playlists on the phone (#237), as the desktop's Lists (#60): the favourites,
-//! films and series together, the last added first; the playlists, each with the mosaic of its
-//! first posters; a playlist's titles in order; a title put in a playlist or taken out of one.
+//! The Favorites and the playlists on the phone (#237, #294), as the desktop's Lists (#60): the
+//! favourites, films and series together, the last added first; the playlists, each with the
+//! mosaic of its first posters, every one or the Home's ten made last; a playlist's titles in
+//! order; a title put in a playlist or taken out of one.
 //!
 //! The words and the rules are the desktop's (`bobine_core::playlists`): what a refused change
 //! says, what a series put in says, which posters a card shows, which playlists hold a title.
@@ -17,7 +18,7 @@ use crate::browse::{
 };
 use crate::{Core, MobileError};
 
-/// A playlist as the row of My list shows it.
+/// A playlist as its card shows it, on the Home's row and the page of every playlist.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct PlaylistCard {
     pub id: String,
@@ -30,14 +31,6 @@ pub struct PlaylistCard {
     /// When it was made, in ticks of the server's clock: the last made first, when the viewer
     /// sorts them so (#285).
     pub added: Option<i64>,
-}
-
-/// The page of My list: the playlists above, the favourites under them.
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
-pub struct Lists {
-    /// The films and series of the user's list, the last added first.
-    pub my_list: Vec<Card>,
-    pub playlists: Vec<PlaylistCard>,
 }
 
 /// One title of a playlist, a line of its page.
@@ -79,21 +72,27 @@ pub struct NewPlaylist {
     pub told: Option<String>,
 }
 
+/// How many playlists the Home's row shows: See all opens every one.
+const HOME_PLAYLISTS: usize = 10;
+
 #[uniffi::export]
 impl Core {
-    /// My list, the last added first, and the playlists, each with its first posters.
-    pub fn lists(&self) -> Result<Lists, MobileError> {
-        let my_list = self.my_list()?;
-        let playlists = self
-            .signed_in()?
-            .playlists(Some(playlists::MOSAIC))?
-            .iter()
-            .map(playlist_card)
-            .collect();
-        Ok(Lists { my_list, playlists })
+    /// Every playlist, by name, each with its first posters: the page of the playlists (#294).
+    pub fn playlists(&self) -> Result<Vec<PlaylistCard>, MobileError> {
+        let found = self.signed_in()?.playlists(Some(playlists::MOSAIC))?;
+        Ok(found.iter().map(playlist_card).collect())
     }
 
-    /// My list alone, the last added first: one request, for the Home's row (#284).
+    /// The ten playlists made last, the last first: the Home's row (#294), whose
+    /// cards ask one request each, so never every playlist.
+    pub fn home_playlists(&self) -> Result<Vec<PlaylistCard>, MobileError> {
+        let found = self
+            .signed_in()?
+            .latest_playlists(HOME_PLAYLISTS, Some(playlists::MOSAIC))?;
+        Ok(found.iter().map(playlist_card).collect())
+    }
+
+    /// The favourites alone, the last added first: one request (#284).
     pub fn my_list(&self) -> Result<Vec<Card>, MobileError> {
         Ok(self
             .signed_in()?

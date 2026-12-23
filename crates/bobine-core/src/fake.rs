@@ -511,6 +511,7 @@ pub fn films(count: usize) -> Vec<Film> {
                 favourite: false,
                 poster: image(&id, ImageKind::Primary),
                 backdrop: image(&id, ImageKind::Backdrop),
+                last_played: None,
                 id: ItemId(id),
             }
         })
@@ -774,6 +775,7 @@ pub fn episodes() -> Vec<Episode> {
                         favourite: false,
                         poster: image(&id, ImageKind::Primary),
                         backdrop: None,
+                        last_played: None,
                         id: ItemId(id),
                     },
                     series: ItemId(format!("series-{n}")),
@@ -1279,6 +1281,9 @@ impl MediaServer for FakeServer {
         if let Some(mut data) = held(&mut state, &report.film) {
             data.play_count += 1;
             data.last_played = Some(std::time::SystemTime::now());
+            if let Some(film) = item_mut(&mut state, &report.film) {
+                film.last_played = data.last_played;
+            }
             state.user_data.retain(|(id, _)| id != &report.film);
             state.user_data.push((report.film.clone(), data));
         }
@@ -1355,6 +1360,8 @@ impl MediaServer for FakeServer {
             found.watched = watched;
             if watched {
                 found.resume = None;
+                // Like Jellyfin's `MarkPlayed`: the last play kept, dated now only when none.
+                found.last_played = found.last_played.or(Some(std::time::SystemTime::now()));
             }
         }
         Ok(())
@@ -1857,6 +1864,17 @@ impl MediaServer for FakeServer {
         Ok(found)
     }
 
+    fn latest_playlists(
+        &self,
+        count: usize,
+        first: Option<usize>,
+    ) -> Result<Vec<Playlist>, ProviderError> {
+        let mut found = self.playlists(first)?;
+        found.sort_by_key(|a| std::cmp::Reverse(a.added));
+        found.truncate(count);
+        Ok(found)
+    }
+
     fn playlist(&self, playlist: &ItemId) -> Result<Vec<PlaylistEntry>, ProviderError> {
         self.knock("playlist")?;
         let mut state = self.state();
@@ -2181,6 +2199,7 @@ impl MediaServer for FakeServer {
         let film = item_mut(&mut state, item).ok_or(ProviderError::NotFound)?;
         film.watched = data.played;
         film.resume = (!data.position.is_zero()).then_some(data.position);
+        film.last_played = data.last_played;
         state.user_data.retain(|(id, _)| id != item);
         state.user_data.push((item.clone(), data.clone()));
         state

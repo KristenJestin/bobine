@@ -122,15 +122,15 @@ private fun FilmBody(film: FilmPage, model: FilmModel, scroll: ScrollState, open
                     play(PlayRequest(film.id, version.id))
                 }
             }
-            // My list, Watched, Trailer and Download, as on the desktop, in equal columns; an
+            // Favorite, Watched, Trailer and Download, as on the desktop, in equal columns; an
             // action the film has not leaves no hole.
             Row(Modifier.fillMaxWidth().testTag("film-actions")) {
                 val column = Modifier.weight(1f)
                 if (marks != null) {
-                    IconAction("My list", if (inList) Icons.Check else Icons.Plus, inList, "my-list", column) {
+                    IconAction("Favorite", favoriteIcon(inList), inList, "my-list", column) {
                         marks.toggleListed(film.id, film.favourite)
                     }
-                    IconAction("Watched", if (watched) Icons.Check else Icons.CheckRing, watched, "watched", column) {
+                    IconAction("Watched", watchedIcon(watched), watched, "watched", column) {
                         marks.toggleWatched(film.id, film.watched)
                     }
                 }

@@ -29,11 +29,12 @@ pub use browse::{
 };
 pub use collections::{CollectionCard, CollectionPage, CollectionRow};
 pub use downloads::{
-    DownloadRow, DownloadState, DownloadedTitle, Downloader, DownloadsPage, RunEnd, RunStop,
+    DownloadRow, DownloadState, DownloadedTitle, Downloader, DownloadsPage, Leaving, RunEnd,
+    RunStop,
 };
 pub use episodes::{EpisodesCheck, NewEpisodes};
 pub use labels::TrackLabel;
-pub use lists::{Lists, NewPlaylist, PlaylistCard, PlaylistChoice, PlaylistLine};
+pub use lists::{NewPlaylist, PlaylistCard, PlaylistChoice, PlaylistLine};
 pub use people::PersonPage;
 pub use play::{
     FirstTracks, Marked, NextEpisode, PlayerTick, Playing, ServerSubtitle, Step, Stretch,

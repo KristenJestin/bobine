@@ -71,7 +71,7 @@ abstract class EmulatorTest {
             .getSharedPreferences(SharedPlayerPrefs.NAME, Context.MODE_PRIVATE)
         preferences.edit().clear().commit()
         SharedPlayerPrefs(preferences).mobileQuality = null
-        // My list opens on All, the last added first (#285).
+        // The Favorites open on All, the last added first (#285).
         InstrumentationRegistry.getInstrumentation().targetContext
             .getSharedPreferences(SharedListsChoice.NAME, Context.MODE_PRIVATE).edit().clear().commit()
     }
@@ -300,6 +300,23 @@ abstract class EmulatorTest {
 
     /** Whether a node tagged [tag] is on the screen. */
     fun tagged(tag: String) = rule.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
+
+    /** The Downloads, from the menu of the Home's first page (#294). */
+    fun openDownloads() {
+        if (tagged("downloads-title")) return
+        rule.onNodeWithTag("place-home").performClick()
+        idle()
+        // A page over the Home: a second tap goes back to its first page, where the menu is.
+        if (!tagged("menu")) {
+            rule.onNodeWithTag("place-home").performClick()
+            idle()
+        }
+        rule.waitUntil(20_000) { tagged("menu") }
+        rule.onNodeWithTag("menu").performClick()
+        rule.waitUntil(10_000) { tagged("menu-downloads") }
+        rule.onNodeWithTag("menu-downloads").performClick()
+        idle()
+    }
 
     /** The play button in the middle of the controls: the picture stays still for the screenshots. */
     fun pause() {

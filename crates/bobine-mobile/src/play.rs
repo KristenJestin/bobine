@@ -11,9 +11,9 @@
 //! address it opens; it does not log its header fields.
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
-use bobine_core::downloads::{Downloads, Journal, Local, Snapshot};
+use bobine_core::downloads::{Downloads, Held, Journal, Local, Snapshot};
 use bobine_core::images;
 use bobine_core::provider::{
     Episode, ImageRef, ItemId, MediaServer, MediaSource, MediaSourceId, PlayMethod, PlaySessionId,
@@ -21,7 +21,7 @@ use bobine_core::provider::{
     Trickplay, following, kept_version,
 };
 use bobine_core::quality;
-use bobine_core::reports::{Playhead, Reporting, To, reached_the_end, wait};
+use bobine_core::reports::{Playhead, Reporting, To, reached_the_end, wait, watched};
 
 use crate::{Core, MobileError, labels};
 
@@ -202,6 +202,8 @@ enum Reach {
         downloads: Arc<Downloads>,
         journal: Journal,
         online: bool,
+        /// Until the viewer leaves, the download is not removed by itself (#299).
+        held: Mutex<Option<Held>>,
     },
     /// The trailer file the server holds: not watched, so nothing is told of it, and nothing
     /// replaces it when it does not play.
@@ -894,18 +896,41 @@ impl Playing {
     /// whose server did not take its end in time leaves it to the journal, as the desktop does on
     /// quitting: the app may be gone before the server answers.
     pub fn finish(&self, tick: PlayerTick) -> bool {
-        let reporting = {
+        let (reporting, begun) = {
             let mut state = self.state();
             state.left = true;
-            state.reporting.take()
+            (state.reporting.take(), state.begun)
         };
-        let Some(reporting) = reporting else {
-            return true;
+        let sent = match reporting {
+            None => true,
+            Some(reporting) => {
+                let unsent = reporting.unsent();
+                let sent = wait(reporting.finish(&tick), LAST_REPORTS_WAIT);
+                if !sent {
+                    unsent.keep();
+                }
+                sent
+            }
         };
-        let unsent = reporting.unsent();
-        let sent = wait(reporting.finish(&tick), LAST_REPORTS_WAIT);
-        if !sent {
-            unsent.keep();
+        if let Reach::Download {
+            downloads,
+            local,
+            held,
+            ..
+        } = &self.reach
+        {
+            // The download knows where the viewer left it before it may go: online, the server
+            // was told, and a run without it would decide on the play before (#299).
+            if begun && let Some(position) = tick.position {
+                let ended = tick.ended || watched(position, tick.duration);
+                let _ = downloads.played(
+                    local.manifest.item(),
+                    Duration::from_secs_f64(position.max(0.)),
+                    ended,
+                    SystemTime::now(),
+                );
+            }
+            held.lock().unwrap_or_else(PoisonError::into_inner).take();
         }
         sent
     }
@@ -1021,6 +1046,7 @@ impl Playing {
         Ok(Playing {
             server,
             reach: Reach::Download {
+                held: Mutex::new(Some(downloads.hold(&item))),
                 local: Box::new(local),
                 downloads,
                 journal,
@@ -1483,6 +1509,56 @@ mod tests {
 
     /// The end of an episode of 48 minutes.
     const END: (f64, f64) = (2879., 2880.);
+
+    #[test]
+    fn a_download_left_midway_online_stays_on_a_run_without_the_server() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = FakeServer::new(1, true);
+        let id = "series-0-s1-e1";
+        let item = ItemId(id.into());
+        let downloads = downloaded(dir.path(), &server, &[id]);
+        let day = Duration::from_secs(24 * 60 * 60);
+        // Watched a month ago.
+        server
+            .set_user_data(
+                &item,
+                &bobine_core::provider::UserData {
+                    position: Duration::ZERO,
+                    played: true,
+                    play_count: 1,
+                    last_played: Some(SystemTime::now() - 30 * day),
+                },
+            )
+            .unwrap();
+        downloads.sync().unwrap();
+
+        // Started again from its file, the server there, and left at 20 minutes.
+        let playing = play_download(&server, &downloads, id, true);
+        playing.begin(0.);
+        assert!(playing.finish(PlayerTick {
+            loaded: true,
+            position: Some(1200.),
+            paused: true,
+            seeks: 0,
+            duration: END.1,
+            ended: false,
+            failed: false,
+            picture: true,
+            tracks_known: false,
+            audio: None,
+            subtitle: None,
+            external_subtitle: None,
+        }));
+        // The next run finds no server.
+        server.state.lock().unwrap().unreachable = true;
+        assert!(
+            downloads
+                .remove_watched(7 * day, SystemTime::now())
+                .unwrap()
+                .is_empty()
+        );
+        assert!(downloads.local(&item).is_some());
+    }
 
     #[test]
     fn the_next_downloaded_episode_is_offered_offline() {

@@ -1,15 +1,26 @@
 package org.bobine.app
 
-import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -18,14 +29,10 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -35,7 +42,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import org.bobine.core.LibraryAsk
@@ -107,8 +113,8 @@ private fun PosterGrid(
     }
 }
 
-/** What a library's sheet offers: its order, its genres, its decades. */
-private enum class Sheet { Sort, Genre, Decade }
+/** What a library's tools open in a sheet: its order, its genres, its decades. */
+private enum class Tool { Sort, Genre, Decade }
 
 /** The alphabet along a grid by title: `#` for titles that do not start with a letter, then A to Z. */
 internal val LETTERS = listOf('#') + ('A'..'Z')
@@ -122,8 +128,7 @@ internal fun LibraryScreen(
     /** The library's name, or the genre a film's page opened it on (#240). */
     title: String = model.library.name,
 ) {
-    var sheet by remember { mutableStateOf<Sheet?>(null) }
-    BackHandler(enabled = sheet != null) { sheet = null }
+    var sheet by remember { mutableStateOf<Tool?>(null) }
     // The page of the first place in view, or a dozen posters ahead, that has no poster yet.
     LaunchedEffect(model) {
         snapshotFlow {
@@ -148,7 +153,7 @@ internal fun LibraryScreen(
             Bar(title, back) {
                 model.total?.let { Text("$it", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(end = 16.dp).testTag("count")) }
             }
-            Tools(ask, sheet = { sheet = it; if (it != Sheet.Sort) model.loadChoices() }, change = model::change, clear = model::clear)
+            Tools(ask, open = { sheet = it; if (it != Tool.Sort) model.loadChoices() }, change = model::change)
             val failed = model.failure
             Box(Modifier.fillMaxSize()) {
                 when {
@@ -167,19 +172,142 @@ internal fun LibraryScreen(
     }
 }
 
-/** The line of pills under a library's title: its order, then what narrows it, then Clear. */
+/**
+ * The line of tools under a page's title (#301): the filters as chips at the left, which scroll
+ * sideways when they are long, the order's icon at the right, always in sight, and the line that
+ * says the order under them.
+ */
 @Composable
-private fun Tools(ask: LibraryAsk, sheet: (Sheet) -> Unit, change: (LibraryAsk) -> Unit, clear: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+private fun Tools(ask: LibraryAsk, open: (Tool) -> Unit, change: (LibraryAsk) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp).testTag("tools"), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SwitchChip("Unwatched", ask.unwatched, "unwatched") { change(ask.copy(unwatched = it)) }
+            ListChip("Genre", ask.genre, "genre", open = { open(Tool.Genre) }) { change(ask.copy(genre = null)) }
+            ListChip("Decade", ask.decade?.let(::decade), "decade", open = { open(Tool.Decade) }) { change(ask.copy(decade = null)) }
+        }
+        Spacer(Modifier.width(4.dp))
+        SortButton { open(Tool.Sort) }
+    }
+    SortedLine(ask.sort.line)
+}
+
+/** The order's icon, at the right of a page's tools: a library's, a genre's, My list's. */
+@Composable
+internal fun SortButton(onClick: () -> Unit) {
+    Box(
+        Modifier.size(48.dp).clip(CircleShape).clickable(onClick = onClick).testTag("sort"),
+        contentAlignment = Alignment.Center,
     ) {
-        Pill(ask.sort.label, selected = false, Modifier.testTag("pill-sort")) { sheet(Sheet.Sort) }
-        Pill("Unwatched", selected = ask.unwatched, Modifier.testTag("pill-unwatched")) { change(ask.copy(unwatched = !ask.unwatched)) }
-        Pill(ask.genre ?: "Genre", selected = ask.genre != null, Modifier.testTag("pill-genre")) { sheet(Sheet.Genre) }
-        Pill(ask.decade?.let(::decade) ?: "Decade", selected = ask.decade != null, Modifier.testTag("pill-decade")) { sheet(Sheet.Decade) }
-        AnimatedVisibility(ask.narrowed, enter = fadeIn(), exit = fadeOut()) {
-            Pill("Clear", selected = false, Modifier.testTag("pill-clear"), onClick = clear)
+        Icon(Icons.Sort, contentDescription = "Sort", tint = Muted, modifier = Modifier.size(20.dp))
+    }
+}
+
+/** The line under a page's tools that says its order: `Title, A to Z`. */
+@Composable
+internal fun SortedLine(line: String) {
+    Text(line, color = Muted, fontSize = 13.sp, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 4.dp).testTag("sorted"))
+}
+
+private val CHIP = RoundedCornerShape(9.dp)
+
+/** How far a chip's face stands from its touch area, above and below: 34 dp drawn in 48. */
+private val CHIP_INSET = 7.dp
+
+/**
+ * A chip of the tools: squarer than a pill that opens a page, outlined when off, filled when
+ * [on]. Its face is drawn [CHIP_INSET] inside its height, so each part a finger presses
+ * ([ChipPart]) is 48 dp high; with a large font the face grows with its words.
+ */
+@Composable
+private fun Chip(on: Boolean, content: @Composable RowScope.(Color) -> Unit) {
+    val ground by animateColorAsState(if (on) Cream else Ink, tween(200), label = "chip")
+    val edge by animateColorAsState(if (on) Cream else Line, tween(200), label = "chip-edge")
+    val ink by animateColorAsState(if (on) Ink else Cream, tween(200), label = "chip-ink")
+    Row(
+        Modifier
+            .height(IntrinsicSize.Min)
+            .heightIn(min = 48.dp)
+            .drawBehind {
+                val inset = CHIP_INSET.toPx()
+                val face = Size(size.width, size.height - 2 * inset)
+                val corner = CornerRadius(9.dp.toPx())
+                drawRoundRect(ground, Offset(0f, inset), face, corner)
+                val stroke = 1.dp.toPx()
+                drawRoundRect(edge, Offset(stroke / 2, inset + stroke / 2), Size(face.width - stroke, face.height - stroke), corner, Stroke(stroke))
+            },
+        verticalAlignment = Alignment.CenterVertically,
+    ) { content(ink) }
+}
+
+/** A part of a [Chip] a finger presses, the whole height; its press shows on the face only. */
+@Composable
+private fun ChipPart(
+    press: Modifier.(MutableInteractionSource) -> Modifier,
+    start: Dp,
+    end: Dp,
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val source = remember { MutableInteractionSource() }
+    Row(
+        modifier.fillMaxHeight().press(source).padding(vertical = CHIP_INSET).clip(CHIP)
+            .indication(source, LocalIndication.current).padding(start = start, end = end),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        content = content,
+    )
+}
+
+@Composable
+private fun ChipWords(text: String, ink: Color) {
+    Text(text, color = ink, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
+}
+
+/** A filter that is on or off: a tick before its word when on. TalkBack: `Unwatched, switch, on`. */
+@Composable
+private fun SwitchChip(label: String, on: Boolean, tag: String, change: (Boolean) -> Unit) {
+    Chip(on) { ink ->
+        ChipPart(
+            { source -> toggleable(on, source, indication = null, role = Role.Switch, onValueChange = change) },
+            start = 11.dp,
+            end = 11.dp,
+            modifier = Modifier.testTag("chip-$tag"),
+        ) {
+            if (on) Icon(Icons.Tick, contentDescription = null, tint = ink, modifier = Modifier.size(14.dp).testTag("$tag-tick"))
+            ChipWords(label, ink)
+        }
+    }
+}
+
+/**
+ * A filter that is a list: [name] with a chevron, or once [chosen] the choice with a cross that
+ * takes it away. A press on the words opens the list. TalkBack: `Genre, Comedy, drop-down list`,
+ * then `Remove the genre`.
+ */
+@Composable
+private fun ListChip(name: String, chosen: String?, tag: String, open: () -> Unit, remove: () -> Unit) {
+    Chip(chosen != null) { ink ->
+        ChipPart(
+            { source -> clickable(source, indication = null, role = Role.DropdownList, onClick = open) },
+            start = 11.dp,
+            end = if (chosen != null) 2.dp else 9.dp,
+            modifier = Modifier.semantics {
+                contentDescription = name
+                if (chosen != null) stateDescription = chosen
+            }.testTag("chip-$tag"),
+        ) {
+            ChipWords(chosen ?: name, ink)
+            if (chosen == null) Icon(Icons.Unfold, contentDescription = null, tint = ink, modifier = Modifier.size(16.dp).testTag("$tag-chevron"))
+        }
+        if (chosen != null) {
+            ChipPart(
+                { source -> clickable(source, indication = null, role = Role.Button, onClick = remove) },
+                start = 9.dp,
+                end = 11.dp,
+                modifier = Modifier.testTag("remove-$tag"),
+            ) {
+                Icon(Icons.Cross, contentDescription = "Remove the ${name.lowercase()}", tint = ink, modifier = Modifier.size(16.dp))
+            }
         }
     }
 }
@@ -195,7 +323,7 @@ private fun NothingMatches(clear: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text("Nothing matches these filters.", color = Muted, fontSize = 14.sp)
-        Pill("Clear", selected = false, onClick = clear)
+        Pill("Clear", selected = false, Modifier.testTag("clear-filters"), onClick = clear)
     }
 }
 
@@ -300,104 +428,38 @@ private fun BoxScope.Alphabet(jump: (Char) -> Unit) {
     }
 }
 
-/** The sheet of [sheet]'s choices from the bottom, the current one checked; a tap outside closes it. */
+/** The sheet of [tool]'s choices, the app's one sheet, the current one checked. */
 @Composable
-private fun BoxScope.LibrarySheet(sheet: Sheet?, model: LibraryModel, close: () -> Unit) {
-    // The sheet that slides away still shows what it showed.
-    var last by remember { mutableStateOf(Sheet.Sort) }
-    if (sheet != null) last = sheet
-    val heading = when (last) {
-        Sheet.Sort -> "SORT BY"
-        Sheet.Genre -> "GENRE"
-        Sheet.Decade -> "DECADE"
+private fun LibrarySheet(tool: Tool?, model: LibraryModel, close: () -> Unit) {
+    tool ?: return
+    val title = when (tool) {
+        Tool.Sort -> "Sort by"
+        Tool.Genre -> "Genre"
+        Tool.Decade -> "Decade"
     }
-    ChoiceSheet(sheet != null, heading, close) {
+    Sheet(title, caption = null, tag = "sheet", onDismiss = close) {
         val ask = model.ask
         val choose: (LibraryAsk) -> Unit = { model.change(it); close() }
-        when (last) {
-            Sheet.Sort -> LibrarySort.entries.forEach { sort ->
-                Choice(sort.label, ask.sort == sort) { choose(ask.copy(sort = sort)) }
+        when (tool) {
+            Tool.Sort -> LibrarySort.entries.forEach { sort ->
+                SheetLine(sort.label, null, "choice", chosen = ask.sort == sort) { choose(ask.copy(sort = sort)) }
             }
-            Sheet.Genre, Sheet.Decade -> when (val choices = model.choices) {
-                null, Load.Loading -> Quiet("Loading…")
+            Tool.Genre, Tool.Decade -> when (val choices = model.choices) {
+                null, Load.Loading -> SheetLine("Loading…", null, "choices-loading")
                 is Load.Failed -> Failure(choices) { model.loadChoices() }
-                is Load.Ready -> if (last == Sheet.Genre) {
-                    Choice("All genres", ask.genre == null) { choose(ask.copy(genre = null)) }
+                is Load.Ready -> if (tool == Tool.Genre) {
+                    SheetLine("All genres", null, "choice", chosen = ask.genre == null) { choose(ask.copy(genre = null)) }
                     choices.value.genres.forEach { genre ->
-                        Choice(genre, ask.genre == genre) { choose(ask.copy(genre = genre)) }
+                        SheetLine(genre, null, "choice", chosen = ask.genre == genre) { choose(ask.copy(genre = genre)) }
                     }
                 } else {
-                    Choice("All decades", ask.decade == null) { choose(ask.copy(decade = null)) }
+                    SheetLine("All decades", null, "choice", chosen = ask.decade == null) { choose(ask.copy(decade = null)) }
                     choices.value.decades.forEach { year ->
-                        Choice(decade(year), ask.decade == year) { choose(ask.copy(decade = year)) }
+                        SheetLine(decade(year), null, "choice", chosen = ask.decade == year) { choose(ask.copy(decade = year)) }
                     }
                 }
             }
         }
-    }
-}
-
-/**
- * A sheet of choices from the bottom under its [heading], over a veil: a tap outside closes it.
- * The library's (its order, its genres, its decades) and My list's sort (#285).
- */
-@Composable
-internal fun BoxScope.ChoiceSheet(shown: Boolean, heading: String, close: () -> Unit, choices: @Composable () -> Unit) {
-    AnimatedVisibility(shown, enter = fadeIn(), exit = fadeOut()) {
-        Box(
-            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f))
-                .pointerInput(Unit) { detectTapGestures { close() } },
-        )
-    }
-    AnimatedVisibility(
-        shown,
-        modifier = Modifier.align(Alignment.BottomCenter),
-        enter = slideInVertically { it },
-        exit = slideOutVertically { it },
-    ) {
-        val shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
-        Column(
-            Modifier
-                .widthIn(max = 560.dp)
-                .fillMaxWidth()
-                .clip(shape)
-                .background(Raised)
-                .border(1.dp, Line, shape)
-                .pointerInput(Unit) { detectTapGestures {} }
-                .navigationBarsPadding()
-                .padding(vertical = 12.dp)
-                .testTag("sheet"),
-        ) {
-            Text(
-                heading,
-                Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 6.dp),
-                color = Muted,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) { choices() }
-        }
-    }
-}
-
-/** A line of a sheet, ticked when it is the one chosen. */
-@Composable
-internal fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) Line else Color.Transparent)
-            .selectable(selected = selected, onClick = onClick)
-            .height(48.dp)
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.width(28.dp)) {
-            if (selected) Icon(Icons.Check, contentDescription = null, tint = Cream, modifier = Modifier.size(18.dp))
-        }
-        Text(label, color = Cream, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

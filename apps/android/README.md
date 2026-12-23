@@ -30,39 +30,45 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     cross-fade over them, nothing growing or sliding (`Arriving`, `Placeholders` in `Pieces`). Each
     tap on Search in the bar focuses the field and opens the keyboard, the words typed selected
     (`Places.searches`); Back from a title and a turn of the screen leave it closed.
-  - The bottom bar (#238, `PlacesBar`, `Places`): Home, Search, My list and Downloads, each place
+  - The bottom bar (#238, `PlacesBar`, `Places`): Home, Search and Favorites, each place
     with its own back stack and scroll, kept in the saved state (`PlacesTest`). A second tap on the
     current place goes back to its first page, then to its top; Back from a place's first page goes
-    to the Home, then out of the app. With no server the app opens on Downloads, and the other
-    places say the server cannot be reached, with Try again. The top of the Home (`FeaturedTop`,
+    to the Home, then out of the app. The Downloads are a page over the Home's (#294), opened from
+    the Home's menu (Downloads, Open a file, Settings, Sign out) or a download's notification
+    (`DownloadsTap`). With no server the app opens on Downloads, the Home under them, and the other
+    pages say the server cannot be reached, with Try again and Downloads. The top of the Home (`FeaturedTop`,
     `Featuring`): the desktop's featured titles (`Core::featured`, five at most) on their backdrop,
     their logo or name, their facts, Play or Resume and More info, turning every 8 s with a
     cross-fade while seen, or with a sideways swipe (`HomeTopTest`).
   - The Home's order (#284, `HomeLayout`, `EditHome`): Continue watching first by default, in wide
     cards (the episode's still or the film's backdrop, the time left: `Card.wide`, `Card.left`
-    from the core), whose picture plays from where the viewer stopped without asking
-    (`PlayRequest.resume`); then Next up, My list and each library's Recently added. Edit Home, at
+    from the core), whose round play button plays from where the viewer stopped without asking
+    (`PlayRequest.resume`) and whose picture and name open the title's page (#294); then Next up, Favorites, each library's Recently added and the
+    playlists (#294: the ten made last, `Core::home_playlists`; See all lists them all with their sort). Edit Home, at
     the bottom of the Home and in the Settings, moves a row by its handle (or TalkBack's Move up and
     Move down) and hides it; the featured picture is one of the rows, hidden at first, on top when
     first, a card lower. The order is kept per account in the preferences `home`, by the rows'
     names (a library by its id): a new library comes at the end, one gone is forgotten
     (`HomeOrderTest`, `HomeOrderOnTheEmulatorTest`).
-  - A library's grid (`GridScreens`, `LibraryModel`, #239): the sort, Unwatched, Genre and Decade
-    pills, each asked of the server over the whole library (`Core::library` takes one record), and
+  - A library's grid (`GridScreens`, `LibraryModel`, #239): one line of tools (#301), the filters
+    as chips at the left (Unwatched a switch, Genre and Decade lists, each choice with its cross),
+    the order an icon at the right with its line under it, as on My list; each asked of the server
+    over the whole library (`Core::library` takes one record), and
     the alphabet beside a grid by title, which jumps to a letter's first title, loaded or not: the
     grid keeps each poster at its place in the library. The choices are kept per library while the
     app lives, and in the saved state (`LibraryTest`).
-  - Marks (#236): My list and Watched under Play on a film's page, My list under a series' main
+  - Marks (#236): Favorite (a heart, #294) and Watched under Play on a film's page, Favorite under a series' main
     button and Mark all watched beside its season's pill, and a long press on a poster or an episode opens its sheet of actions
     (`Actions`). `Marks` shows a press at once and asks the core (`setWatched`, `setFavourite`,
     `crates/bobine-mobile/src/marks.rs`); a refusal puts it back and says so at the bottom, a second
     press on its way asks nothing, and a list or a page read after the change has the last word, as
     the desktop's posters do (`MarksTest`).
-  - Lists (#237): My list, a place of the bottom bar, shows one part at a time (#285): All, Films,
+  - Lists (#237): Favorites, a place of the bottom bar, shows one part at a time (#285): All, Films or
     Series (the favourites, the last added first, as Jellyfin dates no favourite: the last added to
-    the server first), or Playlists (each the mosaic of its first four posters, its name, its count).
-    The library's sort sheet orders them by date added, title (the core's sort title, without its
-    leading article) or newest year; the playlists by the last made or by name. The part and the
+    the server first). The library's sort sheet orders them by date added, title (the core's sort
+    title, without its leading article) or newest year. The playlists (#294) are a row of the Home
+    and a page of their own (`PlaylistsScreen`: each the mosaic of its first four posters, its name,
+    its count), by the last made or by name. The part and the
     sorts are kept in the preferences `lists`. A playlist's page lists its titles in
     order; Play all plays them one after the other from the first not finished (`PlayRequest`'s
     `playlist`: the player's Next offers the title after, nothing after the last); a long press
@@ -180,7 +186,12 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
   once per intro) and the next episode played by itself after ten seconds to refuse it (`UpNext`,
   as the desktop counts), in the small window too. Downloads: Only on
   Wi-Fi (`Downloading.setWifiOnly`: off starts a waiting queue, on stops a run, its part kept), the
-  space, and the watched downloads removed (finished and watched, offline plays counted). About: the
+  space, and the watched downloads removed (finished and watched, offline plays counted), now or
+  by themselves (#299, `WatchedRemoval`): on, a download watched and not played again for 3, 7, 14
+  or 30 days goes, by the core's rule (`bobine_core::downloads::removal`: the server's last play
+  as the last sync heard it, the offline journal's, never one playing, coming, or started again),
+  run by WorkManager once a day with the app closed and at each start; turning it on says how many
+  go now and asks first, and the Downloads page says when each goes. About: the
   version, the server's name and version, the licences.
 - Seerr (#246): the desktop's Discover and requests (`SeerrModels`, `SeerrScreens`, over
   `crates/bobine-mobile/src/requests.rs`, which holds the desktop's words; the rules are the core's).

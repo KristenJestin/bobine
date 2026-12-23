@@ -21,6 +21,14 @@ import org.bobine.core.LibrarySort
 import org.bobine.core.Posters
 import org.bobine.core.SeerrCard
 
+/** What the line under a page's tools says of [LibrarySort] (#301). */
+val LibrarySort.line: String get() = when (this) {
+    LibrarySort.Added -> ListSort.Added.line
+    LibrarySort.Title -> ListSort.Title.line
+    LibrarySort.Year -> "Newest first"
+    LibrarySort.Rating -> "Best rated first"
+}
+
 /** What each library's grid was left on, its order and filters, for as long as the app lives. */
 object LibraryAsks {
     private val kept = ConcurrentHashMap<String, LibraryAsk>()

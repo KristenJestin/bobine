@@ -636,6 +636,18 @@ fn generated_films(count: usize) -> Vec<Value> {
         .collect()
 }
 
+/// An item list the last made first, when that is the order asked; one with no date last.
+fn newest_first(mut list: Value, seen: &Seen) -> Value {
+    if seen.param("SortBy") == Some("DateCreated") && seen.param("SortOrder") == Some("Descending")
+    {
+        list["Items"].as_array_mut().unwrap().sort_by(|a, b| {
+            let made = |item: &Value| item["DateCreated"].as_str().unwrap_or_default().to_owned();
+            made(b).cmp(&made(a))
+        });
+    }
+    list
+}
+
 /// An item list cut to the `Limit` asked.
 fn limited(mut list: Value, seen: &Seen) -> Value {
     if let Some(limit) = seen.param("Limit") {
@@ -841,7 +853,9 @@ fn answer(state: &State, seen: &Seen) -> Answer {
                 Answer::Json(200, new_episodes(state, seen))
             }
             (None, Some("BoxSet")) => Answer::Json(200, fixture("boxsets")),
-            (None, Some("Playlist")) => Answer::Json(200, fixture("playlists")),
+            (None, Some("Playlist")) => {
+                Answer::Json(200, limited(newest_first(fixture("playlists"), seen), seen))
+            }
             (None, Some("Movie,Series")) => Answer::Json(200, limited(fixture("featured"), seen)),
             (Some("b0000000000000000000000000000001"), _) => {
                 Answer::Json(200, of_types(fixture("boxset_sea_stories"), seen))

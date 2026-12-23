@@ -184,6 +184,18 @@ data class EpisodesTap(val account: String, val series: String, val season: Stri
     }
 }
 
+/** What a tap on the downloads' notification opens: the Downloads (#294). */
+object DownloadsTap {
+    const val ACTION = "org.bobine.app.OPEN_DOWNLOADS"
+
+    fun intent(context: Context): Intent = Intent(context, MainActivity::class.java)
+        .setAction(ACTION)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+
+    /** Whether [intent] is the notification's tap. */
+    fun opens(intent: Intent?): Boolean = intent?.action == ACTION
+}
+
 /**
  * Android 13's permission to notify, asked once: at the first start signed in, unless the
  * downloads' own question was already answered, or the permission is there.

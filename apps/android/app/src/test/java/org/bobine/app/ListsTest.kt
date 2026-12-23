@@ -3,6 +3,7 @@ package org.bobine.app
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import org.bobine.app.FakeCore.Companion.RAINY
 import org.bobine.app.FakeCore.Companion.RAINY_SUNDAYS
 import org.bobine.app.FakeCore.Companion.WATCHLIST
@@ -21,7 +22,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
-/** My list and the playlists (#237), against a fake core and invented titles. */
+/** The Favorites and the playlists (#237, #294), against a fake core and invented titles. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class ListsTest {
@@ -61,17 +62,85 @@ class ListsTest {
     /** The cards of the part shown, in its order. */
     private fun shown(model: ListsModel) = model.cards(ready(model.state)).map { it.key }
 
-    private fun playlistNames(model: ListsModel) = model.playlists(ready(model.state)).map { it.name }
+    private fun playlists(choice: ListsChoice = MemoryListsChoice()) = PlaylistsModel(core, scope, io, choice).apply { load() }
+
+    private fun playlistNames(model: PlaylistsModel): List<String> {
+        ready(model.state)
+        return model.shown.map { it.name }
+    }
 
     @Test
     fun my_list_shows_the_favourites_the_last_added_first() {
         listOf("f2", "s1", "f3").forEach { core.setFavourite(it, true) }
         val model = lists()
         assertEquals(listOf("f3", "s1", "f2"), keys(model))
-        val playlists = ready(model.state).playlists
-        assertEquals(listOf("Rainy Sundays", "Watchlist"), playlists.map { it.name })
-        assertEquals("3 titles", titles(playlists[0].count))
+        assertFalse("the Favorites ask the playlists", "playlists" in core.asked || "lists" in core.asked)
+        assertEquals("3 titles", titles(3))
         assertEquals("1 title", titles(1))
+    }
+
+    @Test
+    fun all_shows_every_favourite_films_the_films_series_the_series() {
+        listOf("f2", "s1", "f3").forEach { core.setFavourite(it, true) }
+        assertEquals("the playlists are still a part", listOf("All", "Films", "Series"), ListPart.entries.map { it.label })
+        val model = lists()
+        assertEquals("All is not all of them", listOf("f3", "s1", "f2"), shown(model))
+        model.show(ListPart.Films)
+        assertEquals(listOf("f3", "f2"), shown(model))
+        model.show(ListPart.Series)
+        assertEquals(listOf("s1"), shown(model))
+    }
+
+    @Test
+    fun a_viewer_whose_kept_part_was_playlists_finds_all() {
+        val kept = context.getSharedPreferences(SharedListsChoice.NAME, Context.MODE_PRIVATE)
+        // What the version before kept (#285).
+        kept.edit().clear().putString("part", "Playlists").putString("playlist-sort", "Title").commit()
+        val choice = SharedListsChoice(kept)
+        assertEquals("the part kept is not All", ListPart.All, choice.part)
+        assertEquals(ListPart.All, lists(choice = choice).part)
+        assertEquals("the playlists lost their sort", ListSort.Title, choice.playlistSort)
+    }
+
+    @Test
+    fun the_favourites_wear_one_name() {
+        // No page, sheet or message of the phone says My list: every word shown is in the code.
+        val sources = java.io.File("src/main/java").walkTopDown().filter { it.extension == "kt" }.toList()
+        assertTrue("no source read from ${java.io.File(".").absolutePath}", sources.isNotEmpty())
+        val said = Regex("\"[^\"\n]*My list[^\"\n]*\"")
+        val left = sources.flatMap { file -> said.findAll(file.readText()).map { "${file.name}: ${it.value}" }.toList() }
+        assertEquals("My list is still said", emptyList<String>(), left)
+        assertEquals("Favorites", Place.Lists.label)
+        assertEquals("Favorites", homeSlots(null, emptyList()).single { it.key == Slots.MY_LIST }.label)
+        assertEquals("Add to Favorites", favoriteAction(now = false))
+        assertEquals("Remove from Favorites", favoriteAction(now = true))
+        assertEquals("Films and series you add to Favorites show here.", MY_LIST_EMPTY)
+        assertEquals("No film in Favorites yet.", FILMS_EMPTY)
+        assertEquals("No series in Favorites yet.", SERIES_EMPTY)
+        listOf(MY_LIST_HOW, FILMS_HOW, SERIES_HOW).forEach { how ->
+            assertTrue("says how to add one: $how", "Add to Favorites" in how && "Press Favorite" in how)
+        }
+    }
+
+    @Test
+    fun the_heart_tells_and_changes_the_state() {
+        assertEquals("a favourite's heart is not filled", Icons.Heart, favoriteIcon(on = true))
+        assertEquals("a heart is filled when it is no favourite", Icons.HeartOutline, favoriteIcon(on = false))
+        // A press changes it at once; refused, it comes back.
+        core.marksFail = true
+        val gate = java.util.concurrent.CountDownLatch(1).also { core.markGate = it }
+        val threads = CoroutineScope(Dispatchers.Default)
+        try {
+            val marks = Marks(core, threads, Dispatchers.IO)
+            assertTrue(marks.toggleListed("f1", listed = false))
+            assertTrue("the heart waits for the server", marks.shown("f1", Mark.MyList, false))
+            gate.countDown()
+            waitUntil("the refusal puts the heart back") { !marks.shown("f1", Mark.MyList, false) }
+        } finally {
+            gate.countDown()
+            core.markGate = null
+            threads.cancel()
+        }
     }
 
     @Test
@@ -104,8 +173,6 @@ class ListsTest {
         assertEquals(listOf("f3", "f2"), shown(model))
         model.show(ListPart.Series)
         assertEquals(listOf("s2", "s1"), shown(model))
-        model.show(ListPart.Playlists)
-        assertEquals("the playlists as cards, the last made first", listOf("Watchlist", "Rainy Sundays"), playlistNames(model))
         model.show(ListPart.All)
         assertEquals("both again", listOf("s2", "f3", "s1", "f2"), shown(model))
     }
@@ -119,7 +186,7 @@ class ListsTest {
         assertEquals(listOf("f3", "s1", "f2", "f1"), shown(model))
 
         model.sortBy(ListSort.Title)
-        assertEquals("A to Z", model.sorted.line)
+        assertEquals("Title, A to Z", model.sorted.line)
         // Amber Fields, Copper Sky, (The) Quiet Harbour, Tidewater.
         assertEquals(listOf("f2", "f3", "f1", "s1"), shown(model))
 
@@ -152,8 +219,7 @@ class ListsTest {
         val kept = context.getSharedPreferences(SharedListsChoice.NAME, Context.MODE_PRIVATE)
         kept.edit().clear().commit()
         val first = lists(choice = SharedListsChoice(kept))
-        first.show(ListPart.Playlists)
-        first.sortBy(ListSort.Title)
+        playlists(SharedListsChoice(kept)).sortBy(ListSort.Title)
         first.show(ListPart.Series)
         first.sortBy(ListSort.Year)
 
@@ -161,8 +227,7 @@ class ListsTest {
         val again = lists(choice = SharedListsChoice(context.getSharedPreferences(SharedListsChoice.NAME, Context.MODE_PRIVATE)))
         assertEquals(ListPart.Series, again.part)
         assertEquals(ListSort.Year, again.sorted)
-        again.show(ListPart.Playlists)
-        assertEquals("the playlists keep theirs", ListSort.Title, again.sorted)
+        assertEquals("the playlists keep theirs", ListSort.Title, playlists(SharedListsChoice(kept)).sorted)
     }
 
     @Test
@@ -173,13 +238,9 @@ class ListsTest {
         model.show(ListPart.Films)
         assertTrue(shown(model).isEmpty())
         assertEquals(FILMS_EMPTY to FILMS_HOW, model.part.empty())
-        assertEquals("No film in My list yet.", FILMS_EMPTY)
-        assertTrue("says how to add one: $FILMS_HOW", "Add to My list" in FILMS_HOW)
         model.show(ListPart.Series)
         assertEquals(SERIES_EMPTY to SERIES_HOW, model.part.empty())
-        model.show(ListPart.Playlists)
-        assertTrue(playlistNames(model).isEmpty())
-        assertEquals(PLAYLISTS_EMPTY to PLAYLISTS_HOW, model.part.empty())
+        assertTrue("the playlists' page is not empty", playlistNames(playlists()).isEmpty())
         assertEquals("No playlist yet.", PLAYLISTS_EMPTY)
         assertTrue("says how to make one: $PLAYLISTS_HOW", "New playlist" in PLAYLISTS_HOW)
         model.show(ListPart.All)
@@ -199,10 +260,9 @@ class ListsTest {
     }
 
     @Test
-    fun next_to_the_sort_the_playlists_sort_by_name_or_last_added() {
-        val model = lists()
-        model.show(ListPart.Playlists)
-        assertEquals("no year for a playlist", listOf(ListSort.Added, ListSort.Title), model.part.sorts())
+    fun see_all_lists_every_playlist_and_keeps_its_sort() {
+        val model = playlists()
+        assertEquals("no year for a playlist", listOf(ListSort.Added, ListSort.Title), PLAYLIST_SORTS)
         assertEquals(ListSort.entries, ListPart.Films.sorts())
         assertEquals("Last added first", model.sorted.line)
         assertEquals(listOf("Watchlist", "Rainy Sundays"), playlistNames(model))
@@ -210,18 +270,17 @@ class ListsTest {
         model.sortBy(ListSort.Year)
         assertEquals("the year does not apply: nothing changes", ListSort.Added, model.sorted)
         model.sortBy(ListSort.Title)
-        assertEquals("A to Z", model.sorted.line)
+        assertEquals("Title, A to Z", model.sorted.line)
         assertEquals(listOf("Rainy Sundays", "Watchlist"), playlistNames(model))
-
-        model.show(ListPart.All)
-        assertEquals("the films and series keep their own", ListSort.Added, model.sorted)
+        assertTrue("the whole list was not asked", "playlists" in core.asked && "home playlists" !in core.asked)
+        assertEquals("the films and series do not keep their own", ListSort.Added, lists().sorted)
     }
 
     @Test
     fun my_list_empty_says_how_to_fill_it() {
         val model = lists()
         assertTrue(model.myList(ready(model.state)).isEmpty())
-        assertEquals("Films and series you add to My list show here.", MY_LIST_EMPTY)
+        assertEquals(MY_LIST_EMPTY to MY_LIST_HOW, model.part.empty())
     }
 
     private fun playlist(undoFor: Long = PlaylistModel.UNDO_MS) =

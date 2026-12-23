@@ -74,6 +74,15 @@ interface Downloads {
 
     /** The page of the download [id], from what was kept with it: asks nothing of the server. */
     fun title(id: String): DownloadedTitle?
+
+    /**
+     * When each watched download goes by itself, [days] after its last play (#299): its id to the
+     * days left, 0 when it goes at the next run. Reads only.
+     */
+    fun leaving(days: Int): Map<String, Int> = emptyMap()
+
+    /** Removes the watched downloads not played for [days] (#299): how many went. Asks nothing of the server. */
+    fun removeWatched(days: Int): Int = 0
 }
 
 /**

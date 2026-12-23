@@ -67,6 +67,9 @@ class MainActivity : ComponentActivity() {
     /** A notification of new episodes tapped, until the browser opened it. */
     private var tapped by mutableStateOf<EpisodesTap?>(null)
 
+    /** A notification of the downloads tapped, until the browser opened them (#294). */
+    private var downloadsTapped by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // The app is dark whatever the phone's theme: the bars' clock and icons are light.
@@ -79,12 +82,26 @@ class MainActivity : ComponentActivity() {
         Syncing.start(this)
         lifecycle.addObserver(SyncOnLeaving(applicationContext))
         tapped = EpisodesTap.opening(intent, savedInstanceState)
-        setContent { BobineTheme { App(core, Phone.downloads(this), tap = tapped, onTapped = { tapped = null }) } }
+        // Rebuilt by the system, the activity gets its first intent again: the pages kept stay.
+        downloadsTapped = savedInstanceState == null && DownloadsTap.opens(intent)
+        setContent {
+            BobineTheme {
+                App(
+                    core,
+                    Phone.downloads(this),
+                    tap = tapped,
+                    onTapped = { tapped = null },
+                    downloadsTap = downloadsTapped,
+                    onDownloadsTapped = { downloadsTapped = false },
+                )
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         EpisodesTap.from(intent)?.let { tapped = it }
+        if (DownloadsTap.opens(intent)) downloadsTapped = true
     }
 
     companion object {
@@ -126,6 +143,9 @@ fun App(
     player: ServerPlayer? = core as? ServerPlayer,
     tap: EpisodesTap? = null,
     onTapped: () -> Unit = {},
+    /** A notification of the downloads tapped, until the browser opened them ([onDownloadsTapped]). */
+    downloadsTap: Boolean = false,
+    onDownloadsTapped: () -> Unit = {},
 ) {
     var playing by rememberSaveable { mutableStateOf(start) }
     var fromServer by remember { mutableStateOf<PlayRequest?>(null) }
@@ -151,6 +171,9 @@ fun App(
         }
         if (signedIn && downloads != null) Downloading.startIfQueued(context, downloads)
     }
+    // The watched downloads past their days go at each start, the server there or not (#299).
+    val inside = gate is Gate.SignedIn
+    LaunchedEffect(inside) { if (inside) WatchedRemoval.atStart(context) }
     LaunchedEffect(core) {
         val restored = runCatching { withContext(Dispatchers.IO) { core.restore() } }
         val account = restored.getOrNull()
@@ -171,7 +194,7 @@ fun App(
         if (film == null || gate is Gate.SignedIn) {
             // The title playing is not removed under the viewer from its page (#298).
             CompositionLocalProvider(LocalPlaying provides fromServer?.item) {
-                Gates(core, downloads, gate, { gate = it }, scope, onOpenFile = { picker.launch(arrayOf("video/*")) }, onPlay = { fromServer = it }, played = played, tap = tap, onTapped = onTapped)
+                Gates(core, downloads, gate, { gate = it }, scope, onOpenFile = { picker.launch(arrayOf("video/*")) }, onPlay = { fromServer = it }, played = played, tap = tap, onTapped = onTapped, downloadsTap = downloadsTap, onDownloadsTapped = onDownloadsTapped)
             }
         }
         val request = fromServer
@@ -226,6 +249,8 @@ private fun Gates(
     played: Int,
     tap: EpisodesTap?,
     onTapped: () -> Unit,
+    downloadsTap: Boolean,
+    onDownloadsTapped: () -> Unit,
 ) {
     val context = LocalContext.current
     AnimatedContent(
@@ -300,6 +325,8 @@ private fun Gates(
                     played = played,
                     tap = tap,
                     onTapped = onTapped,
+                    downloadsTap = downloadsTap,
+                    onDownloadsTapped = onDownloadsTapped,
                     downloads = downloads,
                     offline = now.offline,
                     asking = now.asking,

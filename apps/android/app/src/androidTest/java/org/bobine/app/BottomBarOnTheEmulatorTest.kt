@@ -142,7 +142,8 @@ class BottomBarOnTheEmulatorTest : EmulatorTest() {
             SystemClock.sleep(1_000)
             screenshot("home")
             assertFalse("the search button stays at the top", tagged("search"))
-            assertFalse("the Home's pills still hold My list", tagged("my-list-page"))
+            assertFalse("the bar still holds the Downloads", tagged("place-downloads"))
+            assertEquals("the bar is not of three", 3, rule.onAllNodes(hasAnyAncestor(hasTestTag("places")) and hasTestTag("place-home").or(hasTestTag("place-search")).or(hasTestTag("place-lists"))).fetchSemanticsNodes().size)
             val root = rule.onRoot().fetchSemanticsNode().boundsInWindow
             assertTrue("the bar is not at the bottom", bounds("places").bottom >= root.bottom - 1f)
             assertTrue("the featured title is not under the status bar", bounds("featured").top <= root.top + 1f)
@@ -163,14 +164,9 @@ class BottomBarOnTheEmulatorTest : EmulatorTest() {
             keyboardDown()
 
             rule.onNodeWithTag("place-lists").performClick()
-            assertTrue("My list never showed", waitForText("Amber Fields"))
+            assertTrue("the Favorites never showed", waitForText("Amber Fields"))
             SystemClock.sleep(800)
-            screenshot("my-list")
-
-            rule.onNodeWithTag("place-downloads").performClick()
-            assertTrue("the downloads never showed", waitForTag("downloads-title"))
-            SystemClock.sleep(800)
-            screenshot("downloads")
+            screenshot("favorites")
 
             // Each place kept its page: the Home its film, the search its results.
             rule.onNodeWithTag("place-search").performClick()
@@ -185,7 +181,28 @@ class BottomBarOnTheEmulatorTest : EmulatorTest() {
             rule.onNodeWithTag("place-lists").performClick()
             assertTrue(waitForText("Amber Fields"))
             back()
-            assertTrue("Back from My list does not go to the Home", waitForTag("featured"))
+            assertTrue("Back from the Favorites does not go to the Home", waitForTag("featured"))
+
+            // The Downloads, from the Home's menu (#294): Downloads, Open a file, Settings, Sign out.
+            rule.onNodeWithTag("menu").performClick()
+            assertTrue("the menu has no Downloads", waitForTag("menu-downloads"))
+            val order = listOf("Downloads", "Open a file", "Settings", "Sign out")
+                .map { rule.onNode(hasText(it), useUnmergedTree = true).fetchSemanticsNode().boundsInWindow.top }
+            assertEquals("the menu is not in its order", order.sorted(), order)
+            SystemClock.sleep(600)
+            screenshot("menu")
+            rule.onNodeWithTag("menu-downloads").performClick()
+            assertTrue("the downloads never showed", waitForTag("downloads-title"))
+            SystemClock.sleep(800)
+            screenshot("downloads")
+            back()
+            assertTrue("Back from the Downloads does not return to the Home", waitForTag("featured") && !tagged("downloads-title"))
+
+            // A download's notification opens them too.
+            DownloadNotices(rule.activity).notification(null).contentIntent.send()
+            assertTrue("the notification does not open the Downloads", waitForTag("downloads-title"))
+            back()
+            assertTrue("Back from the notification's Downloads does not return to the Home", waitForTag("featured"))
 
             // A swipe brings the next title.
             rule.onNodeWithTag("featured").performTouchInput { swipeLeft() }
@@ -206,7 +223,11 @@ class BottomBarOnTheEmulatorTest : EmulatorTest() {
             SystemClock.sleep(800)
             screenshot("search-landscape")
             keyboardDown()
-            rule.onNodeWithTag("place-downloads").performClick()
+            rule.onNodeWithTag("place-home").performClick()
+            assertTrue(waitForTag("featured"))
+            rule.onNodeWithTag("menu").performClick()
+            assertTrue(waitForTag("menu-downloads"))
+            rule.onNodeWithTag("menu-downloads").performClick()
             assertTrue(waitForTag("downloads-title"))
             SystemClock.sleep(800)
             screenshot("downloads-landscape")
@@ -258,7 +279,7 @@ class BottomBarOnTheEmulatorTest : EmulatorTest() {
             SystemClock.sleep(1_000)
             screenshot("narrow")
             val width = with(rule.density) { NARROW.dp.toPx() }
-            listOf("featured-play", "featured-more", "place-home", "place-search", "place-lists", "place-downloads").forEach { tag ->
+            listOf("featured-play", "featured-more", "place-home", "place-search", "place-lists").forEach { tag ->
                 val node = bounds(tag)
                 assertTrue("$tag is cut: $node in $width", node.left >= 0f && node.right <= width + 0.5f && node.width > 1f)
             }
@@ -266,26 +287,28 @@ class BottomBarOnTheEmulatorTest : EmulatorTest() {
             val bar = bounds("places")
             assertTrue("Play is under the bar: $play, $bar", play.bottom <= bar.top)
             // The bar's names grow no more than the system's bars' do: none is cut.
-            val layouts = mutableListOf<TextLayoutResult>()
-            rule.onNode(hasText("Downloads") and hasAnyAncestor(hasTestTag("places")), useUnmergedTree = true)
-                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-            // Cut means an ellipsis, a second line, or a line wider than the room its item leaves it
-            // (its bounds less its 4 dp each side). The line is centred in the room the layout was
-            // given, so its right edge says nothing alone: its own width is what fits or not.
-            val downloads = layouts.single()
-            val line = downloads.getLineRight(0) - downloads.getLineLeft(0)
-            val room = bounds("place-downloads").width - with(rule.density) { 8.dp.toPx() }
-            val numbers = "ellipsized ${downloads.isLineEllipsized(0)}, lines ${downloads.lineCount}, " +
-                "line ${downloads.getLineLeft(0)}..${downloads.getLineRight(0)} ($line wide) in a room of $room"
-            assertFalse(
-                "the bar's Downloads is cut at the largest font: $numbers",
-                downloads.isLineEllipsized(0) || downloads.lineCount > 1 || line > room + 0.5f,
-            )
+            listOf("place-home" to "Home", "place-search" to "Search", "place-lists" to "Favorites").forEach { (tag, name) ->
+                val layouts = mutableListOf<TextLayoutResult>()
+                rule.onNode(hasText(name) and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true)
+                    .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+                // Cut means an ellipsis, a second line, or a line wider than the room its item leaves
+                // it (its bounds less its 4 dp each side). The line is centred in the room the layout
+                // was given, so its right edge says nothing alone: its own width is what fits or not.
+                val text = layouts.single()
+                val line = text.getLineRight(0) - text.getLineLeft(0)
+                val room = bounds(tag).width - with(rule.density) { 8.dp.toPx() }
+                val numbers = "ellipsized ${text.isLineEllipsized(0)}, lines ${text.lineCount}, " +
+                    "line ${text.getLineLeft(0)}..${text.getLineRight(0)} ($line wide) in a room of $room"
+                assertFalse(
+                    "the bar's $name is cut at the largest font: $numbers",
+                    text.isLineEllipsized(0) || text.lineCount > 1 || line > room + 0.5f,
+                )
+            }
         }
     }
 
     @Test
-    fun with_no_server_the_bar_shows_downloads_and_the_home_says_why() {
+    fun with_no_server_the_app_opens_on_the_downloads_and_the_home_says_why() {
         val routes = ROUTES + TOP + LISTS
         val port = FakeServer(routes, token = TOKEN).use { server ->
             signIn(server)
@@ -298,14 +321,15 @@ class BottomBarOnTheEmulatorTest : EmulatorTest() {
         assertTrue("the bar is gone with no server", tagged("places"))
         SystemClock.sleep(800)
         screenshot("offline-downloads")
-        rule.onNodeWithTag("place-home").performClick()
-        assertTrue("the Home does not say the server cannot be reached", waitForTag("unreachable"))
+        // Back: the Home under them, saying why, with a way back to them.
+        back()
+        assertTrue("the Home does not say the server cannot be reached", waitForTag("unreachable") && waitForTag("unreachable-downloads"))
         SystemClock.sleep(800)
         screenshot("offline-home")
         rule.onNodeWithTag("place-search").performClick()
         assertTrue("the search does not say the server cannot be reached", waitForTag("unreachable"))
-        rule.onNodeWithTag("place-downloads").performClick()
-        assertTrue(waitForTag("downloads-title"))
+        rule.onNodeWithTag("unreachable-downloads").performClick()
+        assertTrue("the Home's Downloads button does not go back there", waitForTag("downloads-title"))
 
         // The server back by itself (the retry every 30 s): the downloads stay, online again.
         FakeServer(routes, token = TOKEN, port = port).use {
@@ -313,8 +337,8 @@ class BottomBarOnTheEmulatorTest : EmulatorTest() {
             assertFalse("the app never saw the server back", tagged("offline"))
             assertTrue("the server back threw the downloads to the Home", tagged("downloads-title") && !tagged("featured"))
             screenshot("online-downloads")
-            // The Home, which said it could not be reached, loads now.
-            rule.onNodeWithTag("place-home").performClick()
+            // The Home under them, which said it could not be reached, loads now.
+            back()
             assertTrue("the Home does not load once the server is back", waitForTag("featured"))
         }
 
@@ -324,6 +348,7 @@ class BottomBarOnTheEmulatorTest : EmulatorTest() {
         FakeServer(routes, token = TOKEN, port = port).use {
             rule.onNodeWithTag("retry").performClick()
             assertTrue("Try again does not show the Home", waitForTag("featured", 40_000))
+            assertFalse("the Downloads stay over the Home once the server answered", tagged("downloads-title"))
             assertEquals("the bar is not on the Home", 1, rule.onAllNodes(hasTestTag("places")).fetchSemanticsNodes().size)
             SystemClock.sleep(800)
             screenshot("back-online")
@@ -396,7 +421,7 @@ class BottomBarOnTheEmulatorTest : EmulatorTest() {
             "/Items?IncludeItemTypes=Movie,Series&SortBy=DateCreated" to items(film(AMBER, LONG_TITLE, 2011)),
         )
 
-        /** My list: two films, no playlist. */
+        /** The Favorites: two films, no playlist. */
         val LISTS: Map<String, Any> = mapOf(
             "/Items?Filters=IsFavorite" to items(
                 film(AMBER, "Amber Fields", 2011, ""","UserData":{"IsFavorite":true,"Played":false}"""),
