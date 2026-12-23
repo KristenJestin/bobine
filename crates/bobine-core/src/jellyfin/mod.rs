@@ -1161,6 +1161,14 @@ impl MediaServer for Jellyfin {
         Ok(playlists)
     }
 
+    fn latest_playlists(
+        &self,
+        _count: usize,
+        first: Option<usize>,
+    ) -> Result<Vec<Playlist>, ProviderError> {
+        self.playlists(first)
+    }
+
     /// An episode played from the playlist plays without its page: it needs its versions now.
     fn playlist(&self, playlist: &ItemId) -> Result<Vec<PlaylistEntry>, ProviderError> {
         Ok(self.entries(playlist, EPISODE_FIELDS, None)?.0)

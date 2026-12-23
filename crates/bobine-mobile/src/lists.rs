@@ -93,6 +93,16 @@ impl Core {
         Ok(Lists { my_list, playlists })
     }
 
+    /// Every playlist, by name, each with its first posters: the page of the playlists (#294).
+    pub fn playlists(&self) -> Result<Vec<PlaylistCard>, MobileError> {
+        Ok(self.lists()?.playlists)
+    }
+
+    /// The playlists of the Home's row (#294).
+    pub fn home_playlists(&self) -> Result<Vec<PlaylistCard>, MobileError> {
+        self.playlists()
+    }
+
     /// My list alone, the last added first: one request, for the Home's row (#284).
     pub fn my_list(&self) -> Result<Vec<Card>, MobileError> {
         Ok(self

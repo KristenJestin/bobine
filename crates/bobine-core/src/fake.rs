@@ -1857,6 +1857,14 @@ impl MediaServer for FakeServer {
         Ok(found)
     }
 
+    fn latest_playlists(
+        &self,
+        _count: usize,
+        first: Option<usize>,
+    ) -> Result<Vec<Playlist>, ProviderError> {
+        self.playlists(first)
+    }
+
     fn playlist(&self, playlist: &ItemId) -> Result<Vec<PlaylistEntry>, ProviderError> {
         self.knock("playlist")?;
         let mut state = self.state();
