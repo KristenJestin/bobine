@@ -44,9 +44,12 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     `crates/bobine-mobile/src/marks.rs`); a refusal puts it back and says so at the bottom, a second
     press on its way asks nothing, and a list or a page read after the change has the last word, as
     the desktop's posters do (`MarksTest`).
-  - Lists (#237): My list, a place of the bottom bar, shows the playlists in a row (each the mosaic of its
-    first four posters, its name, its count) above the favourites, the last added first (Jellyfin
-    dates no favourite: the last added to the server first). A playlist's page lists its titles in
+  - Lists (#237): My list, a place of the bottom bar, shows one part at a time (#285): All, Films,
+    Series (the favourites, the last added first, as Jellyfin dates no favourite: the last added to
+    the server first), or Playlists (each the mosaic of its first four posters, its name, its count).
+    The library's sort sheet orders them by date added, title (the core's sort title, without its
+    leading article) or newest year; the playlists by the last made or by name. The part and the
+    sorts are kept in the preferences `lists`. A playlist's page lists its titles in
     order; Play all plays them one after the other from the first not finished (`PlayRequest`'s
     `playlist`: the player's Next offers the title after, nothing after the last); a long press
     takes a title out at once, and the server is asked only once Undo has passed. "Add to a

@@ -1,6 +1,8 @@
 package org.bobine.app
 
 import android.content.SharedPreferences
+import java.text.Collator
+import java.util.Locale
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -54,16 +56,41 @@ enum class ListSort(val label: String, val line: String) {
 }
 
 /** The sorts a part offers: a playlist has no year. */
-fun ListPart.sorts(): List<ListSort> = ListSort.entries
+fun ListPart.sorts(): List<ListSort> = if (this == ListPart.Playlists) listOf(ListSort.Added, ListSort.Title) else ListSort.entries
 
 /** What an empty part says, and how to fill it. */
-fun ListPart.empty(): Pair<String, String> = MY_LIST_EMPTY to MY_LIST_HOW
+fun ListPart.empty(): Pair<String, String> = when (this) {
+    ListPart.All -> MY_LIST_EMPTY to MY_LIST_HOW
+    ListPart.Films -> FILMS_EMPTY to FILMS_HOW
+    ListPart.Series -> SERIES_EMPTY to SERIES_HOW
+    ListPart.Playlists -> PLAYLISTS_EMPTY to PLAYLISTS_HOW
+}
 
-/** [cards] of [part] in the order [sort]; the core's order is the last added first. */
-fun arranged(cards: List<Card>, part: ListPart, sort: ListSort): List<Card> = cards
+/** Titles as a library sorts them: case and accents aside. */
+private fun byTitle(): Comparator<String> {
+    val collator = Collator.getInstance(Locale.ROOT).apply { strength = Collator.PRIMARY }
+    return Comparator { a, b -> collator.compare(a, b) }
+}
 
-/** The playlists in the order [sort]: the last made first, or by name. */
-fun arranged(playlists: List<PlaylistCard>, sort: ListSort): List<PlaylistCard> = playlists
+/** [cards] of [part] in the order [sort]; the core's order is the last added first, which ties keep. */
+fun arranged(cards: List<Card>, part: ListPart, sort: ListSort): List<Card> {
+    val shown = when (part) {
+        ListPart.Films -> cards.filter { it.opens == Opens.Film }
+        ListPart.Series -> cards.filter { it.opens == Opens.Series }
+        ListPart.All, ListPart.Playlists -> cards
+    }
+    return when (sort) {
+        ListSort.Added -> shown
+        ListSort.Title -> shown.sortedWith(compareBy(byTitle()) { it.sortTitle ?: it.title })
+        ListSort.Year -> shown.sortedWith(compareBy(nullsLast(reverseOrder<Int>())) { it.year })
+    }
+}
+
+/** The playlists in the order [sort]: by name, or the last made first. */
+fun arranged(playlists: List<PlaylistCard>, sort: ListSort): List<PlaylistCard> = when (sort) {
+    ListSort.Title -> playlists.sortedWith(compareBy(byTitle()) { it.name })
+    ListSort.Added, ListSort.Year -> playlists.sortedWith(compareBy(nullsLast(reverseOrder<Long>())) { it.added })
+}
 
 /** The part and the sorts My list shows, kept from one start of the app to the next. */
 interface ListsChoice {
@@ -132,11 +159,19 @@ class ListsModel(
 
     fun show(part: ListPart) {
         this.part = part
+        choice.part = part
     }
 
     /** Sorts the part shown by [sort]; nothing when the part does not offer it. */
     fun sortBy(sort: ListSort) {
-        if (part == ListPart.Playlists) playlistSort = sort else this.sort = sort
+        if (sort !in part.sorts()) return
+        if (part == ListPart.Playlists) {
+            playlistSort = sort
+            choice.playlistSort = sort
+        } else {
+            this.sort = sort
+            choice.sort = sort
+        }
     }
 
     /** The cards of the part shown, in its order. */

@@ -82,6 +82,9 @@ object Icons {
     /** A playlist: lines, and a play mark beside the last. */
     val Playlist = icon("playlist", "M3 5h14v2H3zM3 10h14v2H3zM3 15h8v2H3z", "M15 14v7l6-3.5z")
 
+    /** A sort: an arrow up beside an arrow down. */
+    val Sort = icon("sort", "M7 4l4 4.2H8V20H6V8.2H3z", "M17 20l-4-4.2h3V4h2v11.8h3z")
+
     /** Remove: a bin. */
     val Trash = icon("trash", "M9 2.5h6l1 1.5h4v2.2H4V4h4z", "M5.8 8h12.4l-1.1 13.5H6.9z")
 
