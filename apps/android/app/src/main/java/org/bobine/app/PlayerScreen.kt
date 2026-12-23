@@ -604,9 +604,6 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
             Offer(skip.label, offers) { server?.skipNow() }
         }
         if (server != null && source is PlayerSource.Server) {
-            LaunchedEffect(state.loaded) {
-                if (state.loaded) runCatching { withContext(Dispatchers.IO) { playback.addServerSubtitles() } }
-            }
             val upNext = remember { UpNext(SystemClock::uptimeMillis) }
             var next by remember { mutableStateOf<NextEpisode?>(null) }
             var left by remember { mutableStateOf<Int?>(null) }
@@ -715,15 +712,13 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
         // `playback-restart` says mpv plays; a picture that came without it still shows after a few
         // seconds. Once the film showed, a change of the surface's size shows black, not a stretched
         // picture, until mpv draws at the new size.
-        var waited by remember { mutableStateOf(false) }
-        LaunchedEffect(state.picture) {
-            waited = false
-            if (state.picture) {
-                delay(FIRST_PICTURE_WAIT_MS)
-                waited = true
-            }
-        }
-        val ready = state.picture && (state.restarted || waited)
+        val ready = eachStream(
+            state,
+            onLoaded = {
+                if (server != null && source is PlayerSource.Server) runCatching { withContext(Dispatchers.IO) { playback.addServerSubtitles() } }
+            },
+            onReady = { if (server?.choosing != true) changing = false },
+        )
         // A size mpv never reports as the surface's (a phone of its own, a return while paused)
         // never hides the film for good.
         var sizeWaited by remember { mutableStateOf(false) }
@@ -735,9 +730,6 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
             }
         }
         var revealed by remember { mutableStateOf(false) }
-        LaunchedEffect(ready) {
-            if (ready && server?.choosing != true) changing = false
-        }
         // A change of quality keeps the last picture, the turning mark over it.
         val hidden = if (changing) Cover.None else cover(ready, state.drawnAtSurfaceSize, revealed, sizeWaited)
         LaunchedEffect(hidden) { if (hidden == Cover.None) revealed = true }
@@ -768,6 +760,31 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
             )
         }
     }
+}
+
+/**
+ * What the screen does for the stream mpv plays: [onLoaded] once it is loaded (the server's subtitle
+ * files are added to it), [onReady] once it is ready. Ready is its first picture drawn: mpv said it
+ * plays (`playback-restart`), or a picture that came without it has shown for a few seconds.
+ */
+@Composable
+fun eachStream(state: PlayerState, onLoaded: suspend () -> Unit, onReady: () -> Unit): Boolean {
+    var waited by remember { mutableStateOf(false) }
+    LaunchedEffect(state.picture) {
+        waited = false
+        if (state.picture) {
+            delay(FIRST_PICTURE_WAIT_MS)
+            waited = true
+        }
+    }
+    val ready = state.picture && (state.restarted || waited)
+    LaunchedEffect(state.loaded) {
+        if (state.loaded) onLoaded()
+    }
+    LaunchedEffect(ready) {
+        if (ready) onReady()
+    }
+    return ready
 }
 
 /** Over black while a film opens: the turning mark, the title under it, and a way back. */
