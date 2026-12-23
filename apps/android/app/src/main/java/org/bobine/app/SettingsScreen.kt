@@ -206,12 +206,16 @@ internal fun SettingsScreen(core: BobineCore, account: Account, scroll: ScrollSt
                 ) {
                     FitMode.entries.forEach { mode -> Pill(mode.label, model.fitMode == mode, Modifier.testTag("fit-${mode.name}")) { model.pickFit(mode) } }
                 }
-                SettingLine("Subtitle size", "What the next film's subtitles start with.") {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Pill("A−", selected = false) { model.changeSubtitleSize(-1) }
-                        Text(MpvOptions.number(model.subtitleScale).dropLast(2) + "×", color = Cream, fontSize = 14.sp)
-                        Pill("A+", selected = false) { model.changeSubtitleSize(1) }
-                    }
+                SettingLine("Subtitle size", "What the next film's subtitles start with.")
+                // Under its name, as the picture's: beside it, a large font leaves the name no room.
+                Row(
+                    Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Pill("A−", selected = false) { model.changeSubtitleSize(-1) }
+                    Text(MpvOptions.number(model.subtitleScale).dropLast(2) + "×", color = Cream, fontSize = 14.sp)
+                    Pill("A+", selected = false) { model.changeSubtitleSize(1) }
                 }
                 // Drawn at the size chosen, as the player draws a subtitle.
                 Box(
