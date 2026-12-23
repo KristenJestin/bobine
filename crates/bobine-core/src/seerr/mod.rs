@@ -44,6 +44,8 @@ struct Acting {
     id: u32,
     name: String,
     viewer: bool,
+    /// Seerr's permissions of that user: whether they may ask in 4K.
+    permissions: u64,
 }
 
 /// A Seerr server, its key, and the Jellyfin user the requests are made for.
@@ -248,6 +250,7 @@ impl SeerrClient {
         let acting = match found {
             Some(user) => Acting {
                 id: user.id,
+                permissions: user.permissions,
                 name: user.name(),
                 viewer: true,
             },
@@ -255,6 +258,7 @@ impl SeerrClient {
                 let owner: dto::User = self.get("the key's owner", "/auth/me", &[], None)?;
                 Acting {
                     id: owner.id,
+                    permissions: owner.permissions,
                     name: owner.name(),
                     viewer: false,
                 }
@@ -268,6 +272,25 @@ impl SeerrClient {
     fn as_viewer(&self) -> Result<Option<u32>, RequestError> {
         let acting = self.acting()?;
         Ok(acting.viewer.then_some(acting.id))
+    }
+
+    /// Asks for `ask`, in 4K when `is4k`: Seerr keeps the two requests apart.
+    fn send(&self, ask: &Ask, is4k: bool) -> Result<(), RequestError> {
+        let body = match ask {
+            Ask::Movie(id) => json!({ "mediaType": "movie", "mediaId": id, "is4k": is4k }),
+            Ask::Tv(id, seasons) => {
+                json!({ "mediaType": "tv", "mediaId": id, "seasons": seasons, "is4k": is4k })
+            }
+        };
+        let mut request = self
+            .agent
+            .post(&self.url("/request", &[]))
+            .header("X-Api-Key", self.key.expose_secret());
+        if let Some(user) = self.as_viewer()? {
+            request = request.header("X-Api-User", &user.to_string());
+        }
+        // Asking for something, the key went through already (whom the request goes as).
+        Self::checked("request", true, request.send_json(&body)).map(drop)
     }
 
     fn results(
@@ -446,21 +469,22 @@ impl RequestServer for SeerrClient {
     }
 
     fn request(&self, ask: &Ask) -> Result<(), RequestError> {
-        let body = match ask {
-            Ask::Movie(id) => json!({ "mediaType": "movie", "mediaId": id, "is4k": false }),
-            Ask::Tv(id, seasons) => {
-                json!({ "mediaType": "tv", "mediaId": id, "seasons": seasons, "is4k": false })
-            }
+        self.send(ask, false)
+    }
+
+    /// A 4K Radarr (or Sonarr) set up, and the user the requests go as allowed to ask in 4K. The
+    /// public settings say the first; Seerr's permissions, read with the user, the second.
+    fn ultra_hd(&self, kind: MediaKind) -> Result<bool, RequestError> {
+        let settings: dto::PublicSettings = self.get("settings", "/settings/public", &[], None)?;
+        let server = match kind {
+            MediaKind::Movie => settings.movie4k_enabled,
+            MediaKind::Tv => settings.series4k_enabled,
         };
-        let mut request = self
-            .agent
-            .post(&self.url("/request", &[]))
-            .header("X-Api-Key", self.key.expose_secret());
-        if let Some(user) = self.as_viewer()? {
-            request = request.header("X-Api-User", &user.to_string());
-        }
-        // Asking for something, the key went through already (whom the request goes as).
-        Self::checked("request", true, request.send_json(&body)).map(drop)
+        Ok(server && dto::may_ask_4k(self.acting()?.permissions, kind))
+    }
+
+    fn request_ultra_hd(&self, ask: &Ask) -> Result<(), RequestError> {
+        self.send(ask, true)
     }
 
     fn image(&self, image: &TmdbImage, width: u32) -> Result<Vec<u8>, RequestError> {

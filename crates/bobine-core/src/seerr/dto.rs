@@ -26,6 +26,34 @@ pub struct User {
     pub username: Option<String>,
     #[serde(default)]
     pub email: Option<String>,
+    /// Seerr's permissions, bit by bit.
+    #[serde(default)]
+    pub permissions: u64,
+}
+
+/// Seerr's permissions the 4K requests depend on (`Permission` in Seerr's source): an admin may do
+/// everything; "Request 4K" covers films and series, the other two one kind each.
+const ADMIN: u64 = 2;
+const REQUEST_4K: u64 = 1024;
+const REQUEST_4K_MOVIE: u64 = 2048;
+const REQUEST_4K_TV: u64 = 4096;
+
+/// Whether `permissions` let a user ask for a title of `kind` in 4K, as Seerr checks it when the
+/// request comes.
+pub fn may_ask_4k(permissions: u64, kind: MediaKind) -> bool {
+    let kind = match kind {
+        MediaKind::Movie => REQUEST_4K_MOVIE,
+        MediaKind::Tv => REQUEST_4K_TV,
+    };
+    permissions & (ADMIN | REQUEST_4K | kind) != 0
+}
+
+/// `/settings/public`: whether a 4K Radarr and a 4K Sonarr are set up.
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PublicSettings {
+    pub movie4k_enabled: bool,
+    pub series4k_enabled: bool,
 }
 
 impl User {
@@ -67,12 +95,14 @@ pub struct Results {
 pub struct SeasonStatus {
     pub season_number: u32,
     pub status: u8,
+    pub status4k: u8,
 }
 
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct MediaRequestDto {
     pub status: u8,
+    pub is4k: bool,
     pub seasons: Vec<SeasonStatus>,
 }
 
@@ -143,6 +173,7 @@ fn bytes(size: Option<f64>) -> u64 {
 #[serde(rename_all = "camelCase", default)]
 pub struct MediaInfo {
     pub status: u8,
+    pub status4k: u8,
     pub seasons: Vec<SeasonStatus>,
     pub requests: Vec<MediaRequestDto>,
     pub download_status: Vec<DownloadDto>,
@@ -342,15 +373,16 @@ impl Details {
         // What is had or on its way, season by season: pending, processing, partly available
         // or available; asked for by a request still pending or approved. A request declined,
         // failed or done asks for nothing more (what a done one brought is the media's status).
-        let taken = |number: u32| {
-            info.seasons
+        // The standard and the 4K versions apart, each by its own status and requests.
+        let taken = |number: u32, ultra_hd: bool| {
+            info.seasons.iter().any(|s| {
+                let status = if ultra_hd { s.status4k } else { s.status };
+                s.season_number == number && (2..=5).contains(&status)
+            }) || info
+                .requests
                 .iter()
-                .any(|s| s.season_number == number && (2..=5).contains(&s.status))
-                || info
-                    .requests
-                    .iter()
-                    .filter(|r| matches!(r.status, 1 | 2))
-                    .any(|r| r.seasons.iter().any(|s| s.season_number == number))
+                .filter(|r| r.is4k == ultra_hd && matches!(r.status, 1 | 2))
+                .any(|r| r.seasons.iter().any(|s| s.season_number == number))
         };
         let seasons = self
             .seasons
@@ -358,8 +390,8 @@ impl Details {
             .filter(|season| season.season_number > 0)
             .map(|season| SeasonOffer {
                 number: season.season_number,
-                taken: taken(season.season_number),
-                taken_4k: false,
+                taken: taken(season.season_number, false),
+                taken_4k: taken(season.season_number, true),
                 name: if season.name.is_empty() {
                     format!("Season {}", season.season_number)
                 } else {
@@ -372,6 +404,7 @@ impl Details {
             status: info.status,
             ..MediaInfo::default()
         });
+        let availability_4k = availability(info.status4k);
         let downloads = info.downloads();
         let title = self.result.discovered(Some(kind))?;
         Some(TitleDetail {
@@ -399,7 +432,7 @@ impl Details {
             seasons,
             trailer: trailer(self.related_videos),
             downloads,
-            availability_4k: Availability::Missing,
+            availability_4k,
         })
     }
 }

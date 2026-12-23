@@ -241,7 +241,7 @@ class RequestModel(
     val choices: List<Boolean>
         get() {
             val page = (state as? Load.Ready)?.value ?: return emptyList()
-            return listOf(false).filter { can(page, it) }
+            return listOf(false, true).filter { can(page, it) }
         }
 
     /** The button: the one thing that may be asked for, or the sheet when both may. */
@@ -265,7 +265,7 @@ class RequestModel(
         asking = true
         error = null
         scope.launch {
-            val done = loaded(io) { core.seerrRequest(kind, tmdb, asked, false) }
+            val done = loaded(io) { core.seerrRequest(kind, tmdb, asked, ultraHd) }
             asking = false
             when {
                 done is Load.Ready -> shown(done)
