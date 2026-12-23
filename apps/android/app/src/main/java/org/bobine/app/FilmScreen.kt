@@ -147,8 +147,11 @@ private fun FilmBody(film: FilmPage, model: FilmModel, scroll: ScrollState, open
             } else {
                 null
             }
-            Section("Cast", aside = directors) {
-                if (film.cast.isNotEmpty()) Cast(film.cast, open)
+            // Without a cast, the directors' line alone: no heading over nothing.
+            if (film.cast.isEmpty()) {
+                Box(Modifier.padding(horizontal = 16.dp)) { Directors(film.directors, open) }
+            } else {
+                Section("Cast", aside = directors) { Cast(film.cast, open) }
             }
         }
         model.collection?.takeIf { it.films.isNotEmpty() }?.let { row -> InCollection(row, open) }
