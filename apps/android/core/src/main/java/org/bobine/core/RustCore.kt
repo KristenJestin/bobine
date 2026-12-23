@@ -56,6 +56,10 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
         }
     }
 
+    override fun featured() = refused {
+        core.featured().map { Featured(it.id, it.opens.opens(), it.title, it.logo?.picture(), it.backdrop?.picture(), it.facts, it.play) }
+    }
+
     override fun continueWatching() = refused { core.continueWatching().map { it.card() } }
 
     override fun nextUp() = refused { core.nextUp().map { it.card() } }
@@ -435,6 +439,8 @@ class RefusedCore(private val why: String, private val afresh: () -> BobineCore)
     override fun lastAddress() = core?.lastAddress()
 
     override fun home() = signedIn().home()
+
+    override fun featured() = signedIn().featured()
 
     override fun continueWatching() = signedIn().continueWatching()
 

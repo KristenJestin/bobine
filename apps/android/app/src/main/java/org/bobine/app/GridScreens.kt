@@ -402,7 +402,7 @@ internal fun CardsScreen(model: RowModel, grid: LazyGridState, open: (Page) -> U
 }
 
 @Composable
-internal fun SearchScreen(model: SearchModel, grid: LazyGridState, open: (Page) -> Unit, back: () -> Unit) {
+internal fun SearchScreen(model: SearchModel, grid: LazyGridState, open: (Page) -> Unit, back: (() -> Unit)?) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         model.refreshElsewhere()
@@ -414,10 +414,11 @@ internal fun SearchScreen(model: SearchModel, grid: LazyGridState, open: (Page) 
     // The results end above the keyboard.
     Column(Modifier.fillMaxSize().background(Ink).imePadding()) {
         Row(
-            Modifier.fillMaxWidth().statusBarsPadding().padding(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
+            // A place of the bar (#238) has no Back.
+            Modifier.fillMaxWidth().statusBarsPadding().padding(start = if (back == null) 16.dp else 4.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            BackButton(back)
+            if (back != null) BackButton(back)
             OutlinedTextField(
                 value = model.query,
                 onValueChange = { model.type(it) },

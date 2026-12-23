@@ -31,6 +31,9 @@ interface BobineCore {
     /** Continue watching, Next up, what each library gained, and the libraries. */
     fun home(): Home
 
+    /** The titles the top of the Home shows, five at most; none when the server has none to show. */
+    fun featured(): List<Featured> = emptyList()
+
     /** Continue watching, whole: what its See all shows. */
     fun continueWatching(): List<Card>
 

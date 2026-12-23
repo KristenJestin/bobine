@@ -229,7 +229,7 @@ class BrowseFollowUpsOnTheEmulatorTest : EmulatorTest() {
     fun the_search_keeps_its_results_above_the_keyboard() {
         FakeServer(ROUTES).use { server ->
             assertTrue("the Home never came", signIn(server))
-            rule.onNodeWithTag("search").performClick()
+            rule.onNodeWithTag("place-search").performClick()
             rule.onNodeWithTag("search-field").performTextInput("harb")
             assertTrue("the search finds nothing", waitFor("Harbour Lights"))
             val keyboard = waitUntil(10_000) { keyboardShown() }

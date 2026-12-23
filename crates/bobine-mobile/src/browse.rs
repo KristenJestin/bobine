@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use bobine_core::library::Sort;
 use bobine_core::provider::{
-    self, CastMember, Episode, Film, FilmQuery, FilmSort, Filters, ImageKind, ImageRef, ItemId,
-    MediaServer, MediaSource, Series, SeriesHit, Title, Trailers,
+    self, CastMember, Episode, Feature, FeatureKind, Film, FilmQuery, FilmSort, Filters, ImageKind,
+    ImageRef, ItemId, MediaServer, MediaSource, Series, SeriesHit, Title, Trailers,
 };
 
 use crate::{Core, MobileError, labels};
@@ -95,6 +95,21 @@ pub struct Home {
     /// The server has collections: the libraries' pills end with Collections (#240). False too
     /// when they could not be asked: the Home shows without them.
     pub collections: bool,
+}
+
+/// A title the top of the Home shows (#238): the desktop's header (`featured`), on its backdrop.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct Featured {
+    pub id: String,
+    pub opens: Opens,
+    pub title: String,
+    /// The title drawn as an image, when the server has one: shown in place of the title.
+    pub logo: Option<Picture>,
+    pub backdrop: Option<Picture>,
+    /// Its line of facts, apart: `1998`, `★ 7.4`, `1h 50m`, `PG-13`.
+    pub facts: Vec<String>,
+    /// `Resume from 20m` for a film started, else `Play`.
+    pub play: String,
 }
 
 /// One page of a library's posters, and how many there are in all.
@@ -392,6 +407,13 @@ impl Core {
         })
     }
 
+    /// The titles the top of the Home shows, five at most: the newest not watched, with a
+    /// backdrop, as on the desktop.
+    pub fn featured(&self) -> Result<Vec<Featured>, MobileError> {
+        let titles = self.signed_in()?.featured(FEATURED)?;
+        Ok(titles.iter().map(featured).collect())
+    }
+
     /// Continue watching, whole: what its See all opens.
     pub fn continue_watching(&self) -> Result<Vec<Card>, MobileError> {
         let titles = self.signed_in()?.continue_watching()?;
@@ -529,6 +551,48 @@ impl Core {
             tag: picture.tag,
         };
         Ok(self.signed_in()?.image(&image, width)?)
+    }
+}
+
+/// How many titles the top of the Home turns through, as on the desktop.
+const FEATURED: u32 = 5;
+
+/// What the top of the Home shows of a title: the desktop's facts (`src/hero.rs`), apart.
+fn featured(feature: &Feature) -> Featured {
+    let mut facts: Vec<String> = Vec::new();
+    facts.extend(feature.year.map(|year| year.to_string()));
+    facts.extend(
+        feature
+            .community_rating
+            .map(|rating| format!("★ {rating:.1}")),
+    );
+    facts.extend(feature.runtime.map(short_duration));
+    facts.extend(feature.official_rating.clone());
+    Featured {
+        id: feature.id.0.clone(),
+        opens: match feature.kind {
+            FeatureKind::Film => Opens::Film,
+            FeatureKind::Series => Opens::Series,
+        },
+        title: feature.title.clone(),
+        logo: picture(feature.logo.as_ref()),
+        backdrop: picture(feature.backdrop.as_ref()),
+        facts,
+        play: match feature.resume.filter(|resume| !resume.is_zero()) {
+            Some(resume) => format!("Resume from {}", short_duration(resume)),
+            None => "Play".to_string(),
+        },
+    }
+}
+
+/// `1h 50m`, `45m`, `2h`: the desktop's short duration.
+fn short_duration(duration: Duration) -> String {
+    let minutes = duration.as_secs() / 60;
+    match (minutes / 60, minutes % 60) {
+        (0, 0) => format!("{}s", duration.as_secs()),
+        (0, minutes) => format!("{minutes}m"),
+        (hours, 0) => format!("{hours}h"),
+        (hours, minutes) => format!("{hours}h {minutes}m"),
     }
 }
 

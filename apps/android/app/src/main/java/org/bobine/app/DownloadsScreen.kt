@@ -32,6 +32,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -231,6 +233,8 @@ fun DownloadsScreen(
     onPlay: (String) -> Unit = {},
     /** The start still waits for the server: it may not be offline. */
     asking: Boolean = false,
+    /** Where the list is scrolled, kept while another place shows (#238). */
+    list: LazyListState = rememberLazyListState(),
 ) {
     LaunchedEffect(model) {
         while (true) {
@@ -322,6 +326,7 @@ fun DownloadsScreen(
                 }
                 false -> LazyColumn(
                     Modifier.fillMaxSize().testTag("downloads"),
+                    state = list,
                     contentPadding = PaddingValues(start = 16.dp, end = 8.dp, bottom = 24.dp),
                 ) {
                     sections(page?.rows.orEmpty()).forEach { section ->

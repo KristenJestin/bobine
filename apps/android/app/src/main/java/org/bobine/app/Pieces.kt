@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -150,14 +151,14 @@ internal fun Pill(label: String, selected: Boolean, modifier: Modifier = Modifie
     }
 }
 
-/** A page's bar: back, and its title. */
+/** A page's bar: back, and its title; a place of the bottom bar (#238) has no back. */
 @Composable
-internal fun Bar(title: String, back: () -> Unit, trailing: @Composable () -> Unit = {}) {
+internal fun Bar(title: String, back: (() -> Unit)?, trailing: @Composable () -> Unit = {}) {
     Row(
         Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BackButton(back)
+        if (back != null) BackButton(back) else Spacer(Modifier.width(12.dp).height(48.dp))
         Text(title, color = Cream, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         trailing()
     }

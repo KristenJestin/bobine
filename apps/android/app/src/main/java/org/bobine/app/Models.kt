@@ -39,9 +39,12 @@ fun facts(year: Int?, minutes: Int?, ageRating: String?): String = listOfNotNull
     ageRating,
 ).joinToString(" · ")
 
-/** The browser's pages, the one shown last: what is opened goes on top, Back takes it off. */
-class BackStack<T>(first: T) {
-    var entries by mutableStateOf(listOf(first))
+/**
+ * The pages of one place of the browser, the one shown last: what is opened goes on top, Back
+ * takes it off. [first] is the place's own page, and [rest] what was opened over it.
+ */
+class BackStack<T>(first: T, rest: List<T> = emptyList()) {
+    var entries by mutableStateOf(listOf(first) + rest)
         private set
 
     fun push(entry: T) {
@@ -49,12 +52,17 @@ class BackStack<T>(first: T) {
     }
 
     /**
-     * Takes the top page off, never the Home: a page sliding away still takes a tap, so two
+     * Takes the top page off, never the first: a page sliding away still takes a tap, so two
      * quick Backs come here twice. [from], the page whose Back it is, when it is no longer on
      * top, goes back no further.
      */
     fun back(from: T? = null) {
         if (entries.size <= 1 || (from != null && entries.last() !== from)) return
         entries = entries.dropLast(1)
+    }
+
+    /** Back to the first page at once: a second tap on its place in the bar (#238). */
+    fun toFirst() {
+        if (entries.size > 1) entries = entries.take(1)
     }
 }

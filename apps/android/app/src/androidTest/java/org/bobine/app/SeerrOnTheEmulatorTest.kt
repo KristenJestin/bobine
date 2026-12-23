@@ -127,8 +127,8 @@ class SeerrOnTheEmulatorTest : EmulatorTest() {
                 back()
 
                 // The search ends with what the server does not hold.
-                waitFor("back on the Home", 10_000) { tagged("search") }
-                rule.onNodeWithTag("search").performClick()
+                waitFor("back on the Home", 10_000) { tagged("discover") && tagged("place-search") }
+                rule.onNodeWithTag("place-search").performClick()
                 waitFor("no search field", 10_000) { tagged("search-field") }
                 rule.onNodeWithTag("search-field").performTextInput("harbour")
                 waitFor("the search does not end with Seerr's titles", 20_000) { tagged("not-on-your-server") }
