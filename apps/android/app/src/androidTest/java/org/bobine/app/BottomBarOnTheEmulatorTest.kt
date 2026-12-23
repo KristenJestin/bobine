@@ -7,7 +7,6 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.SystemClock
-import android.util.Log
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -255,17 +254,17 @@ class BottomBarOnTheEmulatorTest : EmulatorTest() {
             val layouts = mutableListOf<TextLayoutResult>()
             rule.onNode(hasText("Downloads") and hasAnyAncestor(hasTestTag("places")), useUnmergedTree = true)
                 .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-            // Cut means an ellipsis, a second line or a line wider than the box: `hasVisualOverflow`
-            // also counts the height, which the bar's line may pass by its font's padding unseen.
+            // Cut means an ellipsis, a second line, or a line wider than the room its item leaves it
+            // (its bounds less its 4 dp each side). The line is centred in the room the layout was
+            // given, so its right edge says nothing alone: its own width is what fits or not.
             val downloads = layouts.single()
+            val line = downloads.getLineRight(0) - downloads.getLineLeft(0)
+            val room = bounds("place-downloads").width - with(rule.density) { 8.dp.toPx() }
             val numbers = "ellipsized ${downloads.isLineEllipsized(0)}, lines ${downloads.lineCount}, " +
-                "line right ${downloads.getLineRight(0)} in width ${downloads.size.width}, " +
-                "height ${downloads.size.height} for ${downloads.multiParagraph.height}, " +
-                "overflow width ${downloads.didOverflowWidth} height ${downloads.didOverflowHeight}"
-            Log.i("BottomBarTest", "the bar's Downloads at the largest font: $numbers")
+                "line ${downloads.getLineLeft(0)}..${downloads.getLineRight(0)} ($line wide) in a room of $room"
             assertFalse(
                 "the bar's Downloads is cut at the largest font: $numbers",
-                downloads.isLineEllipsized(0) || downloads.lineCount > 1 || downloads.getLineRight(0) > downloads.size.width + 0.5f,
+                downloads.isLineEllipsized(0) || downloads.lineCount > 1 || line > room + 0.5f,
             )
         }
     }
