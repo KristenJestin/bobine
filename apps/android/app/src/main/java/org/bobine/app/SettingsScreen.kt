@@ -134,6 +134,16 @@ class SettingsModel(
     var watched by mutableStateOf<List<DownloadRow>>(emptyList())
         private set
 
+    /** Watched downloads removed by themselves (#299), and after how many days without a play. */
+    var removeByThemselves by mutableStateOf(WatchedRemoval.on(context))
+        private set
+    var removeAfter by mutableStateOf(WatchedRemoval.days(context))
+        private set
+
+    /** Turning the switch on waits for a yes: how many downloads would go now; none while nothing is asked. */
+    var turningOn by mutableStateOf<Int?>(null)
+        private set
+
     /** The server's name and version, as it says them; none until it answered. */
     var server by mutableStateOf<Server?>(null)
         private set
@@ -172,6 +182,41 @@ class SettingsModel(
     fun changeWifiOnly(on: Boolean) {
         wifiOnly = on
         scope.launch { Downloading.setWifiOnly(context, on, downloads ?: NoStorage, io) }
+    }
+
+    /** Off at once; on only once the viewer said yes to what it does now ([turningOn]). */
+    fun changeRemoveByThemselves(on: Boolean) {
+        if (!on) {
+            WatchedRemoval.turn(context, false)
+            removeByThemselves = false
+            return
+        }
+        val kept = downloads ?: return
+        scope.launch {
+            val leaving = runCatching { withContext(io) { kept.leaving(removeAfter) } }.getOrDefault(emptyMap())
+            turningOn = goingNow(leaving)
+        }
+    }
+
+    /** Yes: the switch on, and what goes now goes. From then on it is silent. */
+    fun confirmTurnOn() {
+        turningOn = null
+        WatchedRemoval.turn(context, true)
+        removeByThemselves = true
+        val kept = downloads ?: return
+        scope.launch {
+            WatchedRemoval.run(context, kept, io)
+            refresh()
+        }
+    }
+
+    fun cancelTurnOn() {
+        turningOn = null
+    }
+
+    fun chooseRemoveAfter(days: Int) {
+        WatchedRemoval.choose(context, days)
+        removeAfter = days
     }
 
     fun refresh() {
@@ -291,6 +336,41 @@ internal fun SettingsScreen(core: BobineCore, account: Account, scroll: ScrollSt
             if (downloads != null) {
                 SettingsCard("Downloads") {
                     SwitchLine("Only on Wi-Fi", "Off: the downloads use mobile data too.", model.wifiOnly, "wifi-only") { model.changeWifiOnly(it) }
+                    SwitchLine(
+                        "Remove watched downloads by themselves",
+                        "Once watched and not played again for a while, here or on another device.",
+                        model.removeByThemselves,
+                        "remove-by-themselves",
+                    ) { model.changeRemoveByThemselves(it) }
+                    if (model.removeByThemselves) {
+                        SettingLine("After", "Without a play since.", Modifier.testTag("remove-after"))
+                        FlowRow(
+                            Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            WatchedRemoval.DAYS.forEach { days ->
+                                Pill("$days days", model.removeAfter == days, Modifier.testTag("remove-after-$days")) { model.chooseRemoveAfter(days) }
+                            }
+                        }
+                    }
+                    model.turningOn?.let { now ->
+                        AlertDialog(
+                            onDismissRequest = { model.cancelTurnOn() },
+                            title = { Text(turnOnQuestion(now)) },
+                            text = { Text(turnOnSays(model.removeAfter)) },
+                            confirmButton = {
+                                TextButton(onClick = { model.confirmTurnOn() }, modifier = Modifier.testTag("remove-by-themselves-confirm")) {
+                                    Text(if (now > 0) "Remove and turn on" else "Turn on", color = if (now > 0) Danger else Cream)
+                                }
+                            },
+                            dismissButton = { TextButton(onClick = { model.cancelTurnOn() }) { Text("Cancel", color = Cream) } },
+                            containerColor = Raised,
+                            titleContentColor = Cream,
+                            textContentColor = Muted,
+                            modifier = Modifier.testTag("remove-by-themselves-question"),
+                        )
+                    }
                     SettingLine("Space", model.space?.let { "${size(it.used)} used · ${size(it.free)} free" } ?: "…")
                     val watched = model.watched
                     SettingLine(

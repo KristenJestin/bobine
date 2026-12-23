@@ -1013,6 +1013,7 @@ mod tests {
             favourite: false,
             poster: None,
             backdrop: None,
+            last_played: None,
         };
         assert_eq!(progress(&film), Some(0.25));
     }
@@ -1030,6 +1031,7 @@ mod tests {
             favourite: false,
             poster: None,
             backdrop: None,
+            last_played: None,
         };
         assert_eq!(time_left(&film).as_deref(), Some("1h 30m left"));
         assert_eq!(card_of_film(&film).left.as_deref(), Some("1h 30m left"));
@@ -1050,6 +1052,7 @@ mod tests {
                 favourite: false,
                 poster: None,
                 backdrop: None,
+                last_played: None,
             };
             time_left(&film)
         };

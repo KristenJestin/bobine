@@ -171,7 +171,12 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
   once per intro) and the next episode played by itself after ten seconds to refuse it (`UpNext`,
   as the desktop counts), in the small window too. Downloads: Only on
   Wi-Fi (`Downloading.setWifiOnly`: off starts a waiting queue, on stops a run, its part kept), the
-  space, and the watched downloads removed (finished and watched, offline plays counted). About: the
+  space, and the watched downloads removed (finished and watched, offline plays counted), now or
+  by themselves (#299, `WatchedRemoval`): on, a download watched and not played again for 3, 7, 14
+  or 30 days goes, by the core's rule (`bobine_core::downloads::removal`: the server's last play
+  as the last sync heard it, the offline journal's, never one playing, coming, or started again),
+  run by WorkManager once a day with the app closed and at each start; turning it on says how many
+  go now and asks first, and the Downloads page says when each goes. About: the
   version, the server's name and version, the licences.
 - Seerr (#246): the desktop's Discover and requests (`SeerrModels`, `SeerrScreens`, over
   `crates/bobine-mobile/src/requests.rs`, which holds the desktop's words; the rules are the core's).

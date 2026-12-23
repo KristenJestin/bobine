@@ -13,7 +13,7 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
-use bobine_core::downloads::{Downloads, Journal, Local, Snapshot};
+use bobine_core::downloads::{Downloads, Held, Journal, Local, Snapshot};
 use bobine_core::images;
 use bobine_core::provider::{
     Episode, ImageRef, ItemId, MediaServer, MediaSource, MediaSourceId, PlayMethod, PlaySessionId,
@@ -202,6 +202,8 @@ enum Reach {
         downloads: Arc<Downloads>,
         journal: Journal,
         online: bool,
+        /// Until the viewer leaves, the download is not removed by itself (#299).
+        held: Mutex<Option<Held>>,
     },
     /// The trailer file the server holds: not watched, so nothing is told of it, and nothing
     /// replaces it when it does not play.
@@ -894,6 +896,9 @@ impl Playing {
     /// whose server did not take its end in time leaves it to the journal, as the desktop does on
     /// quitting: the app may be gone before the server answers.
     pub fn finish(&self, tick: PlayerTick) -> bool {
+        if let Reach::Download { held, .. } = &self.reach {
+            held.lock().unwrap_or_else(PoisonError::into_inner).take();
+        }
         let reporting = {
             let mut state = self.state();
             state.left = true;
@@ -1021,6 +1026,7 @@ impl Playing {
         Ok(Playing {
             server,
             reach: Reach::Download {
+                held: Mutex::new(Some(downloads.hold(&item))),
                 local: Box::new(local),
                 downloads,
                 journal,

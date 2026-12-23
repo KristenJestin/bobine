@@ -80,9 +80,12 @@ impl Snapshot {
         let film = self.film_mut();
         film.watched = data.played;
         film.resume = (!data.position.is_zero()).then_some(data.position);
+        if data.last_played.is_some() {
+            film.last_played = data.last_played;
+        }
     }
 
-    fn film(&self) -> &Film {
+    pub(super) fn film(&self) -> &Film {
         match self {
             Snapshot::Film(film) => &film.film,
             Snapshot::Episode(episode, _) => &episode.item,

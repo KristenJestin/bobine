@@ -58,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -144,10 +145,19 @@ class DownloadsModel(
     var error by mutableStateOf<String?>(null)
         private set
 
+    /** The days a watched download stays after its last play (#299): none with the switch off. */
+    var removeAfter: Int? = null
+
+    /** When each watched download goes by itself: its id to the days left. */
+    var leaving by mutableStateOf<Map<String, Int>>(emptyMap())
+        private set
+
     suspend fun refresh() {
         runCatching { withContext(io) { downloads.page() } }
             .onSuccess { page = it }
             .onFailure { error = it.message }
+        val days = removeAfter
+        leaving = if (days == null) emptyMap() else runCatching { withContext(io) { downloads.leaving(days) } }.getOrDefault(leaving)
     }
 
     fun pause(id: String) = act { downloads.pause(id) }
@@ -236,6 +246,7 @@ fun DownloadsScreen(
     /** Where the list is scrolled, kept while another place shows (#238). */
     list: LazyListState = rememberLazyListState(),
 ) {
+    model.removeAfter = WatchedRemoval.after(LocalContext.current)
     LaunchedEffect(model) {
         while (true) {
             model.refresh()
@@ -392,6 +403,9 @@ private fun DownloadLine(row: DownloadRow, model: DownloadsModel, offline: Boole
                     Icon(Icons.Check, contentDescription = null, tint = Cream, modifier = Modifier.size(14.dp))
                 }
                 Crossfade(said(row, offline), label = "state") { Text(it, color = ink, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            }
+            model.leaving[row.id]?.let { days ->
+                Text(removedIn(days), color = Muted, fontSize = 12.sp, maxLines = 1, modifier = Modifier.testTag("leaving:${row.id}"))
             }
             AnimatedVisibility(coming, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                 LinearProgressIndicator(
