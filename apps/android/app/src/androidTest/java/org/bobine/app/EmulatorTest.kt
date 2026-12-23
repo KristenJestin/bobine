@@ -83,11 +83,21 @@ abstract class EmulatorTest {
         instrumentation.uiAutomation.grantRuntimePermission(instrumentation.targetContext.packageName, android.Manifest.permission.POST_NOTIFICATIONS)
     }
 
-    /** The next test starts signed out, as a phone just installed: the token is forgotten. */
+    /**
+     * The next test starts signed out, as a phone just installed: the token is forgotten. The
+     * session is read from the vault first: an activity made again during the test (a change of
+     * the navigation bar's overlay) has a core of its own, whose session the app's start may not
+     * have read yet, and a core with no session forgets nothing (#265).
+     */
     @After
     fun signOut() {
         val core = rule.activity.core
-        thread { runCatching { core.signOut() } }.join()
+        thread {
+            runCatching {
+                core.restore()
+                core.signOut()
+            }
+        }.join()
     }
 
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
