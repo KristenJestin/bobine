@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
@@ -192,6 +193,10 @@ class RealPhoneOnTheEmulatorTest : EmulatorTest() {
             signIn(server)
             openFromTheLibrary("Films", "The Quiet Harbour")
             assertTrue("the film's page never showed", waitFor("4K HDR10") && waitForTag("play"))
+            // The overview shows three lines until it is unfolded (#283): unfolded, it makes the page long.
+            assertTrue("the long overview does not unfold", waitUntil { rule.onAllNodes(hasTestTag("overview") and hasClickAction()).fetchSemanticsNodes().isNotEmpty() })
+            rule.onNodeWithTag("overview").performSemanticsAction(SemanticsActions.OnClick)
+            idle()
             clockStaysReadable("film")
             back()
             back()
@@ -217,7 +222,8 @@ class RealPhoneOnTheEmulatorTest : EmulatorTest() {
             runCatching { rule.onNodeWithTag("series").performScrollToNode(hasText("1. Low Water", substring = true)) }
             SystemClock.sleep(600)
             screenshot("episodes")
-            follows("an episode's length", bounds("1. Low Water"), bounds("52m"), 12)
+            // Low Water is started: it says the time left where an episode says its length (#283).
+            follows("an episode's time left", bounds("1. Low Water"), bounds("40m left"), 12)
             assertTrue("an episode's title is set on a line too tall", layout("1. Low Water").let { it.size.height / it.lineCount } <= with(rule.density) { (14 * 1.5f).sp.toPx() })
             back()
             back()

@@ -105,7 +105,8 @@ class TidyPagesOnTheEmulatorTest : EmulatorTest() {
     /** The series' page, from its poster in the Series library: it opens at its top. */
     private fun openTidewaterFromItsLibrary() {
         openFromTheLibrary("Series", "Tidewater")
-        assertTrue("the series' page never showed", waitForTag("series") && waitFor("Season 2"))
+        // One pill names the season shown (#283): the one of the episode to watch.
+        assertTrue("the series' page never showed", waitForTag("series") && waitForTag("season-pill"))
     }
 
     @Test

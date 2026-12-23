@@ -366,8 +366,9 @@ class TitlePagesOnTheEmulatorTest : EmulatorTest() {
             // A refusal says why under its episode.
             rule.onAllNodesWithTag("episode-download")[1].performClick()
             assertTrue("a refusal says nothing", waitFor(NO_ROOM))
-            val why = rule.onAllNodes(hasText(NO_ROOM)).onFirst().fetchSemanticsNode().boundsInRoot
-            val episode = rule.onAllNodes(hasText("2. Bell Tower")).onFirst().fetchSemanticsNode().boundsInRoot
+            // The episode is one button: its texts are read apart.
+            val why = rule.onAllNodes(hasText(NO_ROOM), useUnmergedTree = true).onFirst().fetchSemanticsNode().boundsInRoot
+            val episode = rule.onAllNodes(hasText("2. Bell Tower"), useUnmergedTree = true).onFirst().fetchSemanticsNode().boundsInRoot
             assertTrue("the refusal is not under its episode: $why, $episode", why.top >= episode.bottom - 0.5f)
             SystemClock.sleep(600)
             screenshot("mark-refused")
