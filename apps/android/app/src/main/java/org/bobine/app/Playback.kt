@@ -27,6 +27,11 @@ data class PlayerState(
     val height: Long = 0,
     val droppedFrames: Long = 0,
     val decoderDroppedFrames: Long = 0,
+    /**
+     * How many files were opened: what runs once for each stream (#280) depends on it, since one
+     * that loads and plays between two frames is never seen not [loaded].
+     */
+    val opened: Int = 0,
     /** The file is loaded (mpv's `file-loaded`). */
     val loaded: Boolean = false,
     /** mpv said where the film is. */
