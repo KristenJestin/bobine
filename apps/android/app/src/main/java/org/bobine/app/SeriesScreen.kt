@@ -225,7 +225,7 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
                 itemsIndexed(episodes.value, key = { _, row -> row.id }) { at, episode ->
                     Appearing(episode.id, at, seen, Modifier.animateItem()) {
                         val watched = marks?.shown(episode.id, Mark.Watched, episode.watched) ?: episode.watched
-                        Episode(episode, next = episode.id == series.next?.id, watched = watched, onLongPress = { acting = episode }) { start(episode) }
+                        Episode(episode, next = episode.id == series.next?.id, watched = watched, progress = marks.progress(episode), onLongPress = { acting = episode }) { start(episode) }
                     }
                 }
             }
@@ -309,14 +309,14 @@ private fun EpisodeSheet(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Episode(episode: EpisodeRow, next: Boolean, watched: Boolean, onLongPress: () -> Unit, onPlay: () -> Unit) {
+private fun Episode(episode: EpisodeRow, next: Boolean, watched: Boolean, progress: Float?, onLongPress: () -> Unit, onPlay: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().combinedClickable(onLongClick = onLongPress, onClick = onPlay).padding(horizontal = 16.dp).testTag("episode"),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(Modifier.width(STILL_WIDTH).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).border(1.dp, if (next) Cream else Line, RoundedCornerShape(8.dp))) {
             ServerImage(episode.still, Images.STILL, Modifier.fillMaxSize())
-            episode.progress?.takeUnless { watched }?.let { Progress(it, Modifier.align(Alignment.BottomCenter).padding(6.dp)) }
+            progress?.let { Progress(it, Modifier.align(Alignment.BottomCenter).padding(6.dp)) }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(

@@ -14,6 +14,8 @@ import kotlinx.coroutines.withContext
 import org.bobine.core.BobineCore
 import org.bobine.core.Card
 import org.bobine.core.EpisodeRow
+import org.bobine.core.FilmPage
+import org.bobine.core.PlaylistLine
 
 /** What a title can be marked: in My list (the server's favourites), or watched. */
 enum class Mark { MyList, Watched }
@@ -55,6 +57,9 @@ class Marks(
 
     /** Whether [card] shows watched; false when its list does not say. */
     fun watched(card: Card): Boolean = card.watched?.let { shown(card.key, Mark.Watched, it) } == true
+
+    /** Whether [card] has left Continue watching and Next up. */
+    fun left(card: Card): Boolean = watched(card)
 
     /** Whether the server is being asked to change [mark] of [id]. */
     fun pending(id: String, mark: Mark): Boolean = changed[Key(id, mark)]?.pending == true
@@ -149,3 +154,18 @@ class Marks(
         const val FAILED = "The server did not answer: not saved."
     }
 }
+
+/** How far [card] shows watched: the bar on its poster, Resume in its sheet. */
+fun Marks?.progress(card: Card): Float? = progress(card.key, card.progress, card.watched == true)
+
+/** How far [film] shows watched: Resume on its page. */
+fun Marks?.progress(film: FilmPage): Float? = progress(film.id, film.progress, film.watched)
+
+/** How far [episode] shows watched, on its series' page. */
+fun Marks?.progress(episode: EpisodeRow): Float? = progress(episode.id, episode.progress, episode.watched)
+
+/** How far a playlist's [line] shows watched. */
+fun Marks?.progress(line: PlaylistLine): Float? = progress(line.id, line.progress, line.watched)
+
+private fun Marks?.progress(id: String, listed: Float?, watched: Boolean): Float? =
+    listed?.takeUnless { this?.shown(id, Mark.Watched, watched) ?: watched }

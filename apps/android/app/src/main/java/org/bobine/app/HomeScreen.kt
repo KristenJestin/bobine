@@ -112,8 +112,7 @@ internal fun HomeScreen(
                 modifier = Modifier.fillMaxSize(),
             ) {
                 // A title marked watched since the Home was asked leaves Continue watching at once.
-                val marks = LocalMarks.current
-                val rows = homeRows(state.value) { card -> marks?.watched(card) == true }
+                val rows = homeRows(state.value, LocalMarks.current)
                 // Kept across a refresh: rows already shown do not rise in again.
                 val seen = remember(model) { mutableSetOf<Any>() }
                 val configuration = LocalConfiguration.current
