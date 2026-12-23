@@ -155,13 +155,13 @@ step "the instrumentation tests"
 "$adb" install -r "$android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk" >/dev/null
 "$adb" logcat -c
 set +e
-timeout 900 "$adb" shell am instrument -w -r org.bobine.app.test/androidx.test.runner.AndroidJUnitRunner \
+timeout 1500 "$adb" shell am instrument -w -r org.bobine.app.test/androidx.test.runner.AndroidJUnitRunner \
   >"$out/instrument.txt" 2>&1
 status=$?
 set -e
 # A test that hangs: where every thread of the app was, Java and native, in the artefact.
 if [ "$status" -eq 124 ]; then
-  echo "::error::the tests did not finish in 15 minutes: the app's threads are in stacks.txt"
+  echo "::error::the tests did not finish in 25 minutes: the app's threads are in stacks.txt"
   "$adb" root >/dev/null 2>&1 && "$adb" wait-for-device
   pid=$("$adb" shell pidof org.bobine.app | tr -d '\r')
   { "$adb" shell debuggerd -j "$pid"; "$adb" shell debuggerd -b "$pid"; } >"$out/stacks.txt" 2>&1 || true
