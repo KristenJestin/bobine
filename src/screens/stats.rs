@@ -7,14 +7,14 @@ use std::rc::Rc;
 use bobine::provider::{HistorySource, WatchedKind};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Animation, AnimationExt, AnyElement, Context, Div, ElementId, FontWeight, IntoElement,
-    ScrollHandle, Stateful, Window, div, px,
+    Animation, AnimationExt, AnyElement, Context, Div, ElementId, FontWeight, IntoElement, Role,
+    ScrollHandle, SharedString, Stateful, Window, div, px,
 };
 
 use super::card::{Offer, Open, Play};
 use super::film_detail::{EDGE, ROW_POSTER};
 use super::library::GRID_TOP;
-use super::{Corner, note, poster_caption, poster_image, row_heading};
+use super::{Corner, card_name, note, poster_caption, poster_image, row_heading};
 use crate::home_page::PlayTarget;
 use crate::images;
 use crate::motion;
@@ -45,6 +45,7 @@ pub fn render(
     let Some(stats) = shell.stats.clone() else {
         return div().into_any_element();
     };
+    let a11y = shell.a11y;
     let [scroll, movies, series] = shell.stats_scrolls.clone();
     shell
         .scrolls
@@ -56,6 +57,10 @@ pub fn render(
         .gap(px(6.))
         .child(
             div()
+                .id("stats-heading")
+                .role(Role::Heading)
+                .aria_level(1)
+                .aria_label("Stats")
                 .text_size(px(28.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .child("Stats"),
@@ -68,8 +73,8 @@ pub fn render(
                 .child(source_note(stats.source)),
         );
     let mut parts: Vec<AnyElement> = vec![
-        periods(&stats).into_any_element(),
-        review(&stats).into_any_element(),
+        periods(&stats, a11y).into_any_element(),
+        review(&stats, a11y).into_any_element(),
     ];
     for (kind, heading, row) in [
         (WatchedKind::Movie, "Most watched movies", movies),
@@ -84,9 +89,9 @@ pub fn render(
         }
     }
     if !stats.genres.is_empty() {
-        parts.push(genres(&stats).into_any_element());
+        parts.push(genres(&stats, a11y).into_any_element());
     }
-    parts.push(activity(&stats).into_any_element());
+    parts.push(activity(&stats, a11y).into_any_element());
 
     div()
         .debug_selector(|| "stats-page".into())
@@ -123,9 +128,13 @@ fn card() -> Div {
         .bg(theme::panel())
 }
 
-/// A label over its value.
-fn fact(label: &'static str, value: String) -> Div {
+/// A label over its value; for assistive technology an item of its list, named by both.
+fn fact(label: &'static str, value: String, a11y: bool) -> Stateful<Div> {
+    let name = a11y.then(|| format!("{label}, {value}"));
     div()
+        .id(SharedString::from(format!("stats-fact {label}")))
+        .role(Role::ListItem)
+        .when_some(name, |fact, name| fact.aria_label(name))
         .flex()
         .flex_col()
         .gap(px(4.))
@@ -145,26 +154,30 @@ fn fact(label: &'static str, value: String) -> Div {
         )
 }
 
-fn periods(stats: &Stats) -> Div {
+fn periods(stats: &Stats, a11y: bool) -> Stateful<Div> {
     let tiles = [
         ("This week", stats.week),
         ("This month", stats.month),
         ("This year", stats.year),
     ];
     div()
+        .id("stats-periods")
+        .role(Role::List)
+        .aria_label("Hours watched")
         .debug_selector(|| "stats-periods".into())
         .px(px(EDGE))
         .flex()
         .gap(px(16.))
-        .children(
-            tiles
-                .into_iter()
-                .map(|(label, seconds)| card().flex_1().child(fact(label, stats::length(seconds)))),
-        )
+        .children(tiles.into_iter().map(|(label, seconds)| {
+            card()
+                .flex_1()
+                .child(fact(label, stats::length(seconds), a11y))
+        }))
 }
 
-fn review(stats: &Stats) -> Div {
+fn review(stats: &Stats, a11y: bool) -> Div {
     let review = &stats.review;
+    let title = format!("{} in review", review.year);
     let body = if review.seconds == 0 {
         div().child(note("Nothing watched yet this year."))
     } else {
@@ -172,21 +185,39 @@ fn review(stats: &Stats) -> Div {
         div()
             .flex()
             .gap(px(24.))
-            .child(fact("Watched", stats::length(review.seconds)).flex_1())
-            .child(fact("Top title", review.top_title.clone().unwrap_or_else(dash)).flex_1())
-            .child(fact("Top genre", review.top_genre.clone().unwrap_or_else(dash)).flex_1())
+            .child(fact("Watched", stats::length(review.seconds), a11y).flex_1())
+            .child(
+                fact(
+                    "Top title",
+                    review.top_title.clone().unwrap_or_else(dash),
+                    a11y,
+                )
+                .flex_1(),
+            )
+            .child(
+                fact(
+                    "Top genre",
+                    review.top_genre.clone().unwrap_or_else(dash),
+                    a11y,
+                )
+                .flex_1(),
+            )
             .child(
                 fact(
                     "Busiest month",
                     review
                         .busiest_month
                         .map_or_else(dash, |month| stats::month_name(month).to_string()),
+                    a11y,
                 )
                 .flex_1(),
             )
     };
     div().px(px(EDGE)).child(
         card()
+            .id("stats-review")
+            .role(Role::List)
+            .aria_label(title.clone())
             .debug_selector(|| "stats-review".into())
             .flex()
             .flex_col()
@@ -195,7 +226,7 @@ fn review(stats: &Stats) -> Div {
                 div()
                     .text_size(px(16.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(format!("{} in review", review.year)),
+                    .child(title),
             )
             .child(body),
     )
@@ -215,6 +246,7 @@ fn titles(
         WatchedKind::Movie => "stats-movies",
         WatchedKind::Series => "stats-series",
     };
+    let a11y = shell.a11y;
     let posters: Vec<AnyElement> = list
         .iter()
         .enumerate()
@@ -229,6 +261,7 @@ fn titles(
                 ranked.title.name.clone(),
                 format!("{} · {plays}", stats::length(ranked.seconds)),
             );
+            let label = card_name(a11y, &title, Some(caption.as_str()));
             let shown = image.clone();
             let draw = {
                 let name = name.clone();
@@ -256,6 +289,8 @@ fn titles(
             let Some(id) = ranked.title.id.clone() else {
                 return div()
                     .id(name)
+                    .role(Role::ListItem)
+                    .when_some(label, |item, label| item.aria_label(label))
                     .flex_none()
                     .child(draw(None))
                     .into_any_element();
@@ -270,7 +305,7 @@ fn titles(
                 play: Play::Target(play),
                 quick: None,
                 draw: Rc::new(move |layer| draw(Some(layer))),
-                label: None,
+                label,
             };
             super::card(shell, name, offer, cx).into_any_element()
         })
@@ -283,6 +318,8 @@ fn titles(
         .child(
             div()
                 .id(row_id)
+                .role(Role::List)
+                .aria_label(heading)
                 .debug_selector(move || row_id.into())
                 .flex()
                 .gap(px(16.))
@@ -303,7 +340,7 @@ fn grown(id: ElementId, bar: Div, grow: impl Fn(Div, f32) -> Div + 'static) -> A
     .into_any_element()
 }
 
-fn genres(stats: &Stats) -> Div {
+fn genres(stats: &Stats, a11y: bool) -> Div {
     let most = stats
         .genres
         .first()
@@ -315,7 +352,14 @@ fn genres(stats: &Stats) -> Div {
         .enumerate()
         .map(|(at, (genre, seconds))| {
             let fraction = *seconds as f32 / most as f32;
+            let name = a11y.then(|| format!("{genre}, {}", stats::length(*seconds)));
             div()
+                .id(ElementId::NamedInteger(
+                    "stats-genre-line".into(),
+                    at as u64,
+                ))
+                .role(Role::ListItem)
+                .when_some(name, |line, name| line.aria_label(name))
                 .flex()
                 .items_center()
                 .gap(px(16.))
@@ -356,6 +400,9 @@ fn genres(stats: &Stats) -> Div {
         .child(row_heading("Genres"))
         .child(
             card()
+                .id("stats-genres")
+                .role(Role::List)
+                .aria_label("Genres")
                 .debug_selector(|| "stats-genres".into())
                 .flex()
                 .flex_col()
@@ -364,7 +411,7 @@ fn genres(stats: &Stats) -> Div {
         )
 }
 
-fn activity(stats: &Stats) -> Div {
+fn activity(stats: &Stats, a11y: bool) -> Div {
     let charts = match (stats.days, stats.hours) {
         (Some(days), Some(hours)) => div()
             .flex()
@@ -373,9 +420,13 @@ fn activity(stats: &Stats) -> Div {
                 card()
                     .debug_selector(|| "stats-days".into())
                     .flex_1()
-                    .child(chart("By day of the week", "stats-day", &days, |at| {
-                        Some(WEEKDAYS[at])
-                    })),
+                    .child(chart(
+                        "By day of the week",
+                        "stats-day",
+                        &days,
+                        |at| Some(WEEKDAYS[at]),
+                        a11y.then_some(|at: usize| WEEKDAYS[at].to_string()),
+                    )),
             )
             .child(
                 card()
@@ -384,12 +435,18 @@ fn activity(stats: &Stats) -> Div {
                     .flex_grow(2.)
                     .flex_basis(px(0.))
                     .min_w_0()
-                    .child(chart("By hour", "stats-hour", &hours, |at| {
-                        [(0, "00:00"), (6, "06:00"), (12, "12:00"), (18, "18:00")]
-                            .iter()
-                            .find(|(hour, _)| *hour == at)
-                            .map(|(_, label)| *label)
-                    })),
+                    .child(chart(
+                        "By hour",
+                        "stats-hour",
+                        &hours,
+                        |at| {
+                            [(0, "00:00"), (6, "06:00"), (12, "12:00"), (18, "18:00")]
+                                .iter()
+                                .find(|(hour, _)| *hour == at)
+                                .map(|(_, label)| *label)
+                        },
+                        a11y.then_some(|at: usize| format!("{at:02}:00")),
+                    )),
             ),
         _ => card()
             .debug_selector(|| "stats-no-activity".into())
@@ -407,13 +464,15 @@ fn activity(stats: &Stats) -> Div {
         .child(charts)
 }
 
-/// Vertical bars of `values`, each with its label under it when it has one.
+/// Vertical bars of `values`, each with its label under it when it has one. For assistive
+/// technology a list named `title`, each bar an item named by `name` and the time it draws.
 fn chart(
     title: &'static str,
     id: &'static str,
     values: &[u64],
     label: impl Fn(usize) -> Option<&'static str>,
-) -> Div {
+    name: Option<impl Fn(usize) -> String>,
+) -> Stateful<Div> {
     let most = values.iter().copied().max().unwrap_or(0).max(1);
     let top = values.iter().copied().max().unwrap_or(0);
     let bars = values.iter().enumerate().map(|(at, value)| {
@@ -424,7 +483,16 @@ fn chart(
         } else {
             theme::muted()
         };
+        let named = name
+            .as_ref()
+            .map(|name| format!("{}, {}", name(at), stats::length(*value)));
         div()
+            .id(ElementId::NamedInteger(
+                format!("{id}-bar").into(),
+                at as u64,
+            ))
+            .role(Role::ListItem)
+            .when_some(named, |bar, named| bar.aria_label(named))
             .flex_1()
             .min_w_0()
             .flex()
@@ -460,6 +528,9 @@ fn chart(
             )
     });
     div()
+        .id(id)
+        .role(Role::List)
+        .aria_label(title)
         .flex()
         .flex_col()
         .gap(px(16.))

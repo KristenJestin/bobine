@@ -1,6 +1,8 @@
 package org.bobine.app
 
+import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
@@ -62,6 +64,9 @@ class MainActivity : ComponentActivity() {
      */
     val core: BobineCore by lazy { Phone.open(this) }
 
+    /** A notification of new episodes tapped, until the browser opened it. */
+    private var tapped by mutableStateOf<EpisodesTap?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // The app is dark whatever the phone's theme: the bars' clock and icons are light.
@@ -73,7 +78,13 @@ class MainActivity : ComponentActivity() {
         // is left, and killed, in the middle of one.
         Syncing.start(this)
         lifecycle.addObserver(SyncOnLeaving(applicationContext))
-        setContent { BobineTheme { App(core, Phone.downloads(this)) } }
+        tapped = EpisodesTap.from(intent)
+        setContent { BobineTheme { App(core, Phone.downloads(this), tap = tapped, onTapped = { tapped = null }) } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        EpisodesTap.from(intent)?.let { tapped = it }
     }
 
     companion object {
@@ -110,7 +121,14 @@ internal sealed interface Gate {
  * already open: the emulator's tests pass one.
  */
 @Composable
-fun App(core: BobineCore, downloads: Downloads? = null, start: Uri? = null, player: ServerPlayer? = core as? ServerPlayer) {
+fun App(
+    core: BobineCore,
+    downloads: Downloads? = null,
+    start: Uri? = null,
+    player: ServerPlayer? = core as? ServerPlayer,
+    tap: EpisodesTap? = null,
+    onTapped: () -> Unit = {},
+) {
     var playing by rememberSaveable { mutableStateOf(start) }
     var fromServer by remember { mutableStateOf<PlayRequest?>(null) }
     var played by remember { mutableIntStateOf(0) }
@@ -122,8 +140,16 @@ fun App(core: BobineCore, downloads: Downloads? = null, start: Uri? = null, play
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val signedIn = gate is Gate.SignedIn
+    val askToNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     // A queue left waiting (signed out, its work ended) starts again once signed in.
     LaunchedEffect(signedIn) {
+        if (signedIn) {
+            EpisodeChecks.start(context)
+            if (NotificationQuestion.shouldAsk(context)) {
+                NotificationQuestion.asked(context)
+                askToNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
         if (signedIn && downloads != null) Downloading.startIfQueued(context, downloads)
     }
     LaunchedEffect(core) {
@@ -144,7 +170,7 @@ fun App(core: BobineCore, downloads: Downloads? = null, start: Uri? = null, play
         val film = playing
         // A file opened before anyone signed in plays alone: the sign-in's field would take the keyboard.
         if (film == null || gate is Gate.SignedIn) {
-            Gates(core, downloads, gate, { gate = it }, scope, onOpenFile = { picker.launch(arrayOf("video/*")) }, onPlay = { fromServer = it }, played = played)
+            Gates(core, downloads, gate, { gate = it }, scope, onOpenFile = { picker.launch(arrayOf("video/*")) }, onPlay = { fromServer = it }, played = played, tap = tap, onTapped = onTapped)
         }
         val request = fromServer
         if (film != null) {
@@ -178,6 +204,7 @@ fun App(core: BobineCore, downloads: Downloads? = null, start: Uri? = null, play
 private fun sessionEnded(core: BobineCore, context: Context, scope: CoroutineScope, account: Account, why: String, onGate: (Gate) -> Unit) {
     onGate(Gate.SigningOut(account))
     Downloading.stop(context)
+    EpisodeChecks.stop(context)
     scope.launch {
         runCatching { withContext(Dispatchers.IO) { core.signOut() } }
         withContext(Dispatchers.IO) { Images.forget(context.cacheDir) }
@@ -195,6 +222,8 @@ private fun Gates(
     onOpenFile: () -> Unit,
     onPlay: (PlayRequest) -> Unit,
     played: Int,
+    tap: EpisodesTap?,
+    onTapped: () -> Unit,
 ) {
     val context = LocalContext.current
     AnimatedContent(
@@ -219,6 +248,7 @@ private fun Gates(
                         onGate(Gate.SigningOut(now.account))
                         // The download running stops; the queue starts again at the next sign-in.
                         Downloading.stop(context)
+                        EpisodeChecks.stop(context)
                         scope.launch {
                             // Removed while the session holds: the files go with the account.
                             if (remove && downloads != null) removeAll(downloads)
@@ -252,6 +282,8 @@ private fun Gates(
                     },
                     onPlay = onPlay,
                     played = played,
+                    tap = tap,
+                    onTapped = onTapped,
                 )
             }
             is Gate.SigningOut -> SigningOut()

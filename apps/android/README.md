@@ -68,6 +68,14 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     server is asked. With the phone's storage missing nothing downloads and the page says so
     (`NoStorage`): never the app's internal folder, where the downloads would look gone. Signing
     out says the downloads stay on the phone and offers to remove them with it (`SignOutModel`).
+  - `NewEpisodes` (#243): the desktop's check of new episodes (`bobine_core::episodes`), run by
+    WorkManager every three hours with the app closed (any network, battery not low) on the
+    session of the last start, what it saw kept per account in `new-episodes.toml` in the app's
+    private folder (`crates/bobine-mobile/src/episodes.rs`). One notification per series, grouped,
+    in the "New episodes" channel: the series' name, what it gained, its poster (the core's bytes,
+    scaled down). A tap opens the series on that season, for the account it was told to only.
+    Signing out, or the server ending the session, cancels the checks. Android 13's permission to
+    notify is asked once, at the first start signed in, unless the Download button asked it.
   - `PlayFromServer(player, PlayRequest(id, version))`: a film or an episode of the server, what a
     page's Play calls (an episode in several versions asks which one first, as a film's pills do). It offers **Resume at 1:12:04** / **From the start**, then plays in
     `PlayerScreen`. The core (`RustPlayer`, `crates/bobine-mobile/src/play.rs`) opens the stream,
@@ -85,6 +93,12 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     verified for that server, written for it as a PEM file before the player opens (`Authorities`):
     never the whole store, which FFmpeg's mbedTLS refuses when one authority does not parse. The fit mode and the subtitles' size are kept from one film to
     the next (`PlayerPrefs`).
+  - The phone around the film (#235): `MediaControls` is what a focus change, unplugged headphones
+    or a key do to the player (tested over the fake mpv); `PlayerMedia` takes the audio focus as a
+    film's, hears the headphones go, and keeps Android's own `MediaSession` (title, line, the
+    poster's pixels from the core, length, position) with the notification that carries it to the
+    lock screen and the shade; `SmallWindow` keeps a playing film in picture in picture when the
+    app is left, and closing it leaves the film as Back does.
 - The debug APK is signed with `app/debug.keystore`, kept in the repository (debug only, public by
   nature, its password `android`): two debug builds of CI install over each other, downloads kept.
   It signs nothing that is released.
