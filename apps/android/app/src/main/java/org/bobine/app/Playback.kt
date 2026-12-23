@@ -31,6 +31,8 @@ data class PlayerState(
     val loaded: Boolean = false,
     /** mpv said where the film is. */
     val positionKnown: Boolean = false,
+    /** mpv waits for the network (`paused-for-cache`). */
+    val buffering: Boolean = false,
     /** The film reached its end (`eof-reached`). */
     val ended: Boolean = false,
     /** The file ended before it loaded: it does not play. */
@@ -95,18 +97,36 @@ object MpvEvent {
     const val PLAYBACK_RESTART = 21
 }
 
+/** What [Playback.watch] sees of the film. */
+sealed interface Watch {
+    /** It plays, or waits for something it says (paused, buffering, opening). */
+    data object Plays : Watch
+
+    /** The phone's decoder stalled: the film goes on at [at] seconds with the software one. */
+    data class Software(val at: Double) : Watch
+
+    /** The software decoder stalled too: the film stopped playing. */
+    data object Stopped : Watch
+}
+
 /** The properties [Playback.onProperty] follows. */
 val observedProperties = listOf(
     "pause", "time-pos", "duration", "track-list", "hwdec-current", "video-format",
     "video-params/w", "video-params/h", "frame-drop-count", "decoder-frame-drop-count", "eof-reached",
-    "osd-width", "osd-height",
+    "osd-width", "osd-height", "paused-for-cache",
 )
 
 /**
  * The player's logic, over [Mpv]: what the controls do, and the state they show. The fit mode and
  * the subtitles' size are kept in [prefs] from one film to the next.
  */
-class Playback(private val mpv: Mpv, private val documents: Documents, val prefs: PlayerPrefs = MemoryPlayerPrefs()) {
+class Playback(
+    private var mpv: Mpv,
+    private val documents: Documents,
+    val prefs: PlayerPrefs = MemoryPlayerPrefs(),
+    /** Milliseconds, for the stall watch: a monotonic clock. */
+    private val now: () -> Long = { System.nanoTime() / 1_000_000 },
+) {
     private val current = MutableStateFlow(PlayerState())
     val state: StateFlow<PlayerState> = current
     private var subtitlePosition = "100"
@@ -135,9 +155,23 @@ class Playback(private val mpv: Mpv, private val documents: Documents, val prefs
     /** mpv played again since the last seek: the next position it gives is after the seek. */
     private var restartedSince = false
 
-    /** The film plays from its descriptor, which mpv closes when it is done with it. */
-    fun open(uri: Uri) {
+    /** The film goes on with the software decoder ([Watch.Software]). */
+    private var software = false
+
+    /** When mpv last said or answered anything, or the film was opened: [watch] counts from there. */
+    @Volatile private var heardAt = now()
+
+    /** When [watch] asked mpv whether it still answers, after [STALL_MS] of silence. */
+    private var askedAt: Long? = null
+
+    /** The pause the viewer asked for last: a film going on with another mpv keeps it, mpv's own may never have come. */
+    private var pauseAsked = false
+
+    /** The film plays from its descriptor, which mpv closes when it is done with it; from [start] seconds. */
+    fun open(uri: Uri, start: Double = 0.0) {
         applyKept()
+        heardAt = now()
+        if (start > 0) mpv.setProperty("start", MpvOptions.number(start))
         mpv.command("loadfile", descriptorUrl(documents.open(uri)))
     }
 
@@ -148,6 +182,7 @@ class Playback(private val mpv: Mpv, private val documents: Documents, val prefs
      */
     fun openStream(stream: Stream, start: Double, subtitles: List<Pair<String, ServerSubtitle>>, first: FirstTracks = FirstTracks()) {
         applyKept()
+        heardAt = now()
         serverSubtitles = subtitles
         serverIndexes = subtitles.associate { (url, subtitle) -> url to subtitle.index }
         firstExternal = first.external
@@ -192,8 +227,54 @@ class Playback(private val mpv: Mpv, private val documents: Documents, val prefs
         )
     }
 
+    /**
+     * The film goes on with [next] in place of an mpv that stalled, [software] when it decodes
+     * without the phone's decoder; the screen opens the film again on it.
+     */
+    fun use(next: Mpv, software: Boolean) {
+        mpv = next
+        this.software = software
+        heardAt = now()
+        askedAt = null
+        current.update { it.copy(loaded = false, restarted = false, picture = false, ended = false, failed = false, paused = pauseAsked, buffering = false) }
+        if (pauseAsked) mpv.setProperty("pause", "yes")
+        if (current.value.speed != 1.0) mpv.setProperty("speed", MpvOptions.number(current.value.speed))
+    }
+
+    /**
+     * Whether the film stalled: it plays (loaded, neither paused, buffering nor ended), mpv gave
+     * neither a new picture (`time-pos`) nor any other word for [STALL_MS], and, asked then, it did
+     * not answer within [ANSWER_MS]. A decoder that stops giving pictures holds mpv's core so
+     * (#260): nothing sent to it arrives any more. An mpv waiting for a slow server (after a seek,
+     * a conversion starting again) says nothing either, but answers at once.
+     */
+    fun watch(): Watch {
+        val film = current.value
+        val playing = film.loaded && !film.paused && !film.buffering && !film.ended && !film.failed
+        if (!playing || now() - heardAt < STALL_MS) {
+            askedAt = null
+            return Watch.Plays
+        }
+        val asked = askedAt
+        if (asked == null) {
+            askedAt = now()
+            val asking = mpv
+            asking.ask {
+                asking.getBoolean("pause")
+                heardAt = now()
+            }
+            return Watch.Plays
+        }
+        return when {
+            now() - asked < ANSWER_MS -> Watch.Plays
+            software -> Watch.Stopped
+            else -> Watch.Software(film.position)
+        }
+    }
+
     /** One of mpv's events ([MpvEvent]), on the main thread. */
     fun onEvent(id: Int) {
+        heardAt = now()
         when (id) {
             MpvEvent.START_FILE -> starting = true
             MpvEvent.FILE_LOADED -> current.update { it.copy(loaded = true) }
@@ -242,11 +323,16 @@ class Playback(private val mpv: Mpv, private val documents: Documents, val prefs
         refreshTracks()
     }
 
-    fun togglePause() = mpv.setProperty("pause", if (current.value.paused) "no" else "yes")
+    fun togglePause() = setPause(!current.value.paused)
 
-    fun play() = mpv.setProperty("pause", "no")
+    fun play() = setPause(false)
 
-    fun pause() = mpv.setProperty("pause", "yes")
+    fun pause() = setPause(true)
+
+    private fun setPause(pause: Boolean) {
+        pauseAsked = pause
+        mpv.setProperty("pause", if (pause) "yes" else "no")
+    }
 
     fun seek(seconds: Double) {
         current.update { it.copy(seeks = it.seeks + 1) }
@@ -318,6 +404,7 @@ class Playback(private val mpv: Mpv, private val documents: Documents, val prefs
 
     /** A change of one of [observedProperties], on the main thread (`LibMpv` posts it there). */
     fun onProperty(name: String, value: Any?) {
+        heardAt = now()
         when (name) {
             "track-list" -> refreshTracks()
             "pause" -> current.update { it.copy(paused = value as? Boolean ?: it.paused) }
@@ -326,6 +413,7 @@ class Playback(private val mpv: Mpv, private val documents: Documents, val prefs
                 current.update { it.copy(position = at, positionKnown = true) }
             }
             "eof-reached" -> current.update { it.copy(ended = value as? Boolean ?: it.ended) }
+            "paused-for-cache" -> current.update { it.copy(buffering = value as? Boolean ?: it.buffering) }
             "duration" -> current.update { it.copy(duration = (value as? Double) ?: it.duration) }
             "hwdec-current" -> current.update { it.copy(decoder = value as? String ?: "") }
             "video-format" -> current.update { it.copy(videoFormat = value as? String ?: "") }
@@ -359,3 +447,9 @@ fun descriptorUrl(fd: Int) = "fdclose://$fd"
 
 /** The subtitles' size [steps] tenths away from [scale], from half to two and a half times mpv's. */
 fun subtitleScaleBy(scale: Double, steps: Int): Double = ((scale * 10).roundToInt() + steps).coerceIn(5, 25) / 10.0
+
+/** How long a playing film may go without a picture or a word of mpv before [Playback.watch] asks mpv. */
+const val STALL_MS = 10_000L
+
+/** How long [Playback.watch] waits for mpv's answer before the film is taken for stalled. */
+const val ANSWER_MS = 2_000L
