@@ -76,6 +76,8 @@ sealed interface Page {
 
     /** A collection's page; its [name] shows while it comes. */
     data class Collection(val id: String, val name: String) : Page
+
+    data object Settings : Page
 }
 
 /** A page on the stack, with its model and where it was scrolled, kept while it is under another. */
@@ -112,6 +114,8 @@ private fun model(page: Page, core: BobineCore, scope: CoroutineScope, marks: Ma
     is Page.Person -> PersonModel(core, page.id, scope, marks = marks).apply { load() }
     Page.Collections -> CollectionsModel(core, scope).apply { load() }
     is Page.Collection -> CollectionModel(core, page.id, scope, marks = marks).apply { load() }
+    // Made by its screen, with the downloads it shows.
+    Page.Settings -> null
 }
 
 /**
@@ -211,6 +215,7 @@ fun Browser(
                     is Page.Person -> PersonScreen(entry.model as PersonModel, page, entry.grid, open, back)
                     Page.Collections -> CollectionsScreen(entry.model as CollectionsModel, entry.grid, open, back)
                     is Page.Collection -> CollectionScreen(entry.model as CollectionModel, page, entry.scroll, open, back)
+                    Page.Settings -> SettingsScreen(core, account, entry.scroll, back)
                 }
             }
             MarkFailure(marks, Modifier.align(Alignment.BottomCenter))
@@ -259,6 +264,7 @@ internal fun saved(pages: List<Kept>): Bundle = Bundle().apply {
                     )
                     Page.Collections -> bundleOf("page" to "collections")
                     is Page.Collection -> bundleOf("page" to "collection", "id" to page.id, "name" to page.name)
+                    Page.Settings -> bundleOf("page" to "settings")
                 }
             },
         ),
@@ -299,6 +305,7 @@ internal fun pagesOf(saved: Bundle?): List<Kept> =
                 )
                 "collections" -> Kept(Page.Collections)
                 "collection" -> Kept(Page.Collection(page.getString("id")!!, page.getString("name")!!))
+                "settings" -> Kept(Page.Settings)
                 else -> null
             }
         }.getOrNull()

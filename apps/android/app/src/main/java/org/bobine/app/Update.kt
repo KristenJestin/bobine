@@ -33,7 +33,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -830,21 +829,6 @@ fun UpdateOnHome(padding: PaddingValues) {
     val context = LocalContext.current
     val model = remember { Updates.model(context) } ?: return
     UpdateCard(model, padding = padding)
-}
-
-/** The Home's menu line that looks now ("Check now", until the settings page exists). */
-@Composable
-fun CheckForUpdates(close: () -> Unit) {
-    val context = LocalContext.current
-    val model = remember { Updates.model(context) } ?: return
-    DropdownMenuItem(
-        text = { Text("Check for updates", color = Cream) },
-        onClick = {
-            close()
-            model.check()
-        },
-        modifier = Modifier.testTag("check-updates"),
-    )
 }
 
 @Composable
