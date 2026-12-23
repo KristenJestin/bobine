@@ -36,6 +36,15 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     `crates/bobine-mobile/src/marks.rs`); a refusal puts it back and says so at the bottom, a second
     press on its way asks nothing, and a list or a page read after the change has the last word, as
     the desktop's posters do (`MarksTest`).
+  - Lists (#237): My list, a pill of the Home, shows the playlists in a row (each the mosaic of its
+    first four posters, its name, its count) above the favourites, the last added first (Jellyfin
+    dates no favourite: the last added to the server first). A playlist's page lists its titles in
+    order; Play all plays them one after the other from the first not finished (`PlayRequest`'s
+    `playlist`: the player's Next offers the title after, nothing after the last); a long press
+    takes a title out at once, and the server is asked only once Undo has passed. "Add to a
+    playlist", in a poster's and an episode's sheet, checks the playlists that hold the title and
+    makes a new one. The words and rules are the desktop's (`bobine_core::playlists`,
+    `crates/bobine-mobile/src/lists.rs`); `ListsTest` tests the screens' state.
   - People and collections (#240): a face of a cast, or a director's name, opens the person's page
     (`PersonScreen`: their films then their series, the newest first). A film of a collection
     shows the row "In this collection" under its tracks, asked beside the page and left out when

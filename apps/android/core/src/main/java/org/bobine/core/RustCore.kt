@@ -159,6 +159,41 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
 
     override fun setFavourite(id: String, favourite: Boolean) = refused { core.setFavourite(id, favourite) }
 
+    override fun lists() = refused {
+        core.lists().let { lists ->
+            Lists(
+                myList = lists.myList.map { it.card() },
+                playlists = lists.playlists.map { card -> PlaylistCard(card.id, card.name, card.count.toInt(), card.mosaic.map { it.picture() }) },
+            )
+        }
+    }
+
+    override fun playlist(id: String) = refused {
+        core.playlist(id).map { line ->
+            PlaylistLine(
+                entry = line.entry,
+                id = line.id,
+                opens = line.opens.opens(),
+                page = line.page,
+                season = line.season,
+                title = line.title,
+                caption = line.caption,
+                picture = line.picture?.picture(),
+                progress = line.progress,
+                watched = line.watched,
+            )
+        }
+    }
+
+    override fun playlistChoices(item: String) = refused { core.playlistChoices(item).map { PlaylistChoice(it.id, it.name, it.holds) } }
+
+    override fun addToPlaylist(playlist: String, item: String, series: Boolean) = refused { core.addToPlaylist(playlist, item, series) }
+
+    override fun createPlaylist(name: String, item: String, series: Boolean) =
+        refused { core.createPlaylist(name, item, series).let { NewPlaylist(it.id, it.told) } }
+
+    override fun removeFromPlaylist(playlist: String, entry: String) = refused { core.removeFromPlaylist(playlist, entry) }
+
     override fun image(picture: Picture, width: Int) = refused {
         val kind = when (picture.kind) {
             PictureKind.Primary -> FfiPictureKind.PRIMARY
@@ -214,12 +249,14 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
         tag,
     )
 
+    private fun FfiOpens.opens() = when (this) {
+        FfiOpens.FILM -> Opens.Film
+        FfiOpens.SERIES -> Opens.Series
+    }
+
     private fun FfiCard.card() = Card(
         key = key,
-        opens = when (opens) {
-            FfiOpens.FILM -> Opens.Film
-            FfiOpens.SERIES -> Opens.Series
-        },
+        opens = opens.opens(),
         id = id,
         title = title,
         caption = caption,
@@ -361,6 +398,18 @@ class RefusedCore(private val why: String, private val afresh: () -> BobineCore)
     override fun setWatched(id: String, watched: Boolean) = signedIn().setWatched(id, watched)
 
     override fun setFavourite(id: String, favourite: Boolean) = signedIn().setFavourite(id, favourite)
+
+    override fun lists() = signedIn().lists()
+
+    override fun playlist(id: String) = signedIn().playlist(id)
+
+    override fun playlistChoices(item: String) = signedIn().playlistChoices(item)
+
+    override fun addToPlaylist(playlist: String, item: String, series: Boolean) = signedIn().addToPlaylist(playlist, item, series)
+
+    override fun createPlaylist(name: String, item: String, series: Boolean) = signedIn().createPlaylist(name, item, series)
+
+    override fun removeFromPlaylist(playlist: String, entry: String) = signedIn().removeFromPlaylist(playlist, entry)
 
     override fun image(picture: Picture, width: Int) = signedIn().image(picture, width)
 

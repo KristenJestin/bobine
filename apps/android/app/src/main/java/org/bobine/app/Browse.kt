@@ -68,6 +68,11 @@ sealed interface Page {
 
     data object Search : Page
 
+    /** My list, and the playlists above it (#237). */
+    data object Lists : Page
+
+    data class Playlist(val id: String, val name: String) : Page
+
     /** A person's page, their films and series (#240): the [name] and the [photo] are the face's. */
     data class Person(val id: String, val name: String, val photo: Picture? = null) : Page
 
@@ -111,6 +116,8 @@ private fun model(page: Page, core: BobineCore, scope: CoroutineScope, marks: Ma
     is Page.Film -> FilmModel(core, page.id, scope, marks = marks).apply { load() }
     is Page.Series -> SeriesModel(core, page.id, scope, marks = marks, opening = page.season).apply { load() }
     Page.Search -> SearchModel(core, scope, marks = marks)
+    Page.Lists -> ListsModel(core, scope, marks = marks).apply { load() }
+    is Page.Playlist -> PlaylistModel(core, page.id, page.name, scope).apply { load() }
     is Page.Person -> PersonModel(core, page.id, scope, marks = marks).apply { load() }
     Page.Collections -> CollectionsModel(core, scope).apply { load() }
     is Page.Collection -> CollectionModel(core, page.id, scope, marks = marks).apply { load() }
@@ -141,6 +148,7 @@ fun Browser(
     val images = remember(core) { Images(core, context.cacheDir) }
     // What a page or a poster marked (#236): the pages under it, the Home, show it too.
     val marks = remember(core) { Marks(core, scope) }
+    val playlists = remember(core) { Playlists(core, scope) }
     // The pages outlive the activity (the system closing the app, a change of font size or
     // language) in its saved state, under a key of their own: ids and titles, nothing else.
     val registry = (context as? SavedStateRegistryOwner)?.savedStateRegistry
@@ -174,6 +182,7 @@ fun Browser(
             when (val model = pages.entries.last().model) {
                 is FilmModel -> model.refresh()
                 is SeriesModel -> model.refresh()
+                is PlaylistModel -> model.refresh()
             }
         }
     }
@@ -182,6 +191,7 @@ fun Browser(
         LocalSignedOut provides onSignedOut,
         LocalPlay provides onPlay,
         LocalMarks provides marks,
+        LocalPlaylists provides playlists,
         LocalLibraries provides ((pages.entries.first().model as? HomeModel)?.state as? Load.Ready)?.value?.libraries.orEmpty(),
     ) {
         Box(Modifier.fillMaxSize()) {
@@ -212,6 +222,8 @@ fun Browser(
                     is Page.Film -> FilmScreen(entry.model as FilmModel, entry.scroll, open, back)
                     is Page.Series -> SeriesScreen(entry.model as SeriesModel, entry.list, open, back)
                     Page.Search -> (entry.model as SearchModel).let { SearchScreen(it, it.grid, open, back) }
+                    Page.Lists -> ListsScreen(entry.model as ListsModel, entry.grid, open, back)
+                    is Page.Playlist -> PlaylistScreen(entry.model as PlaylistModel, entry.list, open, back)
                     is Page.Person -> PersonScreen(entry.model as PersonModel, page, entry.grid, open, back)
                     Page.Collections -> CollectionsScreen(entry.model as CollectionsModel, entry.grid, open, back)
                     is Page.Collection -> CollectionScreen(entry.model as CollectionModel, page, entry.scroll, open, back)
@@ -255,6 +267,8 @@ internal fun saved(pages: List<Kept>): Bundle = Bundle().apply {
                     is Page.Film -> bundleOf("page" to "film", "id" to page.id)
                     is Page.Series -> bundleOf("page" to "series", "id" to page.id, "season" to page.season)
                     Page.Search -> bundleOf("page" to "search")
+                    Page.Lists -> bundleOf("page" to "lists")
+                    is Page.Playlist -> bundleOf("page" to "playlist", "id" to page.id, "name" to page.name)
                     is Page.Person -> bundleOf(
                         "page" to "person",
                         "id" to page.id,
@@ -296,6 +310,8 @@ internal fun pagesOf(saved: Bundle?): List<Kept> =
                 "film" -> Kept(Page.Film(page.getString("id")!!))
                 "series" -> Kept(Page.Series(page.getString("id")!!, page.getString("season")))
                 "search" -> Kept(Page.Search)
+                "lists" -> Kept(Page.Lists)
+                "playlist" -> Kept(Page.Playlist(page.getString("id")!!, page.getString("name")!!))
                 "person" -> Kept(
                     Page.Person(
                         page.getString("id")!!,

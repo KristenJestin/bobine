@@ -1,0 +1,215 @@
+package org.bobine.app
+
+import android.content.Context
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import org.bobine.app.FakeCore.Companion.RAINY
+import org.bobine.app.FakeCore.Companion.RAINY_SUNDAYS
+import org.bobine.app.FakeCore.Companion.WATCHLIST
+import org.bobine.core.NextEpisode
+import org.bobine.core.SealedTokens
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+/** My list and the playlists (#237), against a fake core and invented titles. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class ListsTest {
+    private val context: Context = RuntimeEnvironment.getApplication()
+    private val preferences = context.getSharedPreferences(MainActivity.TOKENS, Context.MODE_PRIVATE)
+    private val core = FakeCore(SealedTokens(preferences, FakeSealer()))
+
+    /** Inline: each call finishes before the next line of the test, but for a delay. */
+    private val scope = CoroutineScope(Dispatchers.Unconfined)
+    private val io = Dispatchers.Unconfined
+
+    @Before
+    fun signIn() {
+        preferences.edit().clear().commit()
+        core.signIn(ADDRESS, USER, PASSWORD)
+    }
+
+    private fun <T> ready(load: Load<T>?): T {
+        assertTrue("not loaded: $load", load is Load.Ready)
+        return (load as Load.Ready).value
+    }
+
+    /** Waits for what a delay leaves to another thread. */
+    private fun waitUntil(what: String, condition: () -> Boolean) {
+        val until = System.currentTimeMillis() + 5_000
+        while (!condition()) {
+            check(System.currentTimeMillis() < until) { "never: $what" }
+            Thread.sleep(10)
+        }
+    }
+
+    private fun lists(marks: Marks? = null) = ListsModel(core, scope, io, marks).apply { load() }
+
+    private fun keys(model: ListsModel) = model.myList(ready(model.state)).map { it.key }
+
+    @Test
+    fun my_list_shows_the_favourites_the_last_added_first() {
+        listOf("f2", "s1", "f3").forEach { core.setFavourite(it, true) }
+        val model = lists()
+        assertEquals(listOf("f3", "s1", "f2"), keys(model))
+        val playlists = ready(model.state).playlists
+        assertEquals(listOf("Rainy Sundays", "Watchlist"), playlists.map { it.name })
+        assertEquals("3 titles", titles(playlists[0].count))
+        assertEquals("1 title", titles(1))
+    }
+
+    @Test
+    fun a_title_added_to_my_list_elsewhere_is_there_when_one_comes_back() {
+        core.setFavourite("f2", true)
+        val model = lists()
+        assertEquals(listOf("f2"), keys(model))
+        // Put in My list from a film's page, or on another device.
+        core.setFavourite("f1", true)
+        model.refresh()
+        assertEquals("there, the last added first", listOf("f1", "f2"), keys(model))
+    }
+
+    @Test
+    fun a_title_taken_out_of_my_list_from_its_poster_leaves_the_page_at_once() {
+        listOf("f1", "f2").forEach { core.setFavourite(it, true) }
+        val marks = Marks(core, scope, io)
+        val model = lists(marks)
+        marks.toggleListed("f1", listed = true)
+        assertEquals(listOf("f2"), keys(model))
+    }
+
+    @Test
+    fun my_list_empty_says_how_to_fill_it() {
+        val model = lists()
+        assertTrue(model.myList(ready(model.state)).isEmpty())
+        assertEquals("Films and series you add to My list show here.", MY_LIST_EMPTY)
+    }
+
+    private fun playlist(undoFor: Long = PlaylistModel.UNDO_MS) =
+        PlaylistModel(core, RAINY_SUNDAYS, "Rainy Sundays", scope, io, undoFor).apply { load() }
+
+    @Test
+    fun a_playlist_shows_its_titles_in_order_and_plays_one_after_the_other() {
+        val model = playlist()
+        assertEquals(listOf("f1", "e21", "f3"), model.lines.map { it.id })
+        assertEquals("Watched", watchedLine(model.lines[0]))
+        assertEquals("23% watched", watchedLine(model.lines[1]))
+        assertNull(watchedLine(model.lines[2]))
+
+        // Play all starts from the first title not finished: The Quiet Harbour was watched.
+        val first = model.playAll()!!
+        assertEquals("e21", first.item)
+        val next = first.afterThis()
+        assertEquals(NextEpisode("f3", "Copper Sky"), next)
+        // The end of the last offers nothing, not the series' next episode.
+        val last = first.following(next!!)
+        assertEquals("f3", last.item)
+        assertNull("the last title offers nothing", last.afterThis())
+        assertTrue("still played through the playlist", last.playlist != null)
+    }
+
+    @Test
+    fun a_playlist_played_from_its_last_title_offers_nothing_after_it() {
+        val model = playlist()
+        val last = playThrough(model.lines, 2)
+        assertEquals("f3", last.item)
+        assertNull(last.afterThis())
+        // Every title watched: Play all starts again from the first.
+        assertEquals(0, firstUnfinished(RAINY.map { it.copy(watched = true) }))
+    }
+
+    @Test
+    fun an_episode_plays_its_series_next_episode_outside_a_playlist() {
+        val request = PlayRequest("e21")
+        assertNull(request.afterThis())
+        val next = request.following(NextEpisode("e22", "S2 · E2 · Bell Tower", "v1"))
+        assertEquals(PlayRequest("e22", "v1", next = true), next)
+    }
+
+    @Test
+    fun a_title_taken_out_goes_at_once_and_comes_back_with_undo() {
+        val model = playlist()
+        val lowWater = model.lines[1]
+        model.takeOut(lowWater)
+        assertEquals("gone at once", listOf("f1", "f3"), model.lines.map { it.id })
+        assertEquals(lowWater, model.taken)
+        model.undo()
+        assertEquals("back where it was", listOf("f1", "e21", "f3"), model.lines.map { it.id })
+        assertNull(model.taken)
+        Thread.sleep(50)
+        assertTrue("the server was asked nothing", core.changedPlaylists.isEmpty())
+    }
+
+    @Test
+    fun a_title_taken_out_without_undo_is_taken_out_on_the_server() {
+        val model = playlist(undoFor = 30)
+        model.takeOut(model.lines[1])
+        waitUntil("the server is asked") { core.changedPlaylists.isNotEmpty() }
+        waitUntil("the answer is shown") { (model.state as? Load.Ready)?.value?.none { it.id == "e21" } == true }
+        assertEquals(listOf("remove $RAINY_SUNDAYS xe21"), core.changedPlaylists.toList())
+        assertEquals(listOf("f1", "f3"), model.lines.map { it.id })
+        model.refresh()
+        assertEquals("the server holds it so", listOf("f1", "f3"), model.lines.map { it.id })
+    }
+
+    @Test
+    fun a_playlist_one_may_not_change_says_so() {
+        core.forbidden += RAINY_SUNDAYS
+        val model = playlist(undoFor = 30)
+        model.takeOut(model.lines[2])
+        waitUntil("the server refuses") { model.said != null }
+        assertEquals("You can't change this playlist.", model.said?.line)
+        assertEquals("it comes back", listOf("f1", "e21", "f3"), model.lines.map { it.id })
+
+        val picker = PlaylistPicker(core, "f2", false, scope, io).apply { load() }
+        picker.pick(RAINY_SUNDAYS)
+        assertEquals("You can't change this playlist.", picker.error)
+        assertFalse("its check goes", picker.lines.first { it.id == RAINY_SUNDAYS }.checked)
+    }
+
+    @Test
+    fun the_sheet_checks_the_playlists_that_hold_the_title_and_a_press_puts_it_in() {
+        val picker = PlaylistPicker(core, "f3", false, scope, io).apply { load() }
+        assertEquals(
+            listOf(PickLine(RAINY_SUNDAYS, "Rainy Sundays", true), PickLine(WATCHLIST, "Watchlist", false)),
+            picker.lines,
+        )
+        picker.pick(RAINY_SUNDAYS)
+        assertTrue("a playlist that holds it asks nothing", core.changedPlaylists.isEmpty())
+        picker.pick(WATCHLIST)
+        assertTrue(picker.lines.first { it.id == WATCHLIST }.checked)
+        assertEquals(listOf("add $WATCHLIST f3"), core.changedPlaylists.toList())
+        assertNull("a film says nothing more", picker.told)
+    }
+
+    @Test
+    fun a_series_added_to_a_playlist_says_how_many_episodes_went_in() {
+        val picker = PlaylistPicker(core, "s1", true, scope, io).apply { load() }
+        picker.pick(WATCHLIST)
+        assertEquals("Added 2 episodes.", picker.told)
+    }
+
+    @Test
+    fun a_new_playlist_made_from_a_title_holds_it() {
+        val picker = PlaylistPicker(core, "f2", false, scope, io).apply { load() }
+        assertFalse("a name of spaces makes nothing", picker.make("   "))
+        assertTrue(picker.make("  Road trip "))
+        assertEquals(listOf("create Road trip f2"), core.changedPlaylists.toList())
+        val made = picker.lines.last()
+        assertEquals("Road trip", made.name)
+        assertTrue("checked", made.checked)
+        assertEquals("new-1", made.id)
+        assertTrue(
+            "the server's playlist holds the title",
+            core.playlistChoices("f2").first { it.id == "new-1" }.holds,
+        )
+    }
+}

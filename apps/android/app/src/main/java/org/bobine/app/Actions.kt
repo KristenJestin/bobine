@@ -90,10 +90,11 @@ internal fun ActionSheet(title: String, caption: String?, actions: List<Action>,
 
 /**
  * A poster's actions (Home, grids, search): Open; Play or Resume, but for a series' card, which
- * has no one thing to play; My list and Watched, when its list says them.
+ * has no one thing to play; My list and Watched, when its list says them; Add to a playlist, the
+ * film, the series or the episode (#237).
  */
 @Composable
-internal fun PosterSheet(card: Card, marks: Marks, onOpen: () -> Unit, onDismiss: () -> Unit) {
+internal fun PosterSheet(card: Card, marks: Marks, onOpen: () -> Unit, onAddToPlaylist: (() -> Unit)? = null, onDismiss: () -> Unit) {
     val play = LocalPlay.current
     val watched = card.watched?.let { marks.shown(card.key, Mark.Watched, it) }
     val inList = card.favourite?.let { marks.shown(card.key, Mark.MyList, it) }
@@ -119,6 +120,7 @@ internal fun PosterSheet(card: Card, marks: Marks, onOpen: () -> Unit, onDismiss
                 },
             )
         }
+        onAddToPlaylist?.let { add(Action("Add to a playlist", Icons.Playlist, "action-playlist", it)) }
     }
     ActionSheet(card.title, card.caption, actions, onDismiss)
 }

@@ -600,7 +600,7 @@ fn minutes(runtime: Option<Duration>) -> Option<u32> {
 }
 
 /// How far into a film or an episode the viewer is, when they started it and did not finish.
-fn progress(film: &Film) -> Option<f32> {
+pub(crate) fn progress(film: &Film) -> Option<f32> {
     let (resume, runtime) = (film.resume?, film.runtime?);
     if film.watched || runtime.is_zero() {
         return None;
@@ -637,7 +637,7 @@ pub(crate) fn card_of_series_hit(hit: &SeriesHit) -> Card {
     }
 }
 
-fn card_of_series(series: &Series) -> Card {
+pub(crate) fn card_of_series(series: &Series) -> Card {
     let years = match (series.year, series.end_year) {
         (Some(start), Some(end)) if end != start => Some(format!("{start}–{end}")),
         (Some(start), _) => Some(start.to_string()),
@@ -661,7 +661,7 @@ fn card_of_series(series: &Series) -> Card {
 }
 
 /// `S2 · E1 · Low Water`.
-fn episode_caption(episode: &Episode) -> String {
+pub(crate) fn episode_caption(episode: &Episode) -> String {
     let mut parts = Vec::new();
     parts.extend(episode.season_number.map(|n| format!("S{n}")));
     parts.extend(episode.number.map(|n| format!("E{n}")));
