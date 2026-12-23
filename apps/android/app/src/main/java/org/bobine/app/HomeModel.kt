@@ -211,12 +211,13 @@ class HomeModel(
         keep(slots.map { if (it.key == key) it.copy(shown = shown) else it })
     }
 
+    // SharedPreferences' apply() writes to disk off the main thread already: called here, in
+    // order, two quick changes are never kept the wrong way round.
     private fun keep(now: List<Slot>) {
         if (now.isEmpty()) return
         val chosen = now.layout()
         layout = chosen
-        val account = account ?: return
-        scope.launch(io) { layouts.keep(account, chosen) }
+        layouts.keep(account ?: return, chosen)
     }
 
     /** The titles at the top (#238). */

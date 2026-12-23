@@ -3,6 +3,7 @@ package org.bobine.app
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import org.bobine.core.Opens
 import org.bobine.core.SealedTokens
 import org.junit.Assert.assertEquals
@@ -216,6 +217,43 @@ class HomeOrderTest {
         // Taken out on its page: it leaves the Home at once.
         assertTrue(marks.toggleListed("f3", listed = true))
         assertFalse("a title taken out stays", Slots.MY_LIST in model.rows().map { it.key })
+    }
+
+    private fun waitUntil(what: String, within: Long = 5_000, condition: () -> Boolean) {
+        val until = System.currentTimeMillis() + within
+        while (!condition()) {
+            check(System.currentTimeMillis() < until) { "never: $what" }
+            Thread.sleep(10)
+        }
+    }
+
+    @Test
+    fun many_quick_changes_keep_the_last() {
+        val shared = SharedHomeLayouts(kept)
+        // The first write is the slowest: written apart, it would land last.
+        val slowFirst = object : HomeLayouts {
+            var writes = 0
+
+            override fun read(account: String) = shared.read(account)
+
+            override fun keep(account: String, layout: HomeLayout) {
+                if (writes++ == 0) Thread.sleep(300)
+                shared.keep(account, layout)
+            }
+        }
+        val threads = CoroutineScope(Dispatchers.Default)
+        try {
+            val model = HomeModel(core, threads, Dispatchers.IO, layouts = slowFirst).apply { load() }
+            waitUntil("the Home shows") { model.state is Load.Ready }
+            model.moveBy(Slots.NEXT_UP, -1)
+            model.show(Slots.MY_LIST, false)
+            model.moveBy(Slots.CONTINUE_WATCHING, 2)
+            model.show(Slots.FEATURED, true)
+            Thread.sleep(600)
+            assertEquals("an earlier change was kept over the last", model.slots.layout(), shared.read(ZOE))
+        } finally {
+            threads.cancel()
+        }
     }
 
     companion object {
