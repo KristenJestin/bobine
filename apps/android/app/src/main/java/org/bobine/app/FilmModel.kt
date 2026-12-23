@@ -61,4 +61,16 @@ class FilmModel(
  * A film's one version in one line: `1080p · English · AAC 5.1 · 2 subtitles`; a tap unfolds it
  * to its tracks.
  */
-internal fun versionLine(version: Version): String = version.name
+internal fun versionLine(version: Version): String {
+    val audio = when (version.audio.size) {
+        0 -> null
+        1 -> version.audio.first()
+        else -> "${version.audio.size} audio tracks"
+    }
+    val subtitles = when (version.subtitles.size) {
+        0 -> "No subtitles"
+        1 -> "1 subtitle"
+        else -> "${version.subtitles.size} subtitles"
+    }
+    return listOfNotNull(version.name, audio, subtitles).joinToString(" · ")
+}

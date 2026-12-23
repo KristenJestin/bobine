@@ -1,6 +1,9 @@
 package org.bobine.app
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -38,10 +41,15 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -127,7 +135,10 @@ private fun FilmBody(film: FilmPage, model: FilmModel, scroll: ScrollState, open
         }
         if (film.versions.isNotEmpty()) {
             val version = film.versions[model.version.coerceIn(film.versions.indices)]
-            if (film.versions.size > 1) {
+            val several = film.versions.size > 1
+            // One version: one line, which a tap unfolds to its tracks.
+            var unfolded by remember(film.id) { mutableStateOf(false) }
+            if (several) {
                 Section("Versions") {
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         itemsIndexed(film.versions, key = { _, shown -> shown.id }) { at, shown ->
@@ -136,12 +147,24 @@ private fun FilmBody(film: FilmPage, model: FilmModel, scroll: ScrollState, open
                     }
                 }
             } else {
-                Section("Version") { Paragraph(version.name) }
+                Section("Version") {
+                    Row(
+                        Modifier.fillMaxWidth().clickable(onClickLabel = if (unfolded) "Fold" else "Unfold") { unfolded = !unfolded }
+                            .padding(horizontal = 16.dp, vertical = 4.dp).testTag("version-line"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(versionLine(version), color = Cream.copy(alpha = 0.85f), fontSize = 14.sp, lineHeight = 21.sp, modifier = Modifier.weight(1f))
+                        Icon(Icons.Unfold, contentDescription = null, tint = Muted, modifier = Modifier.size(20.dp).rotate(if (unfolded) 180f else 0f))
+                    }
+                }
             }
-            AnimatedContent(version, contentKey = { it.id }, transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) }, label = "tracks") { shown ->
-                Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                    Tracks("Audio", shown.audio)
-                    Tracks("Subtitles", shown.subtitles.ifEmpty { listOf("None") })
+            AnimatedVisibility(several || unfolded, enter = fadeIn(tween(220)) + expandVertically(), exit = fadeOut(tween(160)) + shrinkVertically()) {
+                AnimatedContent(version, contentKey = { it.id }, transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) }, label = "tracks") { shown ->
+                    Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                        Tracks("Audio", shown.audio)
+                        Tracks("Subtitles", shown.subtitles.ifEmpty { listOf("None") })
+                    }
                 }
             }
         }
