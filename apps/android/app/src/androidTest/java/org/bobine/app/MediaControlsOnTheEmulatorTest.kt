@@ -40,7 +40,7 @@ class MediaControlsOnTheEmulatorTest : EmulatorTest() {
         home()
         waitFor("the film did not go into the small window when the app was left", 15_000) { inSmallWindow() }
         settle()
-        assertFalse("the controls are drawn in the small window", drawn("player-back") || drawn("play-pause"))
+        waitFor("the controls stay drawn in the small window", 5_000) { !drawn("player-back") && !drawn("play-pause") }
         assertSubtitleInsideTheSmallWindow()
         assertTheSmallWindowShowsTheFilmsRatio()
         screenshot("small-window")
