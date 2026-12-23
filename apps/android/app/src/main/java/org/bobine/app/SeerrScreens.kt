@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -180,7 +179,8 @@ internal fun RequestScreen(model: RequestModel, title: String, scroll: ScrollSta
 @Composable
 private fun RequestBody(page: SeerrTitle, model: RequestModel, scroll: ScrollState, open: (Page) -> Unit, back: () -> Unit) {
     Column(
-        Modifier.fillMaxSize().verticalScroll(scroll).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 24.dp).testTag("request-page"),
+        Modifier.fillMaxSize().statusBarShade { scroll.canScrollBackward }.verticalScroll(scroll).windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(bottom = 24.dp).testTag("request-page"),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         TitleHeader(
@@ -235,13 +235,9 @@ private fun Cast(cast: List<SeerrPerson>) {
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         // No key: one person may be in the cast twice.
         items(cast) { person ->
-            Column(Modifier.width(84.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(Modifier.size(72.dp).clip(CircleShape).border(1.dp, Line, CircleShape)) {
-                    ServerImage(tmdbPicture(person.photo), Images.PHOTO, Modifier.fillMaxSize())
-                    if (person.photo == null) Initial(person.name)
-                }
-                Text(person.name, color = Cream, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                person.character?.let { Text(it, color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            CastFace(person.name, person.character) {
+                ServerImage(tmdbPicture(person.photo), Images.PHOTO, Modifier.fillMaxSize())
+                if (person.photo == null) Initial(person.name)
             }
         }
     }

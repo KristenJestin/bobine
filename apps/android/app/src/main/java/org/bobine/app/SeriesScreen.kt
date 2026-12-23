@@ -142,7 +142,7 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
     }
     LazyColumn(
         state = list,
-        modifier = Modifier.fillMaxSize().testTag("series"),
+        modifier = Modifier.fillMaxSize().statusBarShade { list.canScrollBackward }.testTag("series"),
         contentPadding = PaddingValues(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -175,7 +175,7 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
                         if (LocalDownloads.current != null && series.seasons.isNotEmpty()) DownloadSeries(series.id, series.seasons, column) { said = it }
                     }
                     AnimatedVisibility(said != null, enter = fadeIn(), exit = fadeOut()) {
-                        Text(said.orEmpty(), color = Muted, fontSize = 12.sp, lineHeight = 16.sp, modifier = Modifier.testTag("download-said"))
+                        Text(said.orEmpty(), color = Muted, fontSize = 12.sp, modifier = Modifier.testTag("download-said"))
                     }
                     series.overview?.let { Overview(it) }
                 }
@@ -258,7 +258,7 @@ private fun SeasonPill(name: String, modifier: Modifier = Modifier, onClick: () 
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text(name, color = Cream, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
+            Text(name, color = Cream, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             Icon(Icons.Unfold, contentDescription = null, tint = Cream, modifier = Modifier.size(16.dp))
         }
     }
@@ -278,7 +278,7 @@ private fun SeasonWatched(season: String, episodes: Load<List<EpisodeRow>>, mark
             .alpha(if (shown.isEmpty()) 0.4f else 1f).padding(horizontal = 6.dp).testTag("season-watched"),
         contentAlignment = Alignment.Center,
     ) {
-        Text(if (all) "Mark all unwatched" else "Mark all watched", color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
+        Text(if (all) "Mark all unwatched" else "Mark all watched", color = Muted, fontSize = 13.sp)
     }
 }
 
@@ -341,21 +341,20 @@ private fun Episode(episode: EpisodeRow, next: Boolean, watched: Boolean, progre
                     listOfNotNull(episode.number?.let { "$it." }, episode.title).joinToString(" "),
                     color = Cream,
                     fontSize = 14.sp,
-                    lineHeight = 18.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val length = timeLeft(episode.minutes, progress) ?: episode.minutes?.let { "${it}m" }
-                    length?.let { Text(it, color = Muted, fontSize = 12.sp, lineHeight = 16.sp) }
-                    if (next) Text("Next", color = Cream, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold)
+                    length?.let { Text(it, color = Muted, fontSize = 12.sp) }
+                    if (next) Text("Next", color = Cream, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     if (watched) Icon(Icons.Check, contentDescription = "Watched", tint = Muted, modifier = Modifier.size(14.dp))
                 }
             }
             download?.let { (model, press) -> EpisodeDownloadMark(model, press) }
         }
-        episode.overview?.let { Text(it, color = Muted, fontSize = 12.5.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+        episode.overview?.let { Text(it, color = Muted, fontSize = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
         download?.let { (model, _) -> DownloadWhy(model) }
     }
 }

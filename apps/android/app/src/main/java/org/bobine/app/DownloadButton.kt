@@ -192,10 +192,10 @@ internal fun EpisodeDownloadMark(model: DownloadButtonModel, press: () -> Unit) 
 @Composable
 internal fun DownloadWhy(model: DownloadButtonModel, modifier: Modifier = Modifier) {
     AnimatedVisibility(model.refusal != null, modifier, enter = fadeIn(), exit = fadeOut()) {
-        Text(model.refusal.orEmpty(), color = Danger, fontSize = 12.sp, lineHeight = 16.sp, modifier = Modifier.testTag("download-refused"))
+        Text(model.refusal.orEmpty(), color = Danger, fontSize = 12.sp, modifier = Modifier.testTag("download-refused"))
     }
     AnimatedVisibility(model.refusal == null && model.why != null, modifier, enter = fadeIn(), exit = fadeOut()) {
-        Text(model.why.orEmpty(), color = Muted, fontSize = 12.sp, lineHeight = 16.sp)
+        Text(model.why.orEmpty(), color = Muted, fontSize = 12.sp)
     }
 }
 

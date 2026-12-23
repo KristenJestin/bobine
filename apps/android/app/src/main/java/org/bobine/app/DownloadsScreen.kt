@@ -451,8 +451,9 @@ private fun Poster(path: String?, title: String, modifier: Modifier) {
  */
 @Composable
 private fun DownloadedPage(title: DownloadedTitle, onPlay: () -> Unit, onRemove: () -> Unit, onBack: () -> Unit) {
+    val scroll = rememberScrollState()
     Column(
-        Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState())
+        Modifier.fillMaxSize().background(Ink).statusBarShade { scroll.canScrollBackward }.verticalScroll(scroll)
             .windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 24.dp).testTag("downloaded-title"),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {

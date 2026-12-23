@@ -44,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -94,7 +95,8 @@ private fun FilmBody(film: FilmPage, model: FilmModel, scroll: ScrollState, open
         TracksSheet(film.versions, model.version, onChoose = { model.version = it }) { sheet = false }
     }
     Column(
-        Modifier.fillMaxSize().verticalScroll(scroll).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 24.dp).testTag("film"),
+        Modifier.fillMaxSize().statusBarShade { scroll.canScrollBackward }.verticalScroll(scroll).windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(bottom = 24.dp).testTag("film"),
         verticalArrangement = Arrangement.spacedBy(22.dp),
     ) {
         Header(film.backdrop, film.poster, film.title, filmFacts(film.year, film.minutes, film.ageRating, film.versions), film.rating, back) {
@@ -109,7 +111,7 @@ private fun FilmBody(film: FilmPage, model: FilmModel, scroll: ScrollState, open
             progress?.let { done ->
                 Row(Modifier.testTag("progress"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Progress(done, Modifier.weight(1f))
-                    Text(timeLeft(film.minutes, done) ?: "${(done * 100).toInt()}% watched", color = Muted, fontSize = 12.sp, lineHeight = 16.sp)
+                    Text(timeLeft(film.minutes, done) ?: "${(done * 100).toInt()}% watched", color = Muted, fontSize = 12.sp)
                 }
             }
             if (marks == null && film.watched) Watched()
@@ -167,10 +169,9 @@ internal fun Genres(genres: List<String>, kind: LibraryKind, open: (Page) -> Uni
                 genre,
                 color = Muted,
                 fontSize = 13.sp,
-                lineHeight = 18.sp,
                 modifier = if (opens) Modifier.clickable { genrePage(libraries, kind, genre)?.let(open) } else Modifier,
             )
-            if (at < genres.lastIndex) Text(", ", color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
+            if (at < genres.lastIndex) Text(", ", color = Muted, fontSize = 13.sp)
         }
     }
 }
@@ -180,14 +181,13 @@ internal fun Genres(genres: List<String>, kind: LibraryKind, open: (Page) -> Uni
 @Composable
 private fun Directors(directors: List<Director>, open: (Page) -> Unit) {
     FlowRow(Modifier.testTag("directors"), verticalArrangement = Arrangement.Center) {
-        Text("Directed by ", color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
+        Text("Directed by ", color = Muted, fontSize = 13.sp)
         directors.forEachIndexed { at, director ->
             val id = director.id
             Text(
                 director.name + if (at < directors.lastIndex) ", " else "",
                 color = if (id != null) Cream else Muted,
                 fontSize = 13.sp,
-                lineHeight = 18.sp,
                 modifier = if (id != null) Modifier.clickable { open(Page.Person(id, director.name)) } else Modifier,
             )
         }
@@ -206,7 +206,6 @@ internal fun Overview(text: String, lines: Int = 3, modifier: Modifier = Modifie
         text,
         color = Cream.copy(alpha = 0.86f),
         fontSize = 14.sp,
-        lineHeight = 20.sp,
         maxLines = if (unfolded) Int.MAX_VALUE else lines,
         overflow = TextOverflow.Ellipsis,
         onTextLayout = { if (!unfolded && it.hasVisualOverflow) longer = true },
@@ -227,8 +226,8 @@ private fun TracksLine(summary: String, onOpen: () -> Unit) {
         ) {
             Icon(Icons.Play, contentDescription = null, tint = Muted, modifier = Modifier.size(20.dp))
             Column(Modifier.weight(1f)) {
-                Text("Audio and subtitles", color = Cream, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
-                Text(summary, color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
+                Text("Audio and subtitles", color = Cream, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Text(summary, color = Muted, fontSize = 13.sp)
             }
             Icon(Icons.Forward, contentDescription = null, tint = Muted, modifier = Modifier.size(16.dp))
         }
@@ -321,14 +320,27 @@ internal fun Cast(cast: List<Person>, open: (Page) -> Unit) {
     LazyRow(Modifier.testTag("cast"), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         // No key: one person may be in the cast twice, an actor who also directed.
         items(cast) { person ->
-            Column(Modifier.width(84.dp).clip(RoundedCornerShape(10.dp)).clickable { open(person.page()) }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(Modifier.size(72.dp).clip(CircleShape).border(1.dp, Line, CircleShape)) {
-                    ServerImage(person.photo, Images.PHOTO, Modifier.fillMaxSize())
-                    if (person.photo == null) Initial(person.name)
-                }
-                Text(person.name, color = Cream, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                person.role?.let { Text(it, color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            CastFace(person.name, person.role, Modifier.clip(RoundedCornerShape(10.dp)).clickable { open(person.page()) }) {
+                ServerImage(person.photo, Images.PHOTO, Modifier.fillMaxSize())
+                if (person.photo == null) Initial(person.name)
             }
         }
     }
 }
+
+/**
+ * A face of a cast, on a title's page and on Seerr's: its [photo], then the name and the [role],
+ * each on one line, centred, cut when long (#282). The whole name is in the line's words, which a
+ * screen reader says, and on the person's page.
+ */
+@Composable
+internal fun CastFace(name: String, role: String?, modifier: Modifier = Modifier, photo: @Composable () -> Unit) {
+    Column(modifier.width(CAST_WIDTH), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.size(72.dp).clip(CircleShape).border(1.dp, Line, CircleShape)) { photo() }
+        Text(name, color = Cream, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+        role?.let { Text(it, color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) }
+    }
+}
+
+/** A face's width: room on one line for most names. */
+private val CAST_WIDTH = 92.dp

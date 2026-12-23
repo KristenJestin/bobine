@@ -4,15 +4,21 @@ import android.app.UiAutomation
 import android.graphics.Rect
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -30,6 +36,7 @@ import org.bobine.app.BrowseOnTheEmulatorTest.Companion.ROUTES
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.USER
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.film
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.items
+import org.bobine.app.PeopleAndCollectionsOnTheEmulatorTest.Companion.PEOPLE_AND_COLLECTIONS
 import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -219,6 +226,66 @@ class BrowseFollowUpsOnTheEmulatorTest : EmulatorTest() {
                     "the More menu (${menu.left}..${menu.right}) is under a bar: the screen is clear from $left to $right",
                     menu.left >= left && menu.right <= right,
                 )
+            }
+        } finally {
+            if (before != null) shell("cmd overlay enable-exclusive --category $before") else shell("cmd overlay disable $THREE_BUTTONS")
+        }
+    }
+
+    /** [page] scrolled to its very end: [last], its last element, shows above the bottom bar and the navigation's buttons. */
+    private fun endsClear(page: String, last: SemanticsMatcher) {
+        rule.onNodeWithTag(page).performScrollToNode(last)
+        repeat(3) {
+            rule.onNodeWithTag(page).performTouchInput { swipeUp() }
+            idle()
+        }
+        SystemClock.sleep(800)
+        screenshot(page)
+        val end = rule.onAllNodes(last).onFirst().fetchSemanticsNode().boundsInRoot.bottom
+        val bar = rule.onNodeWithTag("places").fetchSemanticsNode().boundsInRoot.top
+        val (window, navigation) = insets(WindowInsetsCompat.Type.navigationBars())
+        val buttons = window.bottom - (navigation?.bottom ?: 0)
+        assertTrue("the end of the $page page ($end) is under the bottom bar ($bar)", end <= bar + 0.5f)
+        assertTrue("the end of the $page page ($end) is under the navigation's buttons ($buttons)", end <= buttons + 0.5f)
+    }
+
+    @Test
+    fun nothing_hides_behind_the_three_buttons() {
+        // Three buttons; the phone's own mode is put back after.
+        val before = shell("cmd overlay list").lines().firstOrNull { it.contains("[x]") && it.contains("navbar") }
+            ?.substringAfter("]")?.trim()
+        shell("cmd overlay enable-exclusive --category $THREE_BUTTONS")
+        try {
+            FakeServer(ROUTES + PEOPLE_AND_COLLECTIONS).use { server ->
+                assertTrue("the Home never came", signIn(server))
+                val tall = (48 * InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density).toInt()
+                assertTrue("the three buttons never showed", waitUntil(10_000) { (insets(WindowInsetsCompat.Type.navigationBars()).second?.bottom ?: 0) >= tall })
+
+                tap("The Quiet Harbour")
+                assertTrue("the film's page never came", waitFor("4K HDR10"))
+                endsClear("film", hasTestTag("cast"))
+
+                rule.onNodeWithTag("in-collection").performScrollTo()
+                tap("In this collection")
+                assertTrue("the collection's page never came", waitFor("A lighthouse, a return, and the lights that follow."))
+                endsClear("collection", hasText("Harbour Lights"))
+                back()
+
+                assertTrue("Back from the collection does not go to the film", waitFor("4K HDR10"))
+                rule.onNodeWithTag("cast").performScrollTo()
+                tap("Tomas Brell")
+                assertTrue("the person's page never came", waitUntil { tagged("person-name") && shown("Northbound") })
+                endsClear("person", hasText("Tidewater"))
+                back()
+                assertTrue("Back from the person does not go to the film", waitFor("4K HDR10"))
+                back()
+
+                assertTrue("Back does not go to the Home", waitFor("Continue watching"))
+                tap("Series")
+                assertTrue("the series' library never came", waitFor("Glass Orchard"))
+                rule.onAllNodes(hasText("Tidewater") and hasAnyAncestor(hasTestTag("grid"))).onFirst().performClick()
+                assertTrue("the series' page never came", waitUntil { tagged("series") && shown("2. Bell Tower") })
+                endsClear("series", hasText("2. Bell Tower"))
             }
         } finally {
             if (before != null) shell("cmd overlay enable-exclusive --category $before") else shell("cmd overlay disable $THREE_BUTTONS")
