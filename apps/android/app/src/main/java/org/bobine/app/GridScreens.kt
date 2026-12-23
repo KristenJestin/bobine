@@ -398,6 +398,7 @@ internal fun CardsScreen(model: RowModel, grid: LazyGridState, open: (Page) -> U
 internal fun SearchScreen(model: SearchModel, grid: LazyGridState, open: (Page) -> Unit, back: () -> Unit) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
+        model.refreshElsewhere()
         if (!model.keyboardAsked) {
             model.keyboardAsked = true
             focus.requestFocus()

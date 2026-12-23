@@ -240,4 +240,14 @@ class SearchModel(
             if (query.trim() == typed && found is Load.Ready) elsewhere = seerr
         }
     }
+
+    /** Back from a title of "Not on your server": what was asked there shows here. */
+    fun refreshElsewhere() {
+        val typed = query.trim()
+        if (typed.isEmpty() || elsewhere.isEmpty()) return
+        scope.launch {
+            val now = (loaded(io) { core.seerrSearch(typed) } as? Load.Ready)?.value ?: return@launch
+            if (query.trim() == typed) elsewhere = now
+        }
+    }
 }

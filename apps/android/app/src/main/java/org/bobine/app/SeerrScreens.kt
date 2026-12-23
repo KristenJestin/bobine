@@ -90,8 +90,9 @@ private fun Heading(text: String, modifier: Modifier = Modifier) {
 private fun SeerrRow(heading: String, cards: List<Pair<SeerrCard, String?>>, open: (Page) -> Unit, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Heading(heading, Modifier.padding(horizontal = 16.dp))
+        // By position: Seerr may list a title twice.
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(cards, key = { (card, _) -> "${card.kind}-${card.tmdb}" }) { (card, label) ->
+            items(cards) { (card, label) ->
                 SeerrPoster(card, Modifier.width(ROW_POSTER), label) { open(card.page()) }
             }
         }
@@ -114,8 +115,16 @@ internal fun DiscoverScreen(model: DiscoverModel, list: LazyListState, open: (Pa
                 contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(24.dp),
             ) {
-                items(rows.value.filter { it.cards.isNotEmpty() }, key = { it.heading }) { shelf ->
-                    SeerrRow(shelf.heading, shelf.cards.map { it to it.status }, open)
+                items(rows.value.filter { it.cards.isNotEmpty() || it.error != null }, key = { it.heading }) { shelf ->
+                    val error = shelf.error
+                    if (error != null) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Heading(shelf.heading, Modifier.padding(horizontal = 16.dp))
+                            Text(error, color = Danger, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 16.dp))
+                        }
+                    } else {
+                        SeerrRow(shelf.heading, shelf.cards.map { it to it.status }, open)
+                    }
                 }
                 item(key = "mine") { MyRequests(model, open) }
             }

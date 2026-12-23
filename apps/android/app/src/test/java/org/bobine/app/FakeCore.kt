@@ -295,6 +295,13 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
     /** The titles asked for so far: pending from then on. */
     private val seerrPending: MutableSet<Long> = Collections.synchronizedSet(mutableSetOf())
 
+    /** The seasons asked for so far, by series. */
+    private val seerrSeasonsAsked: MutableMap<Long, Set<Int>> = Collections.synchronizedMap(mutableMapOf())
+
+    /** Forgetting Seerr fails: the address file cannot be written. */
+    @Volatile
+    var seerrForgetFails = false
+
     override fun seerrSettings(): SeerrSettings {
         signedIn()
         return SeerrSettings(seerrAddress, tokens.read(SEERR_ACCOUNT) != null)
@@ -317,6 +324,7 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
     }
 
     override fun forgetSeerr() {
+        if (seerrForgetFails) throw CoreException("Seerr's address cannot be kept: no space left")
         tokens.forget(SEERR_ACCOUNT)
         seerrAddress = null
     }
@@ -348,9 +356,8 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
         if (kind == SeerrKind.Movie && seerrQuotaReached) throw CoreException("Your request quota is reached.")
         if (tmdb in seerrPending && kind == SeerrKind.Movie) throw CoreException("It was requested already.")
         seerrPending += tmdb
-        val page = seerrPage(SEERR_TITLES.first { it.kind == kind && it.tmdb == tmdb })
-        val left = page.seasons.filterNot { it.number in seasons }
-        return page.copy(status = "Pending", canRequest = kind == SeerrKind.Tv && left.isNotEmpty(), seasons = left)
+        if (kind == SeerrKind.Tv) seerrSeasonsAsked[tmdb] = seerrSeasonsAsked[tmdb].orEmpty() + seasons
+        return seerrPage(SEERR_TITLES.first { it.kind == kind && it.tmdb == tmdb })
     }
 
     override fun seerrSearch(query: String): List<SeerrCard> {
@@ -379,8 +386,12 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
         title.inLibrary,
     )
 
-    private fun seerrPage(title: SeerrTitle) =
-        if (title.tmdb in seerrPending) title.copy(status = "Pending", canRequest = false, seasons = emptyList()) else title
+    /** A title asked for is pending; a series offers the seasons not asked for yet. */
+    private fun seerrPage(title: SeerrTitle): SeerrTitle {
+        if (title.tmdb !in seerrPending) return title
+        val left = title.seasons.filterNot { it.number in seerrSeasonsAsked[title.tmdb].orEmpty() }
+        return title.copy(status = "Pending", canRequest = title.kind == SeerrKind.Tv && left.isNotEmpty(), seasons = left)
+    }
 
     private fun signedIn() {
         val token = tokens.read(ACCOUNT) ?: throw CoreException("no one is signed in", signedOut = true)

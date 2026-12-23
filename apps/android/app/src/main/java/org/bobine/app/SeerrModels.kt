@@ -94,12 +94,20 @@ class SeerrSettingsModel(
         if (busy) return
         busy = true
         scope.launch {
-            runCatching { withContext(io) { core.forgetSeerr() } }
+            val forgot = runCatching { withContext(io) { core.forgetSeerr() } }
             busy = false
-            keySaved = false
-            said = null
             ownerLine = null
-            failed = false
+            forgot.fold(
+                {
+                    keySaved = false
+                    said = null
+                    failed = false
+                },
+                { failure ->
+                    said = (failure as? CoreException)?.message ?: "Seerr could not be forgotten."
+                    failed = true
+                },
+            )
         }
     }
 

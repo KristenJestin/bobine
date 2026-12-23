@@ -30,7 +30,7 @@ data class SeerrCard(
     val inLibrary: String?,
 )
 
-data class SeerrShelf(val heading: String, val cards: List<SeerrCard>)
+data class SeerrShelf(val heading: String, val cards: List<SeerrCard>, val error: String? = null)
 
 /** A request of the viewer, and what it says of itself. */
 data class SeerrRequest(val card: SeerrCard, val label: String)

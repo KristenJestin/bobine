@@ -183,6 +183,29 @@ class SeerrTest {
     }
 
     @Test
+    fun a_title_requested_from_the_search_shows_pending_on_the_way_back() {
+        configured()
+        val search = SearchModel(core, scope, io, pause = 0)
+        search.type("harbour")
+        assertNull("nobody asked for it", search.elsewhere.single().status)
+        RequestModel(core, SeerrKind.Movie, FakeCore.HARBOUR_NIGHTS, scope, io).apply { load() }.request()
+        search.refreshElsewhere()
+        assertEquals("Pending", search.elsewhere.single().status)
+    }
+
+    @Test
+    fun a_forget_that_fails_says_so() {
+        val model = configured()
+        core.seerrForgetFails = true
+        model.address = ""
+        model.save()
+        assertEquals("Seerr's address cannot be kept: no space left", model.said)
+        assertTrue("said as a failure", model.failed)
+        assertTrue("the field says nothing is saved", model.keySaved)
+        assertTrue(core.seerrSettings().configured)
+    }
+
+    @Test
     fun signing_out_forgets_the_key() {
         configured()
         core.signOut()

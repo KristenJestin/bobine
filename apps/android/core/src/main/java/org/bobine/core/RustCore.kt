@@ -167,7 +167,7 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
 
     override fun forgetSeerr() = said { core.forgetSeerr() }
 
-    override fun seerrDiscover() = said { core.seerrDiscover().map { shelf -> SeerrShelf(shelf.heading, shelf.cards.map { it.card() }) } }
+    override fun seerrDiscover() = said { core.seerrDiscover().map { shelf -> SeerrShelf(shelf.heading, shelf.cards.map { it.card() }, shelf.error) } }
 
     override fun seerrRequests() = said { core.seerrRequests().map { SeerrRequest(it.card.card(), it.label) } }
 
