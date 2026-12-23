@@ -821,7 +821,11 @@ impl Downloads {
             .server()
             .seasons(series)
             .map_err(DownloadError::Server)?;
-        for season in seasons.iter().filter(|season| season.number != Some(0)) {
+        // A season all watched has nothing to give: its episodes are not asked (mobile data).
+        for season in seasons
+            .iter()
+            .filter(|season| season.number != Some(0) && season.unwatched > 0)
+        {
             if wanted.len() >= count {
                 break;
             }
@@ -1965,7 +1969,14 @@ mod tests {
             .unwrap();
         // Season 1 and the first three of season 2 are watched; the fourth is started, not
         // watched: it comes first, then across the end of season 2.
+        let before = server.asked().len();
         assert_eq!(downloads.queue_next(&item(SERIES), 3), Ok(3));
+        let asked = server.asked()[before..].to_vec();
+        assert_eq!(
+            asked.iter().filter(|call| **call == "episodes").count(),
+            2,
+            "season 1, all watched, is not asked: {asked:?}"
+        );
         let queued: Vec<String> = downloads.list().into_iter().map(|d| d.item.0).collect();
         assert_eq!(
             queued,
