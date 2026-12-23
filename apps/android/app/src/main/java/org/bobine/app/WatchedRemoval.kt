@@ -36,10 +36,10 @@ object WatchedRemoval {
 
     fun on(context: Context): Boolean = prefs(context).getBoolean(ON, false)
 
-    fun days(context: Context): Int = FIRST_DAYS
+    fun days(context: Context): Int = prefs(context).getInt(AFTER, FIRST_DAYS).takeIf { it in DAYS } ?: FIRST_DAYS
 
     /** The days a watched download stays after its last play; none with the switch off. */
-    fun after(context: Context): Int? = days(context)
+    fun after(context: Context): Int? = if (on(context)) days(context) else null
 
     /** Keeps the switch: on, the daily run is scheduled; off, cancelled. */
     fun turn(context: Context, on: Boolean) {
@@ -53,8 +53,8 @@ object WatchedRemoval {
 
     /** Once a day with the app closed: a start keeps the run already planned. */
     fun schedule(context: Context) {
-        PeriodicWorkRequestBuilder<WatchedRemovalWorker>(1, TimeUnit.DAYS)
-        ExistingPeriodicWorkPolicy.KEEP
+        val request = PeriodicWorkRequestBuilder<WatchedRemovalWorker>(1, TimeUnit.DAYS).build()
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.KEEP, request)
     }
 
     /** At a start, the switch on: a run now, and the daily one kept planned. */
@@ -94,10 +94,14 @@ class WatchedRemovalWorker(context: Context, parameters: WorkerParameters) : Cor
 }
 
 /** What the Downloads page says of a watched download that goes in [days]. */
-fun removedIn(days: Int): String = "".take(days * 0)
+fun removedIn(days: Int): String = when (days) {
+    0 -> "Removed today"
+    1 -> "Removed tomorrow"
+    else -> "Removed in $days days"
+}
 
 /** How many of [leaving] (each download's days left) go at once: the switch's question. */
-fun goingNow(leaving: Map<String, Int>): Int = leaving.size * 0
+fun goingNow(leaving: Map<String, Int>): Int = leaving.values.count { it == 0 }
 
 /** What turning the switch on asks: how many go now, and what it does from then on. */
 fun turnOnQuestion(now: Int): String = when (now) {

@@ -95,8 +95,19 @@ impl Downloads {
     /// Downloads page says of them. Reads only; one whose last play is unknown is not listed
     /// until `remove_watched` saw it.
     pub fn leaving(&self, after: Duration) -> Vec<(ItemId, SystemTime)> {
-        let _ = after;
-        Vec::new()
+        // A journal that cannot be read may hold a play: nothing is decided without it.
+        let Ok(plays) = self.journal().plays() else {
+            return Vec::new();
+        };
+        let manifests: Vec<Manifest> = self.table().items.values().cloned().collect();
+        manifests
+            .iter()
+            .filter(|manifest| !self.is_playing(manifest.item()))
+            .filter_map(|manifest| {
+                let play = plays.iter().find(|play| play.item == *manifest.item());
+                Some((manifest.item().clone(), leaves(manifest, play, after)?))
+            })
+            .collect()
     }
 
     /// Removes the watched downloads not played for `after` at `now`: the ones removed. A
