@@ -106,11 +106,11 @@ fun goingNow(leaving: Map<String, Int>): Int = leaving.values.count { it == 0 }
 
 /** What turning the switch on asks: how many go now, and what it does from then on. */
 fun turnOnQuestion(now: Int): String = when (now) {
-    0 -> "No watched download goes now."
-    1 -> "1 watched download goes now."
-    else -> "$now watched downloads go now."
+    0 -> "No watched download is removed now."
+    1 -> "1 watched download is removed now."
+    else -> "$now watched downloads are removed now."
 }
 
 /** Under the question: what the switch does from then on. */
 fun turnOnSays(days: Int): String =
-    "A watched download goes from this phone once nothing has played it for $days days, here or on another device. It can be downloaded again."
+    "A watched download is removed from this phone once nothing has played it for $days days, here or on another device. It can be downloaded again."
