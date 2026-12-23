@@ -675,10 +675,11 @@ fn minutes(runtime: Option<Duration>) -> Option<u32> {
     runtime.map(|runtime| (runtime.as_secs() / 60) as u32)
 }
 
-/// How far into a film or an episode the viewer is, when they started it and did not finish.
+/// How far into a film or an episode the viewer is, when they started it and did not finish: a
+/// title watched before and started again has both its watched mark and its progress.
 pub(crate) fn progress(film: &Film) -> Option<f32> {
     let (resume, runtime) = (film.resume?, film.runtime?);
-    if film.watched || runtime.is_zero() {
+    if runtime.is_zero() {
         return None;
     }
     Some((resume.as_secs_f32() / runtime.as_secs_f32()).clamp(0., 1.))

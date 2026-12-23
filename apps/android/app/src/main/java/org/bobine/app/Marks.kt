@@ -40,8 +40,11 @@ class Marks(
 ) {
     private data class Key(val id: String, val mark: Mark)
 
-    /** A change: what it shows, what was shown before it, whether the server is being asked, and when. */
-    private data class Change(val on: Boolean, val before: Boolean, val pending: Boolean, val at: Long)
+    /**
+     * A change: what it shows, what was shown before it, whether the server is being asked, and
+     * when; [refused] once the server did not take it.
+     */
+    private data class Change(val on: Boolean, val before: Boolean, val pending: Boolean, val at: Long, val refused: Boolean = false)
 
     private val changed = mutableStateMapOf<Key, Change>()
 
@@ -58,8 +61,15 @@ class Marks(
     /** Whether [card] shows watched; false when its list does not say. */
     fun watched(card: Card): Boolean = card.watched?.let { shown(card.key, Mark.Watched, it) } == true
 
-    /** Whether [card] has left Continue watching and Next up. */
-    fun left(card: Card): Boolean = watched(card)
+    /**
+     * Whether [card] has left Continue watching and Next up: marked watched by a press here. The
+     * server's own watched mark does not take it out: a title watched before and started again
+     * is listed watched and in progress.
+     */
+    fun left(card: Card): Boolean = changed[Key(card.key, Mark.Watched)]?.let { it.on && !it.refused } == true
+
+    /** Whether a press here marked [id] watched or unwatched, and the server did not refuse it. */
+    fun pressed(id: String): Boolean = changed[Key(id, Mark.Watched)]?.refused == false
 
     /** Whether the server is being asked to change [mark] of [id]. */
     fun pending(id: String, mark: Mark): Boolean = changed[Key(id, mark)]?.pending == true
@@ -120,7 +130,7 @@ class Marks(
         val at = ++clock
         keys.forEach { key ->
             val change = changed[key] ?: return@forEach
-            changed[key] = change.copy(on = if (taken) change.on else change.before, pending = false, at = at)
+            changed[key] = change.copy(on = if (taken) change.on else change.before, pending = false, at = at, refused = !taken)
         }
         if (!taken) said = Said(FAILED, (said?.count ?: 0) + 1)
     }
@@ -156,16 +166,20 @@ class Marks(
 }
 
 /** How far [card] shows watched: the bar on its poster, Resume in its sheet. */
-fun Marks?.progress(card: Card): Float? = progress(card.key, card.progress, card.watched == true)
+fun Marks?.progress(card: Card): Float? = progress(card.key, card.progress)
 
 /** How far [film] shows watched: Resume on its page. */
-fun Marks?.progress(film: FilmPage): Float? = progress(film.id, film.progress, film.watched)
+fun Marks?.progress(film: FilmPage): Float? = progress(film.id, film.progress)
 
 /** How far [episode] shows watched, on its series' page. */
-fun Marks?.progress(episode: EpisodeRow): Float? = progress(episode.id, episode.progress, episode.watched)
+fun Marks?.progress(episode: EpisodeRow): Float? = progress(episode.id, episode.progress)
 
 /** How far a playlist's [line] shows watched. */
-fun Marks?.progress(line: PlaylistLine): Float? = progress(line.id, line.progress, line.watched)
+fun Marks?.progress(line: PlaylistLine): Float? = progress(line.id, line.progress)
 
-private fun Marks?.progress(id: String, listed: Float?, watched: Boolean): Float? =
-    listed?.takeUnless { this?.shown(id, Mark.Watched, watched) ?: watched }
+/**
+ * The progress the server [listed] for [id], watched or not (a title watched before can be
+ * started again), until a press here marks it watched or unwatched: either starts it over on the
+ * server.
+ */
+private fun Marks?.progress(id: String, listed: Float?): Float? = if (this?.pressed(id) == true) null else listed
