@@ -14,10 +14,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
 use bobine_core::downloads::{Downloads, Journal, Local, Snapshot};
+use bobine_core::images;
 use bobine_core::provider::{
-    Episode, ItemId, MediaServer, MediaSource, PlayMethod, PlaySessionId, Playback, PlaybackReport,
-    ProviderError, SegmentKind, StreamUrl, Title, TranscodeRequest, Trickplay, following,
-    kept_version,
+    Episode, ImageRef, ItemId, MediaServer, MediaSource, PlayMethod, PlaySessionId, Playback,
+    PlaybackReport, ProviderError, SegmentKind, StreamUrl, Title, TranscodeRequest, Trickplay,
+    following, kept_version,
 };
 use bobine_core::reports::{Playhead, Reporting, To, reached_the_end, wait};
 
@@ -201,6 +202,8 @@ pub struct Playing {
     /// The title over the player, and the line under it but for how it plays.
     heading: String,
     line: Vec<String>,
+    /// What the phone's media controls show: the film's poster, or the series' for an episode.
+    poster: Option<ImageRef>,
     resume: Option<f64>,
     episode: Option<Episode>,
     source: MediaSource,
@@ -238,25 +241,40 @@ impl Core {
     pub fn play(&self, item: String, version: Option<String>) -> Result<Arc<Playing>, MobileError> {
         let server = self.signed_in()?;
         let id = ItemId(item);
-        let (title, resume, versions, episode, year) = match server.title(&id).map_err(opening)? {
-            Title::Film(_) => {
-                let detail = server.film(&id).map_err(opening)?;
-                let film = detail.film;
-                (film.title, film.resume, detail.versions, None, film.year)
-            }
-            Title::Episode(episode) => (
-                episode_title(&episode),
-                episode.item.resume,
-                episode.versions.clone(),
-                Some(episode),
-                None,
-            ),
-            Title::Series(_) => {
-                return Err(MobileError::Refused {
-                    why: "a series is played by one of its episodes".into(),
-                });
-            }
-        };
+        let (title, resume, versions, episode, year, poster) =
+            match server.title(&id).map_err(opening)? {
+                Title::Film(_) => {
+                    let detail = server.film(&id).map_err(opening)?;
+                    let film = detail.film;
+                    (
+                        film.title,
+                        film.resume,
+                        detail.versions,
+                        None,
+                        film.year,
+                        film.poster,
+                    )
+                }
+                Title::Episode(episode) => {
+                    let poster = episode
+                        .series_poster
+                        .clone()
+                        .or_else(|| episode.item.poster.clone());
+                    (
+                        episode_title(&episode),
+                        episode.item.resume,
+                        episode.versions.clone(),
+                        Some(episode),
+                        None,
+                        poster,
+                    )
+                }
+                Title::Series(_) => {
+                    return Err(MobileError::Refused {
+                        why: "a series is played by one of its episodes".into(),
+                    });
+                }
+            };
         let source = match &version {
             Some(wanted) => versions.into_iter().find(|v| &v.id.0 == wanted),
             None => versions.into_iter().next(),
@@ -295,6 +313,7 @@ impl Core {
             title,
             heading,
             line,
+            poster,
             resume: resume.map(|r| r.as_secs_f64()).filter(|r| *r > 0.),
             episode,
             source,
@@ -388,6 +407,17 @@ impl Playing {
         Ok(self
             .server
             .trickplay_tile(&film, &self.source.id, &trickplay, tile)?)
+    }
+
+    /// Blocks: the poster, a JPEG, for the phone's media controls (the lock screen, the
+    /// notification shade): the server's, fetched with the token in a header, or a download's,
+    /// kept in its folder. None when there is none or it cannot be had.
+    pub fn poster(&self) -> Option<Vec<u8>> {
+        let poster = self.poster.as_ref()?;
+        match &self.reach {
+            Reach::Download { local, .. } => local.image(poster, images::POSTER).ok(),
+            Reach::Server => self.server.image(poster, images::POSTER).ok(),
+        }
     }
 
     /// Where the viewer stopped last time, on any device, in seconds: what Resume offers.
@@ -712,20 +742,23 @@ impl Playing {
     ) -> Result<Playing, MobileError> {
         let journal = downloads.journal();
         let item = local.manifest.item().clone();
-        let (title, mut resume, versions, episode, year) = match &local.manifest.title {
+        // The poster kept with the download: the film's, or the series'.
+        let (title, mut resume, versions, episode, year, poster) = match &local.manifest.title {
             Snapshot::Film(detail) => (
                 detail.film.title.clone(),
                 detail.film.resume,
                 detail.versions.clone(),
                 None,
                 detail.film.year,
+                detail.film.poster.clone(),
             ),
-            Snapshot::Episode(episode, _) => (
+            Snapshot::Episode(episode, series) => (
                 episode_title(episode),
                 episode.item.resume,
                 episode.versions.clone(),
                 Some((**episode).clone()),
                 None,
+                series.series.poster.clone(),
             ),
         };
         let mut source = versions
@@ -774,6 +807,7 @@ impl Playing {
             title,
             heading,
             line,
+            poster,
             resume: resume.map(|r| r.as_secs_f64()).filter(|r| *r > 0.),
             episode,
             source,
@@ -1128,6 +1162,18 @@ mod tests {
         assert!(waited < Duration::from_millis(4_500), "waited {waited:?}");
         assert_eq!(next.map(|next| next.id).as_deref(), Some("series-0-s1-e2"));
         silence.join().unwrap();
+    }
+
+    #[test]
+    fn a_download_shows_the_poster_kept_with_it_offline() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = FakeServer::new(1, true);
+        let downloads = downloaded(dir.path(), &server, &["series-0-s1-e1"]);
+        let asked = server.asked().len();
+        let playing = play_download(&server, &downloads, "series-0-s1-e1", false);
+        let poster = playing.poster().expect("the download has no poster");
+        assert!(!poster.is_empty());
+        assert_eq!(server.asked().len(), asked, "the server was asked");
     }
 
     #[test]

@@ -34,6 +34,10 @@ object Phone {
     @Volatile
     var fake: Downloads? = null
 
+    /** The tests' core, in place of the one a worker makes. */
+    @Volatile
+    var fakeCore: BobineCore? = null
+
     /** A core made for a start of the activity; refused, one that says why ([RustCore.open]). */
     @Synchronized
     fun open(context: Context): BobineCore {
@@ -44,7 +48,7 @@ object Phone {
 
     /** The last core made, else one made now: a worker's, with the app closed. */
     @Synchronized
-    fun core(context: Context): BobineCore = core ?: open(context)
+    fun core(context: Context): BobineCore = fakeCore ?: core ?: open(context)
 
     /** The downloads of whoever is signed in on the last core made. */
     @Synchronized

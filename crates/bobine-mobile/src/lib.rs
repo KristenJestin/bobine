@@ -11,6 +11,7 @@ uniffi::setup_scaffolding!();
 
 mod browse;
 mod downloads;
+mod episodes;
 mod labels;
 mod marks;
 mod play;
@@ -23,6 +24,7 @@ pub use browse::{
 pub use downloads::{
     DownloadRow, DownloadState, DownloadedTitle, Downloader, DownloadsPage, RunEnd, RunStop,
 };
+pub use episodes::{EpisodesCheck, NewEpisodes};
 pub use play::{
     FirstTracks, Marked, NextEpisode, PlayerTick, Playing, ServerSubtitle, Step, Stretch,
     Thumbnails,
@@ -147,6 +149,8 @@ fn account(session: &dyn MediaServer) -> Account {
 #[derive(uniffi::Object)]
 pub struct Core {
     connector: JellyfinConnector,
+    /// The app's private folder: the account file, what the checks of new episodes saw.
+    folder: PathBuf,
     session: Mutex<Option<Arc<dyn MediaServer>>>,
 }
 
@@ -156,6 +160,18 @@ impl Core {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clone()
+    }
+
+    /// The session signed in, else the last start's, restored (no request): what a work run with
+    /// the app closed starts from.
+    pub(crate) fn restored(&self) -> Result<Arc<dyn MediaServer>, MobileError> {
+        if let Some(session) = self.session() {
+            return Ok(session);
+        }
+        self.restore()?;
+        self.session().ok_or(MobileError::SignedOut {
+            why: "no one is signed in".into(),
+        })
     }
 
     fn set_session(&self, session: Option<Arc<dyn MediaServer>>) {
@@ -173,13 +189,15 @@ impl Core {
         device_name: String,
         vault: Arc<dyn TokenVault>,
     ) -> Result<Arc<Core>, MobileError> {
+        let folder = PathBuf::from(folder);
         let connector = JellyfinConnector::open_on_device(
-            PathBuf::from(folder).join("jellyfin.toml"),
+            folder.join("jellyfin.toml"),
             Arc::new(Vault(vault)),
             device_name,
         )?;
         Ok(Arc::new(Core {
             connector,
+            folder,
             session: Mutex::new(None),
         }))
     }
