@@ -22,6 +22,8 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.percentOffset
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -268,7 +270,8 @@ class HomeOrderOnTheEmulatorTest : EmulatorTest() {
             back()
             // The picture opens the page too (#294): the viewer looking for the film finds it.
             assertTrue("the card has no picture", waitForTag("wide-picture-$HARBOUR"))
-            rule.onNodeWithTag("wide-picture-$HARBOUR", useUnmergedTree = true).performClick()
+            // Beside the play button, which sits in the middle of the picture.
+            rule.onNodeWithTag("wide-picture-$HARBOUR", useUnmergedTree = true).performTouchInput { click(percentOffset(0.15f, 0.5f)) }
             assertTrue("a tap on its picture opens no page", waitFor("4K HDR10"))
             assertFalse("a tap on its picture plays it", server.requests.any { "/Items/$HARBOUR/PlaybackInfo" in it })
             back()
