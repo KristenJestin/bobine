@@ -208,7 +208,9 @@ class Playback(private val mpv: Mpv, private val documents: Documents, val prefs
             MpvEvent.FILE_LOADED -> current.update { it.copy(loaded = true) }
             MpvEvent.PLAYBACK_RESTART -> {
                 restartedSince = true
-                current.update { it.copy(restarted = true) }
+                // Its first picture is drawn. A stream as wide as the one before may never have its
+                // width said again: mpv says a property only when it changed.
+                current.update { it.copy(restarted = true, picture = it.picture || (it.loaded && it.width > 0)) }
             }
             MpvEvent.END_FILE -> if (starting && !current.value.loaded) current.update { it.copy(failed = true) }
         }
