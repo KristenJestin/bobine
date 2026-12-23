@@ -114,9 +114,11 @@ class RemoveDownloadTest {
         assertNull(sheet.removing)
         assertEquals(5, downloads.rows.size)
 
+        val changed = DownloadsChanged.count
         sheet.askRemove(sheet.seasons[1])
         sheet.confirmRemove(playing = null) { said += it }
         assertEquals(listOf("f1", "e11", "o11"), downloads.rows.map { it.id })
+        assertEquals("the episodes' marks wait for their next turn", changed + 1, DownloadsChanged.count)
         assertEquals(listOf("2 episodes removed."), said)
         assertNull(sheet.removing)
         assertEquals("the sheet still says the season removed", listOf("Season 1"), sheet.seasons.map { it.name })

@@ -9,9 +9,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -68,6 +71,11 @@ class RemoveDownloadOnTheEmulatorTest : EmulatorTest() {
     /** The button `download` saying [label]. */
     private fun says(label: String) = waitUntil {
         rule.onAllNodes(hasText(label) and hasAnyAncestor(hasTestTag("download")), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    /** What each episode's download mark says, in the order of the page. */
+    private fun marks() = rule.onAllNodesWithTag("episode-download").fetchSemanticsNodes().map {
+        it.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString()
     }
 
     private fun signIn(server: FakeServer) {
@@ -175,6 +183,8 @@ class RemoveDownloadOnTheEmulatorTest : EmulatorTest() {
             rule.onNodeWithTag("remove-season-confirm").performClick()
             assertTrue("the season was not removed", waitUntil { kept.calls.containsAll(listOf("remove $LOW_WATER_ID", "remove $BELL_TOWER_ID")) })
             assertTrue("the page does not say what was removed", waitFor("2 episodes removed."))
+            // The marks read their downloads at once, not at their next turn 5 s later.
+            assertTrue("the episodes still wear the check after the season was removed", waitUntil(2_500) { marks() == listOf("Download", "Download") })
             SystemClock.sleep(600)
             screenshot("season-removed")
         }
