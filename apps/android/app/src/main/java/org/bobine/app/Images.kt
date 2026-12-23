@@ -128,6 +128,7 @@ class Images(
         const val PHOTO = 200
         const val STILL = 480
         const val BACKDROP = 1280
+        const val LOGO = 600
     }
 }
 

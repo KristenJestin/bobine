@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use bobine_core::library::Sort;
 use bobine_core::provider::{
-    self, CastMember, Episode, Film, FilmQuery, FilmSort, Filters, ImageKind, ImageRef, ItemId,
-    MediaServer, MediaSource, Series, SeriesHit, Title, Trailers,
+    self, CastMember, Episode, Feature, FeatureKind, Film, FilmQuery, FilmSort, Filters, ImageKind,
+    ImageRef, ItemId, MediaServer, MediaSource, Series, SeriesHit, Title, Trailers,
 };
 
 use crate::{Core, MobileError, labels};
@@ -407,8 +407,8 @@ impl Core {
     /// The titles the top of the Home shows, five at most: the newest not watched, with a
     /// backdrop, as on the desktop.
     pub fn featured(&self) -> Result<Vec<Featured>, MobileError> {
-        let _ = self.signed_in()?;
-        Ok(Vec::new())
+        let titles = self.signed_in()?.featured(FEATURED)?;
+        Ok(titles.iter().map(featured).collect())
     }
 
     /// Continue watching, whole: what its See all opens.
@@ -539,6 +539,48 @@ impl Core {
             tag: picture.tag,
         };
         Ok(self.signed_in()?.image(&image, width)?)
+    }
+}
+
+/// How many titles the top of the Home turns through, as on the desktop.
+const FEATURED: u32 = 5;
+
+/// What the top of the Home shows of a title: the desktop's facts (`src/hero.rs`), apart.
+fn featured(feature: &Feature) -> Featured {
+    let mut facts: Vec<String> = Vec::new();
+    facts.extend(feature.year.map(|year| year.to_string()));
+    facts.extend(
+        feature
+            .community_rating
+            .map(|rating| format!("★ {rating:.1}")),
+    );
+    facts.extend(feature.runtime.map(short_duration));
+    facts.extend(feature.official_rating.clone());
+    Featured {
+        id: feature.id.0.clone(),
+        opens: match feature.kind {
+            FeatureKind::Film => Opens::Film,
+            FeatureKind::Series => Opens::Series,
+        },
+        title: feature.title.clone(),
+        logo: picture(feature.logo.as_ref()),
+        backdrop: picture(feature.backdrop.as_ref()),
+        facts,
+        play: match feature.resume.filter(|resume| !resume.is_zero()) {
+            Some(resume) => format!("Resume from {}", short_duration(resume)),
+            None => "Play".to_string(),
+        },
+    }
+}
+
+/// `1h 50m`, `45m`, `2h`: the desktop's short duration.
+fn short_duration(duration: Duration) -> String {
+    let minutes = duration.as_secs() / 60;
+    match (minutes / 60, minutes % 60) {
+        (0, 0) => format!("{}s", duration.as_secs()),
+        (0, minutes) => format!("{minutes}m"),
+        (hours, 0) => format!("{hours}h"),
+        (hours, minutes) => format!("{hours}h {minutes}m"),
     }
 }
 

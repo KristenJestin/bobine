@@ -110,12 +110,6 @@ internal sealed interface Gate {
      * opened meanwhile, and the sign-in waits until it is over, so a new sign-in cannot race it.
      */
     data class SigningOut(val account: Account) : Gate
-
-    /**
-     * The Downloads page; [offline] when the server could not be reached, [asking] while the start
-     * still waits for its answer.
-     */
-    data class OnDownloads(val account: Account, val offline: Boolean, val asking: Boolean = false) : Gate
 }
 
 /**
@@ -139,11 +133,12 @@ fun App(
     var gate by remember { mutableStateOf<Gate>(Gate.Starting) }
     // A downloaded title plays from its file, online too; with no server, its play asks nothing of it.
     val plays = remember(player, downloads) {
-        downloads?.let { LocalFirst(player, it) { (gate as? Gate.OnDownloads)?.offline == true } } ?: player
+        downloads?.let { LocalFirst(player, it) { (gate as? Gate.SignedIn)?.offline == true } } ?: player
     }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val signedIn = gate is Gate.SignedIn
+    // Signed in with the server there: offline, nothing is checked nor downloaded.
+    val signedIn = (gate as? Gate.SignedIn)?.offline == false
     val askToNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     // A queue left waiting (signed out, its work ended) starts again once signed in.
     LaunchedEffect(signedIn) {
@@ -242,12 +237,26 @@ private fun Gates(
                 val model = remember { SignInModel(core, scope).apply { error = now.notice; start() } }
                 SignInScreen(model, onSignedIn = { onGate(Gate.SignedIn(it)) })
             }
-            is Gate.SignedIn -> CompositionLocalProvider(
-                LocalDownloads provides downloads,
-                LocalOpenDownloads provides downloads?.let { { onGate(Gate.OnDownloads(now.account, offline = false)) } },
-            ) {
+            is Gate.SignedIn -> CompositionLocalProvider(LocalDownloads provides downloads) {
                 var leaving by remember { mutableStateOf(false) }
-                val signingOut = remember(now) {
+                // The server asked again: the app as it was, online once it answers; says whether it did.
+                val retry: suspend () -> Boolean = {
+                    val back = opening(downloads) == StartsOn.HOME
+                    if (back) {
+                        Syncing.start(context)
+                        onGate(Gate.SignedIn(now.account))
+                    }
+                    back
+                }
+                if (now.offline && !now.asking) {
+                    LaunchedEffect(now) {
+                        while (true) {
+                            delay(RETRY_EVERY_MS)
+                            retry()
+                        }
+                    }
+                }
+                val signingOut = remember(now.account) {
                     SignOutModel(downloads, scope) { remove ->
                         onGate(Gate.SigningOut(now.account))
                         // The download running stops; the queue starts again at the next sign-in.
@@ -265,7 +274,7 @@ private fun Gates(
                                 Log.i("Bobine", "signing out failed")
                                 val why = (failure as? CoreException)?.message ?: "Signing out failed."
                                 Toast.makeText(context, why, Toast.LENGTH_LONG).show()
-                                onGate(Gate.SignedIn(now.account))
+                                onGate(now)
                             }
                         }
                     }
@@ -288,39 +297,13 @@ private fun Gates(
                     played = played,
                     tap = tap,
                     onTapped = onTapped,
+                    downloads = downloads,
+                    offline = now.offline,
+                    asking = now.asking,
+                    onRetry = retry,
                 )
             }
             is Gate.SigningOut -> SigningOut()
-            is Gate.OnDownloads -> if (downloads != null) {
-                val model = remember { DownloadsModel(downloads, scope) { Downloading.start(context) } }
-                val back = { onGate(Gate.SignedIn(now.account)) }
-                // Opened from the Home, Back goes back to it; opened offline, it is the app's first page.
-                BackHandler(enabled = !now.offline) { back() }
-                val retry: () -> Unit = {
-                    scope.launch {
-                        if (opening(downloads) == StartsOn.HOME) {
-                            Syncing.start(context)
-                            back()
-                        }
-                    }
-                }
-                if (now.offline && !now.asking) {
-                    LaunchedEffect(now) {
-                        while (true) {
-                            delay(RETRY_EVERY_MS)
-                            retry()
-                        }
-                    }
-                }
-                DownloadsScreen(
-                    model,
-                    offline = now.offline,
-                    asking = now.asking,
-                    onBack = back.takeUnless { now.offline },
-                    onRetry = retry.takeUnless { now.asking },
-                    onPlay = { onPlay(PlayRequest(it)) },
-                )
-            }
         }
     }
 }
@@ -335,11 +318,11 @@ internal suspend fun landing(account: Account, downloads: Downloads?, io: Corout
         // A server that answers at once goes straight to the Home, with no glimpse of the downloads.
         val meanwhile = if (downloads == null) null else launch {
             delay(ASKING_SHOWS_AFTER_MS)
-            show(Gate.OnDownloads(account, offline = true, asking = true))
+            show(Gate.SignedIn(account, offline = true, asking = true))
         }
         val where = opening(downloads, io)
         meanwhile?.cancel()
-        if (where == StartsOn.DOWNLOADS) Gate.OnDownloads(account, offline = true) else Gate.SignedIn(account)
+        if (where == StartsOn.DOWNLOADS) Gate.SignedIn(account, offline = true) else Gate.SignedIn(account)
     }
 
 /** How long a start waits for the server before it shows the downloads meanwhile. */
