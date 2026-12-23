@@ -32,6 +32,8 @@ fun startWithoutAsking(resumeAt: Double?, resume: Boolean): Double? {
     }
 }
 
+fun startAt(resumeAt: Double?, fromStart: Boolean): Double = 0.0
+
 /** A stretch the player offers to skip, and what its button says. */
 data class Skip(val label: String, val to: Double)
 

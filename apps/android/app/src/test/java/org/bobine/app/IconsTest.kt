@@ -21,6 +21,7 @@ class IconsTest {
                 "Play" to Icons.Play,
                 "Favorite" to favoriteIcon(favourite),
                 "Watched" to watchedIcon(watched),
+                "Start over" to Icons.StartOver,
                 "Trailer" to TRAILER_ICON,
                 "Download" to downloadMark(download),
             )

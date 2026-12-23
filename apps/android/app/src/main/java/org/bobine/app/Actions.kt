@@ -172,6 +172,9 @@ internal fun PosterSheet(card: Card, marks: Marks, onOpen: () -> Unit, onAddToPl
     ActionSheet(card.title, card.caption, actions, onDismiss)
 }
 
+internal fun playActions(resumes: Boolean, play: (fromStart: Boolean) -> Unit): List<Action> =
+    listOf(Action(if (resumes) "Resume" else "Play", Icons.Play, "action-play") { play(false) })
+
 /** What the long press offers for a favourite, [now] one or not (#294). */
 internal fun favoriteAction(now: Boolean): String = if (now) "Remove from Favorites" else "Add to Favorites"
 

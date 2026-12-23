@@ -57,6 +57,7 @@ data class PlayRequest(
     val trailer: Boolean = false,
     val playlist: List<Queued>? = null,
     val resume: Boolean = false,
+    val fromStart: Boolean = false,
 )
 
 /** Blocks: the playback [request] asks for, a film or an episode at [quality]; a trailer as it is. */

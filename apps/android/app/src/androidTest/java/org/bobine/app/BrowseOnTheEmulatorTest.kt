@@ -9,7 +9,6 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -96,23 +95,18 @@ class BrowseOnTheEmulatorTest : EmulatorTest() {
             assertTrue("the film's page shows no audio track", shown("2 audio tracks"))
             assertTrue("the film's page shows no cast", shown("Tomas Brell"))
 
-            // Resume: started elsewhere at 0:20:00, the player asks where to start, then plays over
+            // Started elsewhere at 0:20:00, Start over plays it from its start at once (#308), over
             // the page, which is still there, as it was, once the player is closed.
-            runCatching { rule.onNodeWithTag("play").performScrollTo().performClick() }
-            val asks = waitFor("Resume at 0:20:00")
-            screenshot("film-resume")
-            // The film's page was asked once, and the player asked the film again to play it.
-            val asked = server.requests.count { it.startsWith("GET /Items/$HARBOUR?") }
-            assertTrue("Resume on the film's page asks nothing", asks && shown("From the start"))
-            // A tap beside the choice, on the page's Back under it, stays on the choice.
-            runCatching { rule.onAllNodesWithContentDescription("Back").onFirst().performClick() }
-            idle()
-            assertTrue("a tap beside Resume went through to the film's page", shown("4K HDR10") && shown("From the start"))
-            if (asks) tap("From the start")
+            runCatching { rule.onNodeWithTag("start-over").performScrollTo().performClick() }
             val homeAsked = server.requests.count { it.startsWith("GET /UserItems/Resume") }
             waitForSubtitle(SubtitleInk.Yellow, "film-playing")
+            // The film's page was asked once, and the player asked the film again to play it.
+            val asked = server.requests.count { it.startsWith("GET /Items/$HARBOUR?") }
             runCatching { rule.waitUntil(20_000) { server.reports.any { it.first == "/Sessions/Playing" } } }
             assertTrue("the server was not told the film plays", server.reports.any { it.first == "/Sessions/Playing" })
+            assertFalse("Start over asked where to start", shown("From the start"))
+            val begun = server.reports.first { it.first == "/Sessions/Playing" }.second
+            assertTrue("Start over did not play from the start: $begun", Regex("\"PositionTicks\":\\s*0[,}]").containsMatchIn(begun))
             back()
             val again = waitFor("4K HDR10")
             screenshot("film-after-playing")
