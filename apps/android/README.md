@@ -38,8 +38,8 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     the alphabet beside a grid by title, which jumps to a letter's first title, loaded or not: the
     grid keeps each poster at its place in the library. The choices are kept per library while the
     app lives, and in the saved state (`LibraryTest`).
-  - Marks (#236): My list and Watched beside Play on a film's page, My list beside a series' main
-    button and Watched beside its season's pills, and a long press on a poster or an episode opens its sheet of actions
+  - Marks (#236): My list and Watched under Play on a film's page, My list under a series' main
+    button and Mark all watched beside its season's pill, and a long press on a poster or an episode opens its sheet of actions
     (`Actions`). `Marks` shows a press at once and asks the core (`setWatched`, `setFavourite`,
     `crates/bobine-mobile/src/marks.rs`); a refusal puts it back and says so at the bottom, a second
     press on its way asks nothing, and a list or a page read after the change has the last word, as
@@ -67,10 +67,16 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
   - The title pages, tidier (#258): a series' main button, first in its actions, plays the episode
     to watch (`Resume S2 · E1`, `Play S1 · E1`, its title under it), or its first again once each
     is watched (`Play again S1 · E1`, `SeriesPage.again` from the core); opened from a card of an
-    episode or a notification, the page scrolls to that episode once (`SeriesModel.landing`). The
-    season's Watched and Download are icons beside its pills. The rating goes under the facts when
-    their line is full. A film with one version says it in one line, unfolded to its tracks by a
-    tap (`versionLine`).
+    episode or a notification, the page scrolls to that episode once (`SeriesModel.landing`).
+  - The title pages laid out anew (#283): the large backdrop with the title, the facts ending with
+    the rating and the genres (`TitleHeader`, also the Seerr request's and a downloaded title's top);
+    Play the width of the page, the progress and the time left above it; the actions on one line of
+    equal columns (`StackedAction`); the overview on three lines, unfolded by a tap; one line for
+    the tracks, opening their sheet (`tracksLine`, the versions first, then each track's language
+    and format). A series' season is one pill opening the list of seasons; each episode has its
+    download mark (`EpisodeDownloadMark`); Download offers the next 3 episodes across the seasons
+    (`Downloads.downloadNext`, the core's `queue_next`) and each season with its episodes' count
+    (the server's `ChildCount`). The sheets share `ActionSheet`'s look (`Sheet`).
   - `Images`: an image's bytes are fetched by the core (`BobineCore.image`), the token in a header,
     so the app never holds an image address; they are kept decoded in memory and as files in the
     app's cache, by item, kind, tag and width. `Icons`: the app's few filled icons.
@@ -105,7 +111,7 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     again at each signed-in start. `DownloadsScreen`: the
     Downloads page (each download's version and size, Play when it is whole, its progress while
     it comes, an update available started from it) and a downloaded title's page, with a film
-    page's look; `DownloadButton`: Download beside Play, then its progress, then Downloaded. A
+    page's look; `DownloadButton`: Download under Play, then its progress, then Downloaded. A
     start whose server does not answer opens on the Downloads page (`Offline`), shown while the
     server is asked. With the phone's storage missing nothing downloads and the page says so
     (`NoStorage`): never the app's internal folder, where the downloads would look gone. Signing

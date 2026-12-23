@@ -4,27 +4,31 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -36,35 +40,29 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.bobine.core.EpisodeRow
 import org.bobine.core.LibraryKind
-import org.bobine.core.Version
 import org.bobine.core.SeriesPage
+import org.bobine.core.Version
 
 @Composable
 internal fun SeriesScreen(model: SeriesModel, list: LazyListState, open: (Page) -> Unit, back: () -> Unit) {
@@ -150,71 +148,62 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
     ) {
         item(key = "header") {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Header(series.backdrop, series.poster, series.title, listOfNotNull(years(series), series.ageRating).joinToString(" · "), series.rating, back)
-                if (series.genres.isNotEmpty()) Genres(series.genres, LibraryKind.Series, open)
-                series.overview?.let { Paragraph(it) }
-                // The episode to watch, else the first again once every one is watched: the main
-                // action, filled, first in the line as on the film's page and the desktop.
-                val main = series.next ?: series.again
-                if (main != null || marks != null || series.trailer != null) {
-                    FlowRow(
-                        Modifier.padding(horizontal = 16.dp).testTag("series-actions"),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        val centred = Modifier.align(Alignment.CenterVertically)
-                        main?.let { episode ->
-                            PlayButton(seriesPlayLabel(episode), centred.testTag("play"), detail = episode.title.ifEmpty { null }) {
-                                start(episode)
-                            }
+                val seasons = series.seasons.size.takeIf { it > 0 }?.let { if (it == 1) "1 season" else "$it seasons" }
+                Header(series.backdrop, series.poster, series.title, listOfNotNull(years(series), seasons, series.ageRating).joinToString(" · "), series.rating, back) {
+                    if (series.genres.isNotEmpty()) Genres(series.genres, LibraryKind.Series, open)
+                }
+                // The episode to watch, else the first again once every one is watched: the page's
+                // one large button, then My list, Trailer and Download on one line (#283).
+                Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val main = series.next ?: series.again
+                    main?.let { episode ->
+                        PlayButton(seriesPlayLabel(episode), Modifier.fillMaxWidth().testTag("play"), detail = episode.title.ifEmpty { null }) {
+                            start(episode)
                         }
+                    }
+                    // What Download said, under the line.
+                    var said by remember { mutableStateOf<String?>(null) }
+                    Row(Modifier.fillMaxWidth().testTag("series-actions")) {
+                        val column = Modifier.weight(1f)
                         if (marks != null) {
                             val inList = marks.shown(series.id, Mark.MyList, series.favourite)
-                            IconAction("My list", if (inList) Icons.Check else Icons.Plus, inList, "my-list", centred) {
+                            IconAction("My list", if (inList) Icons.Check else Icons.Plus, inList, "my-list", column) {
                                 marks.toggleListed(series.id, series.favourite)
                             }
                         }
-                        series.trailer?.let { TrailerAction(series.id, it, centred) }
+                        series.trailer?.let { TrailerAction(series.id, it, column) }
+                        if (LocalDownloads.current != null && series.seasons.isNotEmpty()) DownloadSeries(series.id, series.seasons, column) { said = it }
                     }
+                    AnimatedVisibility(said != null, enter = fadeIn(), exit = fadeOut()) {
+                        Text(said.orEmpty(), color = Muted, fontSize = 12.sp, lineHeight = 16.sp, modifier = Modifier.testTag("download-said"))
+                    }
+                    series.overview?.let { Overview(it) }
                 }
             }
         }
         // At SEASONS_ITEM, the episodes right after it.
         item(key = "seasons") {
-            // What Download said of the season shown, under the line.
-            var said by remember(model.season) { mutableStateOf<String?>(null) }
-            val seasons: @Composable (Modifier) -> Unit = { modifier ->
-                LazyRow(modifier, contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(series.seasons, key = { it.id }) { season ->
-                        Pill(season.name, selected = season.id == model.season) { model.choose(season.id) }
-                    }
-                }
-            }
-            val actions: @Composable () -> Unit = {
-                model.season?.let { season ->
-                    if (marks != null) SeasonWatched(season, model.episodes, marks)
-                    DownloadSeason(series.id, season) { said = it }
-                }
-            }
-            BoxWithConstraints {
-                // The season's actions, icons with short names, at the right of its pills; under
-                // them when the line is short for the font (a narrow phone, a large font), so the
-                // pills keep their room.
-                val beside = maxWidth / LocalDensity.current.fontScale >= ROOM_BESIDE
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (beside) {
-                        Row(Modifier.padding(end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            seasons(Modifier.weight(1f))
-                            actions()
+            var choosingSeason by remember { mutableStateOf(false) }
+            val shown = series.seasons.firstOrNull { it.id == model.season }
+            if (choosingSeason) {
+                Sheet("Seasons", null, "seasons-sheet", onDismiss = { choosingSeason = false }) {
+                    series.seasons.forEach { season ->
+                        SheetLine(season.name, null, "season", chosen = season.id == model.season) {
+                            choosingSeason = false
+                            model.choose(season.id)
                         }
-                    } else {
-                        seasons(Modifier)
-                        Row(Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) { actions() }
-                    }
-                    AnimatedVisibility(said != null, enter = fadeIn(), exit = fadeOut()) {
-                        Text(said.orEmpty(), color = Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp))
                     }
                 }
+            }
+            // The season shown, a pill that opens the list of seasons, and Mark all watched at its
+            // right; under it when the line is short for the font.
+            FlowRow(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (shown != null) SeasonPill(shown.name, Modifier.align(Alignment.CenterVertically)) { choosingSeason = true }
+                if (marks != null && model.season != null) SeasonWatched(model.season!!, model.episodes, marks, Modifier.align(Alignment.CenterVertically))
             }
         }
         when (val episodes = model.episodes) {
@@ -257,16 +246,39 @@ private fun VersionChoice(episode: EpisodeRow, onChoose: (Version) -> Unit, onDi
     )
 }
 
+/** The season shown, one pill: a tap opens the list of seasons. */
+@Composable
+private fun SeasonPill(name: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Row(
+        modifier.heightIn(min = 48.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Choose a season", onClick = onClick).testTag("season-pill"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier.clip(CircleShape).background(Raised).border(1.dp, Line, CircleShape).padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(name, color = Cream, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
+            Icon(Icons.Unfold, contentDescription = null, tint = Cream, modifier = Modifier.size(16.dp))
+        }
+    }
+}
+
 /**
- * Watched, for the season: on when each of its episodes shown is; a press marks them all as
- * watched, or as unwatched when on. Faint, and doing nothing, until the episodes are there.
+ * Mark all watched, for the season: Mark all unwatched once each of its episodes shown is; on
+ * or off as a switch. Faint, and doing nothing, until the episodes are there.
  */
 @Composable
-private fun SeasonWatched(season: String, episodes: Load<List<EpisodeRow>>, marks: Marks) {
+private fun SeasonWatched(season: String, episodes: Load<List<EpisodeRow>>, marks: Marks, modifier: Modifier = Modifier) {
     val shown = (episodes as? Load.Ready)?.value.orEmpty()
     val all = shown.isNotEmpty() && marks.allWatched(shown)
-    IconAction("Watched", if (all) Icons.Check else Icons.CheckRing, all, "season-watched", Modifier.alpha(if (shown.isEmpty()) 0.4f else 1f)) {
-        if (shown.isNotEmpty()) marks.toggleSeason(season, shown)
+    Box(
+        modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
+            .toggleable(value = all, role = Role.Switch) { if (shown.isNotEmpty()) marks.toggleSeason(season, shown) }
+            .alpha(if (shown.isEmpty()) 0.4f else 1f).padding(horizontal = 6.dp).testTag("season-watched"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(if (all) "Mark all unwatched" else "Mark all watched", color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
     }
 }
 
@@ -307,41 +319,48 @@ private fun EpisodeSheet(
     ActionSheet(listOf(episode.place(), episode.title).filter { it.isNotEmpty() }.joinToString(" · "), null, actions, onDismiss)
 }
 
+/**
+ * An episode (#283): its still, its number and title, its length or the time left, and at its right
+ * its download mark; its overview under them, on two lines; why a download was refused under it.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Episode(episode: EpisodeRow, next: Boolean, watched: Boolean, onLongPress: () -> Unit, onPlay: () -> Unit) {
-    Row(
+    val download = if (episode.downloadable) rememberDownload(Downloadable(episode.id, episode = true)) else null
+    Column(
         Modifier.fillMaxWidth().combinedClickable(onLongClick = onLongPress, onClick = onPlay).padding(horizontal = 16.dp).testTag("episode"),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box(Modifier.width(STILL_WIDTH).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).border(1.dp, if (next) Cream else Line, RoundedCornerShape(8.dp))) {
-            ServerImage(episode.still, Images.STILL, Modifier.fillMaxSize())
-            episode.progress?.takeUnless { watched }?.let { Progress(it, Modifier.align(Alignment.BottomCenter).padding(6.dp)) }
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                listOfNotNull(episode.number?.let { "$it." }, episode.title).joinToString(" "),
-                color = Cream,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                episode.minutes?.let { Text("${it}m", color = Muted, fontSize = 12.sp) }
-                if (next) Text("Next", color = Cream, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                if (watched) Icon(Icons.Check, contentDescription = "Watched", tint = Muted, modifier = Modifier.size(14.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.width(STILL_WIDTH).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).border(1.dp, if (next) Cream else Line, RoundedCornerShape(8.dp))) {
+                ServerImage(episode.still, Images.STILL, Modifier.fillMaxSize())
+                episode.progress?.takeUnless { watched }?.let { Progress(it, Modifier.align(Alignment.BottomCenter).padding(6.dp)) }
             }
-            episode.overview?.let { Text(it, color = Muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-            if (episode.downloadable) DownloadButton(Downloadable(episode.id, episode = true))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    listOfNotNull(episode.number?.let { "$it." }, episode.title).joinToString(" "),
+                    color = Cream,
+                    fontSize = 14.sp,
+                    lineHeight = 18.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val length = timeLeft(episode.minutes, episode.progress?.takeUnless { watched }) ?: episode.minutes?.let { "${it}m" }
+                    length?.let { Text(it, color = Muted, fontSize = 12.sp, lineHeight = 16.sp) }
+                    if (next) Text("Next", color = Cream, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold)
+                    if (watched) Icon(Icons.Check, contentDescription = "Watched", tint = Muted, modifier = Modifier.size(14.dp))
+                }
+            }
+            download?.let { (model, press) -> EpisodeDownloadMark(model, press) }
         }
+        episode.overview?.let { Text(it, color = Muted, fontSize = 12.5.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+        download?.let { (model, _) -> DownloadWhy(model) }
     }
 }
 
-private val STILL_WIDTH: Dp = 132.dp
+private val STILL_WIDTH: Dp = 124.dp
 
 /** The index of the seasons' line in a series' page: the header comes first, the episodes after it. */
 private const val SEASONS_ITEM = 1
-
-/** The width, at the phone's own font size, under which the season's actions go under its pills. */
-private val ROOM_BESIDE: Dp = 240.dp

@@ -805,17 +805,56 @@ impl Downloads {
     /// Queues each episode of a season the server lets download, in order, its first version,
     /// when the disk has room for them all: how many it queued.
     pub fn queue_season(&self, series: &ItemId, season: &ItemId) -> Result<usize, DownloadError> {
-        let wanted: Vec<(Episode, MediaSourceId)> = self
+        let episodes = self
             .server()
             .episodes(series, season)
-            .map_err(DownloadError::Server)?
+            .map_err(DownloadError::Server)?;
+        self.queue_episodes(series, self.wanted(episodes).collect())
+    }
+
+    /// Queues the first `count` episodes of a series not watched and not on the phone yet, in
+    /// the order of its seasons (the specials left out) and across them: how many it queued.
+    /// Refused whole when the disk has no room for them all.
+    pub fn queue_next(&self, series: &ItemId, count: usize) -> Result<usize, DownloadError> {
+        let mut wanted = Vec::new();
+        let seasons = self
+            .server()
+            .seasons(series)
+            .map_err(DownloadError::Server)?;
+        for season in seasons.iter().filter(|season| season.number != Some(0)) {
+            if wanted.len() >= count {
+                break;
+            }
+            let episodes = self
+                .server()
+                .episodes(series, &season.id)
+                .map_err(DownloadError::Server)?;
+            let unwatched = episodes.into_iter().filter(|episode| !episode.item.watched);
+            wanted.extend(self.wanted(unwatched.collect()).take(count - wanted.len()));
+        }
+        self.queue_episodes(series, wanted)
+    }
+
+    /// Of `episodes`, those that can be downloaded and are not on the phone, with their first version.
+    fn wanted(
+        &self,
+        episodes: Vec<Episode>,
+    ) -> impl Iterator<Item = (Episode, MediaSourceId)> + '_ {
+        episodes
             .into_iter()
             .filter(|episode| episode.downloadable && !self.has(&episode.item.id))
             .filter_map(|episode| {
                 let source = episode.versions.first()?.id.clone();
                 Some((episode, source))
             })
-            .collect();
+    }
+
+    /// Queues `wanted`, episodes of `series`, when the disk has room for them all: how many.
+    fn queue_episodes(
+        &self,
+        series: &ItemId,
+        wanted: Vec<(Episode, MediaSourceId)>,
+    ) -> Result<usize, DownloadError> {
         if wanted.is_empty() {
             return Ok(0);
         }
@@ -835,14 +874,6 @@ impl Downloads {
             self.add(title, &source, &plan)?;
         }
         Ok(queued)
-    }
-
-    /// Queues the first `count` episodes of a series not watched and not on the phone yet, in
-    /// the order of its seasons (the specials left out) and across them: how many it queued.
-    /// Refused whole when the disk has no room for them all.
-    pub fn queue_next(&self, series: &ItemId, count: usize) -> Result<usize, DownloadError> {
-        let _ = (series, count);
-        Ok(0)
     }
 
     /// The disk holds `size` and the margin.

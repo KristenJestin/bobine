@@ -532,7 +532,7 @@ impl Item {
                 .as_ref()
                 .and_then(|u| u.unplayed_item_count)
                 .unwrap_or(0),
-            episodes: None,
+            episodes: self.child_count,
         }
     }
 
