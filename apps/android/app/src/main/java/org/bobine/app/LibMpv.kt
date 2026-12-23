@@ -81,7 +81,7 @@ class MpvLibCore(context: Context, fontsConf: File, header: String?, authorities
     override fun destroy() = lib.destroy()
 
     private fun format(property: String): Int = when (property) {
-        "pause", "eof-reached" -> MpvFormat.MPV_FORMAT_FLAG
+        "pause", "eof-reached", "paused-for-cache" -> MpvFormat.MPV_FORMAT_FLAG
         "time-pos", "duration" -> MpvFormat.MPV_FORMAT_DOUBLE
         "hwdec-current", "video-format" -> MpvFormat.MPV_FORMAT_STRING
         "track-list" -> MpvFormat.MPV_FORMAT_NONE
@@ -173,7 +173,7 @@ class LibMpv(
         core.attachSurface(surface)
         core.setOption("force-window", "yes")
         core.setProperty("vo", "gpu")
-        core.setProperty("hwdec", MpvOptions.HWDEC)
+        core.setProperty("hwdec", hwdec)
         attached = true
     }
 
@@ -208,6 +208,15 @@ class LibMpv(
             destroyed = true
             false
         }
+    }
+
+    /**
+     * mpv is [givenUp] at once, without waiting for it: its core stalled ([Watch]), and the film
+     * goes on with another.
+     */
+    fun abandon() {
+        givenUp = true
+        destroyed = true
     }
 
     /**
