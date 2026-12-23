@@ -59,6 +59,19 @@ class HomeOrderTest {
     }
 
     @Test
+    fun a_title_watched_before_and_started_again_shows_its_progress_and_time_left() {
+        core.watchedBefore = setOf(FakeCore.QUIET_HARBOUR.key)
+        val marks = Marks(core, scope, io)
+        val film = home(marks).rows().first().cards.first()
+        assertEquals("a film watched before and started again left Continue watching", "f1", film.key)
+        assertEquals("its time left", "1h 30m left", film.left)
+        assertTrue("its progress is hidden", marks.progress(film) != null)
+        // Marked unwatched by a press here: it starts over, its progress and its time left gone.
+        assertTrue(marks.toggleWatched(film.key, listed = true))
+        assertNull("a press here left its progress", marks.progress(film))
+    }
+
+    @Test
     fun a_tap_on_a_title_in_progress_plays_it_from_where_it_stopped() {
         val model = home()
         val (film, episode) = model.rows().first().cards

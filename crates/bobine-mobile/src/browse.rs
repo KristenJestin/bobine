@@ -972,4 +972,22 @@ mod tests {
         };
         assert_eq!(progress(&film), Some(0.25));
     }
+
+    #[test]
+    fn a_watched_film_started_again_says_its_time_left() {
+        let film = Film {
+            id: ItemId("f1".into()),
+            title: "Invented Film".into(),
+            year: None,
+            community_rating: None,
+            runtime: Some(Duration::from_secs(7_200)),
+            watched: true,
+            resume: Some(Duration::from_secs(1_800)),
+            favourite: false,
+            poster: None,
+            backdrop: None,
+        };
+        assert_eq!(time_left(&film).as_deref(), Some("1h 30m left"));
+        assert_eq!(card_of_film(&film).left.as_deref(), Some("1h 30m left"));
+    }
 }
