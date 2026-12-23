@@ -344,7 +344,7 @@ impl Core {
             backdrop: picture(film.backdrop.as_ref()),
             progress: progress(film),
             watched: film.watched,
-            favourite: false,
+            favourite: detail.favourite,
             versions: detail.versions.iter().map(version).collect(),
             cast: detail.cast.iter().map(person).collect(),
             downloadable: detail.downloadable,
@@ -370,7 +370,7 @@ impl Core {
             poster: picture(series.poster.as_ref()),
             backdrop: picture(series.backdrop.as_ref()),
             cast: detail.cast.iter().map(person).collect(),
-            favourite: false,
+            favourite: detail.favourite,
             seasons: seasons
                 .into_iter()
                 .map(|season| SeasonRow {
@@ -403,8 +403,8 @@ impl Core {
             caption: hit.year.map(|year| year.to_string()),
             poster: picture(hit.poster.as_ref()),
             progress: None,
-            favourite: None,
-            watched: None,
+            favourite: hit.favourite,
+            watched: hit.watched,
         });
         Ok(films.chain(series).collect())
     }
@@ -482,8 +482,8 @@ fn card_of_film(film: &Film) -> Card {
         caption: film.year.map(|year| year.to_string()),
         poster: picture(film.poster.as_ref()),
         progress: progress(film),
-        favourite: None,
-        watched: None,
+        favourite: Some(film.favourite),
+        watched: Some(film.watched),
     }
 }
 
@@ -505,8 +505,8 @@ fn card_of_series(series: &Series) -> Card {
             .or(years),
         poster: picture(series.poster.as_ref()),
         progress: None,
-        favourite: None,
-        watched: None,
+        favourite: series.favourite,
+        watched: series.watched,
     }
 }
 
@@ -535,7 +535,7 @@ fn card_of_episode(episode: &Episode) -> Card {
         progress: progress(&episode.item),
         // The series' list is not the episode's: the episode's card does not say it.
         favourite: None,
-        watched: None,
+        watched: Some(episode.item.watched),
     }
 }
 

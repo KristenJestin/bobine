@@ -20,14 +20,12 @@ impl Core {
     /// Marks `id` watched, or no longer: a film, an episode, or a season or a series with each of
     /// its episodes.
     pub fn set_watched(&self, id: String, watched: bool) -> Result<(), MobileError> {
-        let _ = (self.signed_in()?, ItemId(id), watched);
-        Ok(())
+        Ok(self.signed_in()?.set_watched(&ItemId(id), watched)?)
     }
 
     /// Puts `id`, a film or a series, in the user's list (the server's favourites), or takes it
     /// out.
     pub fn set_favourite(&self, id: String, favourite: bool) -> Result<(), MobileError> {
-        let _ = (self.signed_in()?, ItemId(id), favourite);
-        Ok(())
+        Ok(self.signed_in()?.set_favourite(&ItemId(id), favourite)?)
     }
 }

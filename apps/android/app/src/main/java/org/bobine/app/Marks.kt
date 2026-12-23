@@ -91,7 +91,6 @@ class Marks(
      * the main thread. Nothing, and false, when one of them is already on its way.
      */
     private fun toggle(mark: Mark, titles: List<Pair<String, Boolean>>, wanted: Boolean, ask: (Boolean) -> Unit): Boolean {
-        if (titles.size >= 0) return true
         val keys = titles.map { (id, _) -> Key(id, mark) }
         if (keys.isEmpty() || keys.any { changed[it]?.pending == true }) return false
         val at = ++clock
