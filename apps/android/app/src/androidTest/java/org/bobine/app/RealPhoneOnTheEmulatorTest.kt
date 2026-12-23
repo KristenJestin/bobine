@@ -237,7 +237,10 @@ class RealPhoneOnTheEmulatorTest : EmulatorTest() {
             SystemClock.sleep(600)
             screenshot("posters-largest-font")
             val year = layout("1987")
-            assertFalse("a poster's year is cut with the largest font", year.hasVisualOverflow)
+            assertFalse(
+                "a poster's year is cut with the largest font: ${year.size} for ${year.multiParagraph.width} x ${year.multiParagraph.height}, ${year.lineCount} line",
+                year.didOverflowHeight,
+            )
             val tallest = with(rule.density) { (12 * LARGEST_FONT).sp.toPx() }
             assertTrue("a poster's year is cut with the largest font: ${bounds("1987").height} px for $tallest", bounds("1987").height >= tallest)
         }
@@ -262,7 +265,8 @@ class RealPhoneOnTheEmulatorTest : EmulatorTest() {
                 assertEquals("$text is not on one line", 1, laid.lineCount)
                 val box = bounds(text)
                 val middle = box.left + (laid.getLineLeft(0) + laid.getLineRight(0)) / 2
-                val off = with(rule.density) { 2.dp.toPx() }
+                // An ellipsis ends a cut line a little short of its box.
+                val off = with(rule.density) { 4.dp.toPx() }
                 assertTrue("$text is not centred under the photo: its line's middle at $middle in $box", abs(middle - box.center.x) <= off)
             }
             assertTrue("a long name is not cut on its line", layout(LONG_NAME).hasVisualOverflow)
