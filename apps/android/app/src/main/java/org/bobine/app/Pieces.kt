@@ -10,9 +10,11 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,7 +35,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -47,14 +51,25 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bobine.core.Card
 
-/** A poster with its title and caption under it, and how far it was watched. */
+/**
+ * A poster with its title and caption under it, and how far it was watched. A tap opens its page;
+ * a long press its actions ([PosterSheet]), where the browser marks titles.
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun PosterCard(card: Card, modifier: Modifier = Modifier, onOpen: () -> Unit) {
-    Column(modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onOpen), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val marks = LocalMarks.current
+    var acting by remember { mutableStateOf(false) }
+    if (acting && marks != null) PosterSheet(card, marks, onOpen) { acting = false }
+    val watched = marks?.watched(card) == true
+    Column(
+        modifier.clip(RoundedCornerShape(10.dp)).combinedClickable(onLongClick = marks?.let { { acting = true } }, onClick = onOpen),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp)).border(1.dp, Line, RoundedCornerShape(10.dp))) {
             ServerImage(card.poster, Images.POSTER, Modifier.fillMaxSize())
             if (card.poster == null) Initial(card.title)
-            card.progress?.let { Progress(it, Modifier.align(Alignment.BottomCenter).padding(8.dp)) }
+            card.progress?.takeUnless { watched }?.let { Progress(it, Modifier.align(Alignment.BottomCenter).padding(8.dp)) }
         }
         Text(card.title, color = Cream, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         card.caption?.let { Text(it, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }

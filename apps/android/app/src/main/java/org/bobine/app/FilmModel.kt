@@ -16,6 +16,8 @@ class FilmModel(
     val id: String,
     private val scope: CoroutineScope,
     private val io: CoroutineContext = Dispatchers.IO,
+    /** The marks the page shows over what the server said ([Marks.heard]). */
+    private val marks: Marks? = null,
 ) {
     var state by mutableStateOf<Load<FilmPage>>(Load.Loading)
         private set
@@ -23,11 +25,16 @@ class FilmModel(
 
     fun load() {
         state = Load.Loading
-        scope.launch { state = loaded(io) { core.film(id) } }
+        scope.launch { state = asked() }
     }
 
     /** Asked again, back from the player: the page stays as it is until the server answers. */
     fun refresh() {
-        scope.launch { (loaded(io) { core.film(id) } as? Load.Ready)?.let { state = it } }
+        scope.launch { (asked() as? Load.Ready)?.let { state = it } }
+    }
+
+    private suspend fun asked(): Load<FilmPage> {
+        val at = marks?.stamp() ?: 0L
+        return loaded(io) { core.film(id) }.also { if (it is Load.Ready) marks?.heard(at, listOf(id)) }
     }
 }

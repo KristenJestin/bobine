@@ -54,6 +54,15 @@ interface BobineCore {
     fun search(query: String): List<Card>
 
     /**
+     * Marks [id] watched, or no longer: a film, an episode, or a season or a series with each of
+     * its episodes (#236).
+     */
+    fun setWatched(id: String, watched: Boolean)
+
+    /** Puts [id], a film or a series, in the user's list (the server's favourites), or takes it out. */
+    fun setFavourite(id: String, favourite: Boolean)
+
+    /**
      * The bytes of an image, [width] pixels wide at most, fetched by the core with the token in a
      * header: the app never sees an image's address.
      */

@@ -11,6 +11,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -66,6 +68,7 @@ internal fun FilmScreen(model: FilmModel, scroll: ScrollState, back: () -> Unit)
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FilmBody(film: FilmPage, model: FilmModel, scroll: ScrollState, back: () -> Unit) {
     Column(
@@ -75,24 +78,43 @@ private fun FilmBody(film: FilmPage, model: FilmModel, scroll: ScrollState, back
         Header(film.backdrop, film.poster, film.title, facts(film.year, film.minutes, film.ageRating), film.rating, back)
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (film.genres.isNotEmpty()) Text(film.genres.joinToString(", "), color = Muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
-            film.progress?.let { done ->
+            // What a press changed shows at once, before the server answers.
+            val marks = LocalMarks.current
+            val watched = marks?.shown(film.id, Mark.Watched, film.watched) ?: film.watched
+            val inList = marks?.shown(film.id, Mark.MyList, film.favourite) ?: film.favourite
+            val progress = film.progress.takeUnless { watched }
+            progress?.let { done ->
                 Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Progress(done, Modifier.width(140.dp))
                     Text("${(done * 100).toInt()}% watched", color = Muted, fontSize = 12.sp)
                 }
             }
-            if (film.watched) Watched(Modifier.padding(horizontal = 16.dp))
-            // Play first, the main action; Download beside it, as on the desktop.
-            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (marks == null && film.watched) Watched(Modifier.padding(horizontal = 16.dp))
+            // Play first, the main action, the one filled; then My list, Watched and Download, as
+            // on the desktop. On a narrow phone with a large font they wrap, never cut.
+            FlowRow(
+                Modifier.padding(horizontal = 16.dp).testTag("film-actions"),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                val centred = Modifier.align(Alignment.CenterVertically)
                 if (film.versions.isNotEmpty()) {
                     val play = LocalPlay.current
                     val version = film.versions[model.version.coerceIn(film.versions.indices)]
                     // Resume or From the start is asked once the server said where the viewer stopped.
-                    PlayButton(if (film.progress != null) "Resume" else "Play", Modifier.testTag("play")) {
+                    PlayButton(if (progress != null) "Resume" else "Play", centred.testTag("play")) {
                         play(PlayRequest(film.id, version.id))
                     }
                 }
-                if (film.downloadable) DownloadButton(Downloadable(film.id, version = film.versions.getOrNull(model.version)?.id))
+                if (marks != null) {
+                    IconAction("My list", if (inList) Icons.Check else Icons.Plus, inList, "my-list", centred) {
+                        marks.toggleListed(film.id, film.favourite)
+                    }
+                    IconAction("Watched", if (watched) Icons.Check else Icons.CheckRing, watched, "watched", centred) {
+                        marks.toggleWatched(film.id, film.watched)
+                    }
+                }
+                if (film.downloadable) DownloadButton(Downloadable(film.id, version = film.versions.getOrNull(model.version)?.id), centred, stacked = true)
             }
             film.overview?.let { Paragraph(it) }
             if (film.directors.isNotEmpty()) {

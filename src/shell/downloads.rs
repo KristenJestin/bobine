@@ -787,6 +787,36 @@ mod tests {
         assert!(visual.debug_bounds("downloads-disk").is_some(), "disk use");
     }
 
+    /// In a wide window a line reaches the page's right margin, as the Movies grid and the
+    /// Stats do: it does not stop at a column of its own.
+    #[gpui_kit::test]
+    fn the_downloads_rows_reach_the_column_of_the_other_pages(cx: &mut TestAppContext) {
+        let server = FakeServer::new(6, true);
+        let (window, _dir) = start(&server, ROOMY, cx);
+        let downloads = store(&window, cx);
+        queue_film(&downloads, &server, OTHER_FILM);
+        refresh(&window, cx);
+        window
+            .update(cx, |shell, _, cx| shell.select(NavEntry::Downloads, cx))
+            .unwrap();
+        let mut visual = drawn(&window, cx);
+        visual.simulate_resize(gpui_kit::size(gpui_kit::px(1440.), gpui_kit::px(810.)));
+        visual.run_until_parked();
+        // The page's slide runs on the real clock: the line is measured once it is in place.
+        std::thread::sleep(crate::motion::page());
+        visual.update(|window, _| window.refresh());
+        visual.run_until_parked();
+        let row = visual
+            .debug_bounds("download-row film-1")
+            .expect("the film's line");
+        let right = f32::from(row.right());
+        assert!(
+            (right - (1440. - crate::grid::MARGIN)).abs() <= 0.5,
+            "the line ends at {right}, the page's column at {}",
+            1440. - crate::grid::MARGIN
+        );
+    }
+
     #[gpui_kit::test]
     fn pausing_a_download_keeps_its_part_and_its_place(cx: &mut TestAppContext) {
         let server = FakeServer::new(6, true);

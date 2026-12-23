@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -34,7 +35,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CoroutineDispatcher
@@ -131,10 +134,11 @@ class DownloadButtonModel(
 /**
  * Download, beside Play on a film's or an episode's page: Download, then its progress, then
  * Downloaded. A refusal (not enough space) shows under it. The first tap asks to show the
- * downloads' notification; the downloads run whatever the answer.
+ * downloads' notification; the downloads run whatever the answer. [stacked]: its mark in a ring
+ * and its word under it, as the other actions of a film's page ([StackedAction]).
  */
 @Composable
-fun DownloadButton(title: Downloadable, modifier: Modifier = Modifier) {
+fun DownloadButton(title: Downloadable, modifier: Modifier = Modifier, stacked: Boolean = false) {
     val downloads = LocalDownloads.current ?: return
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -146,26 +150,33 @@ fun DownloadButton(title: Downloadable, modifier: Modifier = Modifier) {
             delay(if (model.coming) 1_000 else 5_000)
         }
     }
-    Column(modifier) {
-        OutlinedButton(
-            onClick = {
-                when {
-                    model.row != null -> model.tap()
-                    Build.VERSION.SDK_INT >= 33 -> {
-                        NotificationQuestion.asked(context)
-                        ask.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    }
-                    else -> model.download()
-                }
-            },
-            modifier = Modifier.height(48.dp).testTag("download"),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = Cream),
-            border = BorderStroke(1.dp, Line),
-            contentPadding = PaddingValues(start = 16.dp, end = 20.dp),
-        ) {
-            DownloadMark(model.row)
-            Spacer(Modifier.width(8.dp))
-            Crossfade(model.label, label = "download") { Text(it, fontWeight = FontWeight.Medium) }
+    val press = {
+        when {
+            model.row != null -> model.tap()
+            Build.VERSION.SDK_INT >= 33 -> {
+                NotificationQuestion.asked(context)
+                ask.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            else -> model.download()
+        }
+    }
+    Column(modifier, horizontalAlignment = if (stacked) Alignment.CenterHorizontally else Alignment.Start) {
+        if (stacked) {
+            StackedAction(Modifier.testTag("download"), Modifier.clickable(role = Role.Button, onClick = press), mark = { DownloadMark(model.row) }) {
+                Crossfade(model.label, label = "download") { Text(it, color = Cream, fontSize = 12.sp, textAlign = TextAlign.Center) }
+            }
+        } else {
+            OutlinedButton(
+                onClick = press,
+                modifier = Modifier.height(48.dp).testTag("download"),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = Cream),
+                border = BorderStroke(1.dp, Line),
+                contentPadding = PaddingValues(start = 16.dp, end = 20.dp),
+            ) {
+                DownloadMark(model.row)
+                Spacer(Modifier.width(8.dp))
+                Crossfade(model.label, label = "download") { Text(it, fontWeight = FontWeight.Medium) }
+            }
         }
         AnimatedVisibility(model.refusal != null, enter = fadeIn(), exit = fadeOut()) {
             Text(model.refusal.orEmpty(), color = Danger, fontSize = 12.sp, modifier = Modifier.testTag("download-refused"))
