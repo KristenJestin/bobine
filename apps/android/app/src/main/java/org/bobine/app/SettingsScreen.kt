@@ -17,9 +17,14 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,9 +32,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,7 +52,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -206,13 +221,16 @@ internal fun SettingsScreen(core: BobineCore, account: Account, scroll: ScrollSt
     val version = remember {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
     }
+    // Seerr's card (#246): what the core keeps, never the key itself.
+    val seerr = remember { SeerrSettingsModel(core, scope).apply { load() } }
     var licences by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
     if (licences) {
         Licences { licences = false }
         return
     }
-    Column(Modifier.fillMaxSize().background(Ink)) {
+    // The page ends above the keyboard: Seerr's fields, at its end, stay in sight while typed.
+    Column(Modifier.fillMaxSize().background(Ink).imePadding()) {
         Bar("Settings", back)
         Column(
             Modifier.fillMaxSize().verticalScroll(scroll).testTag("settings-page").navigationBarsPadding()
@@ -301,6 +319,7 @@ internal fun SettingsScreen(core: BobineCore, account: Account, scroll: ScrollSt
             SettingsCard("Subtitles and audio") {
                 SettingLine("Languages", "Your languages are those of your Jellyfin account.")
             }
+            SettingsCard("Integrations") { Seerr(seerr) }
             SettingsCard("About") {
                 SettingLine("Version", "Bobine $version")
                 val server = model.server
@@ -323,6 +342,80 @@ internal fun SettingsScreen(core: BobineCore, account: Account, scroll: ScrollSt
             }
         }
     }
+}
+
+/**
+ * Seerr's address and API key, Save and Test, and what they found, as the desktop's Integrations.
+ * The key's field hides what is typed and is emptied once Seerr accepted it: a key kept is said
+ * saved, never shown.
+ */
+@Composable
+private fun Seerr(model: SeerrSettingsModel) {
+    SettingLine("Seerr", "Request movies and series that are not in the library.")
+    val field = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = Cream,
+        unfocusedBorderColor = Line,
+        cursorColor = Cream,
+        focusedTextColor = Cream,
+        unfocusedTextColor = Cream,
+        focusedLabelColor = Cream,
+        unfocusedLabelColor = Muted,
+    )
+    // While a field of the card is typed in, Save and Test stay in sight above the keyboard: again
+    // at each step of the keyboard's rise, the last one once it stands.
+    var typing by remember { mutableStateOf(false) }
+    val buttons = remember { BringIntoViewRequester() }
+    val keyboard = WindowInsets.ime.getBottom(LocalDensity.current)
+    LaunchedEffect(typing, keyboard) { if (typing) buttons.bringIntoView() }
+    val typed = Modifier.onFocusChanged { typing = it.isFocused }
+    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedTextField(
+            value = model.address,
+            onValueChange = { model.address = it },
+            modifier = Modifier.fillMaxWidth().then(typed).testTag("seerr-address"),
+            label = { Text("Address") },
+            placeholder = { Text("https://seerr.example.org", color = Muted) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
+            colors = field,
+        )
+        OutlinedTextField(
+            value = model.key,
+            onValueChange = { model.key = it },
+            modifier = Modifier.fillMaxWidth().then(typed).testTag("seerr-key"),
+            label = { Text("API key") },
+            placeholder = { Text("Seerr's Settings, General", color = Muted) },
+            // A key kept is said saved, never shown.
+            supportingText = if (model.keySaved) ({ Text("A key is saved: type another to replace it.", color = Muted) }) else null,
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { model.save() }),
+            colors = field,
+        )
+        Row(Modifier.bringIntoViewRequester(buttons), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(
+                onClick = { model.save() },
+                enabled = !model.busy,
+                border = BorderStroke(1.dp, Line),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = Cream),
+                modifier = Modifier.testTag("seerr-save"),
+            ) { Text("Save", fontSize = 13.sp) }
+            OutlinedButton(
+                onClick = { model.test() },
+                enabled = !model.busy,
+                border = BorderStroke(1.dp, Line),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = Cream),
+                modifier = Modifier.testTag("seerr-test"),
+            ) { Text("Test", fontSize = 13.sp) }
+        }
+        val said = if (model.busy) "Testing…" else model.said
+        said?.let {
+            Text(it, color = if (model.failed) Danger else Muted, fontSize = 13.sp, modifier = Modifier.testTag("seerr-check"))
+        }
+        model.ownerLine?.let { Text(it, color = Muted, fontSize = 12.sp, modifier = Modifier.testTag("seerr-owner")) }
+    }
+    Box(Modifier.heightIn(min = 8.dp))
 }
 
 /** A card of the page: its heading, then its lines. */

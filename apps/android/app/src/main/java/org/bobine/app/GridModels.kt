@@ -19,6 +19,7 @@ import org.bobine.core.LibraryAsk
 import org.bobine.core.LibraryChoices
 import org.bobine.core.LibrarySort
 import org.bobine.core.Posters
+import org.bobine.core.SeerrCard
 
 /** What each library's grid was left on, its order and filters, for as long as the app lives. */
 object LibraryAsks {
@@ -200,6 +201,10 @@ class SearchModel(
         private set
     var results by mutableStateOf<Load<List<Card>>?>(null)
         private set
+
+    /** "Not on your server": Seerr's titles for the same words (#246); empty without Seerr. */
+    var elsewhere by mutableStateOf<List<SeerrCard>>(emptyList())
+        private set
     private var asking: Job? = null
 
     /** Where the results are scrolled: kept while a title opened from them is on top. */
@@ -214,6 +219,7 @@ class SearchModel(
         val typed = text.trim()
         if (typed.isEmpty()) {
             results = null
+            elsewhere = emptyList()
             return
         }
         asking = scope.launch {
@@ -224,9 +230,24 @@ class SearchModel(
             if (found is Load.Ready) marks?.heardCards(at, found.value)
             if (query.trim() == typed) {
                 results = found
+                elsewhere = emptyList()
                 // New results start at the top, not where the last ones were left.
                 grid.requestScrollToItem(0)
             }
+            // Seerr is asked once the server answered: its section ends the results. Out of reach,
+            // it shows nothing rather than a failure under the server's results.
+            val seerr = (loaded(io) { core.seerrSearch(typed) } as? Load.Ready)?.value.orEmpty()
+            if (query.trim() == typed && found is Load.Ready) elsewhere = seerr
+        }
+    }
+
+    /** Back from a title of "Not on your server": what was asked there shows here. */
+    fun refreshElsewhere() {
+        val typed = query.trim()
+        if (typed.isEmpty() || elsewhere.isEmpty()) return
+        scope.launch {
+            val now = (loaded(io) { core.seerrSearch(typed) } as? Load.Ready)?.value ?: return@launch
+            if (query.trim() == typed) elsewhere = now
         }
     }
 }

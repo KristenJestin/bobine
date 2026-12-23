@@ -16,6 +16,10 @@ import org.bobine.core.ffi.Opens as FfiOpens
 import org.bobine.core.ffi.Person as FfiPerson
 import org.bobine.core.ffi.Picture as FfiPicture
 import org.bobine.core.ffi.PictureKind as FfiPictureKind
+import org.bobine.core.ffi.SeerrCard as FfiSeerrCard
+import org.bobine.core.ffi.SeerrCheck as FfiSeerrCheck
+import org.bobine.core.ffi.SeerrKind as FfiSeerrKind
+import org.bobine.core.ffi.SeerrTitle as FfiSeerrTitle
 import org.bobine.core.ffi.Trailer as FfiTrailer
 
 /**
@@ -215,6 +219,30 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
 
     override fun accountKey() = core.accountKey()
 
+    override fun seerrSettings() = said { core.seerrSettings().let { SeerrSettings(it.address, it.keySaved) } }
+
+    override fun saveSeerr(address: String, key: String?) = said { core.saveSeerr(address, key).check() }
+
+    override fun testSeerr() = said { core.testSeerr().check() }
+
+    override fun forgetSeerr() = said { core.forgetSeerr() }
+
+    override fun seerrDiscover() = said { core.seerrDiscover().map { shelf -> SeerrShelf(shelf.heading, shelf.cards.map { it.card() }, shelf.error) } }
+
+    override fun seerrRequests() = said { core.seerrRequests().map { SeerrRequest(it.card.card(), it.label) } }
+
+    override fun seerrTitle(kind: SeerrKind, tmdb: Long) = said { core.seerrTitle(kind.ffi(), tmdb.toULong()).page() }
+
+    override fun seerrRequest(kind: SeerrKind, tmdb: Long, seasons: List<Int>) =
+        said { core.seerrRequest(kind.ffi(), tmdb.toULong(), seasons.map { it.toUInt() }).page() }
+
+    override fun seerrSearch(query: String) = said { core.seerrSearch(query).map { it.card() } }
+
+    override fun seerrImage(path: String, width: Int) = said { core.seerrImage(path, width.toUInt()) }
+
+    /** TMDb's pictures from [address], a test's own server, instead of TMDb: the app never calls it. */
+    fun seerrPicturesFrom(address: String) = core.seerrPicturesFrom(address)
+
     override fun play(item: String, version: String?, quality: Long?) = RustPlayer(this).play(item, version, quality)
 
     override fun trailer(item: String) = RustPlayer(this).trailer(item)
@@ -275,6 +303,44 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
             FfiLibraryKind.SERIES -> LibraryKind.Series
         },
     )
+
+    private fun SeerrKind.ffi() = when (this) {
+        SeerrKind.Movie -> FfiSeerrKind.MOVIE
+        SeerrKind.Tv -> FfiSeerrKind.TV
+    }
+
+    private fun FfiSeerrKind.kind() = when (this) {
+        FfiSeerrKind.MOVIE -> SeerrKind.Movie
+        FfiSeerrKind.TV -> SeerrKind.Tv
+    }
+
+    private fun FfiSeerrCheck.check() = SeerrCheck(line, ownerLine)
+
+    private fun FfiSeerrCard.card() = SeerrCard(kind.kind(), tmdb.toLong(), title, caption, poster, status, inLibrary)
+
+    private fun FfiSeerrTitle.page() = SeerrTitle(
+        kind = kind.kind(),
+        tmdb = tmdb.toLong(),
+        title = title,
+        facts = facts,
+        rating = rating,
+        overview = overview,
+        genres = genres,
+        poster = poster,
+        backdrop = backdrop,
+        cast = cast.map { SeerrPerson(it.name, it.character, it.photo) },
+        status = status,
+        inLibrary = inLibrary,
+        canRequest = canRequest,
+        seasons = seasons.map { SeerrSeason(it.number.toInt(), it.name, it.episodes.toInt()) },
+    )
+
+    /** A call to Seerr: as [refused], and Seerr out of reach said in the desktop's words. */
+    private fun <T> said(call: () -> T): T = try {
+        refused(call)
+    } catch (error: MobileException.Unreachable) {
+        throw CoreException(error.why, unreachable = true)
+    }
 
     private fun FfiPerson.person() = Person(id, name, role, photo?.picture())
 
@@ -417,6 +483,26 @@ class RefusedCore(private val why: String, private val afresh: () -> BobineCore)
     override fun checkNewEpisodes() = signedIn().checkNewEpisodes()
 
     override fun accountKey() = core?.accountKey()
+
+    override fun seerrSettings() = signedIn().seerrSettings()
+
+    override fun saveSeerr(address: String, key: String?) = signedIn().saveSeerr(address, key)
+
+    override fun testSeerr() = signedIn().testSeerr()
+
+    override fun forgetSeerr() = signedIn().forgetSeerr()
+
+    override fun seerrDiscover() = signedIn().seerrDiscover()
+
+    override fun seerrRequests() = signedIn().seerrRequests()
+
+    override fun seerrTitle(kind: SeerrKind, tmdb: Long) = signedIn().seerrTitle(kind, tmdb)
+
+    override fun seerrRequest(kind: SeerrKind, tmdb: Long, seasons: List<Int>) = signedIn().seerrRequest(kind, tmdb, seasons)
+
+    override fun seerrSearch(query: String) = signedIn().seerrSearch(query)
+
+    override fun seerrImage(path: String, width: Int) = signedIn().seerrImage(path, width)
 
     override fun play(item: String, version: String?, quality: Long?) = (signedIn() as ServerPlayer).play(item, version, quality)
 
