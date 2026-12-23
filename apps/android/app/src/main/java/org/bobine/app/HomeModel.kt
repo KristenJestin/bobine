@@ -47,9 +47,14 @@ class RowModel(
     val row: Row,
     private val scope: CoroutineScope,
     private val io: CoroutineContext = Dispatchers.IO,
+    /** The marks the posters show over what the server said ([Marks.heard]). */
+    private val marks: Marks? = null,
 ) {
     var state by mutableStateOf<Load<List<Card>>>(Load.Loading)
         private set
+
+    /** What the page shows. */
+    val shown: Load<List<Card>> get() = state
 
     fun load() {
         state = Load.Loading
