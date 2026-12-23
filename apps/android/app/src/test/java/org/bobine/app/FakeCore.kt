@@ -182,6 +182,17 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
         )
     }
 
+    /** Held, My list answers only once it is let go. */
+    var myListGate: CountDownLatch? = null
+
+    override fun myList(): List<Card> {
+        asked += "myList"
+        signedIn()
+        myListGate?.await(10, TimeUnit.SECONDS)
+        val cards = (FILM_CARDS + SERIES_CARDS).associateBy { it.key }
+        return synchronized(favourites) { favourites.toList() }.reversed().mapNotNull { cards[it]?.copy(favourite = true) }
+    }
+
     override fun playlist(id: String): List<PlaylistLine> {
         asked += "playlist $id"
         signedIn()

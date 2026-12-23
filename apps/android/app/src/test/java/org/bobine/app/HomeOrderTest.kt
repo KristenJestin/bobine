@@ -4,6 +4,7 @@ import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
+import java.util.concurrent.CountDownLatch
 import org.bobine.core.Opens
 import org.bobine.core.SealedTokens
 import org.junit.Assert.assertEquals
@@ -224,6 +225,60 @@ class HomeOrderTest {
         while (!condition()) {
             check(System.currentTimeMillis() < until) { "never: $what" }
             Thread.sleep(10)
+        }
+    }
+
+    @Test
+    fun my_list_hidden_is_not_asked_and_a_slow_one_does_not_hold_the_rows_back() {
+        home().show(Slots.MY_LIST, false)
+        core.asked.clear()
+        home().refresh()
+        assertTrue("My list hidden was asked: ${core.asked}", core.asked.none { it == "lists" || it == "myList" })
+
+        kept.edit().clear().commit()
+        core.setFavourite("f3", true)
+        val threads = CoroutineScope(Dispatchers.Default)
+        val gate = CountDownLatch(1).also { core.myListGate = it }
+        try {
+            val model = HomeModel(core, threads, Dispatchers.IO, layouts = SharedHomeLayouts(kept), myListWait = 200).apply { load() }
+            waitUntil("the rows show without waiting for My list", within = 3_000) { model.state is Load.Ready }
+            assertTrue("a late My list showed", model.myList.isEmpty())
+            gate.countDown()
+            waitUntil("My list answers") { core.asked.count { it == "myList" } == 1 }
+            Thread.sleep(200)
+            assertTrue("a late My list pushed the rows", model.myList.isEmpty())
+            core.myListGate = null
+            model.refresh()
+            waitUntil("My list shows the next time the Home shows") { model.myList.map { it.title } == listOf("Copper Sky") }
+            assertTrue("the whole of My list was asked for the Home", "lists" !in core.asked)
+        } finally {
+            gate.countDown()
+            core.myListGate = null
+            threads.cancel()
+        }
+    }
+
+    @Test
+    fun the_featured_picture_hidden_is_neither_asked_nor_waited_for() {
+        val threads = CoroutineScope(Dispatchers.Default)
+        val gate = CountDownLatch(1).also { core.featuredGate = it }
+        try {
+            val model = HomeModel(core, threads, Dispatchers.IO, featuredWait = 3_000, layouts = SharedHomeLayouts(kept)).apply { load() }
+            waitUntil("the rows show without waiting for the hidden picture", within = 2_000) { model.state is Load.Ready }
+            model.refresh()
+            waitUntil("the Home is asked again") { core.asked.count { it == "home" } == 2 }
+            Thread.sleep(100)
+            assertFalse("the featured picture hidden was asked", "featured" in core.asked)
+
+            gate.countDown()
+            core.featuredGate = null
+            model.show(Slots.FEATURED, true)
+            waitUntil("the featured picture shown from Edit Home comes") { model.featuring.shown != null }
+            assertEquals("The Quiet Harbour", model.featuring.shown?.title)
+        } finally {
+            gate.countDown()
+            core.featuredGate = null
+            threads.cancel()
         }
     }
 

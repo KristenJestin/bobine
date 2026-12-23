@@ -96,6 +96,30 @@ fn my_list_shows_the_favourites_the_last_added_first() {
 }
 
 #[test]
+fn my_list_alone_asks_the_favourites_and_nothing_else() {
+    let phone = signed_in();
+    let before = phone.fake.seen().len();
+    let titles: Vec<String> = phone
+        .core
+        .my_list()
+        .unwrap()
+        .into_iter()
+        .map(|card| card.title)
+        .collect();
+    assert_eq!(
+        titles,
+        ["Harbour Lights", "Return to the Harbour", "Tidewater"]
+    );
+    let seen = phone.fake.seen();
+    assert_eq!(
+        seen.len() - before,
+        1,
+        "no playlist is asked for the Home's row"
+    );
+    assert_eq!(seen[before].param("filters"), Some("IsFavorite"));
+}
+
+#[test]
 fn the_cards_of_my_list_say_their_year_and_how_they_sort() {
     let phone = signed_in();
     let lists = phone.core.lists().unwrap();

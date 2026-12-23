@@ -86,6 +86,9 @@ interface BobineCore {
     /** My list, the last added first, and the playlists, each with its first posters (#237). */
     fun lists(): Lists
 
+    /** My list alone, the last added first: one request, for the Home's row (#284). */
+    fun myList(): List<Card>
+
     /** The titles of the playlist [id], in its order. */
     fun playlist(id: String): List<PlaylistLine>
 

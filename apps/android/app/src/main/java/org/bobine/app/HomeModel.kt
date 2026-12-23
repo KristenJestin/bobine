@@ -109,6 +109,9 @@ class RowModel(
 /** How long the Home's first rows wait for the top's titles after they answered (#238). */
 const val FEATURED_WAIT_MS = 1_500L
 
+/** How long the Home's rows wait for My list after they answered (#284): later, it shows the next time. */
+const val MY_LIST_WAIT_MS = 1_000L
+
 /** How long a featured title shows before the next one comes, as on the desktop. */
 const val FEATURE_EVERY_MS = 8_000L
 
@@ -171,6 +174,8 @@ class HomeModel(
     private val featuredWait: Long = FEATURED_WAIT_MS,
     /** Where the order of the rows is kept, per account (#284). */
     private val layouts: HomeLayouts = MemoryHomeLayouts(),
+    /** How long the rows wait for My list, so that a slow server does not hold the Home back. */
+    private val myListWait: Long = MY_LIST_WAIT_MS,
 ) {
     var state by mutableStateOf<Load<Home>>(Load.Loading)
         private set
@@ -180,6 +185,9 @@ class HomeModel(
 
     /** The order the viewer chose; null while they never did. */
     private var layout by mutableStateOf<HomeLayout?>(null)
+
+    /** Whether the row [key], never a library's, is shown: what is hidden is not asked. */
+    private fun wanted(key: String) = homeSlots(layout, emptyList()).any { it.key == key && it.shown }
 
     /** The rows Edit Home lists, in the Home's order: none before the Home has its libraries. */
     val slots: List<Slot>
@@ -206,9 +214,17 @@ class HomeModel(
         if (at >= 0) move(key, at + by)
     }
 
-    /** Shows or hides the row [key]: hidden, it keeps its place for when it comes back. */
+    /**
+     * Shows or hides the row [key]: hidden, it keeps its place for when it comes back. The featured
+     * picture and My list, never asked while hidden, are asked when shown, and come when they answer.
+     */
     fun show(key: String, shown: Boolean) {
         keep(slots.map { if (it.key == key) it.copy(shown = shown) else it })
+        if (!shown) return
+        when (key) {
+            Slots.FEATURED -> scope.launch { (loaded(io) { core.featured() } as? Load.Ready)?.let { featuring.show(it.value) } }
+            Slots.MY_LIST -> scope.launch { myList()?.let { heardList(marks?.stamp() ?: 0L, it) } }
+        }
     }
 
     // SharedPreferences' apply() writes to disk off the main thread already: called here, in
@@ -236,25 +252,29 @@ class HomeModel(
     @Volatile
     private var late: List<Featured>? = null
 
+    /** My list, come too late to show with the rows: shown the next time the Home shows. */
+    @Volatile
+    private var lateList: Pair<Long, List<Card>>? = null
+
     /**
      * Asks the Home, and the top's titles beside it: the Home shows once both have answered, the
      * titles waited for [featuredWait] ms at most after the rows, so nothing jumps under the
      * finger. Titles later than that are kept for the next time ([refresh]); a server that gives
-     * none, or fails, leaves the rows at the top.
+     * none, or fails, leaves the rows at the top. Hidden, the titles are neither asked nor waited for.
      */
     fun load() {
         state = Load.Loading
         scope.launch {
-            val top = scope.async { loaded(io) { core.featured() } }
             if (account == null) {
                 account = runCatching { withContext(io) { core.accountKey() } }.getOrNull().orEmpty()
                 layout = withContext(io) { layouts.read(account.orEmpty()) }
             }
+            val top = if (wanted(Slots.FEATURED)) scope.async { loaded(io) { core.featured() } } else null
             val home = asked()
-            val featured = if (home is Load.Ready) withTimeoutOrNull(featuredWait) { top.await() } else null
+            val featured = if (home is Load.Ready && top != null) withTimeoutOrNull(featuredWait) { top.await() } else null
             when {
                 featured is Load.Ready -> featuring.show(featured.value)
-                else -> top.invokeOnCompletion { failure ->
+                top != null -> top.invokeOnCompletion { failure ->
                     if (failure == null) (top.getCompleted() as? Load.Ready)?.let { late = it.value }
                 }
             }
@@ -275,7 +295,7 @@ class HomeModel(
             late?.let { featuring.show(it) }
             late = null
             // What shows stays: titles where there were none wait for the next time.
-            scope.launch {
+            if (wanted(Slots.FEATURED)) scope.launch {
                 (loaded(io) { core.featured() } as? Load.Ready)?.let { if (featuring.shown != null) featuring.show(it.value) else late = it.value }
             }
             val now = asked()
@@ -316,15 +336,32 @@ class HomeModel(
         discover = runCatching { withContext(io) { core.seerrSettings().configured } }.getOrDefault(false)
     }
 
+    /** My list alone, or null when it cannot be had. */
+    private suspend fun myList(): List<Card>? = runCatching { withContext(io) { core.myList() } }.getOrNull()
+
+    private fun heardList(at: Long, mine: List<Card>) {
+        listed = mine
+        marks?.heardCards(at, mine)
+    }
+
+    /**
+     * The rows, and My list beside them when its row is shown: waited for [myListWait] ms at most
+     * after the rows; later, it shows the next time the Home shows. A failure leaves it as it was.
+     */
     private suspend fun asked(): Load<Home> {
         val at = marks?.stamp() ?: 0L
-        // My list beside the rows: when it cannot be had, the Home shows without it.
-        val list = scope.async { runCatching { withContext(io) { core.lists().myList } }.getOrNull() }
+        lateList?.let { (asked, mine) -> heardList(asked, mine) }
+        lateList = null
+        val list = if (wanted(Slots.MY_LIST)) scope.async { myList() } else null
         return loaded(io) { core.home() }.also { home ->
-            val mine = list.await()
-            if (home is Load.Ready) {
-                if (mine != null) listed = mine
-                with(home.value) { marks?.heardCards(at, continueWatching + nextUp + recentlyAdded.flatMap { it.cards } + mine.orEmpty()) }
+            if (home !is Load.Ready) return@also
+            with(home.value) { marks?.heardCards(at, continueWatching + nextUp + recentlyAdded.flatMap { it.cards }) }
+            if (list == null) return@also
+            when (val mine = withTimeoutOrNull(myListWait) { list.await() }) {
+                null -> list.invokeOnCompletion { failure ->
+                    if (failure == null) list.getCompleted()?.let { lateList = at to it }
+                }
+                else -> heardList(at, mine)
             }
         }
     }
