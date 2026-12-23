@@ -1020,21 +1020,33 @@ impl MediaServer for Jellyfin {
     }
 
     fn collection_poster(&self, collection: &ItemId) -> Result<Option<ImageRef>, ProviderError> {
-        // `imageTypes` keeps the titles with a poster: the first one listed may have none while
-        // the next has one. A collection of series holds no film at all.
-        let found = self.items(
-            "collection poster",
-            &[
+        // `imageTypes` keeps the items with a poster: the first one listed may have none while
+        // the next has one. Any kind counts: a collection may hold series, other collections
+        // with their own picture, or videos that are neither films nor series.
+        let poster = |what: &'static str, extra: &[(&'static str, String)]| {
+            let mut query = vec![
                 ("parentId", collection.0.clone()),
-                ("includeItemTypes", "Movie,Series".into()),
                 ("sortBy", "ProductionYear,PremiereDate,SortName".into()),
                 ("imageTypes", "Primary".into()),
                 ("limit", "1".into()),
                 ("imageTypeLimit", "1".into()),
                 ("enableImageTypes", "Primary".into()),
+            ];
+            query.extend_from_slice(extra);
+            let found = self.items(what, &query)?;
+            Ok::<_, ProviderError>(found.items.first().and_then(|item| item.film().poster))
+        };
+        if let Some(found) = poster("collection poster", &[])? {
+            return Ok(Some(found));
+        }
+        // Nested collections with no picture of their own: their first film or series.
+        poster(
+            "nested collection poster",
+            &[
+                ("recursive", "true".into()),
+                ("includeItemTypes", "Movie,Series".into()),
             ],
-        )?;
-        Ok(found.items.first().and_then(|item| item.film().poster))
+        )
     }
 
     fn collection(&self, collection: &ItemId) -> Result<CollectionDetail, ProviderError> {
