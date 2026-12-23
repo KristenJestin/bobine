@@ -140,6 +140,10 @@ class SettingsModel(
     var removeAfter by mutableStateOf(WatchedRemoval.days(context))
         private set
 
+    /** Turning the switch on asks the server first, a few seconds at most: the switch says it waits. */
+    var checking by mutableStateOf(false)
+        private set
+
     /** Turning the switch on waits for a yes: how many downloads would go now; none while nothing is asked. */
     var turningOn by mutableStateOf<Int?>(null)
         private set

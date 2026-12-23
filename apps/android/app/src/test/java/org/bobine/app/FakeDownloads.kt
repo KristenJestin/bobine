@@ -123,7 +123,13 @@ class FakeDownloads : Downloads {
         plays += Triple(id, positionMs, ended)
     }
 
-    override fun sync() = synced.also { calls += "sync" }
+    /** What the server's answer changes, as a test says: run by [sync]. */
+    var onSync: () -> Unit = {}
+
+    override fun sync() = synced.also {
+        onSync()
+        calls += "sync"
+    }
 
     override fun serverAnswers(): Boolean {
         answering?.await(10, TimeUnit.SECONDS)

@@ -143,23 +143,37 @@ class WatchedRemovalTest {
     fun turning_the_switch_on_says_how_many_go_now_and_asks_before_they_do() {
         fill()
         val page = settings()
+        // The server, asked first, says one more was not played for long enough.
+        var waitedVisibly = false
+        downloads.onSync = {
+            waitedVisibly = page.checking
+            downloads.going["f2"] = 0
+        }
         page.changeRemoveByThemselves(true)
-        assertEquals(2, page.turningOn)
-        assertEquals("2 watched downloads go now.", turnOnQuestion(2))
+        assertTrue("the switch did not show it waits for the server", waitedVisibly)
+        assertFalse(page.checking)
+        assertEquals(3, page.turningOn)
+        assertEquals("3 watched downloads go now.", turnOnQuestion(3))
         // Nothing is on, nothing gone, until the viewer says yes.
         assertFalse(page.removeByThemselves)
         assertFalse(WatchedRemoval.on(context))
-        assertEquals(3, downloads.rows.size)
+        assertEquals(3, ids().size)
 
         page.cancelTurnOn()
         assertNull(page.turningOn)
         assertFalse(WatchedRemoval.on(context))
 
+        // Asked again; then, before the yes, another one comes due: the yes removes exactly
+        // what the question counted.
+        downloads.onSync = {}
         page.changeRemoveByThemselves(true)
+        assertEquals(3, page.turningOn)
+        synchronized(downloads.rows) { downloads.rows += row("f4", "Salt Roads").copy(watched = true) }
+        downloads.going["f4"] = 0
         page.confirmTurnOn()
         assertTrue(page.removeByThemselves)
         assertTrue(WatchedRemoval.on(context))
-        assertEquals(listOf("f2"), ids())
+        assertEquals(listOf("f4"), ids())
 
         // From then on it is silent: the days changed ask nothing.
         page.chooseRemoveAfter(3)
