@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.Shader
 import android.os.SystemClock
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
@@ -40,7 +41,7 @@ class SeerrOnTheEmulatorTest : EmulatorTest() {
 
     /** The text of the field tagged [tag], as the screen holds it. */
     private fun fieldText(tag: String): String =
-        rule.onNodeWithTag(tag).fetchSemanticsNode().config.getOrElse(SemanticsProperties.EditableText) { null }?.text.orEmpty()
+        rule.onNodeWithTag(tag).fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text.orEmpty()
 
     private fun signIn(server: FakeServer) {
         waitFor("no sign-in", 30_000) { tagged("address") }
