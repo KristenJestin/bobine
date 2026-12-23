@@ -225,12 +225,16 @@ fun Browser(
             Unit
         }
     }
+    // The pages shown, made here, before Back is asked about them: a place the saved state brought
+    // back holds them before anything showed them. With no server, only the downloads show.
+    val place = places.current
+    val shown = if (offline && place != Place.Downloads) null else places.stack(place).entries
+    BackHandler(enabled = places.canGoBack) { places.back() }
     val open: (Page) -> Unit = { page ->
         val pages = places.stack()
         // A double tap on a poster opens its page once.
         if (pages.entries.last().page != page) pages.push(make(page, null))
     }
-    BackHandler(enabled = places.canGoBack) { places.back() }
     // The series on the season of its new episode, for the account it was told to only.
     LaunchedEffect(tap) {
         if (tap == null) return@LaunchedEffect
@@ -279,12 +283,11 @@ fun Browser(
                     // not. On a side, in landscape, the pages still keep clear of it themselves.
                     .then(if (typing) Modifier else Modifier.consumeWindowInsets(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))),
             ) {
-                val place = places.current
                 // With no server, only the downloads show; the other places say why.
-                if (offline && place != Place.Downloads) {
+                if (shown == null) {
                     Unreachable(asking, retry)
                 } else {
-                    Pages(Shown(place, places.stack(place).entries), places, account, core, open, onOpenFile, onSignOut, offline, asking, retry, onPlay)
+                    Pages(Shown(place, shown), places, account, core, open, onOpenFile, onSignOut, offline, asking, retry, onPlay)
                 }
                 MarkFailure(marks, Modifier.align(Alignment.BottomCenter))
             }

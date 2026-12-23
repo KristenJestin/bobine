@@ -55,15 +55,15 @@ class Places<T>(start: Place = Place.Home, private val opening: (Place) -> BackS
 
     /**
      * Whether Back stays in the app: a page over a place's first, or a place other than the Home.
-     * The place's pages are made here if need be: a place the saved state brought back holds its
-     * pages before anything showed them.
+     * It makes no pages: a place not shown yet (the Home saying the server cannot be reached)
+     * must not ask the server for them. Read it once the place's pages showed.
      */
-    val canGoBack: Boolean get() = current != Place.Home || stack().entries.size > 1
+    val canGoBack: Boolean get() = current != Place.Home || (stacks[current]?.entries?.size ?: 1) > 1
 
     /** Back: the page under this one, else the Home. */
     fun back() {
-        val pages = stack()
-        if (pages.entries.size > 1) pages.back() else current = Place.Home
+        val pages = stacks[current]
+        if (pages != null && pages.entries.size > 1) pages.back() else current = Place.Home
     }
 }
 

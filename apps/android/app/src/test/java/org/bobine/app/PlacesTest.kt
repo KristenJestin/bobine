@@ -94,10 +94,14 @@ class PlacesTest {
 
     @Test
     fun back_after_the_app_was_closed_by_the_system_goes_to_the_page_under() {
-        // The Home brought back on a film's page, before anything showed its pages.
+        // The Home brought back on a film's page: nothing is made before it shows (the server may
+        // be out of reach), and once shown, Back goes to the page under.
         val places = Places<Page>(Place.Home) { place ->
             if (place == Place.Home) BackStack(Page.Home, listOf(Page.Film("f1"))) else BackStack(place.first)
         }
+        assertFalse("Back asked for pages not shown yet", places.canGoBack)
+        assertNull("the Home's pages were made before they showed", places.opened(Place.Home))
+        assertEquals(listOf(Page.Home, Page.Film("f1")), places.shown())
         assertTrue("Back leaves the app from a page the saved state brought back", places.canGoBack)
         places.back()
         assertEquals(listOf<Page>(Page.Home), places.shown())
