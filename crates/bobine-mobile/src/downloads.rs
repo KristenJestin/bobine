@@ -76,6 +76,13 @@ pub struct DownloadRow {
     pub playable: bool,
 }
 
+/// When a watched download goes by itself (#299): `days` left, 0 when it goes at the next check.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Leaving {
+    pub id: String,
+    pub days: u32,
+}
+
 /// The Downloads page: every download in the order of the queue, what they weigh and what is
 /// left free on the disk that holds them.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -138,6 +145,8 @@ pub struct Downloader {
     disk: Arc<dyn Disk>,
     /// The engine of the account signed in.
     opened: Mutex<Option<Arc<Downloads>>>,
+    /// How far the tests turned the clock forward: nothing in the app does.
+    ahead: Mutex<Duration>,
 }
 
 fn disk(error: std::io::Error) -> MobileError {
@@ -301,7 +310,17 @@ impl Downloader {
             folder,
             disk,
             opened: Mutex::new(None),
+            ahead: Mutex::new(Duration::ZERO),
         })
+    }
+
+    /// Turns the clock of the watched downloads' removal `ahead` (#299): a test's days pass.
+    pub fn turn_clock(&self, ahead: Duration) {
+        *lock(&self.ahead) = ahead;
+    }
+
+    fn now(&self) -> SystemTime {
+        SystemTime::now() + *lock(&self.ahead)
     }
 
     /// The session of the core, restored from the vault (no request) when the core has none yet:
@@ -543,6 +562,39 @@ impl Downloader {
         Ok(engine.journal().plays().unwrap_or_default().is_empty())
     }
 
+    /// When each watched download goes by itself, `days` after its last play (#299): what the
+    /// Downloads page says under it. Reads only. Signed out: none.
+    pub fn leaving(&self, days: u32) -> Result<Vec<Leaving>, MobileError> {
+        let engine = match self.engine() {
+            Ok(engine) => engine,
+            Err(MobileError::SignedOut { .. }) => return Ok(Vec::new()),
+            Err(error) => return Err(error),
+        };
+        let now = self.now();
+        Ok(engine
+            .leaving(DAY * days)
+            .into_iter()
+            .map(|(item, at)| Leaving {
+                id: item.0,
+                days: days_left(now, at),
+            })
+            .collect())
+    }
+
+    /// Removes the watched downloads not played for `days` (#299): how many went. Asks nothing
+    /// of the server: what the phone knows counts. Signed out: none.
+    pub fn remove_watched(&self, days: u32) -> Result<u32, MobileError> {
+        let engine = match self.engine() {
+            Ok(engine) => engine,
+            Err(MobileError::SignedOut { .. }) => return Ok(0),
+            Err(error) => return Err(error),
+        };
+        let removed = engine
+            .remove_watched(DAY * days, self.now())
+            .map_err(disk)?;
+        Ok(u32::try_from(removed.len()).unwrap_or(u32::MAX))
+    }
+
     /// Whether the server answers: the app opens on the downloads when it does not.
     pub fn server_answers(&self) -> bool {
         match self.session() {
@@ -550,6 +602,14 @@ impl Downloader {
             Err(_) => false,
         }
     }
+}
+
+const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// The days from `now` to `at`, a part of one counted whole: 1 is tomorrow, 0 at once.
+fn days_left(now: SystemTime, at: SystemTime) -> u32 {
+    let left = at.duration_since(now).unwrap_or_default();
+    u32::try_from(left.as_secs().div_ceil(DAY.as_secs())).unwrap_or(u32::MAX)
 }
 
 /// How long a download's play waits for the server in all, its offline plays told first: past

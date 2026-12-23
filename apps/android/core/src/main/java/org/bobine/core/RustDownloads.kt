@@ -73,6 +73,12 @@ class RustDownloads(private val coreOf: () -> RustCore?, private val folder: Fil
 
     override fun play(id: String, offline: Boolean): ServerPlayback = refused { RustPlayer.RustPlayback(downloader().play(id, offline)) }
 
+    override fun leaving(days: Int) = refused {
+        downloader().leaving(days.coerceAtLeast(0).toUInt()).associate { it.id to it.days.toInt() }
+    }
+
+    override fun removeWatched(days: Int) = refused { downloader().removeWatched(days.coerceAtLeast(0).toUInt()).toInt() }
+
     override fun title(id: String) = refused {
         downloader().title(id)?.let { DownloadedTitle(it.id, it.title, it.caption, it.overview, it.poster, it.backdrop, it.watched) }
     }

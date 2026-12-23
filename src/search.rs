@@ -517,6 +517,7 @@ mod tests {
                 favourite: false,
                 poster: None,
                 backdrop: None,
+                last_played: None,
             });
         }
     }

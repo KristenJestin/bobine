@@ -46,8 +46,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::images;
 
+mod removal;
 mod sync;
 
+pub use removal::{Held, leaves};
 pub use sync::SYNC_EVERY;
 
 /// What must stay free on the disk beyond a download's size.
@@ -196,6 +198,10 @@ pub struct Manifest {
     /// The newer file being downloaded beside the kept one, which it replaces once complete.
     #[serde(default)]
     pub next: Option<Next>,
+    /// When the phone first saw it watched: queued already watched, or watched with no play
+    /// known (#299). A watched download is removed by itself no earlier than this.
+    #[serde(default)]
+    pub watched_at: Option<SystemTime>,
 }
 
 /// The server's new file of a download, while it comes: the version and the marks the
@@ -679,6 +685,8 @@ pub struct Downloads {
     syncing: Mutex<()>,
     /// The downloads are being removed: no sync runs any more, it would write into folders gone.
     syncs_ended: AtomicBool,
+    /// The items playing now, each with how many plays hold it: never removed by themselves.
+    playing: Mutex<BTreeMap<String, usize>>,
 }
 
 impl Downloads {
@@ -728,6 +736,7 @@ impl Downloads {
             stop: AtomicBool::new(false),
             syncing: Mutex::new(()),
             syncs_ended: AtomicBool::new(false),
+            playing: Mutex::new(BTreeMap::new()),
         })
     }
 
@@ -906,6 +915,8 @@ impl Downloads {
             return Ok(());
         }
         let order = table.items.values().map(|m| m.order + 1).max().unwrap_or(0);
+        // Queued already watched, it is to be watched again: its time counts from now (#299).
+        let watched_at = title.film().watched.then(SystemTime::now);
         let manifest = Manifest {
             format: FORMAT,
             order,
@@ -923,6 +934,7 @@ impl Downloads {
             gone: false,
             update: false,
             next: None,
+            watched_at,
         };
         save(&self.folder(manifest.item()), &manifest)
             .map_err(|e| DownloadError::Disk(e.kind()))?;
@@ -936,7 +948,10 @@ impl Downloads {
         let Some(manifest) = table.items.get_mut(id) else {
             return Ok(());
         };
+        let before = manifest.title.film();
+        let (watched, last) = (before.watched, before.last_played);
         change(manifest);
+        removal::saw(manifest, watched, last, SystemTime::now());
         save(&self.folder(manifest.item()), manifest)
     }
 
