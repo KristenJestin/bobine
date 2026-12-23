@@ -12,10 +12,15 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -259,6 +264,27 @@ class HomeOrderOnTheEmulatorTest : EmulatorTest() {
             assertTrue(waitForTag("wide-title-$HARBOUR"))
             rule.onNodeWithTag("wide-title-$HARBOUR", useUnmergedTree = true).performClick()
             assertTrue("a tap on its name opens no page", waitFor("4K HDR10"))
+            back()
+            // The picture opens the page too (#294): the viewer looking for the film finds it.
+            assertTrue("the card has no picture", waitForTag("wide-picture-$HARBOUR"))
+            rule.onNodeWithTag("wide-picture-$HARBOUR", useUnmergedTree = true).performClick()
+            assertTrue("a tap on its picture opens no page", waitFor("4K HDR10"))
+            assertFalse("a tap on its picture plays it", server.requests.any { "/Items/$HARBOUR/PlaybackInfo" in it })
+            back()
+            // Only the round button plays: a thumb's size, a button named for TalkBack.
+            assertTrue(waitForTag("wide-play-$HARBOUR"))
+            val button = rule.onNodeWithTag("wide-play-$HARBOUR", useUnmergedTree = true)
+            button.assert(hasContentDescription("Play The Quiet Harbour"))
+            button.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            val drawn = bounds("wide-play-$HARBOUR")
+            val thumb = with(rule.density) { 48.dp.toPx() }
+            assertTrue("the play button is smaller than a thumb: $drawn", drawn.width >= thumb - 0.5f && drawn.height >= thumb - 0.5f)
+            screenshot("wide-play-button")
+            // A long press on it, as on the rest of the card, opens the title's actions.
+            button.performTouchInput { longClick() }
+            assertTrue("a long press on the play button opens no actions", waitForTag("action-open"))
+            rule.onNodeWithTag("action-open").performClick()
+            assertTrue("Open from the actions opens no page", waitFor("4K HDR10"))
             back()
             assertTrue(waitForTag("wide-play-$HARBOUR"))
             rule.onNodeWithTag("wide-play-$HARBOUR", useUnmergedTree = true).performClick()
