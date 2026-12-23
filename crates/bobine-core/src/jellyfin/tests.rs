@@ -3354,6 +3354,35 @@ fn the_lists_cards_ask_only_four_titles_and_the_count() {
 }
 
 #[test]
+fn the_latest_playlists_are_the_last_made_and_only_they_are_read() {
+    let s = Setup::new();
+    let playlists = s.signed_in().latest_playlists(1, Some(4)).unwrap();
+    let asked = s
+        .fake
+        .seen()
+        .into_iter()
+        .find(|r| r.path == "/Items" && r.param("includeItemTypes") == Some("Playlist"))
+        .expect("the playlists were asked");
+    assert_eq!(asked.param("sortBy"), Some("DateCreated"));
+    assert_eq!(asked.param("sortOrder"), Some("Descending"));
+    assert_eq!(asked.param("limit"), Some("1"), "the server cuts the list");
+    let names: Vec<&str> = playlists.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["Watchlist"], "the last made");
+    let read: Vec<String> = s
+        .fake
+        .seen()
+        .into_iter()
+        .filter(|r| r.path.starts_with("/Playlists/"))
+        .map(|r| r.path)
+        .collect();
+    assert_eq!(
+        read,
+        ["/Playlists/p0000000000000000000000000000002/Items"],
+        "a playlist left out is not read"
+    );
+}
+
+#[test]
 fn a_playlist_that_cannot_be_read_is_left_out_and_the_others_listed() {
     for status in [403, 404] {
         let s = Setup::new();

@@ -12,10 +12,18 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.percentOffset
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -116,7 +124,7 @@ class HomeOrderOnTheEmulatorTest : EmulatorTest() {
 
     /** The rows of Edit Home, top to bottom. */
     private fun sheetOrder(): List<String> =
-        listOf(Slots.FEATURED, Slots.CONTINUE_WATCHING, Slots.NEXT_UP, Slots.MY_LIST, FILMS_ROW, SERIES_ROW).sortedBy { bounds("slot-$it").top }
+        listOf(Slots.FEATURED, Slots.CONTINUE_WATCHING, Slots.NEXT_UP, Slots.MY_LIST, FILMS_ROW, SERIES_ROW, Slots.PLAYLISTS).sortedBy { bounds("slot-$it").top }
 
     /** TalkBack's action [label] on the row [slot] of Edit Home. */
     private fun talkBack(slot: String, label: String) {
@@ -142,11 +150,12 @@ class HomeOrderOnTheEmulatorTest : EmulatorTest() {
             SystemClock.sleep(1_000)
             screenshot("home")
 
-            // See all of My list opens the My list place, then the Home is there again.
+            // See all of the Favorites opens their place, then the Home is there again.
             rule.onNodeWithTag("home").performScrollToNode(hasTestTag("row-${Slots.MY_LIST}"))
+            assertTrue("the row is not called Favorites", shown("Favorites"))
             rule.onNode(hasText("See all") and hasAnyAncestor(hasTestTag("row-${Slots.MY_LIST}"))).performClick()
-            assertTrue("See all of My list does not open the My list place", waitForTag("parts"))
-            assertFalse("See all of My list opened a page over the Home", tagged("back"))
+            assertTrue("See all of the Favorites does not open their place", waitForTag("parts"))
+            assertFalse("See all of the Favorites opened a page over the Home", tagged("back"))
             rule.onNodeWithTag("place-home").performClick()
             assertTrue("the Home never came back", waitForTag("home"))
             rule.onNodeWithTag("home").performScrollToIndex(0)
@@ -154,7 +163,7 @@ class HomeOrderOnTheEmulatorTest : EmulatorTest() {
             editHome()
             assertEquals(
                 "Edit Home lists the rows in another order",
-                listOf(Slots.FEATURED, Slots.CONTINUE_WATCHING, Slots.NEXT_UP, Slots.MY_LIST, FILMS_ROW, SERIES_ROW),
+                listOf(Slots.FEATURED, Slots.CONTINUE_WATCHING, Slots.NEXT_UP, Slots.MY_LIST, FILMS_ROW, SERIES_ROW, Slots.PLAYLISTS),
                 sheetOrder(),
             )
             screenshot("sheet")
@@ -162,8 +171,9 @@ class HomeOrderOnTheEmulatorTest : EmulatorTest() {
             rule.onNodeWithTag("show-$SERIES_ROW").assertIsDisplayed().performClick()
             rule.onNodeWithTag("show-$SERIES_ROW").assertIsOff().performClick()
             rule.onNodeWithTag("show-$SERIES_ROW").assertIsOn()
+            rule.onNodeWithTag("show-${Slots.PLAYLISTS}").assertIsDisplayed()
 
-            // Recently added in Films dragged by its handle above Next up and My list.
+            // Recently added in Films dragged by its handle above Next up and the Favorites.
             rule.onNodeWithTag("grip-$FILMS_ROW", useUnmergedTree = true).performTouchInput {
                 val row = 52.dp.toPx()
                 down(center)
@@ -175,7 +185,7 @@ class HomeOrderOnTheEmulatorTest : EmulatorTest() {
             idle()
             assertEquals(
                 "the row dragged did not move two rows up",
-                listOf(Slots.FEATURED, Slots.CONTINUE_WATCHING, FILMS_ROW, Slots.NEXT_UP, Slots.MY_LIST, SERIES_ROW),
+                listOf(Slots.FEATURED, Slots.CONTINUE_WATCHING, FILMS_ROW, Slots.NEXT_UP, Slots.MY_LIST, SERIES_ROW, Slots.PLAYLISTS),
                 sheetOrder(),
             )
 
@@ -185,7 +195,7 @@ class HomeOrderOnTheEmulatorTest : EmulatorTest() {
             talkBack(Slots.FEATURED, "Move up")
             assertEquals(
                 "TalkBack's actions did not move the rows",
-                listOf(Slots.FEATURED, Slots.CONTINUE_WATCHING, FILMS_ROW, Slots.MY_LIST, Slots.NEXT_UP, SERIES_ROW),
+                listOf(Slots.FEATURED, Slots.CONTINUE_WATCHING, FILMS_ROW, Slots.MY_LIST, Slots.NEXT_UP, SERIES_ROW, Slots.PLAYLISTS),
                 sheetOrder(),
             )
             val first = rule.onNodeWithTag("slot-${Slots.FEATURED}").fetchSemanticsNode().config[SemanticsActions.CustomActions]
@@ -203,7 +213,7 @@ class HomeOrderOnTheEmulatorTest : EmulatorTest() {
             screenshot("featured-first")
             rule.onNodeWithTag("home").performScrollToNode(hasTestTag("row-${Slots.MY_LIST}"))
             assertFalse("Next up, hidden, still shows", tagged("row-${Slots.NEXT_UP}"))
-            assertTrue("Recently added in Films is not above My list", bounds("row-$FILMS_ROW").top < bounds("row-${Slots.MY_LIST}").top)
+            assertTrue("Recently added in Films is not above the Favorites", bounds("row-$FILMS_ROW").top < bounds("row-${Slots.MY_LIST}").top)
 
             // The featured picture lower: a card among the rows.
             editHome()
@@ -225,7 +235,7 @@ class HomeOrderOnTheEmulatorTest : EmulatorTest() {
 
             // Every row hidden: Edit Home is still in reach, and brings one back.
             editHome()
-            listOf(Slots.FEATURED, Slots.CONTINUE_WATCHING, FILMS_ROW, Slots.MY_LIST, SERIES_ROW).forEach {
+            listOf(Slots.FEATURED, Slots.CONTINUE_WATCHING, FILMS_ROW, Slots.MY_LIST, SERIES_ROW, Slots.PLAYLISTS).forEach {
                 rule.onNodeWithTag("show-$it").performClick()
             }
             idle()
@@ -257,6 +267,28 @@ class HomeOrderOnTheEmulatorTest : EmulatorTest() {
             assertTrue(waitForTag("wide-title-$HARBOUR"))
             rule.onNodeWithTag("wide-title-$HARBOUR", useUnmergedTree = true).performClick()
             assertTrue("a tap on its name opens no page", waitFor("4K HDR10"))
+            back()
+            // The picture opens the page too (#294): the viewer looking for the film finds it.
+            assertTrue("the card has no picture", waitForTag("wide-picture-$HARBOUR"))
+            // Beside the play button, which sits in the middle of the picture.
+            rule.onNodeWithTag("wide-picture-$HARBOUR", useUnmergedTree = true).performTouchInput { click(percentOffset(0.15f, 0.5f)) }
+            assertTrue("a tap on its picture opens no page", waitFor("4K HDR10"))
+            assertFalse("a tap on its picture plays it", server.requests.any { "/Items/$HARBOUR/PlaybackInfo" in it })
+            back()
+            // Only the round button plays: a thumb's size, a button named for TalkBack.
+            assertTrue(waitForTag("wide-play-$HARBOUR"))
+            val button = rule.onNodeWithTag("wide-play-$HARBOUR", useUnmergedTree = true)
+            button.assert(hasContentDescription("Play The Quiet Harbour"))
+            button.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            val drawn = bounds("wide-play-$HARBOUR")
+            val thumb = with(rule.density) { 48.dp.toPx() }
+            assertTrue("the play button is smaller than a thumb: $drawn", drawn.width >= thumb - 0.5f && drawn.height >= thumb - 0.5f)
+            screenshot("wide-play-button")
+            // A long press on it, as on the rest of the card, opens the title's actions.
+            button.performTouchInput { longClick() }
+            assertTrue("a long press on the play button opens no actions", waitForTag("action-open"))
+            rule.onNodeWithTag("action-open").performClick()
+            assertTrue("Open from the actions opens no page", waitFor("4K HDR10"))
             back()
             assertTrue(waitForTag("wide-play-$HARBOUR"))
             rule.onNodeWithTag("wide-play-$HARBOUR", useUnmergedTree = true).performClick()

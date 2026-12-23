@@ -68,6 +68,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -107,7 +110,7 @@ internal fun HomeScreen(
     // leaves Continue watching at once (#286).
     val marks = LocalMarks.current
     val rows = (state as? Load.Ready)?.value?.let { home ->
-        homeRows(home, marks, model.slots, model.myList, featured = featuring.shown != null)
+        homeRows(home, marks, model.slots, model.myList, featured = featuring.shown != null, playlists = model.playlists)
     }.orEmpty()
     // The featured picture first: under the status bar, the mark and the menu over it, as before
     // (#238); lower, a card among the rows.
@@ -120,7 +123,9 @@ internal fun HomeScreen(
     DisposableEffect(featuring) { onDispose { featuring.seen = false } }
     LaunchedEffect(featuring) { featuring.turn() }
     val play = LocalPlay.current
-    val menu: @Composable () -> Unit = { Menu(account, onOpenFile, { open(Page.Settings) }, onSignOut) }
+    // The Downloads only when the phone can keep some.
+    val downloads = LocalDownloads.current?.let { { open(Page.Downloads) } }
+    val menu: @Composable () -> Unit = { Menu(account, downloads, onOpenFile, { open(Page.Settings) }, onSignOut) }
     if (model.editing) EditHomeSheet(model) { model.editing = false }
     Column(Modifier.fillMaxSize().background(Ink)) {
         // No featured picture on top: the rows start at the top, under the mark, as before (#238).
@@ -173,6 +178,7 @@ internal fun HomeScreen(
                         Appearing(row.key, at, seen, Modifier.animateItem()) {
                             when {
                                 row.featured -> FeaturedCard(row.heading, featuring) { title -> open(title.page()) }
+                                row.key == Slots.PLAYLISTS -> PlaylistsRow(row, open) { open(row.seeAll) }
                                 row.wide -> WideRow(row, open, { card -> model.resume(card, play, open) }) { open(row.seeAll) }
                                 else -> ShelfRow(row, open) { open(row.seeAll) }
                             }
@@ -214,8 +220,9 @@ private fun Featured.page(): Page = when (opens) {
     Opens.Series -> Page.Series(id)
 }
 
+/** The menu: the Downloads ([onDownloads], #294), Open a file, Settings, Sign out. */
 @Composable
-private fun Menu(account: Account, onOpenFile: () -> Unit, onSettings: () -> Unit, onSignOut: () -> Unit) {
+private fun Menu(account: Account, onDownloads: (() -> Unit)?, onOpenFile: () -> Unit, onSettings: () -> Unit, onSignOut: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }, modifier = Modifier.testTag("menu")) {
@@ -228,6 +235,13 @@ private fun Menu(account: Account, onOpenFile: () -> Unit, onSettings: () -> Uni
                 fontSize = 12.sp,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
+            if (onDownloads != null) {
+                DropdownMenuItem(
+                    text = { Text("Downloads", color = Cream) },
+                    onClick = { open = false; onDownloads() },
+                    modifier = Modifier.testTag("menu-downloads"),
+                )
+            }
             DropdownMenuItem(text = { Text("Open a file", color = Cream) }, onClick = { open = false; onOpenFile() })
             DropdownMenuItem(
                 text = { Text("Settings", color = Cream) },
@@ -245,7 +259,7 @@ private fun Menu(account: Account, onOpenFile: () -> Unit, onSettings: () -> Uni
 
 /**
  * The libraries as pills: each opens its page; then Collections, when the server has some, and
- * Discover once Seerr is set up (#246). My list is in the bar (#238).
+ * Discover once Seerr is set up (#246). The Favorites are in the bar (#238).
  */
 @Composable
 private fun Libraries(
@@ -277,6 +291,19 @@ private fun ShelfRow(row: HomeRow, open: (Page) -> Unit, seeAll: () -> Unit) {
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(row.cards, key = { it.key }) { card ->
                 PosterCard(card, Modifier.width(POSTER_WIDTH).animateItem()) { open(card.page()) }
+            }
+        }
+    }
+}
+
+/** The playlists (#294): the ten made last, See all opening every one. */
+@Composable
+private fun PlaylistsRow(row: HomeRow, open: (Page) -> Unit, seeAll: () -> Unit) {
+    Column(Modifier.testTag("row-${row.key}"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        RowHeading(row.heading, seeAll)
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(row.playlists, key = { it.id }) { playlist ->
+                PlaylistTile(playlist, Modifier.width(POSTER_WIDTH).animateItem()) { open(Page.Playlist(playlist.id, playlist.name)) }
             }
         }
     }
@@ -317,9 +344,9 @@ private fun WideRow(row: HomeRow, open: (Page) -> Unit, resume: (Card) -> Unit, 
 }
 
 /**
- * A title in progress, wide: an episode's still or a film's backdrop, a play mark, its progress;
- * its title, then what is left of it. A tap on the picture plays from where the viewer stopped,
- * a tap on the title opens its page, a long press on either its actions ([PosterSheet]).
+ * A title in progress, wide: an episode's still or a film's backdrop, a round play button, its
+ * progress; its title, then what is left of it. The button plays from where the viewer stopped;
+ * a tap elsewhere opens the title's page (#294), a long press anywhere its actions ([PosterSheet]).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -340,14 +367,18 @@ private fun WideCard(card: Card, modifier: Modifier, onPlay: () -> Unit, onOpen:
     Column(modifier.testTag("wide-${card.key}")) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).border(1.dp, Line, RoundedCornerShape(8.dp))
-                .combinedClickable(onClickLabel = "Play", onLongClick = actions, onClick = onPlay).testTag("wide-play-${card.key}"),
+                .combinedClickable(onLongClick = actions, onClick = onOpen).testTag("wide-picture-${card.key}"),
         ) {
             ServerImage(card.wide ?: card.poster, Images.STILL, Modifier.fillMaxSize())
             if (card.wide == null && card.poster == null) Initial(card.title)
+            // A thumb's size, so that it reads as the one thing here that plays.
             Box(
-                Modifier.align(Alignment.Center).size(38.dp).clip(CircleShape).background(Ink.copy(alpha = 0.6f)),
+                Modifier.align(Alignment.Center).size(48.dp).clip(CircleShape).background(Ink.copy(alpha = 0.6f))
+                    .combinedClickable(role = Role.Button, onLongClick = actions, onClick = onPlay)
+                    .semantics { contentDescription = "Play ${card.title}" }
+                    .testTag("wide-play-${card.key}"),
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Play, contentDescription = null, tint = Cream, modifier = Modifier.size(18.dp)) }
+            ) { Icon(Icons.Play, contentDescription = null, tint = Cream, modifier = Modifier.size(22.dp)) }
             progress?.let { Progress(it, Modifier.align(Alignment.BottomCenter).padding(6.dp)) }
         }
         Column(
