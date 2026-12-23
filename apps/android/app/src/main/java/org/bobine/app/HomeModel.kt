@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -20,6 +21,7 @@ import org.bobine.core.Featured
 import org.bobine.core.Home
 import org.bobine.core.Library
 import org.bobine.core.Opens
+import org.bobine.core.PlaylistCard
 
 /** A list of the Home that is not a library: its See all shows it whole. */
 enum class Row(val heading: String) {
@@ -28,14 +30,17 @@ enum class Row(val heading: String) {
 }
 
 /**
- * A row of the Home as the screen shows it: its [key] ([Slots]), its heading, its cards, and what
- * See all opens: the [library] its titles were added to, My list, or the [row] whole.
+ * A row of the Home as the screen shows it: its [key] ([Slots]), its heading, its cards (or its
+ * [playlists]), and what See all opens: the [library] its titles were added to, the Favorites,
+ * every playlist, or the [row] whole.
  */
 data class HomeRow(
     val heading: String,
     val cards: List<Card>,
     val library: Library? = null,
     val row: Row? = null,
+    /** The playlists' row (#294): its cards. */
+    val playlists: List<PlaylistCard> = emptyList(),
     val key: String = library?.let { Slots.library(it.id) } ?: when (row) {
         Row.ContinueWatching -> Slots.CONTINUE_WATCHING
         Row.NextUp -> Slots.NEXT_UP
@@ -43,7 +48,11 @@ data class HomeRow(
     },
 ) {
     val seeAll: Page
-        get() = library?.let { Page.Shelf(it, newest = true) } ?: if (key == Slots.MY_LIST) Page.Lists else Page.All(row ?: Row.ContinueWatching)
+        get() = library?.let { Page.Shelf(it, newest = true) } ?: when (key) {
+            Slots.MY_LIST -> Page.Lists
+            Slots.PLAYLISTS -> Page.Playlists
+            else -> Page.All(row ?: Row.ContinueWatching)
+        }
 
     /** Continue watching: wide cards, the picture playing from where the viewer stopped (#284). */
     val wide: Boolean get() = key == Slots.CONTINUE_WATCHING
@@ -63,6 +72,7 @@ fun homeRows(
     slots: List<Slot> = homeSlots(null, home.libraries),
     myList: List<Card> = emptyList(),
     featured: Boolean = false,
+    playlists: List<PlaylistCard> = emptyList(),
 ): List<HomeRow> {
     val shelves = home.recentlyAdded.associateBy { Slots.library(it.library.id) }
     return slots.filter { it.shown }.mapNotNull { slot ->
@@ -71,8 +81,9 @@ fun homeRows(
             Slots.CONTINUE_WATCHING -> HomeRow(Row.ContinueWatching.heading, home.continueWatching.filterNot { marks?.left(it) == true }, row = Row.ContinueWatching)
             Slots.NEXT_UP -> HomeRow(Row.NextUp.heading, home.nextUp.filterNot { marks?.left(it) == true }, row = Row.NextUp)
             Slots.MY_LIST -> HomeRow(slot.label, myList, key = Slots.MY_LIST)
+            Slots.PLAYLISTS -> HomeRow(slot.label, emptyList(), playlists = playlists, key = Slots.PLAYLISTS)
             else -> shelves[slot.key]?.let { HomeRow(slot.label, it.cards, it.library) }
-        }?.takeIf { it.featured || it.cards.isNotEmpty() }
+        }?.takeIf { it.featured || it.cards.isNotEmpty() || it.playlists.isNotEmpty() }
     }
 }
 
@@ -109,7 +120,10 @@ class RowModel(
 /** How long the Home's first rows wait for the top's titles after they answered (#238). */
 const val FEATURED_WAIT_MS = 1_500L
 
-/** How long the Home's rows wait for My list after they answered (#284): later, it shows the next time. */
+/**
+ * How long the Home's rows wait for the Favorites (#284) and the playlists (#294) after they
+ * answered: later, they show the next time.
+ */
 const val MY_LIST_WAIT_MS = 1_000L
 
 /** How long a featured title shows before the next one comes, as on the desktop. */
@@ -174,7 +188,7 @@ class HomeModel(
     private val featuredWait: Long = FEATURED_WAIT_MS,
     /** Where the order of the rows is kept, per account (#284). */
     private val layouts: HomeLayouts = MemoryHomeLayouts(),
-    /** How long the rows wait for My list, so that a slow server does not hold the Home back. */
+    /** How long the rows wait for the Favorites and the playlists, so that a slow server does not hold the Home back. */
     private val myListWait: Long = MY_LIST_WAIT_MS,
 ) {
     var state by mutableStateOf<Load<Home>>(Load.Loading)
@@ -193,11 +207,15 @@ class HomeModel(
     val slots: List<Slot>
         get() = (state as? Load.Ready)?.value?.let { homeSlots(layout, it.libraries) }.orEmpty()
 
-    /** The titles of My list, the last added first: shown as a row of the Home (#284). */
+    /** The favourites, the last added first: shown as a row of the Home (#284). */
     private var listed by mutableStateOf<List<Card>>(emptyList())
 
-    /** My list's row: a title taken out since the Home was asked has left it at once. */
+    /** The Favorites' row: a title taken out since the Home was asked has left it at once. */
     val myList: List<Card> get() = listed.filter { marks?.shown(it.key, Mark.MyList, true) != false }
+
+    /** The playlists' row (#294): the ten made last, the last first. */
+    var playlists by mutableStateOf<List<PlaylistCard>>(emptyList())
+        private set
 
     /** Edit Home is open. */
     var editing by mutableStateOf(false)
@@ -216,7 +234,8 @@ class HomeModel(
 
     /**
      * Shows or hides the row [key]: hidden, it keeps its place for when it comes back. The featured
-     * picture and My list, never asked while hidden, are asked when shown, and come when they answer.
+     * picture, the Favorites and the playlists, never asked while hidden, are asked when shown, and
+     * come when they answer.
      */
     fun show(key: String, shown: Boolean) {
         keep(slots.map { if (it.key == key) it.copy(shown = shown) else it })
@@ -224,6 +243,7 @@ class HomeModel(
         when (key) {
             Slots.FEATURED -> scope.launch { (loaded(io) { core.featured() } as? Load.Ready)?.let { featuring.show(it.value) } }
             Slots.MY_LIST -> scope.launch { myList()?.let { heardList(marks?.stamp() ?: 0L, it) } }
+            Slots.PLAYLISTS -> scope.launch { homePlaylists()?.let { playlists = it } }
         }
     }
 
@@ -252,9 +272,13 @@ class HomeModel(
     @Volatile
     private var late: List<Featured>? = null
 
-    /** My list, come too late to show with the rows: shown the next time the Home shows. */
+    /** The Favorites, come too late to show with the rows: shown the next time the Home shows. */
     @Volatile
     private var lateList: Pair<Long, List<Card>>? = null
+
+    /** The playlists, come too late to show with the rows: shown the next time the Home shows. */
+    @Volatile
+    private var latePlaylists: List<PlaylistCard>? = null
 
     /**
      * Asks the Home, and the top's titles beside it: the Home shows once both have answered, the
@@ -324,8 +348,8 @@ class HomeModel(
     }
 
     /**
-     * A tap on the picture of a title in progress: it plays from where the viewer stopped, without
-     * asking; a series' own card (no episode to play) opens its page.
+     * A tap on the play button of a title in progress: it plays from where the viewer stopped,
+     * without asking; a series' own card (no episode to play) opens its page.
      */
     fun resume(card: Card, play: (PlayRequest) -> Unit, open: (Page) -> Unit) {
         if (card.opens == Opens.Series && card.key == card.id) open(card.page()) else play(PlayRequest(card.key, resume = true))
@@ -336,8 +360,11 @@ class HomeModel(
         discover = runCatching { withContext(io) { core.seerrSettings().configured } }.getOrDefault(false)
     }
 
-    /** My list alone, or null when it cannot be had. */
+    /** The favourites alone, or null when they cannot be had. */
     private suspend fun myList(): List<Card>? = runCatching { withContext(io) { core.myList() } }.getOrNull()
+
+    /** The playlists of the row, or null when they cannot be had. */
+    private suspend fun homePlaylists(): List<PlaylistCard>? = runCatching { withContext(io) { core.homePlaylists() } }.getOrNull()
 
     private fun heardList(at: Long, mine: List<Card>) {
         listed = mine
@@ -345,23 +372,37 @@ class HomeModel(
     }
 
     /**
-     * The rows, and My list beside them when its row is shown: waited for [myListWait] ms at most
-     * after the rows; later, it shows the next time the Home shows. A failure leaves it as it was.
+     * The rows, and the Favorites and the playlists beside them when their rows are shown: waited
+     * for [myListWait] ms at most after the rows; later, they show the next time the Home shows. A
+     * failure leaves them as they were.
      */
     private suspend fun asked(): Load<Home> {
         val at = marks?.stamp() ?: 0L
         lateList?.let { (asked, mine) -> heardList(asked, mine) }
         lateList = null
+        latePlaylists?.let { playlists = it }
+        latePlaylists = null
         val list = if (wanted(Slots.MY_LIST)) scope.async { myList() } else null
+        val shelf = if (wanted(Slots.PLAYLISTS)) scope.async { homePlaylists() } else null
         return loaded(io) { core.home() }.also { home ->
             if (home !is Load.Ready) return@also
             with(home.value) { marks?.heardCards(at, continueWatching + nextUp + recentlyAdded.flatMap { it.cards }) }
-            if (list == null) return@also
-            when (val mine = withTimeoutOrNull(myListWait) { list.await() }) {
-                null -> list.invokeOnCompletion { failure ->
-                    if (failure == null) list.getCompleted()?.let { lateList = at to it }
-                }
-                else -> heardList(at, mine)
+            withTimeoutOrNull(myListWait) {
+                list?.join()
+                shelf?.join()
+            }
+            list?.let { beside(it, now = { mine -> heardList(at, mine) }, later = { mine -> lateList = at to mine }) }
+            shelf?.let { beside(it, now = { found -> playlists = found }, later = { found -> latePlaylists = found }) }
+        }
+    }
+
+    /** What [asking] answered: shown [now] when it came in time, else kept for the next time ([later]). */
+    private fun <T> beside(asking: Deferred<T?>, now: (T) -> Unit, later: (T) -> Unit) {
+        if (asking.isCompleted && !asking.isCancelled) {
+            asking.getCompleted()?.let(now)
+        } else {
+            asking.invokeOnCompletion { failure ->
+                if (failure == null) asking.getCompleted()?.let(later)
             }
         }
     }

@@ -237,7 +237,7 @@ class TitlePagesOnTheEmulatorTest : EmulatorTest() {
             SystemClock.sleep(800)
             screenshot("actions-largest-font")
             val width = px(NARROW)
-            whole("my-list", "My list", width)
+            whole("my-list", "Favorite", width)
             whole("watched", "Watched", width)
             whole("trailer", "Trailer", width)
             whole("download", "Download", width)

@@ -80,11 +80,11 @@ import org.bobine.core.Picture
 import org.bobine.core.PlaylistCard
 import org.bobine.core.PlaylistLine
 
-// My list, a playlist, and the sheet "Add to a playlist" (#237).
+// The Favorites, the playlists, a playlist, and the sheet "Add to a playlist" (#237, #294).
 
 /**
- * My list (#285): its name, the parts `All · Films · Series · Playlists` with the sort at their
- * right, the line that says the sort, then the part's posters, or its playlists' cards.
+ * The Favorites (#285, #294): their name, the parts `All · Films · Series` with the sort at their
+ * right, the line that says the sort, then the part's posters.
  */
 @Composable
 internal fun ListsScreen(model: ListsModel, grid: LazyGridState, open: (Page) -> Unit, back: (() -> Unit)?) {
@@ -102,10 +102,10 @@ internal fun ListsScreen(model: ListsModel, grid: LazyGridState, open: (Page) ->
     Box(Modifier.fillMaxSize().background(Ink)) {
         Column(Modifier.fillMaxSize()) {
             if (back != null) {
-                Bar("My list", back)
+                Bar("Favorites", back)
             } else {
                 Text(
-                    "My list",
+                    "Favorites",
                     color = Cream,
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
@@ -125,18 +125,10 @@ internal fun ListsScreen(model: ListsModel, grid: LazyGridState, open: (Page) ->
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    if (model.part == ListPart.Playlists) {
-                        val playlists = model.playlists(state.value)
-                        if (playlists.isEmpty()) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) { EmptyPart(model.part) }
-                        items(playlists, key = { "playlist-${it.id}" }) { playlist ->
-                            PlaylistTile(playlist, Modifier.animateItem()) { open(Page.Playlist(playlist.id, playlist.name)) }
-                        }
-                    } else {
-                        val cards = model.cards(state.value)
-                        if (cards.isEmpty()) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) { EmptyPart(model.part) }
-                        items(cards, key = { it.key }) { card ->
-                            PosterCard(card, Modifier.animateItem()) { open(card.page()) }
-                        }
+                    val cards = model.cards(state.value)
+                    if (cards.isEmpty()) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) { EmptyPart(model.part.empty()) }
+                    items(cards, key = { it.key }) { card ->
+                        PosterCard(card, Modifier.animateItem()) { open(card.page()) }
                     }
                 }
             }
@@ -159,8 +151,66 @@ internal fun ListsScreen(model: ListsModel, grid: LazyGridState, open: (Page) ->
 }
 
 /**
- * The parts of My list in one control, the one shown filled, and the sort at their right. On a
- * narrow phone with a large font the control scrolls sideways; the sort stays.
+ * Every playlist (#294), See all of the Home's row: the page's name, the sort and the line that
+ * says it, then each playlist's card. The sort is kept.
+ */
+@Composable
+internal fun PlaylistsScreen(model: PlaylistsModel, grid: LazyGridState, open: (Page) -> Unit, back: () -> Unit) {
+    // Asked again each time it shows anew: a playlist made from a title's sheet is there.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, model) {
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_START) model.refresh() }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    var sorting by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    Box(Modifier.fillMaxSize().background(Ink).testTag("playlists-page")) {
+        Column(Modifier.fillMaxSize()) {
+            Bar("Playlists", back)
+            // No filter: the order's icon alone at the right, its line under it (#301).
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), horizontalArrangement = Arrangement.End) {
+                SortButton { sorting = true }
+            }
+            SortedLine(model.sorted.line)
+            when (val state = model.state) {
+                Load.Loading -> LoadingGrid()
+                is Load.Failed -> Failure(state) { model.load() }
+                is Load.Ready -> LazyVerticalGrid(
+                    columns = GridCells.Adaptive(108.dp),
+                    state = grid,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    val playlists = model.shown
+                    if (playlists.isEmpty()) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) { EmptyPart(PLAYLISTS_EMPTY to PLAYLISTS_HOW) }
+                    items(playlists, key = { it.id }) { playlist ->
+                        PlaylistTile(playlist, Modifier.animateItem()) { open(Page.Playlist(playlist.id, playlist.name)) }
+                    }
+                }
+            }
+        }
+        if (sorting) {
+            Sheet("Sort by", caption = null, tag = "sheet", onDismiss = { sorting = false }) {
+                PLAYLIST_SORTS.forEach { sort ->
+                    SheetLine(sort.label, null, "choice", chosen = model.sorted == sort) {
+                        if (model.sorted != sort) {
+                            model.sortBy(sort)
+                            scope.launch { grid.scrollToItem(0) }
+                        }
+                        sorting = false
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The parts of the Favorites in one control, the one shown filled, and the sort at their right. On
+ * a narrow phone with a large font the control scrolls sideways; the sort stays.
  */
 @Composable
 private fun Parts(shown: ListPart, show: (ListPart) -> Unit, sort: () -> Unit) {
@@ -198,10 +248,10 @@ private fun Parts(shown: ListPart, show: (ListPart) -> Unit, sort: () -> Unit) {
     }
 }
 
-/** An empty part: what it holds, and how to fill it. */
+/** An empty page: what it holds, and how to fill it. */
 @Composable
-private fun EmptyPart(part: ListPart) {
-    val (what, how) = part.empty()
+private fun EmptyPart(words: Pair<String, String>) {
+    val (what, how) = words
     Column(Modifier.fillMaxWidth().padding(vertical = 32.dp).testTag("my-list-empty"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Icon(Icons.Plus, contentDescription = null, tint = Muted, modifier = Modifier.size(28.dp))
         Text(what, color = Cream, fontSize = 16.sp, fontWeight = FontWeight.Medium)
@@ -211,7 +261,7 @@ private fun EmptyPart(part: ListPart) {
 
 /** A playlist's card, a poster's size: the mosaic of its first four posters, its name and its count. */
 @Composable
-private fun PlaylistTile(playlist: PlaylistCard, modifier: Modifier, onOpen: () -> Unit) {
+internal fun PlaylistTile(playlist: PlaylistCard, modifier: Modifier, onOpen: () -> Unit) {
     Column(
         modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onOpen).testTag("playlist-${playlist.name}"),
         verticalArrangement = Arrangement.spacedBy(6.dp),

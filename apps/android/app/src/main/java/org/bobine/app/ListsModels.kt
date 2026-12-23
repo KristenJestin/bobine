@@ -16,54 +16,56 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.bobine.core.BobineCore
 import org.bobine.core.Card
-import org.bobine.core.Lists
 import org.bobine.core.Opens
 import org.bobine.core.PlaylistCard
 import org.bobine.core.PlaylistChoice
 import org.bobine.core.PlaylistLine
 
-// My list and the playlists (#237): the desktop's Lists (#60), whose words and rules the core
-// keeps (`crates/bobine-mobile/src/lists.rs`).
+// The Favorites (the server's favourites) and the playlists (#237, #294): the desktop's Lists
+// (#60), whose words and rules the core keeps (`crates/bobine-mobile/src/lists.rs`).
 
-/** What My list says when it holds nothing, and how to fill it. */
-const val MY_LIST_EMPTY = "Films and series you add to My list show here."
-const val MY_LIST_HOW = "Press My list on a film's or a series' page, or long-press a poster and choose Add to My list."
+/** What the Favorites say when they hold nothing, and how to fill them. */
+const val MY_LIST_EMPTY = "Films and series you add to Favorites show here."
+const val MY_LIST_HOW = "Press Favorite on a film's or a series' page, or long-press a poster and choose Add to Favorites."
 
-/** What a part of My list says when it holds nothing, and how to fill it (#285). */
-const val FILMS_EMPTY = "No film in My list yet."
-const val FILMS_HOW = "Press My list on a film's page, or long-press its poster and choose Add to My list."
-const val SERIES_EMPTY = "No series in My list yet."
-const val SERIES_HOW = "Press My list on a series' page, or long-press its poster and choose Add to My list."
+/** What a part of the Favorites says when it holds nothing, and how to fill it (#285). */
+const val FILMS_EMPTY = "No film in Favorites yet."
+const val FILMS_HOW = "Press Favorite on a film's page, or long-press its poster and choose Add to Favorites."
+const val SERIES_EMPTY = "No series in Favorites yet."
+const val SERIES_HOW = "Press Favorite on a series' page, or long-press its poster and choose Add to Favorites."
+
+/** What the page of the playlists says when there is none, and how to make one. */
 const val PLAYLISTS_EMPTY = "No playlist yet."
 const val PLAYLISTS_HOW = "Long-press a poster or an episode, choose Add to a playlist, then New playlist."
 
 /** What a playlist's page says when it holds nothing: the desktop's words. */
 const val PLAYLIST_EMPTY = "Add a movie, a series or an episode from its page."
 
-/** A part of My list (#285): its films and series together, or apart, or its playlists. */
+/** A part of the Favorites (#285): their films and series together, or apart. */
 enum class ListPart(val label: String) {
     All("All"),
     Films("Films"),
     Series("Series"),
-    Playlists("Playlists"),
 }
 
-/** How a part of My list is sorted: [label] in the sheet, [line] under the parts. */
+/** How a part of the Favorites is sorted: [label] in the sheet, [line] under the parts. */
 enum class ListSort(val label: String, val line: String) {
     Added("Last added", "Last added first"),
     Title("Title", "Title, A to Z"),
     Year("Year", "Newest first"),
 }
 
-/** The sorts a part offers: a playlist has no year. */
-fun ListPart.sorts(): List<ListSort> = if (this == ListPart.Playlists) listOf(ListSort.Added, ListSort.Title) else ListSort.entries
+/** The playlists' sorts: a playlist has no year. */
+val PLAYLIST_SORTS = listOf(ListSort.Added, ListSort.Title)
+
+/** The sorts a part offers. */
+fun ListPart.sorts(): List<ListSort> = ListSort.entries
 
 /** What an empty part says, and how to fill it. */
 fun ListPart.empty(): Pair<String, String> = when (this) {
     ListPart.All -> MY_LIST_EMPTY to MY_LIST_HOW
     ListPart.Films -> FILMS_EMPTY to FILMS_HOW
     ListPart.Series -> SERIES_EMPTY to SERIES_HOW
-    ListPart.Playlists -> PLAYLISTS_EMPTY to PLAYLISTS_HOW
 }
 
 /** Titles as a library sorts them: case and accents aside. */
@@ -77,7 +79,7 @@ fun arranged(cards: List<Card>, part: ListPart, sort: ListSort): List<Card> {
     val shown = when (part) {
         ListPart.Films -> cards.filter { it.opens == Opens.Film }
         ListPart.Series -> cards.filter { it.opens == Opens.Series }
-        ListPart.All, ListPart.Playlists -> cards
+        ListPart.All -> cards
     }
     return when (sort) {
         ListSort.Added -> shown
@@ -92,7 +94,7 @@ fun arranged(playlists: List<PlaylistCard>, sort: ListSort): List<PlaylistCard> 
     ListSort.Added, ListSort.Year -> playlists.sortedWith(compareBy(nullsLast(reverseOrder<Long>())) { it.added })
 }
 
-/** The part and the sorts My list shows, kept from one start of the app to the next. */
+/** The part and the sorts the Favorites and the playlists show, kept from one start of the app to the next. */
 interface ListsChoice {
     var part: ListPart
 
@@ -110,7 +112,7 @@ class MemoryListsChoice : ListsChoice {
     override var playlistSort = ListSort.Added
 }
 
-/** Kept in the app's preferences `lists`. */
+/** Kept in the app's preferences `lists`; a part no longer offered (Playlists, #294) reads as All. */
 class SharedListsChoice(private val preferences: SharedPreferences) : ListsChoice {
     override var part: ListPart
         get() = ListPart.entries.firstOrNull { it.name == preferences.getString(PART, null) } ?: ListPart.All
@@ -121,7 +123,7 @@ class SharedListsChoice(private val preferences: SharedPreferences) : ListsChoic
         set(value) = preferences.edit().putString(SORT, value.name).apply()
 
     override var playlistSort: ListSort
-        get() = ListPart.Playlists.sorts().firstOrNull { it.name == preferences.getString(PLAYLIST_SORT, null) } ?: ListSort.Added
+        get() = PLAYLIST_SORTS.firstOrNull { it.name == preferences.getString(PLAYLIST_SORT, null) } ?: ListSort.Added
         set(value) = preferences.edit().putString(PLAYLIST_SORT, value.name).apply()
 
     companion object {
@@ -133,8 +135,8 @@ class SharedListsChoice(private val preferences: SharedPreferences) : ListsChoic
 }
 
 /**
- * My list's page: one of its parts (#285), the films and series the last added first unless the
- * viewer sorts them otherwise, or the playlists.
+ * The Favorites' page: one of their parts (#285), the last added first unless the viewer sorts
+ * them otherwise. The favourites alone are asked (#294).
  */
 class ListsModel(
     private val core: BobineCore,
@@ -144,41 +146,29 @@ class ListsModel(
     private val marks: Marks? = null,
     private val choice: ListsChoice = MemoryListsChoice(),
 ) {
-    var state by mutableStateOf<Load<Lists>>(Load.Loading)
+    var state by mutableStateOf<Load<List<Card>>>(Load.Loading)
         private set
     private var refreshing: Job? = null
 
     var part by mutableStateOf(choice.part)
         private set
-    private var sort by mutableStateOf(choice.sort)
-    private var playlistSort by mutableStateOf(choice.playlistSort)
 
-    /** The sort of the part shown. */
-    val sorted: ListSort
-        get() = if (part == ListPart.Playlists) playlistSort else sort
+    /** The sort of the films and series. */
+    var sorted by mutableStateOf(choice.sort)
+        private set
 
     fun show(part: ListPart) {
         this.part = part
         choice.part = part
     }
 
-    /** Sorts the part shown by [sort]; nothing when the part does not offer it. */
     fun sortBy(sort: ListSort) {
-        if (sort !in part.sorts()) return
-        if (part == ListPart.Playlists) {
-            playlistSort = sort
-            choice.playlistSort = sort
-        } else {
-            this.sort = sort
-            choice.sort = sort
-        }
+        sorted = sort
+        choice.sort = sort
     }
 
     /** The cards of the part shown, in its order. */
-    fun cards(lists: Lists): List<Card> = arranged(myList(lists), part, sort)
-
-    /** The playlists, in their order. */
-    fun playlists(lists: Lists): List<PlaylistCard> = arranged(lists.playlists, playlistSort)
+    fun cards(favourites: List<Card>): List<Card> = arranged(myList(favourites), part, sorted)
 
     fun load() {
         state = Load.Loading
@@ -187,7 +177,7 @@ class ListsModel(
 
     /**
      * Asks again while the page stays shown: back on it from a page, or the app back from another.
-     * A title put in My list elsewhere is there then; a failure keeps what is shown.
+     * A title made a favourite elsewhere is there then; a failure keeps what is shown.
      */
     fun refresh() {
         if (state !is Load.Ready || refreshing?.isActive == true) return
@@ -197,12 +187,53 @@ class ListsModel(
         }
     }
 
-    /** The favourites shown: one taken out of My list since the page was asked has left it. */
-    fun myList(lists: Lists): List<Card> = lists.myList.filter { marks?.shown(it.key, Mark.MyList, true) != false }
+    /** The favourites shown: one taken out since the page was asked has left it. */
+    fun myList(favourites: List<Card>): List<Card> = favourites.filter { marks?.shown(it.key, Mark.MyList, true) != false }
 
-    private suspend fun asked(): Load<Lists> {
+    private suspend fun asked(): Load<List<Card>> {
         val at = marks?.stamp() ?: 0L
-        return loaded(io) { core.lists() }.also { if (it is Load.Ready) marks?.heardCards(at, it.value.myList) }
+        return loaded(io) { core.myList() }.also { if (it is Load.Ready) marks?.heardCards(at, it.value) }
+    }
+}
+
+/** Every playlist, in the order the viewer chose (#294): See all of the Home's row. */
+class PlaylistsModel(
+    private val core: BobineCore,
+    private val scope: CoroutineScope,
+    private val io: CoroutineContext = Dispatchers.IO,
+    private val choice: ListsChoice = MemoryListsChoice(),
+) {
+    var state by mutableStateOf<Load<List<PlaylistCard>>>(Load.Loading)
+        private set
+    private var refreshing: Job? = null
+
+    /** Their sort: by name, or the last made first; kept with the Favorites' choice. */
+    var sorted by mutableStateOf(choice.playlistSort)
+        private set
+
+    /** The playlists, in their order. */
+    val shown: List<PlaylistCard>
+        get() = (state as? Load.Ready)?.value?.let { arranged(it, sorted) }.orEmpty()
+
+    /** Sorts them by [sort]; nothing for a sort a playlist has not (its year). */
+    fun sortBy(sort: ListSort) {
+        if (sort !in PLAYLIST_SORTS) return
+        sorted = sort
+        choice.playlistSort = sort
+    }
+
+    fun load() {
+        state = Load.Loading
+        scope.launch { state = loaded(io) { core.playlists() } }
+    }
+
+    /** Asked again, back on the page: a playlist made meanwhile is there; a failure keeps what is shown. */
+    fun refresh() {
+        if (state !is Load.Ready || refreshing?.isActive == true) return
+        refreshing = scope.launch {
+            val now = loaded(io) { core.playlists() }
+            if (now is Load.Ready || (now is Load.Failed && now.signedOut)) state = now
+        }
     }
 }
 

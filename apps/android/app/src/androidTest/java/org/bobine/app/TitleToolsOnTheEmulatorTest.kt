@@ -52,7 +52,7 @@ import org.junit.Test
 
 /**
  * The one line of tools of every page that lists titles (#301): the filters as chips at the left,
- * the order an icon at the right with its line under it, on a library, a genre's page and My list,
+ * the order an icon at the right with its line under it, on a library, a genre's page and the Favorites,
  * on a phone 360 dp wide. The fake server answers each filter as Jellyfin would.
  */
 class TitleToolsOnTheEmulatorTest : EmulatorTest() {
@@ -145,17 +145,17 @@ class TitleToolsOnTheEmulatorTest : EmulatorTest() {
             choose("Date added")
             assertTrue("the line does not say the new order", line("Last added first"))
 
-            // My list: the same icon, the same sheet, its line.
+            // The Favorites: the same icon, the same sheet, its line.
             rule.onNodeWithTag("place-lists").performClick()
-            assertTrue("My list never showed", waitForTag("sort") && waitForTag("sorted"))
+            assertTrue("the Favorites never showed", waitForTag("sort") && waitForTag("sorted"))
             rule.onNodeWithTag("sort").performClick()
-            assertTrue("My list's icon opens no sheet", waitForTag("sheet") && waitFor("Year"))
+            assertTrue("the Favorites' icon opens no sheet", waitForTag("sheet") && waitFor("Year"))
             SystemClock.sleep(600)
-            screenshot("my-list-sort")
+            screenshot("favorites-sort")
             choose("Title")
-            assertTrue("My list's line does not say the order", line("Title, A to Z"))
+            assertTrue("the Favorites' line does not say the order", line("Title, A to Z"))
             SystemClock.sleep(600)
-            screenshot("my-list")
+            screenshot("favorites")
 
             // A genre's page: the library on that genre alone, titled with it.
             rule.runOnUiThread {
@@ -346,7 +346,7 @@ class TitleToolsOnTheEmulatorTest : EmulatorTest() {
     private companion object {
         const val NARROW = 360
 
-        /** My list: two films of the library, no playlist. */
+        /** The Favorites: two films of the library, no playlist. */
         val MY_LIST: Map<String, Any> = mapOf(
             "/Items?Filters=IsFavorite" to BrowseOnTheEmulatorTest.items(
                 BrowseOnTheEmulatorTest.film("f1" + "0".repeat(31), TITLES[0], 1950),
