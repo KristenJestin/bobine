@@ -329,6 +329,62 @@ mod tests {
         assert!(marks.shown(&film(), Action::Watched, true));
     }
 
+    /// The first film of the fake server, started (72 minutes in), listed `watched`.
+    fn started(watched: bool) -> Film {
+        let mut film = FakeServer::new(3, false).state.lock().unwrap().films[0].clone();
+        assert!(film.resume.is_some());
+        film.watched = watched;
+        film
+    }
+
+    #[test]
+    fn a_watched_film_started_again_shows_its_progress() {
+        let film = started(true);
+        let marks = Marks::default();
+        assert!(marks.shown(&film.id, Action::Watched, film.watched));
+        assert_eq!(marks.progress(&film), film_page::progress(&film));
+        assert!(marks.progress(&film).is_some());
+    }
+
+    #[test]
+    fn a_title_just_marked_as_watched_shows_no_progress() {
+        let server = FakeServer::new(3, false);
+        // The poster still holds the film as its list gave it: started, not watched.
+        let film = started(false);
+        let mut marks = Marks::default();
+        let wanted = marks.press(&film.id, Action::Watched, false).unwrap();
+        assert_eq!(
+            marks.progress(&film),
+            None,
+            "at once, before the server answers"
+        );
+        let answer = ask(&server, &film.id, Action::Watched, wanted);
+        marks.answered(&film.id, Action::Watched, wanted, &answer);
+        assert_eq!(marks.progress(&film), None);
+        // Marked on its page, the same.
+        let mut marks = Marks::default();
+        marks.follow(&film.id, Action::Watched, true);
+        assert_eq!(marks.progress(&film), None);
+        // Refused, it is not watched and keeps its progress.
+        let mut marks = Marks::default();
+        let wanted = marks.press(&film.id, Action::Watched, false).unwrap();
+        let refused = Err(ProviderError::Unreachable("timed out".into()));
+        marks.answered(&film.id, Action::Watched, wanted, &refused);
+        assert!(marks.progress(&film).is_some());
+    }
+
+    #[test]
+    fn a_film_marked_watched_then_started_again_shows_its_progress_once_listed() {
+        let mut marks = Marks::default();
+        let film = started(true);
+        let wanted = marks.press(&film.id, Action::Watched, false).unwrap();
+        marks.answered(&film.id, Action::Watched, wanted, &Ok(()));
+        // Started again since: a list asked now says it is watched and in progress.
+        let asked = marks.stamp();
+        marks.heard(asked, &film.id, Action::Watched, true);
+        assert!(marks.progress(&film).is_some());
+    }
+
     #[test]
     fn a_change_made_on_a_page_shows_on_the_posters_unless_one_of_theirs_is_on_its_way() {
         let mut marks = Marks::default();
