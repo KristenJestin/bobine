@@ -258,9 +258,9 @@ private fun DownloadChoices(model: DownloadButtonModel) {
 }
 
 /**
- * An episode's download mark, at its right (#283): the arrow, a ring that fills, a check once on
- * the phone; a thumb wide, its state said to the accessibility services. Why it was refused or
- * stopped is the episode's to show ([DownloadWhy]).
+ * An episode's download mark, at its right (#283): the arrow, a ring that fills, the arrow in a
+ * disc once on the phone; a thumb wide, its state said to the accessibility services. Why it was
+ * refused or stopped is the episode's to show ([DownloadWhy]).
  */
 @Composable
 internal fun EpisodeDownloadMark(model: DownloadButtonModel, press: () -> Unit) {
@@ -287,7 +287,7 @@ internal fun DownloadWhy(model: DownloadButtonModel, modifier: Modifier = Modifi
 
 /**
  * What the Download button shows before its word: the download icon, then a ring that fills as the
- * file comes, then a check once it is on the phone.
+ * file comes, then the arrow in a disc once it is on the phone ([downloadMark]).
  */
 @Composable
 private fun DownloadMark(row: DownloadRow?, ink: Color = Cream) {
@@ -295,7 +295,7 @@ private fun DownloadMark(row: DownloadRow?, ink: Color = Cream) {
     Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
         Crossfade(row?.state?.let { it::class }, label = "download-mark") { state ->
             when (state) {
-                DownloadState.Done::class -> Icon(Icons.Check, contentDescription = null, tint = ink, modifier = Modifier.size(20.dp))
+                DownloadState.Done::class -> Icon(downloadMark(DownloadState.Done), contentDescription = null, tint = ink, modifier = Modifier.size(20.dp))
                 DownloadState.Queued::class, DownloadState.Downloading::class -> CircularProgressIndicator(
                     progress = { progress },
                     modifier = Modifier.size(18.dp),

@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import org.bobine.core.Card
+import org.bobine.core.DownloadState
 import org.bobine.core.Opens
 
 /** One line of a sheet of actions: its icon, its words, and what it does. */
@@ -136,7 +137,7 @@ internal fun SheetLine(start: String, end: String?, tag: String, chosen: Boolean
 
 /**
  * A poster's actions (Home, grids, search): Open; Play or Resume, but for a series' card, which
- * has no one thing to play; My list and Watched, when its list says them; Add to a playlist, the
+ * has no one thing to play; Favorites and Watched, when its list says them; Add to a playlist, the
  * film, the series or the episode (#237).
  */
 @Composable
@@ -154,14 +155,14 @@ internal fun PosterSheet(card: Card, marks: Marks, onOpen: () -> Unit, onAddToPl
         }
         inList?.let { now ->
             add(
-                Action(if (now) "Remove from My list" else "Add to My list", if (now) Icons.Check else Icons.Plus, "action-my-list") {
+                Action(favoriteAction(now), favoriteIcon(now), "action-my-list") {
                     marks.toggleListed(card.key, card.favourite == true)
                 },
             )
         }
         watched?.let { now ->
             add(
-                Action(if (now) "Mark as unwatched" else "Mark as watched", if (now) Icons.CheckRing else Icons.Check, "action-watched") {
+                Action(if (now) "Mark as unwatched" else "Mark as watched", watchedIcon(now), "action-watched") {
                     marks.toggleWatched(card.key, card.watched == true)
                 },
             )
@@ -171,9 +172,27 @@ internal fun PosterSheet(card: Card, marks: Marks, onOpen: () -> Unit, onAddToPl
     ActionSheet(card.title, card.caption, actions, onDismiss)
 }
 
+/** What the long press offers for a favourite, [now] one or not (#294). */
+internal fun favoriteAction(now: Boolean): String = if (now) "Remove from Favorites" else "Add to Favorites"
+
+/** The mark of Favorite on a title's page: on, or not. */
+internal fun favoriteIcon(on: Boolean): ImageVector = if (on) Icons.Heart else Icons.HeartOutline
+
+/** The mark of Watched: on, or not, as Favorite's heart, on a page and in a sheet. */
+internal fun watchedIcon(on: Boolean): ImageVector = if (on) Icons.Check else Icons.CheckRing
+
+/** Trailer's icon among a page's actions: never Play's, which plays the title itself (#294). */
+internal val TRAILER_ICON: ImageVector get() = Icons.Clapperboard
+
+/**
+ * The mark of a download in [state] (none yet: null), but while it comes, a ring that fills: on the
+ * phone, the arrow in a disc, never the check, which says watched (#294).
+ */
+internal fun downloadMark(state: DownloadState?): ImageVector = if (state == DownloadState.Done) Icons.Downloaded else Icons.Download
+
 /**
  * An action of a title's page under Play: an icon over its name. [on], for one that is on or off
- * (My list, Watched), is said to the accessibility services as a switch, and drawn brighter on.
+ * (Favorite, Watched), is said to the accessibility services as a switch, and drawn brighter on.
  */
 @Composable
 internal fun IconAction(label: String, icon: ImageVector, on: Boolean?, tag: String, modifier: Modifier = Modifier, onClick: () -> Unit) {

@@ -91,7 +91,7 @@ class OfflineNextEpisodeOnTheEmulatorTest : EmulatorTest() {
             }
         }
 
-        rule.onNodeWithTag("place-downloads").performClick()
+        openDownloads()
         waitFor("the first episode is not on the Downloads page", 30_000) { shown("play:$FIRST") }
         rule.onNodeWithTag("play:$FIRST").performClick()
         waitForSubtitle(SubtitleInk.Yellow, "first")

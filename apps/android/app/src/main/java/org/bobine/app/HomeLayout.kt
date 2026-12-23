@@ -12,7 +12,9 @@ object Slots {
     const val FEATURED = "featured"
     const val CONTINUE_WATCHING = "continue-watching"
     const val NEXT_UP = "next-up"
+    /** The Favorites (#294): the name stays My list's, so that an order chosen before keeps them. */
     const val MY_LIST = "my-list"
+    const val PLAYLISTS = "playlists"
 
     /** What a library gained lately. */
     fun library(id: String) = "library:$id"
@@ -27,16 +29,18 @@ data class Slot(val key: String, val label: String, val shown: Boolean)
 /**
  * The rows of a Home whose server has [libraries], in the order [kept] says (null: never chosen,
  * the featured picture hidden). A library [kept] does not know comes at the end, shown; one that
- * left the server is left out.
+ * left the server is left out. The playlists (#294) come last at first, and at the end of an order
+ * chosen before them.
  */
 fun homeSlots(kept: HomeLayout?, libraries: List<Library>): List<Slot> {
     val known = linkedMapOf(
         Slots.FEATURED to "Featured picture",
         Slots.CONTINUE_WATCHING to "Continue watching",
         Slots.NEXT_UP to "Next up",
-        Slots.MY_LIST to "My list",
+        Slots.MY_LIST to "Favorites",
     )
     libraries.forEach { known[Slots.library(it.id)] = "Recently added in ${it.name}" }
+    known[Slots.PLAYLISTS] = "Playlists"
     val layout = kept ?: HomeLayout(emptyList(), setOf(Slots.FEATURED))
     val order = layout.order.filter { it in known }.distinct() + known.keys.filterNot { it in layout.order }
     return order.map { Slot(it, known.getValue(it), it !in layout.hidden) }

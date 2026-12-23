@@ -1,6 +1,7 @@
 package org.bobine.app
 
 import android.os.SystemClock
+import android.view.KeyEvent
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -10,6 +11,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isDialog
@@ -20,6 +23,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -29,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.test.platform.app.InstrumentationRegistry
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.AMBER
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.COPPER
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.HARBOUR
@@ -47,9 +52,10 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 /**
- * My list and the playlists (#237) in the real app, over the real Rust core and a fake server
- * inside the test (the browsing test's invented titles): My list, a playlist, a title taken out and
- * brought back, the sheet "Add to a playlist", and My list empty. A screenshot of each.
+ * The Favorites and the playlists (#237, #294) in the real app, over the real Rust core and a fake
+ * server inside the test (the browsing test's invented titles): the Favorites in their parts, the
+ * playlists' row of the Home and their page, a playlist, a title taken out and brought back, the
+ * sheet "Add to a playlist", and the Favorites empty. A screenshot of each.
  */
 class ListsOnTheEmulatorTest : EmulatorTest() {
     private fun shown(text: String) = rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
@@ -100,22 +106,31 @@ class ListsOnTheEmulatorTest : EmulatorTest() {
     }
 
     private fun openMyList() {
-        assertTrue("the Home has no My list", waitForTag("place-lists"))
+        assertTrue("the bar has no Favorites", waitForTag("place-lists"))
         rule.onNodeWithTag("place-lists").performClick()
     }
 
+    /** The Home scrolled to the playlists' row. */
+    private fun toPlaylistsRow() {
+        assertTrue("the Home never showed", waitForTag("home"))
+        rule.onNodeWithTag("home").performScrollToNode(hasTestTag("row-${Slots.PLAYLISTS}"))
+        idle()
+    }
+
+    private fun back() {
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        idle()
+    }
+
     @Test
-    fun my_list_shows_the_favourites_and_a_playlist_its_titles_and_a_title_taken_out_comes_back_with_undo() {
+    fun the_home_shows_the_playlists_and_a_playlist_its_titles_and_a_title_taken_out_comes_back_with_undo() {
         FakeServer(ROUTES + LISTS, token = TOKEN).use { server ->
             signIn(server)
-            openMyList()
-            assertTrue("My list never showed", waitFor("Amber Fields"))
-            SystemClock.sleep(800)
-            screenshot("my-list")
-            assertTrue("no part Playlists", waitForTag("part-Playlists"))
-            rule.onNodeWithTag("part-Playlists").performClick()
-            assertTrue("the playlists never showed", waitFor("Rainy Sundays"))
+            toPlaylistsRow()
+            assertTrue("the Home shows no playlists", waitForTag("row-${Slots.PLAYLISTS}") && waitFor("Rainy Sundays"))
             assertTrue("the playlist's count", shown("3 titles"))
+            SystemClock.sleep(800)
+            screenshot("home-playlists")
 
             rule.onNodeWithTag("playlist-Rainy Sundays").performClick()
             assertTrue("the playlist never showed", waitFor("Play all") && waitFor("Copper Sky"))
@@ -205,26 +220,27 @@ class ListsOnTheEmulatorTest : EmulatorTest() {
     private fun left(title: String) = rule.onAllNodes(hasText(title)).onFirst().fetchSemanticsNode().boundsInWindow.left
 
     @Test
-    fun my_list_shows_films_series_and_playlists_apart_sorted_as_chosen() {
+    fun the_favorites_show_films_and_series_apart_and_see_all_lists_every_playlist_sorted_as_chosen() {
         FakeServer(ROUTES + LISTS, token = TOKEN).use { server ->
             signIn(server)
             openMyList()
             assertTrue("the parts never showed", waitForTag("part-All") && waitFor("Amber Fields") && waitFor("Tidewater"))
+            assertTrue("the page is not called Favorites", exactly("Favorites") >= 2)
             assertTrue("the sort is not said", shown("Last added first"))
-            assertFalse("the playlists stayed at the top of All", shown("Rainy Sundays"))
+            assertFalse("the playlists are among the Favorites", shown("Rainy Sundays") || tagged("part-Playlists"))
             SystemClock.sleep(800)
-            screenshot("my-list-all")
+            screenshot("favorites-all")
 
             rule.onNodeWithTag("part-Films").performClick()
             assertTrue("Films shows a series", waitUntil { exactly("Tidewater") == 0 })
             assertTrue("Films lost a film", shown("Amber Fields") && shown("The Quiet Harbour"))
             SystemClock.sleep(600)
-            screenshot("my-list-films")
+            screenshot("favorites-films")
 
             rule.onNodeWithTag("part-Series").performClick()
             assertTrue("Series shows a film", waitUntil { exactly("Amber Fields") == 0 } && shown("Tidewater"))
             SystemClock.sleep(600)
-            screenshot("my-list-series")
+            screenshot("favorites-series")
 
             // All, sorted A to Z: The Quiet Harbour, by Q, comes before Tidewater.
             rule.onNodeWithTag("part-All").performClick()
@@ -233,7 +249,7 @@ class ListsOnTheEmulatorTest : EmulatorTest() {
             rule.onNodeWithTag("sort").performClick()
             assertTrue("the sort opens no sheet", waitForTag("sheet") && waitFor("Year"))
             SystemClock.sleep(600)
-            screenshot("my-list-sort")
+            screenshot("favorites-sort")
             tap("Title")
             assertTrue("the page does not say the sort", waitFor("A to Z"))
             assertTrue(
@@ -241,25 +257,55 @@ class ListsOnTheEmulatorTest : EmulatorTest() {
                 waitUntil(5_000) { left("Amber Fields") < left("The Quiet Harbour") && left("The Quiet Harbour") < left("Tidewater") },
             )
             SystemClock.sleep(600)
-            screenshot("my-list-a-to-z")
+            screenshot("favorites-a-to-z")
 
-            rule.onNodeWithTag("part-Playlists").performClick()
-            assertTrue("the playlists never showed", waitFor("Rainy Sundays") && waitFor("Watchlist"))
+            // See all of the Home's playlists: every one, with its sort, kept.
+            rule.onNodeWithTag("place-home").performClick()
+            toPlaylistsRow()
+            rule.onNode(hasText("See all") and hasAnyAncestor(hasTestTag("row-${Slots.PLAYLISTS}"))).performClick()
+            assertTrue("See all lists no playlist", waitForTag("playlists-page") && waitFor("Rainy Sundays") && waitFor("Watchlist"))
+            assertTrue("the playlists' page has no name", shown("Playlists"))
             rule.onNodeWithTag("sort").performClick()
             assertTrue("the playlists' sort opens no sheet", waitForTag("sheet") && waitFor("Last added"))
             assertTrue("a playlist offers a year", exactly("Year") == 0)
             SystemClock.sleep(600)
-            screenshot("my-list-playlists-sort")
-            tap("Last added")
+            screenshot("playlists-sort")
+            tap("Title")
             assertTrue("the sheet stays", waitUntil(5_000) { rule.onAllNodes(hasTestTag("sheet")).fetchSemanticsNodes().isEmpty() })
+            assertTrue("the playlists' page does not say the sort", waitFor("A to Z"))
             SystemClock.sleep(600)
-            screenshot("my-list-playlists")
+            screenshot("playlists-page")
+            back()
+            assertTrue("Back from the playlists does not go to the Home", waitForTag("home"))
+            toPlaylistsRow()
+            rule.onNode(hasText("See all") and hasAnyAncestor(hasTestTag("row-${Slots.PLAYLISTS}"))).performClick()
+            assertTrue("the playlists' sort was not kept", waitForTag("playlists-page") && waitFor("A to Z"))
+            back()
 
-            // Back on My list from the Home: the same part.
-            rule.onNodeWithTag("place-home").performClick()
-            assertTrue("the Home never showed", waitFor("Continue watching"))
+            // Back on the Favorites from the Home: the same part.
             openMyList()
-            assertTrue("the part was not kept", waitFor("Rainy Sundays") && exactly("Amber Fields") == 0)
+            assertTrue("the part was not kept", waitFor("A to Z") && waitFor("Tidewater"))
+        }
+    }
+
+    @Test
+    fun edit_home_moves_and_hides_the_playlists() {
+        FakeServer(ROUTES + LISTS, token = TOKEN).use { server ->
+            signIn(server)
+            toPlaylistsRow()
+            rule.onNodeWithTag("home").performScrollToNode(hasTestTag("edit-home"))
+            rule.onNodeWithTag("edit-home").performClick()
+            assertTrue("Edit Home opens no sheet", waitForTag("edit-home-sheet"))
+            assertTrue("Edit Home has no Favorites and no Playlists", waitForTag("slot-${Slots.MY_LIST}") && shown("Favorites") && waitForTag("slot-${Slots.PLAYLISTS}"))
+            assertFalse("Edit Home still says My list", shown("My list"))
+            SystemClock.sleep(600)
+            screenshot("edit-home")
+            rule.onNodeWithTag("show-${Slots.PLAYLISTS}").assertIsDisplayed().performClick()
+            rule.onNodeWithTag("show-${Slots.PLAYLISTS}").assertIsOff()
+            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            idle()
+            assertTrue("the sheet stays", waitUntil { !tagged("edit-home-sheet") })
+            assertFalse("the playlists hidden still show", tagged("row-${Slots.PLAYLISTS}"))
         }
     }
 
@@ -284,10 +330,11 @@ class ListsOnTheEmulatorTest : EmulatorTest() {
             openMyList()
             assertTrue("the parts never showed", waitForTag("part-All") && waitFor("Amber Fields"))
             SystemClock.sleep(800)
-            screenshot("my-list-narrow")
+            screenshot("favorites-narrow")
             val width = with(rule.density) { NARROW.dp.toPx() }
             val sort = rule.onNodeWithTag("sort").fetchSemanticsNode().boundsInWindow
             assertTrue("the sort is cut: $sort in $width", sort.right <= width + 0.5f && sort.left >= 0f)
+            assertFalse("the Favorites still have the part Playlists", tagged("part-Playlists"))
             ListPart.entries.forEach { part ->
                 val button = rule.onNodeWithTag("part-${part.name}")
                 button.performScrollTo()
@@ -298,10 +345,6 @@ class ListsOnTheEmulatorTest : EmulatorTest() {
                 assertTrue("${part.label} is cut: its words $text in $around", text.left >= around.left - 0.5f && text.right <= around.right + 0.5f && text.top >= around.top - 0.5f && text.bottom <= around.bottom + 0.5f)
                 assertTrue("${part.label} is under the sort: $around, sort $sort", around.right <= sort.left + 0.5f && around.left >= -0.5f)
             }
-            rule.onNodeWithTag("part-Playlists").performClick()
-            assertTrue("the playlists never showed", waitFor("Rainy Sundays"))
-            SystemClock.sleep(600)
-            screenshot("my-list-narrow-playlists")
         }
     }
 
@@ -314,9 +357,9 @@ class ListsOnTheEmulatorTest : EmulatorTest() {
         FakeServer(ROUTES + empty, token = TOKEN).use { server ->
             signIn(server)
             openMyList()
-            assertTrue("My list empty says nothing", waitFor(MY_LIST_EMPTY))
+            assertTrue("the Favorites empty say nothing", waitFor(MY_LIST_EMPTY))
             SystemClock.sleep(800)
-            screenshot("my-list-empty")
+            screenshot("favorites-empty")
         }
     }
 
@@ -336,7 +379,7 @@ class ListsOnTheEmulatorTest : EmulatorTest() {
 
         fun playlist(id: String, name: String) = """{"Id":"$id","Name":"$name","Type":"Playlist","MediaType":"Video"}"""
 
-        /** My list, the last added first; Rainy Sundays and Watchlist; what Jellyfin answers to a change. */
+        /** The Favorites, the last added first; Rainy Sundays and Watchlist; what Jellyfin answers to a change. */
         val LISTS: Map<String, Any> = mapOf(
             "/Items?Filters=IsFavorite" to items(
                 film(AMBER, "Amber Fields", 2011, ""","UserData":{"IsFavorite":true,"Played":false}"""),

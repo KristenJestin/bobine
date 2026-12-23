@@ -22,7 +22,6 @@ import org.bobine.core.LibraryAsk
 import org.bobine.core.LibraryChoices
 import org.bobine.core.LibraryKind
 import org.bobine.core.LibrarySort
-import org.bobine.core.Lists
 import org.bobine.core.NewPlaylist
 import org.bobine.core.Opens
 import org.bobine.core.Person
@@ -127,7 +126,7 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
     private fun listed(card: Card): Card =
         card.copy(watched = watchedNow[card.key] ?: if (card.key in watchedBefore) true else card.watched)
 
-    /** In My list. */
+    /** The favourites. */
     val favourites: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
 
     /** The server refuses the marks. */
@@ -169,21 +168,29 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
     val changedPlaylists: MutableList<String> = Collections.synchronizedList(mutableListOf())
     private var made = 0
 
-    override fun lists(): Lists {
-        asked += "lists"
+    /** Every playlist, by name as the server lists them: each made after the one before it. */
+    private fun playlistCards(): List<PlaylistCard> = synchronized(playlists) { playlists.toList() }.mapIndexed { made, (id, playlist) ->
+        PlaylistCard(id, playlist.first, playlist.second.size, playlist.second.mapNotNull { it.picture }.take(4), added = made.toLong())
+    }.sortedBy { it.name }
+
+    override fun playlists(): List<PlaylistCard> {
+        asked += "playlists"
         signedIn()
-        val cards = (FILM_CARDS + SERIES_CARDS).associateBy { it.key }
-        return Lists(
-            // The last put in My list first.
-            myList = synchronized(favourites) { favourites.toList() }.reversed().mapNotNull { cards[it]?.copy(favourite = true) },
-            // Each made after the one before it.
-            playlists = synchronized(playlists) { playlists.toList() }.mapIndexed { made, (id, playlist) ->
-                PlaylistCard(id, playlist.first, playlist.second.size, playlist.second.mapNotNull { it.picture }.take(4), added = made.toLong())
-            },
-        )
+        return playlistCards()
     }
 
-    /** Held, My list answers only once it is let go. */
+    /** Held, the Home's playlists answer only once it is let go. */
+    @Volatile
+    var homePlaylistsGate: CountDownLatch? = null
+
+    override fun homePlaylists(): List<PlaylistCard> {
+        asked += "home playlists"
+        signedIn()
+        homePlaylistsGate?.await(10, TimeUnit.SECONDS)
+        return playlistCards().sortedByDescending { it.added }.take(10)
+    }
+
+    /** Held, the favourites answer only once it is let go. */
     var myListGate: CountDownLatch? = null
 
     override fun myList(): List<Card> {

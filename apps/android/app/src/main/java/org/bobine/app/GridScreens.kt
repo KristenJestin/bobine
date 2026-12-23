@@ -337,7 +337,7 @@ private fun BoxScope.LibrarySheet(sheet: Sheet?, model: LibraryModel, close: () 
 
 /**
  * A sheet of choices from the bottom under its [heading], over a veil: a tap outside closes it.
- * The library's (its order, its genres, its decades) and My list's sort (#285).
+ * The library's (its order, its genres, its decades) and the Favorites' sort (#285).
  */
 @Composable
 internal fun BoxScope.ChoiceSheet(shown: Boolean, heading: String, close: () -> Unit, choices: @Composable () -> Unit) {

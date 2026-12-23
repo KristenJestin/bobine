@@ -67,19 +67,15 @@ const ENTRIES: [&str; 3] = [
 #[test]
 fn my_list_shows_the_favourites_the_last_added_first() {
     let phone = signed_in();
-    let lists = phone.core.lists().unwrap();
-    let titles: Vec<&str> = lists
-        .my_list
-        .iter()
-        .map(|card| card.title.as_str())
-        .collect();
+    let my_list = phone.core.my_list().unwrap();
+    let titles: Vec<&str> = my_list.iter().map(|card| card.title.as_str()).collect();
     assert_eq!(
         titles,
         ["Harbour Lights", "Return to the Harbour", "Tidewater"],
         "films and series together, in the server's order"
     );
-    assert_eq!(lists.my_list[2].opens, Opens::Series);
-    assert_eq!(lists.my_list[0].favourite, Some(true));
+    assert_eq!(my_list[2].opens, Opens::Series);
+    assert_eq!(my_list[0].favourite, Some(true));
     let asked = phone
         .fake
         .seen()
@@ -122,15 +118,14 @@ fn my_list_alone_asks_the_favourites_and_nothing_else() {
 #[test]
 fn the_cards_of_my_list_say_their_year_and_how_they_sort() {
     let phone = signed_in();
-    let lists = phone.core.lists().unwrap();
-    let years: Vec<Option<i32>> = lists.my_list.iter().map(|card| card.year).collect();
+    let my_list = phone.core.my_list().unwrap();
+    let years: Vec<Option<i32>> = my_list.iter().map(|card| card.year).collect();
     assert_eq!(
         years,
         [Some(2006), Some(2002), Some(2021)],
         "a series by the year it began"
     );
-    let sorted: Vec<&str> = lists
-        .my_list
+    let sorted: Vec<&str> = my_list
         .iter()
         .map(|card| card.sort_title.as_str())
         .collect();
@@ -144,8 +139,8 @@ fn the_cards_of_my_list_say_their_year_and_how_they_sort() {
 #[test]
 fn the_playlists_say_when_they_were_made() {
     let phone = signed_in();
-    let lists = phone.core.lists().unwrap();
-    let added: Vec<Option<i64>> = lists.playlists.iter().map(|p| p.added).collect();
+    let playlists = phone.core.playlists().unwrap();
+    let added: Vec<Option<i64>> = playlists.iter().map(|p| p.added).collect();
     assert_eq!(
         added,
         [Some(17_251_848_000_000_000), Some(17_444_826_000_000_000)],
@@ -163,14 +158,14 @@ fn the_playlists_say_when_they_were_made() {
 #[test]
 fn the_playlists_show_their_first_posters_and_their_count() {
     let phone = signed_in();
-    let lists = phone.core.lists().unwrap();
-    let names: Vec<&str> = lists.playlists.iter().map(|p| p.name.as_str()).collect();
+    let playlists = phone.core.playlists().unwrap();
+    let names: Vec<&str> = playlists.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(
         names,
         ["Rainy Sundays", "Watchlist"],
         "a playlist of music is left out"
     );
-    let rainy = &lists.playlists[0];
+    let rainy = &playlists[0];
     assert_eq!(rainy.id, PLAYLIST);
     assert_eq!(rainy.count, 4, "as the server counts them");
     let mosaic: Vec<&str> = rainy.mosaic.iter().map(|p| p.item.as_str()).collect();
@@ -186,6 +181,32 @@ fn the_playlists_show_their_first_posters_and_their_count() {
         .find(|seen| seen.path == format!("/Playlists/{PLAYLIST}/Items"))
         .expect("the playlist's first titles were asked");
     assert_eq!(asked.param("limit"), Some("4"), "four, for the mosaic");
+}
+
+#[test]
+fn the_home_asks_the_ten_playlists_made_last_the_last_first() {
+    let phone = signed_in();
+    let playlists = phone.core.home_playlists().unwrap();
+    let names: Vec<&str> = playlists.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["Watchlist", "Rainy Sundays"], "the last made first");
+    let asked = phone
+        .fake
+        .seen()
+        .into_iter()
+        .find(|seen| seen.param("includeItemTypes") == Some("Playlist"))
+        .expect("the playlists were asked");
+    assert_eq!(asked.param("limit"), Some("10"), "ten at most for the row");
+    assert_eq!(asked.param("sortBy"), Some("DateCreated"));
+    let favourites = phone
+        .fake
+        .seen()
+        .iter()
+        .filter(|seen| seen.param("filters") == Some("IsFavorite"))
+        .count();
+    assert_eq!(
+        favourites, 0,
+        "the favourites are not asked for the playlists"
+    );
 }
 
 #[test]
