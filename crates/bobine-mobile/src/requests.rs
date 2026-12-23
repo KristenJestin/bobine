@@ -10,11 +10,12 @@
 //! TMDb's pictures come from the core as bytes ([`Core::seerr_image`]), fetched without the key.
 
 use std::collections::BTreeMap;
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use bobine_core::provider::{TmdbIndex, Token, TokenStore};
+use bobine_core::provider::{MediaServer, TmdbIndex, Token, TokenStore};
 use bobine_core::requests::{
     ActingAs, Ask, Availability, DiscoverRow, Discovered, Download, MediaKind, MyRequest, Progress,
     RequestError, RequestServer, RequestStatus, ServerCheck, TitleDetail, TmdbImage, progress,
@@ -26,6 +27,9 @@ use crate::{Core, MobileError, Vault};
 
 /// The file, in the app's private folder, of Seerr's address for each account. Never the key.
 const ADDRESS_FILE: &str = "seerr.toml";
+
+/// How old the library's index may be when a search starts: older, it is read again.
+const INDEX_AGE: Duration = Duration::from_secs(5 * 60);
 
 /// The rows of Discover, in `DiscoverRow::ALL`'s order, as the desktop names them.
 const ROWS: [&str; 4] = ["Trending", "Popular movies", "Popular series", "Upcoming"];
@@ -104,6 +108,8 @@ pub struct SeerrCard {
 pub struct SeerrShelf {
     pub heading: String,
     pub cards: Vec<SeerrCard>,
+    /// Why the row could not be read: the others show all the same.
+    pub error: Option<String>,
 }
 
 /// A request of the viewer, with what it says of itself (`Pending`, `Downloading · 40%`).
@@ -376,6 +382,7 @@ fn facts(detail: &TitleDetail) -> String {
     parts.join(" · ")
 }
 
+/// Without the library's index, nothing is offered: the title may be on the server already.
 fn title_page(detail: &TitleDetail, index: Option<&TmdbIndex>) -> SeerrTitle {
     let title = &detail.title;
     let in_library = in_library(index, title.kind, title.tmdb);
@@ -388,17 +395,18 @@ fn title_page(detail: &TitleDetail, index: Option<&TmdbIndex>) -> SeerrTitle {
             episodes: season.episodes,
         })
         .collect();
-    let can_request = match title.kind {
-        MediaKind::Movie => title.availability == Availability::Missing && !held,
-        MediaKind::Tv => {
-            !held
-                && !matches!(
-                    title.availability,
-                    Availability::Available | Availability::Blocked
-                )
-                && !seasons.is_empty()
-        }
-    };
+    let can_request = index.is_some()
+        && match title.kind {
+            MediaKind::Movie => title.availability == Availability::Missing && !held,
+            MediaKind::Tv => {
+                !held
+                    && !matches!(
+                        title.availability,
+                        Availability::Available | Availability::Blocked
+                    )
+                    && !seasons.is_empty()
+            }
+        };
     SeerrTitle {
         kind: title.kind.into(),
         tmdb: title.tmdb,
@@ -509,23 +517,35 @@ impl Core {
             .ok_or_else(|| refused("Add the address and the API key to connect."))
     }
 
-    /// The library by TMDb id, read again when `fresh`, else the one read last. One that cannot
-    /// be read says nothing is in the library.
-    fn tmdb_index(&self, fresh: bool) -> Option<TmdbIndex> {
+    /// The library by TMDb id: the one read last, unless it is older than `age`, then read
+    /// again. None while it was never read: then nothing is offered, since the library may hold
+    /// it. What is read for a session that ended meanwhile is not kept.
+    fn tmdb_index(&self, age: Option<Duration>) -> Option<TmdbIndex> {
         let kept = lock(&self.tmdb_index).clone();
-        if kept.is_some() && !fresh {
-            return kept;
+        if let Some((index, read)) = &kept
+            && age.is_none_or(|age| read.elapsed() < age)
+        {
+            return Some(index.clone());
         }
-        match self.session()?.tmdb_index() {
-            Ok(index) => {
-                *lock(&self.tmdb_index) = Some(index.clone());
-                Some(index)
-            }
-            Err(_) => kept,
+        let session = self.session()?;
+        let Ok(index) = session.tmdb_index() else {
+            return kept.map(|(index, _)| index);
+        };
+        let mut stored = lock(&self.tmdb_index);
+        if self.same_session(&session) {
+            *stored = Some((index.clone(), Instant::now()));
         }
+        Some(index)
     }
 
-    /// Forgets the account's Seerr: its key in the vault, its address, its client.
+    /// Whether `session` is still the one signed in.
+    fn same_session(&self, session: &Arc<dyn MediaServer>) -> bool {
+        self.session()
+            .is_some_and(|now| std::ptr::addr_eq(Arc::as_ptr(&now), Arc::as_ptr(session)))
+    }
+
+    /// Forgets the account's Seerr: its key in the vault, its address, its client. The caller
+    /// holds `seerr_keeping`.
     pub(crate) fn forget_seerr_of(&self, account: &str) -> Result<(), MobileError> {
         *lock(&self.seerr) = None;
         self.vault().delete(&key_name(account))?;
@@ -556,7 +576,8 @@ impl Core {
         address: String,
         key: Option<String>,
     ) -> Result<SeerrCheck, MobileError> {
-        let (account, viewer) = self.seerr_account()?;
+        let session = self.signed_in()?;
+        let (account, viewer) = (account_key(session.as_ref()), session.user_id().to_owned());
         let address = with_scheme(&address);
         let typed = key
             .map(|key| key.trim().to_owned())
@@ -576,6 +597,13 @@ impl Core {
         let client = (self.open_seerr(&address, key.clone(), &viewer))
             .map_err(|e| said_testing(&address, e))?;
         let check = client.check().map_err(|e| said_testing(&address, e))?;
+        // Seerr may answer after a sign-out: what it accepted is then no one's to keep.
+        let _keeping = lock(&self.seerr_keeping);
+        if !self.same_session(&session) {
+            return Err(MobileError::SignedOut {
+                why: "no one is signed in".into(),
+            });
+        }
         self.vault().save(&name, &key)?;
         let mut kept = addresses(&self.folder);
         kept.insert(account.clone(), address);
@@ -593,32 +621,52 @@ impl Core {
     /// Forgets Seerr's address and key: nothing of Seerr shows any more.
     pub fn forget_seerr(&self) -> Result<(), MobileError> {
         let (account, _) = self.seerr_account()?;
+        let _keeping = lock(&self.seerr_keeping);
         self.forget_seerr_of(&account)
     }
 
     /// Discover's rows: trending, popular films, popular series, upcoming. The library is read
-    /// again by TMDb id, so a card says what it holds.
+    /// again by TMDb id, so a card says what it holds. A row that cannot be read says why, the
+    /// others show; only when none can is it a failure.
     pub fn seerr_discover(&self) -> Result<Vec<SeerrShelf>, MobileError> {
         let seerr = self.configured_seerr()?;
-        let index = self.tmdb_index(true);
+        let index = self.tmdb_index(Some(Duration::ZERO));
         let mut shelves = Vec::new();
+        let mut failure = None;
         for (row, heading) in DiscoverRow::ALL.into_iter().zip(ROWS) {
-            let titles = seerr.discover(row).map_err(said)?;
+            let (cards, error) = match seerr.discover(row) {
+                Ok(titles) => (
+                    titles.iter().map(|t| card(t, index.as_ref())).collect(),
+                    None,
+                ),
+                Err(error) => {
+                    let line = error_line(&error).to_string();
+                    failure = Some(error);
+                    (Vec::new(), Some(line))
+                }
+            };
             shelves.push(SeerrShelf {
                 heading: heading.into(),
-                cards: titles.iter().map(|t| card(t, index.as_ref())).collect(),
+                cards,
+                error,
             });
         }
-        Ok(shelves)
+        match failure {
+            Some(error) if shelves.iter().all(|shelf| shelf.error.is_some()) => Err(said(error)),
+            _ => Ok(shelves),
+        }
     }
 
-    /// The viewer's requests, the latest first: Discover's last row.
+    /// The viewer's requests, the latest first: Discover's last row. A title asked for twice
+    /// (two seasons of a series, one after the other) is one card, its latest request's.
     pub fn seerr_requests(&self) -> Result<Vec<SeerrRequest>, MobileError> {
         let seerr = self.configured_seerr()?;
-        let index = self.tmdb_index(false);
+        let index = self.tmdb_index(None);
         let mine = seerr.my_requests().map_err(said)?;
+        let mut shown = HashSet::new();
         Ok(mine
             .iter()
+            .filter(|request| shown.insert((request.title.kind, request.title.tmdb)))
             .map(|request| {
                 let card = card(&request.title, index.as_ref());
                 SeerrRequest {
@@ -634,12 +682,12 @@ impl Core {
         let detail = (self.configured_seerr()?)
             .title(kind.into(), tmdb)
             .map_err(said)?;
-        Ok(title_page(&detail, self.tmdb_index(false).as_ref()))
+        Ok(title_page(&detail, self.tmdb_index(None).as_ref()))
     }
 
-    /// Asks for a film, or for the `seasons` of a series, then reads the title again: it shows
-    /// as asked at once. A refusal says why in the desktop's words (quota, not allowed, asked
-    /// already).
+    /// Asks for a film, or for the `seasons` of a series: the title shows as asked at once, read
+    /// again when Seerr answers, else as it was read before, marked. A refusal says why in the
+    /// desktop's words (quota, not allowed, asked already).
     pub fn seerr_request(
         &self,
         kind: SeerrKind,
@@ -652,14 +700,17 @@ impl Core {
             SeerrKind::Tv if seasons.is_empty() => return Err(refused("Choose a season.")),
             SeerrKind::Tv => Ask::Tv(tmdb, seasons),
         };
+        let before = seerr.title(kind.into(), tmdb).map_err(said)?;
         seerr.request(&ask).map_err(said)?;
-        let mut detail = seerr.title(kind.into(), tmdb).map_err(said)?;
+        // It went through: a failed read after it says nothing against it.
+        let mut detail = seerr.title(kind.into(), tmdb).unwrap_or(before);
         asked(&mut detail, &ask);
-        Ok(title_page(&detail, self.tmdb_index(false).as_ref()))
+        Ok(title_page(&detail, self.tmdb_index(None).as_ref()))
     }
 
     /// "Not on your server": Seerr's films and series for `query` that the library does not
-    /// hold; none while Seerr is not configured.
+    /// hold; none while Seerr is not configured, nor while the library's index cannot be read.
+    /// An index older than a few minutes is read again.
     pub fn seerr_search(&self, query: String) -> Result<Vec<SeerrCard>, MobileError> {
         let query = query.trim();
         if query.is_empty() {
@@ -668,12 +719,14 @@ impl Core {
         let Some(seerr) = self.seerr()? else {
             return Ok(Vec::new());
         };
-        let index = self.tmdb_index(false);
+        let Some(index) = self.tmdb_index(Some(INDEX_AGE)) else {
+            return Ok(Vec::new());
+        };
         let found = seerr.search(query).map_err(said)?;
         Ok(found
             .iter()
-            .filter(|title| in_library(index.as_ref(), title.kind, title.tmdb).is_none())
-            .map(|title| card(title, index.as_ref()))
+            .filter(|title| in_library(Some(&index), title.kind, title.tmdb).is_none())
+            .map(|title| card(title, Some(&index)))
             .collect())
     }
 

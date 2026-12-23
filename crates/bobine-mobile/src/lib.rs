@@ -39,6 +39,7 @@ pub use requests::{
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use bobine_core::jellyfin::JellyfinConnector;
 use bobine_core::provider::{Connector, MediaServer, ProviderError, TmdbIndex, Token, TokenStore};
@@ -163,8 +164,12 @@ pub struct Core {
     vault: Arc<dyn TokenVault>,
     /// The client of the Seerr configured, made at the first call that needs it.
     seerr: Mutex<Option<requests::Connected>>,
-    /// The library by TMDb id, read with Discover's rows.
-    tmdb_index: Mutex<Option<TmdbIndex>>,
+    /// The library by TMDb id, and when it was read: read with Discover's rows, and by a search
+    /// when it is old.
+    tmdb_index: Mutex<Option<(TmdbIndex, Instant)>>,
+    /// Held by what writes Seerr's key and address, and by signing out, which forgets them: a
+    /// save that ends after a sign-out keeps nothing.
+    seerr_keeping: Mutex<()>,
     /// Where TMDb's pictures come from in a test; TMDb itself otherwise.
     tmdb_images: Mutex<Option<String>>,
 }
@@ -220,6 +225,7 @@ impl Core {
             vault,
             seerr: Mutex::new(None),
             tmdb_index: Mutex::new(None),
+            seerr_keeping: Mutex::new(()),
             tmdb_images: Mutex::new(None),
         }))
     }
@@ -274,6 +280,7 @@ impl Core {
         let Some(session) = self.session() else {
             return Ok(());
         };
+        let _keeping = requests::lock(&self.seerr_keeping);
         self.forget_seerr_of(&episodes::account_key(session.as_ref()))?;
         session.logout()?;
         self.set_session(None);

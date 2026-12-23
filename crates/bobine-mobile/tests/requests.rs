@@ -4,20 +4,27 @@
 //! viewer's requests; and signing out, which forgets the key.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use bobine_core::jellyfin::fake::{FILM, FakeServer, PASSWORD, SERIES, USER};
+use bobine_core::jellyfin::fake::{FILM, FakeServer, OTHER_USER, PASSWORD, SERIES, USER};
+use bobine_core::provider::ProviderError;
 use bobine_core::seerr::fake::{
     COPPER_COAST, FakeSeerr, HARBOUR_NIGHTS, KEY, LIGHTHOUSE, NORTHERN_LINE, PICTURE,
 };
 use bobine_mobile::{Core, MobileError, SeerrKind, TokenVault};
 use tempfile::TempDir;
 
-/// What the app's vault was handed, by name.
+/// What the app's vault was handed, by name, and how many times it was read.
 #[derive(Default)]
-struct MemoryVault(Mutex<HashMap<String, Vec<u8>>>);
+struct MemoryVault(Mutex<HashMap<String, Vec<u8>>>, AtomicUsize);
 
 impl MemoryVault {
+    fn reads(&self) -> usize {
+        self.1.load(Ordering::SeqCst)
+    }
+
     fn names(&self) -> Vec<String> {
         self.0.lock().unwrap().keys().cloned().collect()
     }
@@ -34,6 +41,7 @@ impl TokenVault for MemoryVault {
     }
 
     fn read(&self, account: String) -> Result<Option<Vec<u8>>, MobileError> {
+        self.1.fetch_add(1, Ordering::SeqCst);
         Ok(self.0.lock().unwrap().get(&account).cloned())
     }
 
@@ -404,4 +412,182 @@ fn the_key_is_in_no_log_record_or_saved_state() {
         !format!("{jellyfin:?}").contains(KEY),
         "the key went to Jellyfin"
     );
+}
+
+#[test]
+fn my_requests_show_one_card_per_title() {
+    let phone = Phone::configured();
+    phone.seerr.state.lock().unwrap().asked_twice = true;
+    let mine = phone.core.seerr_requests().unwrap();
+    let said: Vec<(&str, &str)> = (mine.iter())
+        .map(|request| (request.card.title.as_str(), request.label.as_str()))
+        .collect();
+    assert_eq!(
+        said,
+        [("Northern Line", "Pending"), ("Paper Moons", "Requested")],
+        "a series asked for twice is two cards"
+    );
+}
+
+#[test]
+fn a_request_that_went_through_shows_asked_when_the_title_cannot_be_read_again() {
+    let phone = Phone::configured();
+    phone.seerr.state.lock().unwrap().failing_once_requested = true;
+    let page = phone
+        .core
+        .seerr_request(SeerrKind::Tv, COPPER_COAST, vec![1, 3])
+        .expect("the request went through, the page says it failed");
+    assert_eq!(page.status.as_deref(), Some("Pending"));
+    let left: Vec<u32> = page.seasons.iter().map(|s| s.number).collect();
+    assert_eq!(left, [2]);
+    assert_eq!(phone.seerr.posts().len(), 1);
+}
+
+#[test]
+fn without_the_library_s_index_nothing_is_offered() {
+    let phone = Phone::configured();
+    phone.jellyfin.state.lock().unwrap().tmdb_index_error =
+        Some(ProviderError::Unreachable("down".into()));
+    let page = phone
+        .core
+        .seerr_title(SeerrKind::Movie, HARBOUR_NIGHTS)
+        .unwrap();
+    assert!(!page.can_request, "a title the library may hold is offered");
+    assert!(
+        phone
+            .core
+            .seerr_search("harbour".into())
+            .unwrap()
+            .is_empty(),
+        "the search offers titles the library may hold"
+    );
+    // The library back, the next search reads it.
+    phone.jellyfin.state.lock().unwrap().tmdb_index_error = None;
+    let found = phone.core.seerr_search("harbour".into()).unwrap();
+    let titles: Vec<&str> = found.iter().map(|card| card.title.as_str()).collect();
+    assert_eq!(titles, ["Harbour Nights", "Harbour Dawn"]);
+}
+
+#[test]
+fn a_discover_row_that_fails_leaves_the_others_shown() {
+    let phone = Phone::configured();
+    (phone.seerr.state.lock().unwrap().failing_paths)
+        .push("/api/v1/discover/movies/upcoming".into());
+    let shelves = phone.core.seerr_discover().unwrap();
+    assert_eq!(
+        shelves[3].error.as_deref(),
+        Some("Seerr gave an unexpected answer.")
+    );
+    assert!(shelves[3].cards.is_empty());
+    for shelf in &shelves[..3] {
+        assert_eq!(shelf.error, None, "{} failed", shelf.heading);
+        assert!(!shelf.cards.is_empty(), "{} is empty", shelf.heading);
+    }
+}
+
+#[test]
+fn a_save_that_ends_after_signing_out_keeps_nothing() {
+    let phone = Phone::configured();
+    let core = phone.core.clone();
+    let address = phone.seerr.url.clone();
+    let reads = phone.vault.reads();
+    // Seerr answers nothing while the test holds it.
+    let held = phone.seerr.state.lock().unwrap();
+    let save = std::thread::spawn(move || core.save_seerr(address, None));
+    // The save read the key kept: it is asking Seerr now.
+    while phone.vault.reads() == reads {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    phone.core.sign_out().unwrap();
+    drop(held);
+    assert!(
+        save.join().unwrap().is_err(),
+        "the save says it kept the key"
+    );
+    assert!(
+        !phone.vault.holds(KEY),
+        "the key came back after the sign-out"
+    );
+    assert!(
+        !phone.files().contains(&format!("\"{}\"", phone.seerr.url)),
+        "the address came back after the sign-out"
+    );
+}
+
+#[test]
+fn a_second_user_after_a_sign_out_sees_neither_key_nor_address() {
+    let phone = Phone::configured();
+    phone.core.sign_out().unwrap();
+    phone
+        .core
+        .sign_in(
+            phone.jellyfin.url.clone(),
+            OTHER_USER.into(),
+            PASSWORD.into(),
+        )
+        .unwrap();
+    let settings = phone.core.seerr_settings().unwrap();
+    assert_eq!(settings.address, None);
+    assert!(!settings.key_saved);
+    assert!(
+        phone
+            .vault
+            .names()
+            .iter()
+            .all(|name| !name.starts_with("seerr-api-key:"))
+    );
+    assert_eq!(
+        why(phone.core.seerr_discover().unwrap_err()),
+        "Add the address and the API key to connect."
+    );
+    assert!(
+        phone
+            .core
+            .seerr_search("harbour".into())
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn seerr_gone_says_it_cannot_be_reached() {
+    let phone = Phone::configured();
+    drop(phone.seerr);
+    assert_eq!(
+        why(phone.core.seerr_discover().unwrap_err()),
+        "Seerr cannot be reached."
+    );
+    assert_eq!(
+        why(phone
+            .core
+            .seerr_title(SeerrKind::Movie, HARBOUR_NIGHTS)
+            .unwrap_err()),
+        "Seerr cannot be reached."
+    );
+    assert!(
+        phone.core.seerr_settings().unwrap().key_saved,
+        "the key is forgotten"
+    );
+}
+
+#[test]
+fn seerr_answering_nonsense_says_so() {
+    let phone = Phone::configured();
+    phone.seerr.state.lock().unwrap().nonsense = true;
+    assert_eq!(
+        why(phone.core.seerr_discover().unwrap_err()),
+        "Seerr gave an unexpected answer."
+    );
+    assert_eq!(
+        why(phone.core.seerr_requests().unwrap_err()),
+        "Seerr gave an unexpected answer."
+    );
+    assert_eq!(
+        why(phone
+            .core
+            .save_seerr(phone.seerr.url.clone(), None)
+            .unwrap_err()),
+        "No Seerr server answers at this address."
+    );
+    assert!(phone.core.seerr_settings().unwrap().key_saved);
 }
