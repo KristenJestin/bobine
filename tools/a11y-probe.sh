@@ -280,6 +280,24 @@ finish series-page
 check the_series_page_exposes_its_episodes_as_a_list series-page \
   "$(lacks '"Watched"') + (if any(.[]; .role == \"list\" and .name == \"Episodes\") then [] else [\"a list named Episodes\"] end) + (if any(.[]; (.role | test(\"list.?item|option\"; \"i\")) and .name != null) then [] else [\"a named episode\"] end)"
 
+# The Stats page, with the server's plugin and from the played items alone: its title, its facts,
+# its lists and its charts, each named with the figure it shows.
+for screen in stats stats-played; do
+  start "$screen" 12
+  wait_until 2
+  snapshot "$screen"
+  finish "$screen"
+done
+# named WANTED: the [role, name] pairs (regular expressions) that no node of the screen carries.
+named() {
+  echo ". as \$all | [$1 | .[] as [\$r, \$n] | select(any(\$all[]; (.role | test(\$r; \"i\")) and ((.name // \"\") | test(\$n))) | not) | \"\(\$r) \(\$n)\"]"
+}
+stats_named='["heading", "^Stats$"], ["^list$", "^Hours watched$"], ["^list$", " in review$"], ["^list$", "^Most watched movies$"], ["^list$", "^Genres$"], ["list.?item|option", "^This week, [0-9]"], ["list.?item|option", "^Top title, "], ["link", ", [0-9]"]'
+check the_stats_page_exposes_its_facts_and_charts stats \
+  "$(named "[$stats_named, [\"^list$\", \"^By day of the week$\"], [\"list.?item|option\", \"^Mon, \"], [\"^list$\", \"^By hour$\"], [\"list.?item|option\", \"^00:00, \"]]")"
+check the_stats_from_played_items_expose_their_facts stats-played \
+  "$(named "[$stats_named, [\"list.?item|option\", \"^Drame, [0-9]\"]]")"
+
 # The search palette, open and typed into: a dialog with its field and its results as a list.
 start home 8 palette search
 wait_until 3.9

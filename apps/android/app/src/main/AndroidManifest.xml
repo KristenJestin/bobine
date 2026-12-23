@@ -20,12 +20,14 @@
         <!-- The app follows the phone; the player alone turns to landscape while a film plays
              (PlayerScreen). No recreation on a configuration change, the font size and the
              language included: recreating the activity would tear the player down in the middle
-             of a film. The keyboard resizes the window,
-             so a page can keep what it shows above it. -->
+             of a film, and the small window's sizes are changes like the others (#235). The
+             keyboard resizes the window, so a page can keep what it shows above it. A film playing
+             keeps on in the small window when the app is left (SmallWindow). -->
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboard|keyboardHidden|navigation|uiMode|locale|layoutDirection|fontScale|fontWeightAdjustment"
             android:exported="true"
+            android:supportsPictureInPicture="true"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

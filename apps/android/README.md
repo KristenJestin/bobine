@@ -84,6 +84,12 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     server's client, redirects followed by hand to GitHub's hosts only). Its card on the Home
     downloads the APK into the cache, checks its package, its version code and its signers against
     the installed app's (`PackageManager`, SHA-256), then hands it to `PackageInstaller`, which asks.
+  - The phone around the film (#235): `MediaControls` is what a focus change, unplugged headphones
+    or a key do to the player (tested over the fake mpv); `PlayerMedia` takes the audio focus as a
+    film's, hears the headphones go, and keeps Android's own `MediaSession` (title, line, the
+    poster's pixels from the core, length, position) with the notification that carries it to the
+    lock screen and the shade; `SmallWindow` keeps a playing film in picture in picture when the
+    app is left, and closing it leaves the film as Back does.
 - The debug APK is signed with `app/debug.keystore`, kept in the repository (debug only, public by
   nature, its password `android`): two debug builds of CI install over each other, downloads kept.
   It signs nothing that is released.
