@@ -67,7 +67,7 @@ class BrowseFollowUpsOnTheEmulatorTest : EmulatorTest() {
 
     /** Signs in to [server]. */
     private fun send(server: FakeServer) {
-        rule.waitUntil(20_000) { tagged("address") }
+        waitFor("no sign-in on the screen", 20_000) { tagged("address") }
         rule.onNodeWithTag("address").performTextClearance()
         rule.onNodeWithTag("address").performTextInput(server.address)
         rule.onNodeWithTag("user").performTextInput(USER)

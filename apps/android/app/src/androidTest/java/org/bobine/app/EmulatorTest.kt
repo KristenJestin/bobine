@@ -12,16 +12,22 @@ import android.view.ViewGroup
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.key
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import java.io.File
 import java.io.FileNotFoundException
 import java.util.Locale
@@ -43,6 +49,11 @@ import org.junit.rules.TestName
  * run's artefact `android-screens`.
  */
 abstract class EmulatorTest {
+    /**
+     * The `v2` rule runs the app's effects on a `StandardTestDispatcher` (#265): what comes back
+     * from another thread is queued, and the test clock runs it on the main thread, as the app
+     * does. The first rule ran it on the thread it came back on, and recomposed there.
+     */
     @get:Rule
     val rule = createAndroidComposeRule<MainActivity>()
 
@@ -72,11 +83,21 @@ abstract class EmulatorTest {
         instrumentation.uiAutomation.grantRuntimePermission(instrumentation.targetContext.packageName, android.Manifest.permission.POST_NOTIFICATIONS)
     }
 
-    /** The next test starts signed out, as a phone just installed: the token is forgotten. */
+    /**
+     * The next test starts signed out, as a phone just installed: the token is forgotten. The
+     * session is read from the vault first: an activity made again during the test (a change of
+     * the navigation bar's overlay) has a core of its own, whose session the app's start may not
+     * have read yet, and a core with no session forgets nothing (#265).
+     */
     @After
     fun signOut() {
         val core = rule.activity.core
-        thread { runCatching { core.signOut() } }.join()
+        thread {
+            runCatching {
+                core.restore()
+                core.signOut()
+            }
+        }.join()
     }
 
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
@@ -295,7 +316,45 @@ abstract class EmulatorTest {
         }.isSuccess
         if (seen) return
         screenshot("timeout")
-        throw AssertionError(what, unanswered)
+        throw AssertionError("$what; ${screenSays()}", unanswered)
+    }
+
+    /**
+     * What the screen holds, said for a failure's message: the rule's activity and its state, the
+     * display's rotation, the Compose roots the rule sees, and the test tags each of the
+     * activity's Compose views has (#265).
+     */
+    fun screenSays(): String {
+        val says = StringBuilder()
+        runCatching {
+            rule.runOnUiThread {
+                val activity = rule.activity
+                val stage = ActivityLifecycleMonitorRegistry.getInstance().getLifecycleStageOf(activity)
+                val resumed = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                says.append("the rule's activity ${activity.javaClass.simpleName}@${System.identityHashCode(activity)} is $stage")
+                says.append(", resumed: ${resumed.map { "${it.javaClass.simpleName}@${System.identityHashCode(it)}" }}")
+                says.append(", orientation ${activity.resources.configuration.orientation}")
+                composeViews(activity.window.decorView).forEachIndexed { i, view ->
+                    val tags = mutableListOf<String>()
+                    fun walk(node: SemanticsNode) {
+                        node.config.getOrNull(SemanticsProperties.TestTag)?.let { tags += it }
+                        node.children.forEach(::walk)
+                    }
+                    walk(view.semanticsOwner.unmergedRootSemanticsNode)
+                    val shown = (view as View).let { "${it.width}x${it.height}, attached ${it.isAttachedToWindow}, shown ${it.isShown}" }
+                    says.append("; Compose view $i ($shown) tags ${tags.take(20)}")
+                }
+            }
+        }.onFailure { says.append("; the activity could not be read: $it") }
+        runCatching { says.append("; the rule sees ${rule.onAllNodes(isRoot()).fetchSemanticsNodes().size} Compose roots") }
+            .onFailure { says.append("; the rule sees no Compose root: ${it.message?.lines()?.first()}") }
+        return says.toString()
+    }
+
+    private fun composeViews(view: View): List<ViewRootForTest> = when (view) {
+        is ViewRootForTest -> listOf(view)
+        is ViewGroup -> (0 until view.childCount).flatMap { composeViews(view.getChildAt(it)) }
+        else -> emptyList()
     }
 
     /** The settings sheet open: the picture's fit, the speed, the statistics. */
