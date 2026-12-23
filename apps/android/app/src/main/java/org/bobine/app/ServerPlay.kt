@@ -130,6 +130,9 @@ class ServerPlay(private val playback: Playback, val server: ServerPlayback) {
     /** Blocks: the next episode, once the film reached its end; none on a stream cut short. */
     fun nextAtTheEnd(): NextEpisode? = playback.state.value.let { if (it.ended) server.nextEpisode(it.position, it.duration) else null }
 
+    /** The film opens again at [at] seconds, on the mpv [playback] uses now; the server is not told a new start. */
+    fun reopen(at: Double) = open(at)
+
     private fun open(at: Double) {
         val subtitles = server.subtitles().mapNotNull { subtitle -> server.subtitleUrl(subtitle.index)?.let { it to subtitle } }
         playback.openStream(server.stream(), at, subtitles, server.firstTracks())

@@ -95,6 +95,18 @@ object MpvEvent {
     const val PLAYBACK_RESTART = 21
 }
 
+/** What [Playback.watch] sees of the film. */
+sealed interface Watch {
+    /** It plays, or waits for something it says (paused, buffering, opening). */
+    data object Plays : Watch
+
+    /** The phone's decoder stalled: the film goes on at [at] seconds with the software one. */
+    data class Software(val at: Double) : Watch
+
+    /** The software decoder stalled too: the film stopped playing. */
+    data object Stopped : Watch
+}
+
 /** The properties [Playback.onProperty] follows. */
 val observedProperties = listOf(
     "pause", "time-pos", "duration", "track-list", "hwdec-current", "video-format",
@@ -106,7 +118,13 @@ val observedProperties = listOf(
  * The player's logic, over [Mpv]: what the controls do, and the state they show. The fit mode and
  * the subtitles' size are kept in [prefs] from one film to the next.
  */
-class Playback(private val mpv: Mpv, private val documents: Documents, val prefs: PlayerPrefs = MemoryPlayerPrefs()) {
+class Playback(
+    private var mpv: Mpv,
+    private val documents: Documents,
+    val prefs: PlayerPrefs = MemoryPlayerPrefs(),
+    /** Milliseconds, for the stall watch: a monotonic clock. */
+    private val now: () -> Long = { System.nanoTime() / 1_000_000 },
+) {
     private val current = MutableStateFlow(PlayerState())
     val state: StateFlow<PlayerState> = current
     private var subtitlePosition = "100"
@@ -135,9 +153,13 @@ class Playback(private val mpv: Mpv, private val documents: Documents, val prefs
     /** mpv played again since the last seek: the next position it gives is after the seek. */
     private var restartedSince = false
 
-    /** The film plays from its descriptor, which mpv closes when it is done with it. */
-    fun open(uri: Uri) {
+    /** The film goes on with the software decoder ([Watch.Software]). */
+    private var software = false
+
+    /** The film plays from its descriptor, which mpv closes when it is done with it; from [start] seconds. */
+    fun open(uri: Uri, start: Double = 0.0) {
         applyKept()
+        if (start > 0) mpv.setProperty("start", MpvOptions.number(start))
         mpv.command("loadfile", descriptorUrl(documents.open(uri)))
     }
 
@@ -191,6 +213,20 @@ class Playback(private val mpv: Mpv, private val documents: Documents, val prefs
             externalSubtitle = external ?: fetching?.takeIf { subtitle == null },
         )
     }
+
+    /**
+     * The film goes on with [next] in place of an mpv that stalled, [software] when it decodes
+     * without the phone's decoder; the screen opens the film again on it.
+     */
+    fun use(next: Mpv, software: Boolean) {
+        mpv = next
+        this.software = software
+        current.update { it.copy(loaded = false, restarted = false, picture = false, ended = false, failed = false, paused = false) }
+        if (current.value.speed != 1.0) mpv.setProperty("speed", MpvOptions.number(current.value.speed))
+    }
+
+    /** Whether the film stalled: not yet watched. */
+    fun watch(): Watch = Watch.Plays
 
     /** One of mpv's events ([MpvEvent]), on the main thread. */
     fun onEvent(id: Int) {

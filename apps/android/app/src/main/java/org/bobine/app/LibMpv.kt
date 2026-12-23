@@ -98,9 +98,14 @@ class MpvLibCore(context: Context, fontsConf: File, header: String?, authorities
  * in the order they were made, and the main thread waits for it only to let go of the surface,
  * [letGoMs] at most. The binding has no `_async` calls.
  */
-class LibMpv(private val core: MpvCore, private val letGoMs: Long = LET_GO_MS) : Mpv {
-    constructor(context: Context, fontsConf: File, header: String? = null, authorities: File? = null) :
-        this(MpvLibCore(context, fontsConf, header, authorities))
+class LibMpv(
+    private val core: MpvCore,
+    private val letGoMs: Long = LET_GO_MS,
+    /** The decoders mpv may use (`hwdec`): `no` for the software one, once the phone's stalled (#268). */
+    private val hwdec: String = MpvOptions.HWDEC,
+) : Mpv {
+    constructor(context: Context, fontsConf: File, header: String? = null, authorities: File? = null, hwdec: String = MpvOptions.HWDEC) :
+        this(MpvLibCore(context, fontsConf, header, authorities), hwdec = hwdec)
 
     /** Read and written on `mpv-calls` alone. */
     private var attached = false
