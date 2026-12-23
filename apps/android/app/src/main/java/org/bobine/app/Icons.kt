@@ -34,6 +34,16 @@ object Icons {
         "M12 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4z",
     )
     val Check = icon("check", "M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20zm-1.4 13.6l-4-4 1.4-1.4 2.6 2.6 5.4-5.4 1.4 1.4z")
+
+    /** Not watched yet: [Check]'s mark in a ring, not filled. */
+    val CheckRing = icon(
+        "check-ring",
+        "M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20zm0 2a8 8 0 1 1 0 16a8 8 0 1 1 0-16z",
+        "M10.6 15.6l-4-4 1.4-1.4 2.6 2.6 5.4-5.4 1.4 1.4z",
+    )
+
+    /** Add to My list. */
+    val Plus = icon("plus", "M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7z")
     val Play = icon("play", "M8 4.5v15l12-7.5z")
     val Pause = icon("pause", "M6 4.5h4.5v15H6zM13.5 4.5H18v15h-4.5z")
 
