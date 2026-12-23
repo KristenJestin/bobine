@@ -37,11 +37,14 @@ interface BobineCore {
     /** Next up, whole, not only the Home's row: what its See all shows. */
     fun nextUp(): List<Card>
 
-    /** [limit] posters of [library] from [start], by title. */
-    fun library(library: Library, start: Int, limit: Int): Posters
+    /**
+     * [limit] posters of [library] in the order and under the filters [ask] names, from [start],
+     * or from the first title of its letter, wherever it is (the answer's `start` says where).
+     */
+    fun library(library: Library, ask: LibraryAsk, start: Int, limit: Int): Posters
 
-    /** [limit] posters of [library] from [start], the newest first: what Recently added's See all shows. */
-    fun recentlyAdded(library: Library, start: Int, limit: Int): Posters
+    /** The genres and decades [library]'s grid can be narrowed to. */
+    fun libraryChoices(library: Library): LibraryChoices
 
     fun film(id: String): FilmPage
 
