@@ -126,6 +126,12 @@ class Playback(private val mpv: Mpv, private val documents: Documents, val prefs
     /** The server's index of each of its subtitle files, by the address mpv was given. */
     @Volatile private var serverIndexes: Map<String, Int> = emptyMap()
 
+    /** The subtitle files added from the phone: (the address mpv was given, the file). */
+    @Volatile private var phoneSubtitles: List<Pair<String, Uri>> = emptyList()
+
+    /** The phone's files to add again to the stream that replaced the film, each with whether it was shown. */
+    @Volatile private var phoneSubtitlesAgain: List<Pair<Uri, Boolean>> = emptyList()
+
     /** The file asked for has started: an end before it loads is a failure. */
     private var starting = false
 
@@ -148,6 +154,9 @@ class Playback(private val mpv: Mpv, private val documents: Documents, val prefs
      */
     fun openStream(stream: Stream, start: Double, subtitles: List<Pair<String, ServerSubtitle>>, first: FirstTracks = FirstTracks()) {
         applyKept()
+        val shown = current.value.subtitleTracks.firstOrNull { it.selected && it.external }?.externalFilename
+        phoneSubtitlesAgain = phoneSubtitles.map { (url, uri) -> uri to (url == shown) }
+        phoneSubtitles = emptyList()
         serverSubtitles = subtitles
         serverIndexes = subtitles.associate { (url, subtitle) -> url to subtitle.index }
         firstExternal = first.external
@@ -224,6 +233,10 @@ class Playback(private val mpv: Mpv, private val documents: Documents, val prefs
                 mpv.command("sub-add", url, flag, subtitle.title, subtitle.language ?: "")
             }
             if (adding.isNotEmpty()) refreshTracks()
+            // A file of the phone is not the server's: added again after them, chosen if it was.
+            val again = phoneSubtitlesAgain
+            phoneSubtitlesAgain = emptyList()
+            again.forEach { (uri, shown) -> runCatching { addSubtitle(uri, select = shown) } }
         } finally {
             fetching = null
         }
@@ -235,10 +248,12 @@ class Playback(private val mpv: Mpv, private val documents: Documents, val prefs
         setSubtitleScale(prefs.subtitleScale)
     }
 
-    /** An `.srt` or `.ass` beside the film, shown at once. */
-    fun addSubtitle(uri: Uri) {
+    /** An `.srt` or `.ass` beside the film, shown at once unless not [select]ed. */
+    fun addSubtitle(uri: Uri, select: Boolean = true) {
         val title = documents.name(uri) ?: "Subtitle file"
-        mpv.command("sub-add", descriptorUrl(documents.open(uri)), "select", title)
+        val url = descriptorUrl(documents.open(uri))
+        mpv.command("sub-add", url, if (select) "select" else "auto", title)
+        phoneSubtitles = phoneSubtitles + (url to uri)
         refreshTracks()
     }
 
