@@ -14,6 +14,7 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.WindowManager
 import android.widget.Toast
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -388,6 +389,8 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
     LaunchedEffect(state.loaded, state.paused, state.ended, state.width, state.height, failure) {
         smallWindow.update(keepsInSmallWindow(state, failure != null), state.width, state.height)
     }
+    // A marked intro skipped by itself when the settings say so, as its button skips it.
+    LaunchedEffect(state.position) { server?.skipByItself(state.position) }
 
     var controls by remember { mutableStateOf(true) }
     var stats by remember { mutableStateOf(false) }
@@ -553,16 +556,49 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
             LaunchedEffect(state.loaded) {
                 if (state.loaded) runCatching { withContext(Dispatchers.IO) { playback.addServerSubtitles() } }
             }
+            val upNext = remember { UpNext(SystemClock::uptimeMillis) }
             var next by remember { mutableStateOf<NextEpisode?>(null) }
-            // Gone again once the film plays on: a seek back from the end.
+            var left by remember { mutableStateOf<Int?>(null) }
+            val play = { episode: NextEpisode ->
+                leave()
+                source.onNext(episode)
+            }
+            // At the end, the next episode: counted down when the settings say so, in the small
+            // window too, where nothing is drawn; else it waits for a tap. Gone again once the film
+            // plays on: a seek back from the end.
             LaunchedEffect(state.ended) {
-                next = if (state.ended) runCatching { withContext(Dispatchers.IO) { server.nextAtTheEnd() } }.getOrNull() else null
+                upNext.cancel()
+                next = null
+                left = null
+                if (!state.ended) return@LaunchedEffect
+                val found = runCatching { withContext(Dispatchers.IO) { server.nextAtTheEnd() } }.getOrNull() ?: return@LaunchedEffect
+                upNext.offer(found, server.nextByItself)
+                next = found
+                while (upNext.episode != null) {
+                    left = upNext.secondsLeft() ?: break
+                    upNext.take()?.let { play(it) }
+                    delay(250)
+                }
+            }
+            // Back stays on this film while the next one is counted down.
+            BackHandler(enabled = next != null && left != null) {
+                upNext.cancel()
+                next = null
+                left = null
             }
             next?.takeUnless { inSmallWindow }?.let { episode ->
-                Offer("Next: ${episode.label}", offers) {
-                    leave()
-                    source.onNext(episode)
-                }
+                val counted = left
+                Offer(
+                    if (counted == null) "Next: ${episode.label}" else "Next: ${episode.label} in $counted",
+                    offers,
+                    onDismiss = counted?.let {
+                        {
+                            upNext.cancel()
+                            next = null
+                            left = null
+                        }
+                    },
+                ) { upNext.take(asked = true)?.let { play(it) } }
             }
         }
         if (stats && !inSmallWindow) {
@@ -1149,7 +1185,7 @@ private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Switch(on: Boolean) {
+internal fun Switch(on: Boolean) {
     val knob by animateFloatAsState(if (on) 1f else 0f, tween(180), label = "switch")
     Canvas(Modifier.size(width = 40.dp, height = 24.dp)) {
         val track = if (on) Cream else Color.White.copy(alpha = 0.25f)
@@ -1322,22 +1358,41 @@ private suspend fun PointerInputScope.pictureGestures(
     }
 }
 
-/** A button over the picture, above the controls: Skip intro, the next episode. */
+/**
+ * A button over the picture, above the controls: Skip intro, the next episode; [onDismiss], a cross
+ * beside it that refuses it.
+ */
 @Composable
-private fun Offer(label: String, modifier: Modifier, onClick: () -> Unit) {
-    Box(
-        modifier
-            .windowInsetsPadding(safe)
-            .padding(end = 24.dp, bottom = 24.dp)
-            .height(48.dp)
-            .clip(CircleShape)
-            .background(PanelGround)
-            .border(1.dp, Line, CircleShape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp)
-            .testTag("offer"),
-        contentAlignment = Alignment.Center,
-    ) { Text(label, color = Cream, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+private fun Offer(label: String, modifier: Modifier, onDismiss: (() -> Unit)? = null, onClick: () -> Unit) {
+    Row(
+        modifier.windowInsetsPadding(safe).padding(end = 24.dp, bottom = 24.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            Modifier
+                .height(48.dp)
+                .clip(CircleShape)
+                .background(PanelGround)
+                .border(1.dp, Line, CircleShape)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 20.dp)
+                .testTag("offer"),
+            contentAlignment = Alignment.Center,
+        ) { Text(label, color = Cream, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+        if (onDismiss != null) {
+            Box(
+                Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(PanelGround)
+                    .border(1.dp, Line, CircleShape)
+                    .clickable(onClick = onDismiss)
+                    .testTag("offer-dismiss"),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Clear, contentDescription = "Stay on this film", tint = Cream, modifier = Modifier.size(22.dp)) }
+        }
+    }
 }
 
 /** What the maintainer reads by eye: the decoder in use and the frames lost. */

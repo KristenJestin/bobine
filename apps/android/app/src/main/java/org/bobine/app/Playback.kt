@@ -106,7 +106,7 @@ val observedProperties = listOf(
  * The player's logic, over [Mpv]: what the controls do, and the state they show. The fit mode and
  * the subtitles' size are kept in [prefs] from one film to the next.
  */
-class Playback(private val mpv: Mpv, private val documents: Documents, private val prefs: PlayerPrefs = MemoryPlayerPrefs()) {
+class Playback(private val mpv: Mpv, private val documents: Documents, val prefs: PlayerPrefs = MemoryPlayerPrefs()) {
     private val current = MutableStateFlow(PlayerState())
     val state: StateFlow<PlayerState> = current
     private var subtitlePosition = "100"
@@ -290,7 +290,7 @@ class Playback(private val mpv: Mpv, private val documents: Documents, private v
 
     /** The subtitles' size, in tenths, from half to two and a half times mpv's. */
     fun changeSubtitleSize(steps: Int) {
-        val scale = ((current.value.subtitleScale * 10).roundToInt() + steps).coerceIn(5, 25) / 10.0
+        val scale = subtitleScaleBy(current.value.subtitleScale, steps)
         setSubtitleScale(scale)
         prefs.subtitleScale = scale
     }
@@ -356,3 +356,6 @@ private fun selectedPlace(tracks: List<Track>): Int? =
 
 /** `fdclose://`: mpv's `fd://`, which also closes the descriptor once the file is done. */
 fun descriptorUrl(fd: Int) = "fdclose://$fd"
+
+/** The subtitles' size [steps] tenths away from [scale], from half to two and a half times mpv's. */
+fun subtitleScaleBy(scale: Double, steps: Int): Double = ((scale * 10).roundToInt() + steps).coerceIn(5, 25) / 10.0
