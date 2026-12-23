@@ -92,7 +92,7 @@ impl Snapshot {
         }
     }
 
-    fn film_mut(&mut self) -> &mut Film {
+    pub(super) fn film_mut(&mut self) -> &mut Film {
         match self {
             Snapshot::Film(film) => &mut film.film,
             Snapshot::Episode(episode, _) => &mut episode.item,

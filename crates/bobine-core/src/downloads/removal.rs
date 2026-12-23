@@ -138,8 +138,17 @@ impl Downloads {
         watched: bool,
         at: SystemTime,
     ) -> io::Result<()> {
-        let _ = (item, position, watched, at);
-        Ok(())
+        self.update(&item.0, |kept| {
+            let film = kept.title.film_mut();
+            if watched {
+                film.watched = true;
+                film.resume = None;
+            } else {
+                // A partial play does not unwatch: started again, it stays.
+                film.resume = Some(position).filter(|position| !position.is_zero());
+            }
+            film.last_played = film.last_played.max(Some(at));
+        })
     }
 
     /// Removes the watched downloads not played for `after` at `now`: the ones removed. A
