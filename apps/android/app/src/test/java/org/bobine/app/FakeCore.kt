@@ -112,8 +112,19 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
     /** What the screens marked, in order: `watched f1 true`, `favourite s1 false`. */
     val marked: MutableList<String> = Collections.synchronizedList(mutableListOf())
 
-    /** Marked watched, or not, since the start: a season's episodes with it. */
+    /**
+     * Marked watched, or not, since the start: a season's episodes with it. As on Jellyfin, either
+     * mark starts the title over: its progress is gone, and it leaves Continue watching.
+     */
     val watchedNow: MutableMap<String, Boolean> = Collections.synchronizedMap(mutableMapOf())
+
+    /** The cards of Continue watching and Next up the server says are watched: seen before, started again. */
+    @Volatile
+    var watchedBefore: Set<String> = emptySet()
+
+    /** A card of Continue watching or Next up with its watched mark as the server has it now. */
+    private fun listed(card: Card): Card =
+        card.copy(watched = watchedNow[card.key] ?: if (card.key in watchedBefore) true else card.watched)
 
     /** In My list. */
     val favourites: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
@@ -215,9 +226,9 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
         asked += "home"
         signedIn()
         return Home(
-            // A title watched leaves Continue watching, as on the server.
-            continueWatching = listOf(QUIET_HARBOUR.copy(progress = 0.18f), LOW_WATER).filterNot { watchedNow[it.key] == true },
-            nextUp = listOf(GLASS_ORCHARD),
+            // A title marked either way starts over: it leaves Continue watching, as on the server.
+            continueWatching = listOf(QUIET_HARBOUR.copy(progress = 0.18f), LOW_WATER).filterNot { it.key in watchedNow }.map(::listed),
+            nextUp = listOf(GLASS_ORCHARD).map(::listed),
             recentlyAdded = listOf(Shelf(FILMS, FILM_CARDS.take(3)), Shelf(SERIES, emptyList())),
             libraries = listOf(FILMS, SERIES),
             collections = true,
@@ -248,7 +259,7 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
     override fun nextUp(): List<Card> {
         asked += "next up"
         signedIn()
-        return NEXT_UP
+        return NEXT_UP.map(::listed)
     }
 
     /** When set, a library asked under a genre waits until it opens: a slow answer. */
@@ -315,7 +326,7 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
             overview = "A lighthouse keeper finds a boat with no crew.",
             poster = Picture(id, PictureKind.Primary, "poster-qh"),
             backdrop = Picture(id, PictureKind.Backdrop, "backdrop-qh"),
-            progress = filmProgress,
+            progress = filmProgress.takeUnless { id in watchedNow },
             watched = watchedNow[id] ?: filmWatched,
             versions = listOf(
                 Version("v4k", "4K HDR10", listOf("English · TrueHD 7.1", "French · AC-3 5.1"), listOf("English · SRT", "French · PGS · forced")),
@@ -355,7 +366,9 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
             failEpisodesOnce = false
             throw CoreException("the server cannot be reached: timed out")
         }
-        return EPISODES[season].orEmpty().map { it.copy(watched = watchedNow[it.id] ?: it.watched) }
+        return EPISODES[season].orEmpty().map { episode ->
+            watchedNow[episode.id]?.let { episode.copy(watched = it, progress = null) } ?: episode
+        }
     }
 
     override fun search(query: String): List<Card> {

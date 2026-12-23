@@ -912,4 +912,21 @@ mod tests {
     fn a_title_without_a_trailer_offers_none() {
         assert_eq!(trailer(&trailers(false, None)), None);
     }
+
+    #[test]
+    fn a_watched_film_started_again_keeps_its_progress() {
+        let film = Film {
+            id: ItemId("f1".into()),
+            title: "Invented Film".into(),
+            year: None,
+            community_rating: None,
+            runtime: Some(Duration::from_secs(7_200)),
+            watched: true,
+            resume: Some(Duration::from_secs(1_800)),
+            favourite: false,
+            poster: None,
+            backdrop: None,
+        };
+        assert_eq!(progress(&film), Some(0.25));
+    }
 }
