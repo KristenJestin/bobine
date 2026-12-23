@@ -348,8 +348,8 @@ class HomeModel(
     }
 
     /**
-     * A tap on the picture of a title in progress: it plays from where the viewer stopped, without
-     * asking; a series' own card (no episode to play) opens its page.
+     * A tap on the play button of a title in progress: it plays from where the viewer stopped,
+     * without asking; a series' own card (no episode to play) opens its page.
      */
     fun resume(card: Card, play: (PlayRequest) -> Unit, open: (Page) -> Unit) {
         if (card.opens == Opens.Series && card.key == card.id) open(card.page()) else play(PlayRequest(card.key, resume = true))

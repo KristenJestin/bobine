@@ -37,8 +37,8 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     cross-fade while seen, or with a sideways swipe (`HomeTopTest`).
   - The Home's order (#284, `HomeLayout`, `EditHome`): Continue watching first by default, in wide
     cards (the episode's still or the film's backdrop, the time left: `Card.wide`, `Card.left`
-    from the core), whose picture plays from where the viewer stopped without asking
-    (`PlayRequest.resume`); then Next up, Favorites, each library's Recently added and the
+    from the core), whose round play button plays from where the viewer stopped without asking
+    (`PlayRequest.resume`) and whose picture and name open the title's page (#294); then Next up, Favorites, each library's Recently added and the
     playlists (#294: the ten made last, `Core::home_playlists`; See all lists them all with their sort). Edit Home, at
     the bottom of the Home and in the Settings, moves a row by its handle (or TalkBack's Move up and
     Move down) and hides it; the featured picture is one of the rows, hidden at first, on top when

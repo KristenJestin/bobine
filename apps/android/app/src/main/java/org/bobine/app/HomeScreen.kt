@@ -68,6 +68,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -341,9 +344,9 @@ private fun WideRow(row: HomeRow, open: (Page) -> Unit, resume: (Card) -> Unit, 
 }
 
 /**
- * A title in progress, wide: an episode's still or a film's backdrop, a play mark, its progress;
- * its title, then what is left of it. A tap on the picture plays from where the viewer stopped,
- * a tap on the title opens its page, a long press on either its actions ([PosterSheet]).
+ * A title in progress, wide: an episode's still or a film's backdrop, a round play button, its
+ * progress; its title, then what is left of it. The button plays from where the viewer stopped;
+ * a tap elsewhere opens the title's page (#294), a long press anywhere its actions ([PosterSheet]).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -364,14 +367,18 @@ private fun WideCard(card: Card, modifier: Modifier, onPlay: () -> Unit, onOpen:
     Column(modifier.testTag("wide-${card.key}")) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).border(1.dp, Line, RoundedCornerShape(8.dp))
-                .combinedClickable(onClickLabel = "Play", onLongClick = actions, onClick = onPlay).testTag("wide-play-${card.key}"),
+                .combinedClickable(onLongClick = actions, onClick = onOpen).testTag("wide-picture-${card.key}"),
         ) {
             ServerImage(card.wide ?: card.poster, Images.STILL, Modifier.fillMaxSize())
             if (card.wide == null && card.poster == null) Initial(card.title)
+            // A thumb's size, so that it reads as the one thing here that plays.
             Box(
-                Modifier.align(Alignment.Center).size(38.dp).clip(CircleShape).background(Ink.copy(alpha = 0.6f)),
+                Modifier.align(Alignment.Center).size(48.dp).clip(CircleShape).background(Ink.copy(alpha = 0.6f))
+                    .combinedClickable(role = Role.Button, onLongClick = actions, onClick = onPlay)
+                    .semantics { contentDescription = "Play ${card.title}" }
+                    .testTag("wide-play-${card.key}"),
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Play, contentDescription = null, tint = Cream, modifier = Modifier.size(18.dp)) }
+            ) { Icon(Icons.Play, contentDescription = null, tint = Cream, modifier = Modifier.size(22.dp)) }
             progress?.let { Progress(it, Modifier.align(Alignment.BottomCenter).padding(6.dp)) }
         }
         Column(
