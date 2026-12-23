@@ -1,0 +1,973 @@
+package org.bobine.app
+
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
+import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.Closeable
+import java.io.File
+import java.io.FilterInputStream
+import java.io.IOException
+import java.io.InputStream
+import java.net.URL
+import java.security.MessageDigest
+import java.util.Locale
+import javax.net.ssl.HttpsURLConnection
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+// The app offers its next version (#242): it reads the public releases of the repository on GitHub,
+// without any account, and installs the APK a release carries once it has proved to be Bobine's,
+// signed with the installed app's key. It shares nothing with the media server's client: its own
+// requests, no `Authorization` header, nothing of the server.
+
+/**
+ * A version as Bobine names them (docs/releases.md): `0.3.0`, `0.3.0-beta.43`,
+ * `0.3.0-alpha.feat-46-packages.4`, ordered as semantic versioning orders them: `beta.9` before
+ * `beta.10`, a pre-release before its release.
+ */
+data class AppVersion(val major: Int, val minor: Int, val patch: Int, val pre: List<String> = emptyList()) : Comparable<AppVersion> {
+    val stable: Boolean get() = pre.isEmpty()
+
+    /** A release or a beta: the builds that look for their next version, and that are offered. */
+    val looks: Boolean get() = stable || pre.first() == "beta"
+
+    override fun compareTo(other: AppVersion): Int {
+        val numbers = compareValuesBy(this, other, AppVersion::major, AppVersion::minor, AppVersion::patch)
+        if (numbers != 0) return numbers
+        if (stable || other.stable) return if (stable == other.stable) 0 else if (stable) 1 else -1
+        for (i in 0 until minOf(pre.size, other.pre.size)) {
+            val identifier = identifier(pre[i], other.pre[i])
+            if (identifier != 0) return identifier
+        }
+        return pre.size.compareTo(other.pre.size)
+    }
+
+    override fun toString(): String = "$major.$minor.$patch" + if (stable) "" else "-" + pre.joinToString(".")
+
+    companion object {
+        private val SHAPE = Regex("""(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?""")
+
+        fun parse(text: String): AppVersion? {
+            val match = SHAPE.matchEntire(text) ?: return null
+            val (major, minor, patch, pre) = match.destructured
+            return AppVersion(
+                major.toIntOrNull() ?: return null,
+                minor.toIntOrNull() ?: return null,
+                patch.toIntOrNull() ?: return null,
+                if (pre.isEmpty()) emptyList() else pre.split('.'),
+            )
+        }
+
+        private fun numeric(identifier: String) = identifier.isNotEmpty() && identifier.all { it in '0'..'9' }
+
+        /** Numbers compared as numbers, below words; words in ASCII order. */
+        private fun identifier(a: String, b: String): Int = when {
+            numeric(a) && numeric(b) -> a.toBigInteger().compareTo(b.toBigInteger())
+            numeric(a) -> -1
+            numeric(b) -> 1
+            else -> a.compareTo(b)
+        }
+    }
+}
+
+/**
+ * Whether a build of [installed] follows [candidate]: a beta follows the betas and the releases, a
+ * release the releases only. An alpha is never offered, and an alpha's or a local build follows
+ * nothing.
+ */
+fun follows(installed: AppVersion, candidate: AppVersion): Boolean =
+    installed.looks && candidate.looks && (candidate.stable || !installed.stable)
+
+/** The APK a release carries: where GitHub serves it, and its size in bytes. */
+data class Asset(val url: String, val size: Long)
+
+data class Release(val version: AppVersion, val apk: Asset)
+
+/**
+ * The newest release of [listing] (GitHub's list of releases, as JSON) that a build of [installed]
+ * follows and that is newer than it, with its APK (`bobine-<version>.apk`); none when there is no
+ * such release. A release without its APK, a draft and a tag that is no version are passed over.
+ */
+fun newestOf(installed: AppVersion, listing: String): Release? {
+    val releases = JSONArray(listing)
+    var best: Release? = null
+    for (i in 0 until releases.length()) {
+        val release = releases.optJSONObject(i) ?: continue
+        if (release.optBoolean("draft")) continue
+        val tag = release.optString("tag_name")
+        if (!tag.startsWith("v")) continue
+        val version = AppVersion.parse(tag.substring(1)) ?: continue
+        if (!follows(installed, version) || version <= installed) continue
+        val apk = apkOf(release, version) ?: continue
+        if (best == null || version > best.version) best = Release(version, apk)
+    }
+    return best
+}
+
+private fun apkOf(release: JSONObject, version: AppVersion): Asset? {
+    val assets = release.optJSONArray("assets") ?: return null
+    for (i in 0 until assets.length()) {
+        val asset = assets.optJSONObject(i) ?: continue
+        if (asset.optString("name") != "bobine-$version.apk") continue
+        val url = asset.optString("browser_download_url")
+        val size = asset.optLong("size")
+        if (size > 0 && onGitHub(url)) return Asset(url, size)
+    }
+    return null
+}
+
+/** At most one look in this time, unless the viewer asks. */
+const val CHECK_EVERY_MS = 6 * 60 * 60 * 1000L
+
+/** Whether a look is due at [now], the last one made at [last] (never: null). */
+fun due(last: Long?, now: Long): Boolean = last == null || now - last >= CHECK_EVERY_MS || now < last
+
+// The requests.
+
+/** What a request answered: no redirect is ever followed by the [Web] itself. */
+class Reply(val status: Int, val location: String?, val body: InputStream) : Closeable {
+    override fun close() = body.close()
+}
+
+/**
+ * The network as the update sees it: one GET, with a `User-Agent` and an `Accept` and no other
+ * header of ours, following no redirect. The tests use a fake: they never reach GitHub.
+ */
+fun interface Web {
+    fun get(url: URL, userAgent: String, accept: String): Reply
+}
+
+/** Android's own HTTPS client: a client of its own, apart from the media server's. */
+object HttpsWeb : Web {
+    override fun get(url: URL, userAgent: String, accept: String): Reply {
+        val connection = url.openConnection() as? HttpsURLConnection ?: throw IOException("$url is not https")
+        connection.instanceFollowRedirects = false
+        connection.useCaches = false
+        connection.connectTimeout = 15_000
+        connection.readTimeout = 30_000
+        connection.setRequestProperty("User-Agent", userAgent)
+        connection.setRequestProperty("Accept", accept)
+        val status = connection.responseCode
+        val body = (if (status in 200..299) connection.inputStream else connection.errorStream) ?: ByteArrayInputStream(ByteArray(0))
+        return Reply(
+            status,
+            connection.getHeaderField("Location"),
+            object : FilterInputStream(body) {
+                override fun close() {
+                    try {
+                        super.close()
+                    } finally {
+                        connection.disconnect()
+                    }
+                }
+            },
+        )
+    }
+}
+
+/** GitHub's hosts: its API, the release's page, and where it sends an asset's download. */
+val GITHUB_HOSTS = setOf("api.github.com", "github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com")
+
+/** Redirects followed for one request, at most. */
+const val MAX_REDIRECTS = 5
+
+private val REDIRECTS = setOf(301, 302, 303, 307, 308)
+
+/** [url] when it is https on one of [GITHUB_HOSTS]; refused otherwise. */
+fun allowed(url: URL): URL {
+    val host = url.host.lowercase(Locale.ROOT)
+    if (url.protocol != "https" || host !in GITHUB_HOSTS || (url.port != -1 && url.port != 443) || url.userInfo != null) {
+        throw IOException("${url.protocol}://$host is not GitHub's")
+    }
+    return url
+}
+
+private fun onGitHub(address: String): Boolean = runCatching { allowed(URL(address)) }.isSuccess
+
+/**
+ * GET [address], following GitHub's redirects by hand: each one https and on GitHub's hosts, and
+ * [MAX_REDIRECTS] at most. Anything else is refused before it is asked.
+ */
+fun follow(web: Web, address: String, userAgent: String, accept: String): Reply {
+    var url = allowed(URL(address))
+    repeat(MAX_REDIRECTS + 1) {
+        val reply = web.get(url, userAgent, accept)
+        if (reply.status !in REDIRECTS) return reply
+        val location = reply.location
+        reply.close()
+        if (location == null) throw IOException("GitHub redirected to nowhere")
+        url = allowed(URL(url, location))
+    }
+    throw IOException("GitHub redirected more than $MAX_REDIRECTS times")
+}
+
+/** A download that ended before the release's size: the network was cut. */
+class Cut : IOException("the download ended before its size")
+
+/** A download larger than the release says: not the release's file. */
+class NotTheRelease : IOException("the download is larger than the release's file")
+
+/** The release's APK is no longer on GitHub: old betas are pruned. */
+class Gone : IOException("the release's APK is no longer there")
+
+/** The releases of the repository, as anyone reads them: the request says `Bobine/<version>`. */
+class GitHub(private val web: Web, private val userAgent: String) {
+    fun newest(installed: AppVersion): Release? = newestOf(installed, listing())
+
+    private fun listing(): String = follow(web, RELEASES, userAgent, "application/vnd.github+json").use { reply ->
+        if (reply.status != 200) throw IOException("GitHub answered ${reply.status}")
+        // A list of a hundred releases weighs well under a megabyte: past this, it is not one.
+        val bytes = ByteArrayOutputStream()
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val read = reply.body.read(buffer)
+            if (read < 0) break
+            bytes.write(buffer, 0, read)
+            if (bytes.size() > MAX_LISTING) throw IOException("GitHub's list of releases is over $MAX_LISTING bytes")
+        }
+        bytes.toString(Charsets.UTF_8.name())
+    }
+
+    /**
+     * The APK of [release], into [file]; its [progress] from 0 to 1. A download cut, or not the
+     * release's size, leaves no file.
+     */
+    fun download(release: Release, file: File, progress: (Float) -> Unit): File {
+        file.parentFile?.mkdirs()
+        try {
+            follow(web, release.apk.url, userAgent, "application/octet-stream").use { reply ->
+                if (reply.status == 404) throw Gone()
+                if (reply.status != 200) throw IOException("GitHub answered ${reply.status}")
+                val size = release.apk.size
+                var total = 0L
+                file.outputStream().use { out ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val read = reply.body.read(buffer)
+                        if (read < 0) break
+                        total += read
+                        if (total > size) throw NotTheRelease()
+                        out.write(buffer, 0, read)
+                        progress(total.toFloat() / size)
+                    }
+                }
+                if (total != size) throw Cut()
+            }
+        } catch (e: Throwable) {
+            file.delete()
+            throw e
+        }
+        return file
+    }
+
+    companion object {
+        /** One page of the releases, the newest first: a hundred holds the last betas and releases. */
+        const val RELEASES = "https://api.github.com/repos/KristenJestin/bobine/releases?per_page=100"
+
+        /** The most of the list of releases read: 8 MB. */
+        const val MAX_LISTING = 8 * 1024 * 1024
+    }
+}
+
+// The checks of the APK.
+
+/** What Android says of an app, or of an APK: its package, its version code, its signers (SHA-256). */
+data class Identity(val packageName: String, val versionCode: Long, val signers: Set<String>)
+
+/** Android's package manager, as the checks see it; the tests use a fake. */
+interface Packages {
+    /** The installed app; none when it cannot be read. */
+    fun installed(): Identity?
+
+    /** The APK [apk]; none when it cannot be read. */
+    fun archive(apk: File): Identity?
+
+    /** Whether the viewer allowed Bobine to install apps. */
+    fun canInstall(): Boolean
+}
+
+const val BOBINE = "org.bobine.app"
+const val NOT_BOBINE = "This file is not Bobine's: nothing was installed."
+const val NOT_NEWER = "This file is not newer than Bobine: nothing was installed."
+
+/**
+ * Why [apk] must not be installed over [installed], or null when it may: it is `org.bobine.app`,
+ * signed by exactly the installed app's certificates, and of a higher version code. What cannot be
+ * read is refused.
+ */
+fun vet(apk: Identity?, installed: Identity?): String? = when {
+    apk == null || installed == null -> NOT_BOBINE
+    apk.packageName != BOBINE || installed.packageName != BOBINE -> NOT_BOBINE
+    apk.signers.isEmpty() || apk.signers != installed.signers -> NOT_BOBINE
+    apk.versionCode <= installed.versionCode -> NOT_NEWER
+    else -> null
+}
+
+class AndroidPackages(private val context: Context) : Packages {
+    private val manager: PackageManager get() = context.packageManager
+
+    override fun installed(): Identity? = runCatching {
+        identity(manager.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES))
+    }.getOrNull()
+
+    // GET_SIGNATURES too: Android 10 (the app's minSdk) fills an APK's `signingInfo` only when it
+    // is asked as well; alone, every update would be refused there as unsigned.
+    @Suppress("DEPRECATION")
+    override fun archive(apk: File): Identity? = runCatching {
+        manager.getPackageArchiveInfo(apk.path, PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES)?.let(::identity)
+    }.getOrNull()
+
+    override fun canInstall(): Boolean = manager.canRequestPackageInstalls()
+}
+
+/** The certificates that sign the APK's contents now, as SHA-256; none when Android gives none. */
+internal fun identity(info: PackageInfo): Identity? {
+    val signers = info.signingInfo?.apkContentsSigners?.takeIf { it.isNotEmpty() } ?: return null
+    val name = info.packageName ?: return null
+    return Identity(name, info.longVersionCode, signers.map { sha256(it.toByteArray()) }.toSet())
+}
+
+private fun sha256(bytes: ByteArray): String =
+    MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { String.format(Locale.ROOT, "%02x", it) }
+
+// The installation.
+
+/** Android's installer, which asks the viewer; the tests use a fake. */
+interface Installer {
+    /** Hands a checked APK to a new session; its id. */
+    fun install(apk: File): Int
+
+    /** The session [id] is given up: nothing of it is installed. */
+    fun abandon(id: Int)
+
+    /** Every session the app left, given up: a start's. */
+    fun abandonAll()
+}
+
+enum class InstallOutcome { Installed, Cancelled, Failed }
+
+/** A `PackageInstaller` session: the result reaches [InstallStatus]. */
+class SessionInstaller(private val context: Context) : Installer {
+    override fun install(apk: File): Int {
+        val installer = context.packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+        params.setAppPackageName(context.packageName)
+        params.setSize(apk.length())
+        val id = installer.createSession(params)
+        try {
+            installer.openSession(id).use { session ->
+                session.openWrite("bobine.apk", 0, apk.length()).use { out ->
+                    apk.inputStream().use { it.copyTo(out) }
+                    session.fsync(out)
+                }
+                val status = Intent(context, InstallStatus::class.java).setPackage(context.packageName)
+                // Mutable: the installer adds the status to it.
+                val pending = PendingIntent.getBroadcast(context, id, status, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
+                session.commit(pending.intentSender)
+            }
+        } catch (e: Exception) {
+            runCatching { installer.abandonSession(id) }
+            throw e
+        }
+        return id
+    }
+
+    override fun abandon(id: Int) {
+        runCatching { context.packageManager.packageInstaller.abandonSession(id) }
+    }
+
+    override fun abandonAll() {
+        val installer = context.packageManager.packageInstaller
+        installer.mySessions.forEach { runCatching { installer.abandonSession(it.sessionId) } }
+    }
+}
+
+/** What the installer says: it asks the viewer (its page is opened), or it is over. */
+class InstallStatus : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val session = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
+        when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                val confirm = confirmation(intent) ?: return Updates.outcome(session, InstallOutcome.Failed)
+                confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                val app = context.applicationContext
+                // Kept: Android blocks, without a word, a page opened while the app is in the
+                // background; the card opens it again when the app comes back, or on Continue.
+                Updates.asks(session) { runCatching { app.startActivity(confirm) } }
+            }
+            PackageInstaller.STATUS_SUCCESS -> Updates.outcome(session, InstallOutcome.Installed)
+            PackageInstaller.STATUS_FAILURE_ABORTED -> Updates.outcome(session, InstallOutcome.Cancelled)
+            else -> Updates.outcome(session, InstallOutcome.Failed)
+        }
+    }
+
+    private fun confirmation(intent: Intent): Intent? =
+        if (Build.VERSION.SDK_INT >= 33) {
+            intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+        } else {
+            @Suppress("DEPRECATION") intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
+        }
+}
+
+// What the app keeps.
+
+/** When the app last looked, the version whose card was hidden, and the last release found. */
+class UpdateMemory(private val preferences: SharedPreferences) {
+    var lastCheck: Long?
+        get() = if (preferences.contains(LAST_CHECK)) preferences.getLong(LAST_CHECK, 0) else null
+        set(value) {
+            preferences.edit().apply { if (value == null) remove(LAST_CHECK) else putLong(LAST_CHECK, value) }.apply()
+        }
+
+    var dismissed: AppVersion?
+        get() = preferences.getString(DISMISSED, null)?.let(AppVersion::parse)
+        set(value) {
+            preferences.edit().putString(DISMISSED, value?.toString()).apply()
+        }
+
+    var offer: Release?
+        get() {
+            val version = preferences.getString(OFFER, null)?.let(AppVersion::parse) ?: return null
+            val url = preferences.getString(OFFER_URL, null) ?: return null
+            return Release(version, Asset(url, preferences.getLong(OFFER_SIZE, 0)))
+        }
+        set(value) {
+            preferences.edit()
+                .putString(OFFER, value?.version?.toString())
+                .putString(OFFER_URL, value?.apk?.url)
+                .putLong(OFFER_SIZE, value?.apk?.size ?: 0)
+                .apply()
+        }
+
+    companion object {
+        const val NAME = "update"
+        private const val LAST_CHECK = "last-check"
+        private const val DISMISSED = "dismissed"
+        private const val OFFER = "offer"
+        private const val OFFER_URL = "offer-url"
+        private const val OFFER_SIZE = "offer-size"
+    }
+}
+
+// What the card shows.
+
+sealed interface UpdateState {
+    data object Hidden : UpdateState
+
+    /** Asked: the app looks. */
+    data object Checking : UpdateState
+
+    /** Asked, and nothing newer. */
+    data class UpToDate(val installed: AppVersion) : UpdateState
+
+    /** Asked, and GitHub could not be read. */
+    data class CheckFailed(val why: String) : UpdateState
+
+    data class Offered(val release: Release) : UpdateState
+
+    /** Android asks once to allow Bobine to install apps: the card says so before its page. */
+    data class Permission(val release: Release) : UpdateState
+
+    data class Downloading(val release: Release) : UpdateState
+
+    data class Failed(val release: Release, val why: String) : UpdateState
+
+    /** The file failed a check: deleted, nothing installed. */
+    data class Refused(val release: Release, val why: String) : UpdateState
+
+    /** Android's installer has it; [asks]: its page asks the viewer, Continue opens it again. */
+    data class Installing(val release: Release, val asks: Boolean = false) : UpdateState
+}
+
+val UpdateState.release: Release?
+    get() = when (this) {
+        is UpdateState.Offered -> release
+        is UpdateState.Permission -> release
+        is UpdateState.Downloading -> release
+        is UpdateState.Failed -> release
+        is UpdateState.Refused -> release
+        is UpdateState.Installing -> release
+        else -> null
+    }
+
+const val DOWNLOAD_CUT = "The download was cut before its end."
+const val GITHUB_UNREACHABLE = "GitHub could not be reached."
+const val NOT_INSTALLED = "Android did not install it."
+const val GONE = "This version is no longer there."
+
+/**
+ * The update of a build of [installed]: a look at a start (at most once in [CHECK_EVERY_MS]) or
+ * when asked, the card's state, the download, the checks and the installation. [folder] is where
+ * the APK is kept, emptied at each start.
+ */
+class UpdateModel(
+    private val installed: AppVersion,
+    private val github: GitHub,
+    private val packages: Packages,
+    private val installer: Installer,
+    private val memory: UpdateMemory,
+    private val folder: File,
+    private val scope: CoroutineScope,
+    private val io: CoroutineContext = Dispatchers.IO,
+    /** Back in the app, how long before the installer's page opens again: its own answer first. */
+    private val reopenAfterMs: Long = 500,
+    private val now: () -> Long = System::currentTimeMillis,
+) {
+    var state by mutableStateOf<UpdateState>(UpdateState.Hidden)
+        private set
+
+    /** How much of the APK came, 0 to 1, while it downloads. */
+    var progress by mutableFloatStateOf(0f)
+        private set
+
+    private var job: Job? = null
+
+    /** The installer's session of the APK, its page, and the APK. */
+    private var session: Int? = null
+    private var confirm: (() -> Unit)? = null
+    private var apk: File? = null
+
+    /** Each download its own file: one cut that ends late never removes the next one's. */
+    private var attempt = 0
+
+    /** A start: the APK and the installer's sessions of the last one go, and the app looks when it is due. */
+    fun start() {
+        job = scope.launch {
+            withContext(io) {
+                forget()
+                runCatching { installer.abandonAll() }
+            }
+            if (due(memory.lastCheck, now())) {
+                look(asked = false)
+            } else {
+                remembered()?.let { state = UpdateState.Offered(it) }
+            }
+        }
+    }
+
+    /** The release found by the last look, when it is still to be offered. */
+    private fun remembered(): Release? = memory.offer?.takeIf { it.version > installed && !hidden(it) }
+
+    /** "Check now": a look whatever the time, the card saying what it found. */
+    fun check() {
+        if (state is UpdateState.Downloading) return
+        giveUp()
+        job?.cancel()
+        state = UpdateState.Checking
+        job = scope.launch { look(asked = true) }
+    }
+
+    private suspend fun look(asked: Boolean) {
+        memory.lastCheck = now()
+        val found = try {
+            withContext(io) { github.newest(installed) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (asked) {
+                state = UpdateState.CheckFailed(GITHUB_UNREACHABLE)
+            } else {
+                // No network at a start: what was found before is still offered.
+                remembered()?.let { state = UpdateState.Offered(it) }
+            }
+            return
+        }
+        memory.offer = found
+        state = when {
+            found != null && (asked || !hidden(found)) -> UpdateState.Offered(found)
+            asked -> UpdateState.UpToDate(installed)
+            else -> UpdateState.Hidden
+        }
+    }
+
+    private fun hidden(release: Release): Boolean = memory.dismissed?.let { release.version <= it } ?: false
+
+    /** Update, or Try again: the permission, the download, the checks, then Android's installer. */
+    fun update() {
+        val release = state.release ?: return
+        if (state is UpdateState.Downloading || state is UpdateState.Installing) return
+        if (!packages.canInstall()) {
+            state = UpdateState.Permission(release)
+            return
+        }
+        progress = 0f
+        state = UpdateState.Downloading(release)
+        val file = File(folder, "bobine-${release.version}-${++attempt}.apk")
+        job = scope.launch {
+            val apk = try {
+                withContext(io) {
+                    github.download(release, file) { done ->
+                        ensureActive()
+                        // Each whole percent the card shows, and no more: a last small read still counts.
+                        if ((done * 100).toInt() != (progress * 100).toInt() || done >= 1f) progress = done
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: NotTheRelease) {
+                state = UpdateState.Refused(release, NOT_BOBINE)
+                return@launch
+            } catch (e: Gone) {
+                // An old beta pruned: the newest one is looked for, and offered when there is one.
+                memory.offer = null
+                look(asked = false)
+                val newer = state.release?.version?.let { it > release.version } ?: false
+                if (!newer) state = UpdateState.Refused(release, GONE)
+                return@launch
+            } catch (e: Exception) {
+                state = UpdateState.Failed(release, DOWNLOAD_CUT)
+                return@launch
+            }
+            val why = withContext(io) { vet(packages.archive(apk), packages.installed()) }
+            if (why != null) {
+                withContext(io) { apk.delete() }
+                state = UpdateState.Refused(release, why)
+                return@launch
+            }
+            state = UpdateState.Installing(release)
+            this@UpdateModel.apk = apk
+            try {
+                session = withContext(io) { installer.install(apk) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                giveUp()
+                state = UpdateState.Failed(release, NOT_INSTALLED)
+            }
+        }
+    }
+
+    /** Whether the installer's word about [id] is about the session of this installation. */
+    private fun ours(id: Int): Boolean = state is UpdateState.Installing && session.let { it == null || it == id }
+
+    /** The installer's page for the session [id], which [open] opens; opened now, and again when needed. */
+    fun asks(id: Int, open: () -> Unit) {
+        val installing = state as? UpdateState.Installing ?: return
+        if (!ours(id)) return
+        confirm = open
+        state = installing.copy(asks = true)
+        open()
+    }
+
+    /** Continue: the installer's page again, left or never shown. */
+    fun proceed() {
+        if (state is UpdateState.Installing) confirm?.invoke()
+    }
+
+    /**
+     * Back in the app: from Android's page that allows installing apps, the update goes on; with the
+     * installer's page still waiting (blocked in the background, or left), it opens again.
+     */
+    fun resumed() {
+        if (state is UpdateState.Permission && packages.canInstall()) update()
+        val waiting = state as? UpdateState.Installing ?: return
+        val open = confirm ?: return
+        scope.launch {
+            delay(reopenAfterMs)
+            if (state == waiting && confirm === open) open()
+        }
+    }
+
+    /** What Android's installer said of the session [id]; another session's word is not ours. */
+    fun outcome(id: Int, outcome: InstallOutcome) {
+        val release = (state as? UpdateState.Installing)?.release ?: return
+        if (!ours(id)) return
+        session = null
+        giveUp()
+        forget()
+        state = when (outcome) {
+            InstallOutcome.Installed -> UpdateState.Hidden
+            InstallOutcome.Cancelled -> UpdateState.Offered(release)
+            InstallOutcome.Failed -> UpdateState.Failed(release, NOT_INSTALLED)
+        }
+    }
+
+    /** The cross: the card hides until the next version, an installation under way given up. */
+    fun dismiss() {
+        job?.cancel()
+        giveUp()
+        state.release?.let { memory.dismissed = it.version }
+        state = UpdateState.Hidden
+    }
+
+    /** The installer's session given up and the APK removed: nothing of it is left. */
+    private fun giveUp() {
+        session?.let { runCatching { installer.abandon(it) } }
+        session = null
+        confirm = null
+        apk?.delete()
+        apk = null
+    }
+
+    private fun forget() {
+        folder.listFiles()?.forEach { it.delete() }
+    }
+}
+
+/**
+ * The update of this process: none for a debug build, an emulator, an alpha or a local build,
+ * which never look. Made, and started, by the first screen that asks for it.
+ */
+object Updates {
+    private var model: UpdateModel? = null
+
+    @Synchronized
+    fun model(context: Context): UpdateModel? {
+        model?.let { return it }
+        val app = context.applicationContext
+        val installed = lookingVersion(app) ?: return null
+        return UpdateModel(
+            installed,
+            GitHub(HttpsWeb, "Bobine/$installed"),
+            AndroidPackages(app),
+            SessionInstaller(app),
+            UpdateMemory(app.getSharedPreferences(UpdateMemory.NAME, Context.MODE_PRIVATE)),
+            File(app.cacheDir, FOLDER),
+            CoroutineScope(SupervisorJob() + Dispatchers.Main),
+        ).also {
+            model = it
+            it.start()
+        }
+    }
+
+    fun asks(session: Int, open: () -> Unit) {
+        model?.asks(session, open)
+    }
+
+    fun outcome(session: Int, outcome: InstallOutcome) {
+        model?.outcome(session, outcome)
+    }
+
+    /** The folder of the app's cache that holds the APK. */
+    const val FOLDER = "update"
+}
+
+/** The version of this build when it looks for its next one: a release or a beta, signed for release, on a phone. */
+internal fun lookingVersion(context: Context): AppVersion? {
+    if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) return null
+    if (emulator()) return null
+    val name = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: return null
+    return AppVersion.parse(name)?.takeIf { it.looks }
+}
+
+private fun emulator(): Boolean =
+    Build.HARDWARE in setOf("goldfish", "ranchu") || Build.FINGERPRINT.startsWith("generic") || Build.PRODUCT.startsWith("sdk")
+
+// The card.
+
+/** The card at the top of the Home, when this build looks for its next version. */
+@Composable
+fun UpdateOnHome(padding: PaddingValues) {
+    val context = LocalContext.current
+    val model = remember { Updates.model(context) } ?: return
+    UpdateCard(model, padding = padding)
+}
+
+/** The Home's menu line that looks now ("Check now", until the settings page exists). */
+@Composable
+fun CheckForUpdates(close: () -> Unit) {
+    val context = LocalContext.current
+    val model = remember { Updates.model(context) } ?: return
+    DropdownMenuItem(
+        text = { Text("Check for updates", color = Cream) },
+        onClick = {
+            close()
+            model.check()
+        },
+        modifier = Modifier.testTag("check-updates"),
+    )
+}
+
+@Composable
+fun UpdateCard(model: UpdateModel, modifier: Modifier = Modifier, padding: PaddingValues = PaddingValues(0.dp)) {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, model) {
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) model.resumed() }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    val state = model.state
+    // What the card showed last, while it folds away.
+    val last = remember { arrayOf<UpdateState>(UpdateState.Hidden) }
+    if (state !is UpdateState.Hidden) last[0] = state
+    AnimatedVisibility(
+        state !is UpdateState.Hidden,
+        enter = expandVertically() + fadeIn(),
+        exit = shrinkVertically() + fadeOut(),
+        modifier = modifier,
+    ) {
+        val shown = last[0]
+        // Inside: hidden, the card takes no room.
+        UpdateBox(
+            shown,
+            padding,
+            model.progress,
+            onAction = {
+                when (shown) {
+                    is UpdateState.Permission -> runCatching {
+                        context.startActivity(
+                            Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")),
+                        )
+                    }
+                    is UpdateState.CheckFailed -> model.check()
+                    is UpdateState.Installing -> model.proceed()
+                    else -> model.update()
+                }
+            },
+            onDismiss = model::dismiss,
+        )
+    }
+}
+
+private val shape = RoundedCornerShape(16.dp)
+
+@Composable
+private fun UpdateBox(state: UpdateState, padding: PaddingValues, progress: Float, onAction: () -> Unit, onDismiss: () -> Unit) {
+    Row(
+        Modifier.padding(padding).fillMaxWidth().clip(shape).background(Raised).border(1.dp, Line, shape)
+            .padding(start = 16.dp, top = 14.dp, bottom = 14.dp, end = 4.dp).testTag("update"),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Icon(Icons.Update, contentDescription = null, tint = Cream, modifier = Modifier.padding(top = 1.dp).size(20.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f).padding(top = 1.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(updateTitle(state), color = Cream, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("update-title"))
+            updateLine(state, progress)?.let { (text, danger) ->
+                Text(text, color = if (danger) Danger else Muted, fontSize = 13.sp, modifier = Modifier.testTag("update-line"))
+            }
+            if (state is UpdateState.Downloading) {
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).testTag("update-progress"),
+                    color = Cream,
+                    trackColor = Line,
+                    gapSize = 0.dp,
+                    drawStopIndicator = {},
+                )
+            }
+            updateAction(state)?.let { label ->
+                Button(
+                    onClick = onAction,
+                    modifier = Modifier.padding(top = 2.dp).height(36.dp).testTag("update-action"),
+                    colors = ButtonDefaults.buttonColors(containerColor = Cream, contentColor = Ink),
+                    contentPadding = PaddingValues(horizontal = 18.dp),
+                ) {
+                    Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+        IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp).testTag("update-dismiss")) {
+            Icon(Cross, contentDescription = "Hide", tint = Muted, modifier = Modifier.size(16.dp))
+        }
+    }
+}
+
+private fun updateTitle(state: UpdateState): String = when (state) {
+    UpdateState.Hidden, UpdateState.Checking -> "Looking for a new version…"
+    is UpdateState.UpToDate -> "Bobine is up to date"
+    is UpdateState.CheckFailed -> "Could not look for a new version"
+    is UpdateState.Downloading -> "Downloading Bobine ${state.release.version}…"
+    is UpdateState.Installing -> "Installing Bobine ${state.release.version}"
+    is UpdateState.Offered -> "Bobine ${state.release.version} is out"
+    is UpdateState.Permission -> "Bobine ${state.release.version} is out"
+    is UpdateState.Failed -> "Bobine ${state.release.version} is out"
+    is UpdateState.Refused -> "Bobine ${state.release.version} is out"
+}
+
+/** The card's second line, and whether it says something went wrong. */
+private fun updateLine(state: UpdateState, progress: Float): Pair<String, Boolean>? = when (state) {
+    is UpdateState.UpToDate -> "${state.installed} is the newest version." to false
+    is UpdateState.CheckFailed -> state.why to true
+    is UpdateState.Permission -> "Android asks once to allow Bobine to install apps." to false
+    is UpdateState.Downloading -> "${(progress * 100).toInt()}%" to false
+    is UpdateState.Installing -> "Android asks you to confirm." to false
+    is UpdateState.Failed -> state.why to true
+    is UpdateState.Refused -> state.why to true
+    else -> null
+}
+
+private fun updateAction(state: UpdateState): String? = when (state) {
+    is UpdateState.Offered -> "Update"
+    is UpdateState.Permission -> "Allow"
+    is UpdateState.Failed, is UpdateState.CheckFailed -> "Try again"
+    is UpdateState.Installing -> if (state.asks) "Continue" else null
+    else -> null
+}
+
+/** The cross that hides the card. */
+private val Cross: ImageVector = ImageVector.Builder("cross", 24.dp, 24.dp, 24f, 24f).apply {
+    addPath(
+        pathData = addPathNodes("M5.6 4.2L12 10.6l6.4-6.4 1.4 1.4-6.4 6.4 6.4 6.4-1.4 1.4-6.4-6.4-6.4 6.4-1.4-1.4 6.4-6.4-6.4-6.4z"),
+        fill = SolidColor(Color.Black),
+    )
+}.build()
