@@ -240,7 +240,9 @@ as signed by the same key; an asset renamed, or missing, is a version no phone i
 
 **One key, for good.** Android installs an update only when it is signed with the same key as the
 installed app: a new key means uninstalling first, which erases what the app keeps (its
-downloaded films, #149). The key made once below is kept and never replaced.
+downloaded films, #149). The key made once below is kept and never replaced: `android-sign` compares
+the signed APK's certificate with the fingerprint written in `ci.yml` (`CERTIFICATE_SHA256`, public)
+and fails when it is another's, so nothing is published.
 
 **What the maintainer sets once** (repository settings, never in the repository; until then
 `android-sign` signs nothing and says so):
