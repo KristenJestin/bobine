@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -221,7 +222,8 @@ internal fun SettingsScreen(core: BobineCore, account: Account, scroll: ScrollSt
         Licences { licences = false }
         return
     }
-    Column(Modifier.fillMaxSize().background(Ink)) {
+    // The page ends above the keyboard: Seerr's fields, at its end, stay in sight while typed.
+    Column(Modifier.fillMaxSize().background(Ink).imePadding()) {
         Bar("Settings", back)
         Column(
             Modifier.fillMaxSize().verticalScroll(scroll).testTag("settings-page").navigationBarsPadding()

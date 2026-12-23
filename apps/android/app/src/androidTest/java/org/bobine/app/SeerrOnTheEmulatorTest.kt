@@ -75,6 +75,7 @@ class SeerrOnTheEmulatorTest : EmulatorTest() {
                 waitFor("Seerr is not said connected", 20_000) { shown("Connected to Seerr 2.7.3.") }
                 assertEquals("the key's field still holds the key", "", fieldText("seerr-key"))
                 assertTrue("the key is not said saved", shown("A key is saved"))
+                rule.onNodeWithTag("settings-page").performScrollToNode(hasTestTag("seerr-check"))
                 SystemClock.sleep(800)
                 screenshot("settings")
                 back()
