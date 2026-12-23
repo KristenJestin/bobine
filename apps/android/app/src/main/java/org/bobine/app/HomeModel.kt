@@ -59,10 +59,10 @@ data class HomeRow(
  */
 fun homeRows(
     home: Home,
-    watched: (Card) -> Boolean = { false },
     slots: List<Slot> = homeSlots(null, home.libraries),
     myList: List<Card> = emptyList(),
     featured: Boolean = false,
+    watched: (Card) -> Boolean = { false },
 ): List<HomeRow> {
     val shelves = home.recentlyAdded.associateBy { Slots.library(it.library.id) }
     return slots.filter { it.shown }.mapNotNull { slot ->

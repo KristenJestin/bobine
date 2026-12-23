@@ -107,7 +107,7 @@ internal fun HomeScreen(
     // Continue watching at once.
     val marks = LocalMarks.current
     val rows = (state as? Load.Ready)?.value?.let { home ->
-        homeRows(home, { card -> marks?.watched(card) == true }, model.slots, model.myList, featured = featuring.shown != null)
+        homeRows(home, model.slots, model.myList, featured = featuring.shown != null) { card -> marks?.watched(card) == true }
     }.orEmpty()
     // The featured picture first: under the status bar, the mark and the menu over it, as before
     // (#238); lower, a card among the rows.
