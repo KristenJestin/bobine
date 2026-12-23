@@ -50,6 +50,7 @@ data class PlayRequest(val item: String, val version: String? = null, val next: 
 
 /** Blocks: the playback [request] asks for. */
 internal fun ServerPlayer.open(request: PlayRequest): ServerPlayback = when {
+    request.trailer -> trailer(request.item)
     request.next -> playNext(request.item, request.version)
     else -> play(request.item, request.version)
 }

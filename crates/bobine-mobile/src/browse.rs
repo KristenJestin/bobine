@@ -476,17 +476,42 @@ pub(crate) fn picture(image: Option<&ImageRef>) -> Option<Picture> {
 
 /// The trailer a page offers: the server's own first, as on the desktop (`src/trailer.rs`).
 fn trailer(trailers: &Trailers) -> Option<Trailer> {
-    let web = trailers
+    if trailers.local {
+        return Some(Trailer::Server);
+    }
+    trailers
         .remote
         .clone()
-        .filter(|address| opens_outside(address));
-    let address = web.unwrap_or_default();
-    Some(Trailer::Web { address })
+        .filter(|address| opens_outside(address))
+        .map(|address| Trailer::Web { address })
 }
+
+/// The hosts of YouTube and Vimeo whose pages the phone's own apps open.
+const OUTSIDE: [&str; 7] = [
+    "youtube.com",
+    "www.youtube.com",
+    "m.youtube.com",
+    "youtu.be",
+    "vimeo.com",
+    "www.vimeo.com",
+    "player.vimeo.com",
+];
 
 /// Whether the phone may open `address` outside the app: a page of YouTube or Vimeo, over https.
 fn opens_outside(address: &str) -> bool {
-    address.is_empty()
+    let Some(rest) = address
+        .get(..8)
+        .filter(|scheme| scheme.eq_ignore_ascii_case("https://"))
+        .map(|_| &address[8..])
+    else {
+        return false;
+    };
+    if rest.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return false;
+    }
+    // A port or a user part (`youtube.com@elsewhere`) leaves the host unknown: not offered.
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    OUTSIDE.iter().any(|known| host.eq_ignore_ascii_case(known))
 }
 
 fn minutes(runtime: Option<Duration>) -> Option<u32> {

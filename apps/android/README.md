@@ -31,6 +31,10 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     `crates/bobine-mobile/src/marks.rs`); a refusal puts it back and says so at the bottom, a second
     press on its way asks nothing, and a list or a page read after the change has the last word, as
     the desktop's posters do (`MarksTest`).
+  - Trailer (#245) beside a film's and a series' other actions, when it has one (`Trailer`): the
+    server's own file first, played in the app's player with nothing reported (`Core::trailer`), else
+    an `https` page of YouTube or Vimeo, opened by the phone's app for it (`ACTION_VIEW`), never by
+    mpv; nothing of the server goes with it.
   - `Images`: an image's bytes are fetched by the core (`BobineCore.image`), the token in a header,
     so the app never holds an image address; they are kept decoded in memory and as files in the
     app's cache, by item, kind, tag and width. `Icons`: the app's few filled icons.

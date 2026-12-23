@@ -16,9 +16,9 @@ use std::time::{Duration, Instant};
 use bobine_core::downloads::{Downloads, Journal, Local, Snapshot};
 use bobine_core::images;
 use bobine_core::provider::{
-    Episode, ImageRef, ItemId, MediaServer, MediaSource, PlayMethod, PlaySessionId, Playback,
-    PlaybackReport, ProviderError, SegmentKind, StreamUrl, Title, TranscodeRequest, Trickplay,
-    following, kept_version,
+    Episode, ImageRef, ItemId, MediaServer, MediaSource, MediaSourceId, PlayMethod, PlaySessionId,
+    Playback, PlaybackReport, ProviderError, SegmentKind, StreamUrl, Title, TranscodeRequest,
+    Trickplay, following, kept_version,
 };
 use bobine_core::reports::{Playhead, Reporting, To, reached_the_end, wait};
 
@@ -191,6 +191,9 @@ enum Reach {
         journal: Journal,
         online: bool,
     },
+    /// The trailer file the server holds: not watched, so nothing is told of it, and nothing
+    /// replaces it when it does not play.
+    Trailer,
 }
 
 /// One playback of a film or an episode of the server, or of its download.
@@ -341,7 +344,60 @@ impl Core {
     /// Opens the trailer file the server holds for the film or the series `item` (#245): no
     /// resume, no stretches, no next episode, no conversion, and nothing told the server.
     pub fn trailer(&self, item: String) -> Result<Arc<Playing>, MobileError> {
-        self.play(item, None)
+        let server = self.signed_in()?;
+        let id = ItemId(item);
+        let title = match server.title(&id).map_err(opening)? {
+            Title::Film(film) => film.title,
+            Title::Series(series) => series.title,
+            Title::Episode(episode) => episode.series_title,
+        };
+        let stream = server.local_trailer(&id).map_err(opening)?;
+        let source = MediaSource {
+            id: MediaSourceId(String::new()),
+            name: String::new(),
+            container: None,
+            video: None,
+            audio: Vec::new(),
+            subtitles: Vec::new(),
+            default_audio: None,
+            default_subtitle: None,
+        };
+        let playback = Playback {
+            session: PlaySessionId(String::new()),
+            film: id,
+            source: source.id.clone(),
+            stream,
+            external_subtitles: Vec::new(),
+            converted: false,
+            remote: false,
+        };
+        let landed = Landed::of(&*server, &playback);
+        Ok(Arc::new(Playing {
+            server,
+            reach: Reach::Trailer,
+            heading: title.clone(),
+            title,
+            line: vec!["Trailer".into()],
+            poster: None,
+            resume: None,
+            episode: None,
+            source,
+            state: Mutex::new(State {
+                playback,
+                landed,
+                method: PlayMethod::DirectPlay,
+                start: Duration::ZERO,
+                reporting: None,
+                opened_at: Instant::now(),
+                loaded_at: None,
+                cannot: false,
+                begun: false,
+                left: false,
+                ended: false,
+                shown: (None, None),
+                trickplay: None,
+            }),
+        }))
     }
 }
 
@@ -366,7 +422,7 @@ impl Playing {
     /// once the server converts; `S2 · E1 · Low Water · 1080p` for an episode, as on the desktop.
     pub fn line(&self) -> String {
         let mut line = self.line.clone();
-        if self.episode.is_none() {
+        if self.episode.is_none() && !self.trailer() {
             line.push(
                 match (self.downloaded(), self.state().method) {
                     (true, _) => "downloaded",
@@ -386,6 +442,7 @@ impl Playing {
         let trickplay = match &self.reach {
             Reach::Download { local, .. } => local.trickplay(),
             Reach::Server => self.server.trickplay(&film, &self.source.id).ok().flatten(),
+            Reach::Trailer => None,
         };
         self.state().trickplay = trickplay;
         trickplay.map(|t| Thumbnails {
@@ -425,7 +482,7 @@ impl Playing {
         let poster = self.poster.as_ref()?;
         match &self.reach {
             Reach::Download { local, .. } => local.image(poster, images::POSTER).ok(),
-            Reach::Server => self.server.image(poster, images::POSTER).ok(),
+            Reach::Server | Reach::Trailer => self.server.image(poster, images::POSTER).ok(),
         }
     }
 
@@ -545,6 +602,7 @@ impl Playing {
         let segments = match &self.reach {
             Reach::Download { local, .. } => local.segments().to_vec(),
             Reach::Server => self.server.media_segments(&item).unwrap_or_default(),
+            Reach::Trailer => Vec::new(),
         };
         let mut marked: Vec<Marked> = segments
             .into_iter()
@@ -571,6 +629,10 @@ impl Playing {
         state.start = Duration::from_secs_f64(at.max(0.));
         state.opened_at = Instant::now();
         state.begun = true;
+        // A trailer is not watched: the server is told nothing of it.
+        if self.trailer() {
+            return;
+        }
         let base = self.base(&state);
         state.reporting = Some(Reporting::to(self.to(), base));
     }
@@ -626,7 +688,7 @@ impl Playing {
             return Step::Plays;
         }
         // No conversion is asked for a download: its file is the one the viewer kept.
-        if state.method == PlayMethod::Transcode || self.downloaded() {
+        if state.method == PlayMethod::Transcode || self.downloaded() || self.trailer() {
             state.cannot = true;
             return Step::CannotPlay;
         }
@@ -719,7 +781,7 @@ impl Playing {
                 ..
             } => return downloads.next_episode(episode).map(offered),
             Reach::Download { downloads, .. } => Some(downloads),
-            Reach::Server => None,
+            Reach::Server | Reach::Trailer => None,
         };
         // Not Next Up, which the server may not have updated yet, the stop being reported now.
         // Asked off this thread and waited for a moment only: a server that stopped answering
@@ -846,10 +908,15 @@ impl Playing {
         matches!(self.reach, Reach::Download { .. })
     }
 
+    fn trailer(&self) -> bool {
+        matches!(self.reach, Reach::Trailer)
+    }
+
     /// Where the reports go.
     fn to(&self) -> To {
         match &self.reach {
-            Reach::Server => To::Server(self.server.clone()),
+            // A trailer's playback starts no reports ([`Playing::begin`]): nothing reaches here.
+            Reach::Server | Reach::Trailer => To::Server(self.server.clone()),
             Reach::Download {
                 journal,
                 online: true,
