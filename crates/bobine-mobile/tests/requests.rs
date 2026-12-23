@@ -9,7 +9,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bobine_core::jellyfin::fake::{FILM, FakeServer, OTHER_USER, PASSWORD, SERIES, USER};
-use bobine_core::provider::ProviderError;
 use bobine_core::seerr::fake::{
     COPPER_COAST, FakeSeerr, HARBOUR_NIGHTS, KEY, LIGHTHOUSE, NORTHERN_LINE, PICTURE,
 };
@@ -446,8 +445,8 @@ fn a_request_that_went_through_shows_asked_when_the_title_cannot_be_read_again()
 #[test]
 fn without_the_library_s_index_nothing_is_offered() {
     let phone = Phone::configured();
-    phone.jellyfin.state.lock().unwrap().tmdb_index_error =
-        Some(ProviderError::Unreachable("down".into()));
+    // The library's items cannot be listed: its index by TMDb id neither.
+    (phone.jellyfin.state.lock().unwrap().broken).push(("/Items".into(), 500));
     let page = phone
         .core
         .seerr_title(SeerrKind::Movie, HARBOUR_NIGHTS)
@@ -462,7 +461,7 @@ fn without_the_library_s_index_nothing_is_offered() {
         "the search offers titles the library may hold"
     );
     // The library back, the next search reads it.
-    phone.jellyfin.state.lock().unwrap().tmdb_index_error = None;
+    phone.jellyfin.state.lock().unwrap().broken.clear();
     let found = phone.core.seerr_search("harbour".into()).unwrap();
     let titles: Vec<&str> = found.iter().map(|card| card.title.as_str()).collect();
     assert_eq!(titles, ["Harbour Nights", "Harbour Dawn"]);
