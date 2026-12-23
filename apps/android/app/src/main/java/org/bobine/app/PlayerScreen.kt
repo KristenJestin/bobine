@@ -457,13 +457,13 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
         // the phone turns, mpv went on drawing into a buffer of the upright size, stretched by the
         // system (#253). A phone that never turns gets it after a few seconds.
         val lyingDown = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-        var placed by remember { mutableStateOf(false) }
+        var surfaceMade by remember { mutableStateOf(false) }
         LaunchedEffect(lyingDown) {
             if (!lyingDown) delay(TURN_WAIT_MS)
-            placed = true
+            surfaceMade = true
         }
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout).onSizeChanged { pictureHeight = it.height }) {
-            if (placed) {
+            if (surfaceMade) {
                 AndroidView(
                     factory = { SurfaceView(it).apply { holder.addCallback(surface) } },
                     modifier = Modifier.fillMaxSize(),
