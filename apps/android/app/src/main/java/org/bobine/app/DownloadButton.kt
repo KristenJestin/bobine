@@ -25,7 +25,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -58,6 +60,20 @@ val LocalDownloads = compositionLocalOf<Downloads?> { null }
  * player opens over the pages, so it is the one [App] plays from the server.
  */
 val LocalPlaying = compositionLocalOf<String?> { null }
+
+/**
+ * Counts the changes made to several downloads at once (a season removed, episodes queued): each
+ * title's mark reads its download again at once rather than at its next turn, so a page never
+ * says a season removed while its episodes still wear the check.
+ */
+internal object DownloadsChanged {
+    var count by mutableIntStateOf(0)
+        private set
+
+    fun bump() {
+        Snapshot.withMutableSnapshot { count++ }
+    }
+}
 
 /** What a Download button queues: a film or an episode, [version] or its first one. */
 data class Downloadable(val id: String, val episode: Boolean = false, val version: String? = null)
@@ -176,7 +192,8 @@ internal fun rememberDownload(title: Downloadable): Pair<DownloadButtonModel, ()
     val scope = rememberCoroutineScope()
     val model = remember(title) { DownloadButtonModel(downloads, title, scope) { Downloading.start(context) } }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { model.download() }
-    LaunchedEffect(model) {
+    // Started again, so read at once, when several downloads changed together.
+    LaunchedEffect(model, DownloadsChanged.count) {
         while (true) {
             model.refresh()
             delay(if (model.coming) 1_000 else 5_000)
@@ -311,6 +328,7 @@ fun DownloadSeries(series: String, seasons: List<SeasonRow>, modifier: Modifier 
             says(
                 runCatching { withContext(Dispatchers.IO) { ask() } }.fold(
                     { queued ->
+                        DownloadsChanged.bump()
                         if (queued > 0) Downloading.start(context)
                         if (queued == 1) "1 episode queued." else "$queued episodes queued."
                     },
@@ -442,6 +460,7 @@ class SeriesDownloadsModel(
         }
         scope.launch {
             val done = runCatching { withContext(io) { season.rows.forEach { downloads.remove(it.id) } } }
+            DownloadsChanged.bump()
             says(done.fold({ "${episodes(season.rows.size)} removed." }, { it.message ?: "The downloads could not be removed." }))
             refresh()
         }
