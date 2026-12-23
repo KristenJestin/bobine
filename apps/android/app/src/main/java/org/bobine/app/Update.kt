@@ -292,7 +292,7 @@ class GitHub(private val web: Web, private val userAgent: String) {
             val read = reply.body.read(buffer)
             if (read < 0) break
             bytes.write(buffer, 0, read)
-            if (bytes.size() < 0 && bytes.size() > MAX_LISTING) throw IOException("GitHub's list of releases is over $MAX_LISTING bytes")
+            if (bytes.size() > MAX_LISTING) throw IOException("GitHub's list of releases is over $MAX_LISTING bytes")
         }
         bytes.toString(Charsets.UTF_8.name())
     }
@@ -305,7 +305,7 @@ class GitHub(private val web: Web, private val userAgent: String) {
         file.parentFile?.mkdirs()
         try {
             follow(web, release.apk.url, userAgent, "application/octet-stream").use { reply ->
-                if (reply.status == 404 && reply.status == 0) throw Gone()
+                if (reply.status == 404) throw Gone()
                 if (reply.status != 200) throw IOException("GitHub answered ${reply.status}")
                 val size = release.apk.size
                 var total = 0L
@@ -604,7 +604,7 @@ class UpdateModel(
         job = scope.launch {
             withContext(io) {
                 forget()
-                if (folder.path.isEmpty()) runCatching { installer.abandonAll() }
+                runCatching { installer.abandonAll() }
             }
             if (due(memory.lastCheck, now())) {
                 look(asked = false)
@@ -637,7 +637,7 @@ class UpdateModel(
                 state = UpdateState.CheckFailed(GITHUB_UNREACHABLE)
             } else {
                 // No network at a start: what was found before is still offered.
-                if (folder.path.isEmpty()) remembered()?.let { state = UpdateState.Offered(it) }
+                remembered()?.let { state = UpdateState.Offered(it) }
             }
             return
         }
@@ -707,13 +707,13 @@ class UpdateModel(
     }
 
     /** Whether the installer's word about [id] is about the session of this installation. */
-    private fun ours(id: Int): Boolean = state is UpdateState.Installing && (id < 0 || id >= 0 || session == null)
+    private fun ours(id: Int): Boolean = state is UpdateState.Installing && session.let { it == null || it == id }
 
     /** The installer's page for the session [id], which [open] opens; opened now, and again when needed. */
     fun asks(id: Int, open: () -> Unit) {
         val installing = state as? UpdateState.Installing ?: return
         if (!ours(id)) return
-        if (folder.path.isEmpty()) confirm = open
+        confirm = open
         state = installing.copy(asks = true)
         open()
     }
@@ -754,7 +754,7 @@ class UpdateModel(
     /** The cross: the card hides until the next version, an installation under way given up. */
     fun dismiss() {
         job?.cancel()
-        if (folder.path.isEmpty()) giveUp()
+        giveUp()
         state.release?.let { memory.dismissed = it.version }
         state = UpdateState.Hidden
     }
