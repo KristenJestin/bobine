@@ -296,6 +296,25 @@ class ServerPlayTest {
     }
 
     @Test
+    fun a_seek_made_while_the_server_answers_is_kept() {
+        val server = FakeServerPlayback()
+        val play = play(server)
+        shows(600.0)
+        play.choose(4_000_000L)
+        server.choice = PlayStep.Reload(600.0)
+        // The viewer seeks while the server is asked.
+        server.answering = {
+            playback.seek(900.0)
+            playback.onEvent(MpvEvent.PLAYBACK_RESTART)
+            playback.onProperty("time-pos", 900.0)
+        }
+        val step = play.update(playback.tick())
+        play.apply(step)
+        assertEquals(PlayStep.Reload(900.0), step)
+        assertEquals("900.000", mpv.properties["start"])
+    }
+
+    @Test
     fun a_film_the_server_converts_opens_again_from_where_it_was() {
         val server = FakeServerPlayback()
         val play = play(server)

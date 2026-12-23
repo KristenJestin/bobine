@@ -74,8 +74,12 @@ class FakeServerPlayback(
     /** What [chooseQuality] answers next, then [PlayStep.Plays]. */
     var choice: PlayStep = PlayStep.Plays
 
+    /** What happens while the server answers [chooseQuality]. */
+    var answering: () -> Unit = {}
+
     override fun chooseQuality(quality: Long?, tick: Tick): PlayStep {
         chosen += quality to tick
+        answering()
         return choice.also { choice = PlayStep.Plays }
     }
 

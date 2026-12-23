@@ -1002,3 +1002,136 @@ fn a_downloaded_film_ignores_the_quality() {
     assert_eq!(playing.quality(), None);
     assert_eq!(phone.fake.seen().len(), asked, "the server was asked");
 }
+
+#[test]
+fn a_subtitle_the_server_draws_stays_shown_across_a_change() {
+    let phone = Phone::new();
+    // The server's choice: the French picture subtitle (PGS, the server's 4), which a conversion
+    // draws into the picture.
+    let playing = phone.play_at(FILM, Some(MOBILE_DATA));
+    assert_eq!(phone.asked_playback()[0]["SubtitleStreamIndex"], 4);
+    playing.begin(0.);
+    // mpv lists no subtitle: it is in the picture.
+    let drawn = PlayerTick {
+        tracks_known: true,
+        audio: Some(0),
+        ..at(600.)
+    };
+    playing.update(drawn.clone());
+    assert_eq!(
+        playing.choose_quality(Some(4_000_000), drawn),
+        Step::Reload { from: 600. }
+    );
+    assert_eq!(
+        phone.asked_playback().pop().unwrap()["SubtitleStreamIndex"],
+        4
+    );
+    let again = PlayerTick {
+        tracks_known: true,
+        audio: Some(0),
+        ..at(700.)
+    };
+    playing.update(again.clone());
+    // Back to the file itself, the subtitle is the file's own second.
+    assert_eq!(
+        playing.choose_quality(None, again),
+        Step::Reload { from: 700. }
+    );
+    assert_eq!(playing.first_tracks().subtitle, Some(2));
+    assert!(playing.finish(at(710.)));
+    let started: Vec<Seen> = phone
+        .reports()
+        .into_iter()
+        .filter(|seen| seen.path == "/Sessions/Playing")
+        .collect();
+    assert_eq!(started.len(), 2);
+    for report in started {
+        assert_eq!(report.json()["SubtitleStreamIndex"], 4, "told none");
+    }
+}
+
+#[test]
+fn subtitles_turned_off_stay_off_across_a_change() {
+    let phone = Phone::new();
+    let playing = phone.play(FILM);
+    playing.begin(0.);
+    // The viewer turned the subtitles off, the French audio on (the file's second).
+    let off = PlayerTick {
+        tracks_known: true,
+        audio: Some(1),
+        ..at(600.)
+    };
+    playing.update(off.clone());
+    assert_eq!(
+        playing.choose_quality(Some(MOBILE_DATA), off),
+        Step::Reload { from: 600. }
+    );
+    assert!(phone.asked_playback().pop().unwrap()["SubtitleStreamIndex"].is_null());
+    let converted = PlayerTick {
+        tracks_known: true,
+        audio: Some(0),
+        ..at(700.)
+    };
+    playing.update(converted.clone());
+    assert_eq!(
+        playing.choose_quality(None, converted),
+        Step::Reload { from: 700. }
+    );
+    assert_eq!(
+        playing.first_tracks(),
+        FirstTracks {
+            audio: Some(2),
+            subtitle: None,
+            external: None,
+            none: true,
+        }
+    );
+}
+
+#[test]
+fn a_quality_whose_conversion_does_not_play_falls_back_on_the_file() {
+    let phone = Phone::new();
+    let playing = phone.play_at(FILM, Some(MOBILE_DATA));
+    playing.begin(0.);
+    assert_eq!(
+        playing.update(PlayerTick {
+            position: Some(42.),
+            ..failed()
+        }),
+        Step::Reload { from: 42. }
+    );
+    assert!(playing.url().contains("static=true"), "{}", playing.url());
+    assert_eq!(playing.quality(), None);
+    assert_eq!(playing.line(), "1998 · 4K HDR10 · direct play");
+    // The file does not play either: nothing more is tried.
+    assert_eq!(playing.update(failed()), Step::CannotPlay);
+}
+
+#[test]
+fn a_file_that_did_not_play_is_converted_under_a_cap_above_its_bitrate() {
+    let phone = Phone::new();
+    // 20 Mb/s is above the file's 18: the file itself plays, then does not.
+    let playing = phone.play_at(FILM, Some(20_000_000));
+    playing.begin(0.);
+    assert_eq!(
+        playing.update(PlayerTick {
+            position: Some(42.),
+            ..failed()
+        }),
+        Step::Reload { from: 42. }
+    );
+    assert_eq!(
+        phone.asked_playback().pop().unwrap()["MaxStreamingBitrate"],
+        20_000_000
+    );
+    playing.update(at(50.));
+    assert_eq!(
+        playing.choose_quality(Some(40_000_000), at(60.)),
+        Step::Reload { from: 60. }
+    );
+    assert_eq!(
+        phone.asked_playback().pop().unwrap()["MaxStreamingBitrate"],
+        40_000_000
+    );
+    assert_eq!(playing.line(), "1998 · converted, 40 Mb/s");
+}

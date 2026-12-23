@@ -62,6 +62,8 @@ class ServerStreamsOnTheEmulatorTest : EmulatorTest() {
             waitForSubtitle(SubtitleInk.Yellow, "capped-playing")
             pause()
             assertTrue("the line does not say the cap", shown("converted, 8 Mb/s"))
+            val at = elapsed()
+            assertTrue("the film is still at its start: ${clock(at.toDouble())}", at > 0)
             screenshot("converted-at-the-cap")
             assertFalse(
                 "the file itself was opened",
@@ -82,12 +84,16 @@ class ServerStreamsOnTheEmulatorTest : EmulatorTest() {
             waitForSubtitle(SubtitleInk.Yellow, "changed-playing")
             showControls()
             waitFor("the line does not say the new cap", 10_000) { shown("converted, 4 Mb/s") }
+            assertTrue("the new quality did not go on from ${clock(at.toDouble())}: ${clock(elapsed().toDouble())}", elapsed() >= at)
             screenshot("converted-at-4-mbps")
             assertTrue("a request of the conversion came without the token in its header", server.streamed.toList().all { it })
             assertFalse(
                 "the token rides in an address",
                 server.requests.toList().any { it.contains(TOKEN) || it.contains("ApiKey", ignoreCase = true) },
             )
+            val logged = Runtime.getRuntime().exec(arrayOf("logcat", "-d")).inputStream.bufferedReader().readText()
+            assertFalse("the token reached the log", logged.contains(TOKEN))
+            assertFalse("a stream address with a token reached the log", logged.contains("ApiKey=", ignoreCase = true))
         }
     }
 
