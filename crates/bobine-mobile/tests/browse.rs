@@ -268,6 +268,41 @@ fn a_series_page_holds_its_seasons_and_the_episode_to_watch_next() {
 }
 
 #[test]
+fn a_series_all_watched_offers_its_first_episode_again() {
+    let phone = signed_in();
+    let started = phone.core.series(SERIES.into()).unwrap();
+    assert!(started.next.is_some());
+    assert_eq!(
+        started.again, None,
+        "an episode to watch: nothing to play again"
+    );
+
+    phone.fake.state.lock().unwrap().all_watched = true;
+    let watched = phone.core.series(SERIES.into()).unwrap();
+    assert_eq!(watched.next, None);
+    // The fake's Season 1 has no episode: the first season that has one.
+    let again = watched.again.expect("nothing to play again");
+    assert_eq!(
+        (again.id.as_str(), again.season_number, again.number),
+        (EPISODE, Some(2), Some(1))
+    );
+
+    // A season the server cannot list leaves Play again out, never the page.
+    phone
+        .fake
+        .state
+        .lock()
+        .unwrap()
+        .broken
+        .push((format!("/Shows/{SERIES}/Episodes"), 500));
+    let unlisted = phone
+        .core
+        .series(SERIES.into())
+        .expect("the page failed for its Play again");
+    assert_eq!(unlisted.again, None);
+}
+
+#[test]
 fn search_finds_films_and_series_by_their_title() {
     let phone = signed_in();
     let found = phone.core.search("harbour".into()).unwrap();

@@ -171,7 +171,7 @@ class NewEpisodesTest {
         checkOnce()
         val intent = shadowOf(told.single().contentIntent).savedIntent
         val tap = EpisodesTap.from(intent)
-        assertEquals(Page.Series("series-1", FakeCore.SEASON_2), tap?.page(ACCOUNT))
+        assertEquals(Page.Series("series-1", FakeCore.SEASON_2, toNext = true), tap?.page(ACCOUNT))
 
         val model = SeriesModel(core, "series-1", CoroutineScope(Dispatchers.Unconfined), Dispatchers.Unconfined, opening = FakeCore.SEASON_1)
         core.signIn(ADDRESS, USER, PASSWORD)

@@ -24,6 +24,8 @@ class SeriesModel(
     private val marks: Marks? = null,
     /** The season shown first: a notification's, else the next episode's, else the first. */
     private val opening: String? = null,
+    /** Opened for the episode to watch (a card of an episode, a notification): the page goes to it. */
+    private val toNext: Boolean = false,
 ) {
     var state by mutableStateOf<Load<SeriesPage>>(Load.Loading)
         private set
@@ -32,6 +34,15 @@ class SeriesModel(
     var episodes by mutableStateOf<Load<List<EpisodeRow>>>(Load.Loading)
         private set
 
+    /** The episode the page scrolls to, once, as it opens; null once it is there, or for none. */
+    var landing by mutableStateOf<String?>(null)
+        private set
+
+    /** The page went to [landing], or was scrolled by the viewer first: it never goes again. */
+    fun landed() {
+        landing = null
+    }
+
     fun load() {
         state = Load.Loading
         scope.launch {
@@ -39,7 +50,7 @@ class SeriesModel(
             state = page
             if (page is Load.Ready) {
                 val first = opening ?: page.value.next?.season ?: page.value.seasons.firstOrNull()?.id
-                if (first != null) choose(first) else episodes = Load.Ready(emptyList())
+                if (first != null) show(first, aim = page.value.next?.id?.takeIf { toNext }) else episodes = Load.Ready(emptyList())
             }
         }
     }
@@ -57,11 +68,20 @@ class SeriesModel(
     /** Shows [season]'s episodes; the season shown is asked again only after it failed. */
     fun choose(season: String) {
         if (season == this.season && episodes !is Load.Failed) return
+        show(season, aim = null)
+    }
+
+    /** Shows [season]'s episodes, and lands on [aim] once they are there, when it is one of them. */
+    private fun show(season: String, aim: String?) {
         this.season = season
         episodes = Load.Loading
+        landing = null
         scope.launch {
             val found = episodesOf(season)
-            if (this@SeriesModel.season == season) episodes = found
+            if (this@SeriesModel.season == season) {
+                episodes = found
+                landing = aim?.takeIf { id -> found is Load.Ready && found.value.any { it.id == id } }
+            }
         }
     }
 
@@ -76,4 +96,18 @@ class SeriesModel(
             if (found is Load.Ready) marks?.heard(at, found.value.map { it.id })
         }
     }
+}
+
+/**
+ * The words of a series' main button for [episode]: `Resume S2 · E1`, `Play S1 · E1`, or
+ * `Play again S1 · E1` when it is watched; as the desktop's `play_label`.
+ */
+internal fun seriesPlayLabel(episode: EpisodeRow): String {
+    val play = when {
+        episode.watched -> "Play again"
+        episode.progress != null -> "Resume"
+        else -> "Play"
+    }
+    val place = episode.place()
+    return if (place.isEmpty()) play else "$play $place"
 }

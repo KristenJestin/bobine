@@ -191,4 +191,6 @@ data class SeriesPage(
     /** In the user's list. */
     val favourite: Boolean = false,
     val trailer: Trailer? = null,
+    /** When every episode is watched, the one Play again starts: the series' first. */
+    val again: EpisodeRow? = null,
 )

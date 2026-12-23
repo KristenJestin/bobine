@@ -5,8 +5,9 @@
 
 mod dto;
 
-#[cfg(test)]
-mod fake;
+/// The fake Seerr server, for the core's tests and the mobile core's.
+#[cfg(any(test, feature = "test-support"))]
+pub mod fake;
 #[cfg(test)]
 mod tests;
 

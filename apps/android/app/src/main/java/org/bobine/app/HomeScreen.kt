@@ -142,7 +142,9 @@ internal fun HomeScreen(
                         }
                     }
                     item(key = "libraries") {
-                        Libraries(state.value.libraries, state.value.collections, { open(Page.Collections) }) { open(Page.Shelf(it)) }
+                        Libraries(state.value.libraries, state.value.collections, model.discover, { open(Page.Collections) }, { open(Page.Discover) }) {
+                            open(Page.Shelf(it))
+                        }
                     }
                     // A library's row by its id: two libraries may share a name.
                     itemsIndexed(rows, key = { _, row -> row.library?.id ?: row.heading }) { at, row ->
@@ -212,15 +214,28 @@ private fun Menu(account: Account, onOpenFile: () -> Unit, onSettings: () -> Uni
     }
 }
 
-/** The libraries as pills: each opens its page; then Collections, when the server has some. My list is in the bar (#238). */
+/**
+ * The libraries as pills: each opens its page; then Collections, when the server has some, and
+ * Discover once Seerr is set up (#246). My list is in the bar (#238).
+ */
 @Composable
-private fun Libraries(libraries: List<Library>, collections: Boolean, onCollections: () -> Unit, onOpen: (Library) -> Unit) {
+private fun Libraries(
+    libraries: List<Library>,
+    collections: Boolean,
+    discover: Boolean,
+    onCollections: () -> Unit,
+    onDiscover: () -> Unit,
+    onOpen: (Library) -> Unit,
+) {
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(libraries, key = { it.id }) { library ->
             Pill(library.name, selected = false, Modifier.testTag("library-${library.name}")) { onOpen(library) }
         }
         if (collections) {
             item(key = "collections") { Pill("Collections", selected = false, Modifier.testTag("collections"), onClick = onCollections) }
+        }
+        if (discover) {
+            item(key = "discover") { Pill("Discover", selected = false, Modifier.testTag("discover"), onClick = onDiscover) }
         }
     }
 }

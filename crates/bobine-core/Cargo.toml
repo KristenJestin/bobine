@@ -18,9 +18,9 @@ ureq = { version = "3", features = ["json"] }
 tiny_http = { version = "0.12", optional = true }
 
 [features]
-# The media server in memory (`fake`), the fake Jellyfin server (`jellyfin::fake`) and the
-# reports' shortcuts for the tests: the desktop's tests, its headless harness and the mobile core's
-# tests use them, never the application a user runs.
+# The media server in memory (`fake`), the fake Jellyfin server (`jellyfin::fake`), the fake Seerr
+# server (`seerr::fake`) and the reports' shortcuts for the tests: the desktop's tests, its headless
+# harness and the mobile core's tests use them, never the application a user runs.
 test-support = ["dep:tiny_http"]
 
 [dev-dependencies]

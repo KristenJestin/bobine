@@ -18,6 +18,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -211,6 +213,7 @@ internal fun Header(
  * The top of a title's page, whatever holds its images (the server, or a download): the [backdrop]
  * fading into the ground, back over it, the [poster] and the title.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TitleHeader(
     title: String,
@@ -236,10 +239,12 @@ internal fun TitleHeader(
             }
             Column(Modifier.weight(1f).padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(title, color = Cream, fontSize = 24.sp, fontWeight = FontWeight.Bold, lineHeight = 28.sp)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (facts.isNotEmpty()) Text(facts, color = Muted, fontSize = 13.sp)
+                // The rating beside the facts, under them when the line is full (a narrow phone, a
+                // large font): never squeezed to one figure per line.
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (facts.isNotEmpty()) Text(facts, color = Muted, fontSize = 13.sp, modifier = Modifier.align(Alignment.CenterVertically).testTag("facts"))
                     rating?.let {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Row(Modifier.align(Alignment.CenterVertically).testTag("rating"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                             Icon(Icons.Star, contentDescription = "Rating", tint = Cream, modifier = Modifier.size(14.dp))
                             Text("%.1f".format(java.util.Locale.US, it), color = Cream, fontSize = 13.sp)
                         }

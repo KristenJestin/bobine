@@ -13,6 +13,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.withContext
 import org.bobine.core.BobineCore
 import org.bobine.core.Card
 import org.bobine.core.Featured
@@ -153,6 +154,10 @@ class HomeModel(
         private set
     private var refreshing: Job? = null
 
+    /** Seerr is set up: the Home's pills open Discover (#246). */
+    var discover by mutableStateOf(false)
+        private set
+
     /** The top's titles that came too late to show with the rows: shown the next time the Home shows. */
     @Volatile
     private var late: List<Featured>? = null
@@ -176,6 +181,7 @@ class HomeModel(
                 }
             }
             state = home
+            seerr()
         }
     }
 
@@ -197,6 +203,7 @@ class HomeModel(
             val now = asked()
             if (now is Load.Ready || (now is Load.Failed && now.signedOut)) state = now
             pulled = false
+            seerr()
         }
     }
 
@@ -216,6 +223,11 @@ class HomeModel(
                 }
             }
         }
+    }
+
+    /** Whether Seerr is set up, from what the core keeps: no request. */
+    private suspend fun seerr() {
+        discover = runCatching { withContext(io) { core.seerrSettings().configured } }.getOrDefault(false)
     }
 
     private suspend fun asked(): Load<Home> {

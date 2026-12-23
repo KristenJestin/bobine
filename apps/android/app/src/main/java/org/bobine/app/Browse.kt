@@ -67,6 +67,7 @@ import org.bobine.core.LibrarySort
 import org.bobine.core.Opens
 import org.bobine.core.Picture
 import org.bobine.core.PictureKind
+import org.bobine.core.SeerrKind
 
 /** A page of the browser: what the back stack holds. */
 sealed interface Page {
@@ -83,7 +84,11 @@ sealed interface Page {
 
     data class Film(val id: String) : Page
 
-    data class Series(val id: String, val season: String? = null) : Page
+    /**
+     * A series' page, on [season] when it names one; [toNext] when it was opened for the episode to
+     * watch (a card of an episode, a notification), which it scrolls to once.
+     */
+    data class Series(val id: String, val season: String? = null, val toNext: Boolean = false) : Page
 
     data object Search : Page
 
@@ -105,6 +110,12 @@ sealed interface Page {
 
     /** The downloads on the phone (#149): a place of the bar (#238). */
     data object Downloads : Page
+
+    /** Seerr's rows and the viewer's requests (#246): opened from the Home's pills once Seerr is set up. */
+    data object Discover : Page
+
+    /** A title of Seerr the server does not hold, to request it; [title] names it while it loads. */
+    data class Request(val kind: SeerrKind, val tmdb: Long, val title: String) : Page
 }
 
 /** A page on the stack, with its model and where it was scrolled, kept while it is under another. */
@@ -144,7 +155,7 @@ private fun model(
     is Page.Shelf -> LibraryModel(core, page.library, scope, ask = restored ?: LibraryAsks.opening(page), marks = marks).apply { need(0) }
     is Page.All -> RowModel(core, page.row, scope, marks = marks).apply { load() }
     is Page.Film -> FilmModel(core, page.id, scope, marks = marks).apply { load() }
-    is Page.Series -> SeriesModel(core, page.id, scope, marks = marks, opening = page.season).apply { load() }
+    is Page.Series -> SeriesModel(core, page.id, scope, marks = marks, opening = page.season, toNext = page.toNext).apply { load() }
     Page.Search -> SearchModel(core, scope, marks = marks)
     Page.Lists -> ListsModel(core, scope, marks = marks).apply { load() }
     is Page.Playlist -> PlaylistModel(core, page.id, page.name, scope).apply { load() }
@@ -154,6 +165,8 @@ private fun model(
     Page.Downloads -> downloads?.let { DownloadsModel(it, scope) { startDownloads() } }
     // Made by its screen, with the downloads it shows.
     Page.Settings -> null
+    Page.Discover -> DiscoverModel(core, scope).apply { load() }
+    is Page.Request -> RequestModel(core, page.kind, page.tmdb, scope).apply { load() }
 }
 
 /** What the browser shows: a place, and its pages. */
@@ -352,6 +365,8 @@ private fun Pages(
             Page.Collections -> CollectionsScreen(entry.model as CollectionsModel, entry.grid, open, back)
             is Page.Collection -> CollectionScreen(entry.model as CollectionModel, page, entry.scroll, open, back)
             Page.Settings -> SettingsScreen(core, account, entry.scroll, back)
+            Page.Discover -> DiscoverScreen(entry.model as DiscoverModel, entry.list, open, back)
+            is Page.Request -> RequestScreen(entry.model as RequestModel, page.title, entry.scroll, open, back)
             Page.Downloads -> (entry.model as? DownloadsModel)?.let { model ->
                 DownloadsScreen(
                     model,
@@ -437,6 +452,8 @@ internal fun saved(pages: List<Kept>): Bundle = Bundle().apply {
                     is Page.Collection -> bundleOf("page" to "collection", "id" to page.id, "name" to page.name)
                     Page.Settings -> bundleOf("page" to "settings")
                     Page.Downloads -> bundleOf("page" to "downloads")
+                    Page.Discover -> bundleOf("page" to "discover")
+                    is Page.Request -> bundleOf("page" to "request", "kind" to page.kind.name, "tmdb" to page.tmdb, "title" to page.title)
                 }
             },
         ),
@@ -481,6 +498,8 @@ internal fun pagesOf(saved: Bundle?): List<Kept> =
                 "collection" -> Kept(Page.Collection(page.getString("id")!!, page.getString("name")!!))
                 "settings" -> Kept(Page.Settings)
                 "downloads" -> Kept(Page.Downloads)
+                "discover" -> Kept(Page.Discover)
+                "request" -> Kept(Page.Request(SeerrKind.valueOf(page.getString("kind")!!), page.getLong("tmdb"), page.getString("title")!!))
                 else -> null
             }
         }.getOrNull()
@@ -488,7 +507,8 @@ internal fun pagesOf(saved: Bundle?): List<Kept> =
 
 internal fun Card.page(): Page = when (opens) {
     Opens.Film -> Page.Film(id)
-    Opens.Series -> Page.Series(id)
+    // A card of an episode (Continue watching, Next up) opens its series on it.
+    Opens.Series -> Page.Series(id, toNext = key != id)
 }
 
 /** The page a face of a cast opens. */

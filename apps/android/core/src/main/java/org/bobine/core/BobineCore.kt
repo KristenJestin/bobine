@@ -119,7 +119,44 @@ interface BobineCore {
 
     /** The account signed in (`<server id>/<user id>`), as [EpisodesCheck] names it; none signed out. */
     fun accountKey(): String? = null
+
+    // Seerr (#246): nothing of it shows until its address and key are saved.
+
+    /** Seerr's address, and whether its key is kept: no request. */
+    fun seerrSettings(): SeerrSettings = SeerrSettings(null, false)
+
+    /**
+     * The address and the [key] typed (null: the one kept), tested together, and kept only when Seerr
+     * accepts them: a wrong key says so ([CoreException]) and is not kept.
+     */
+    fun saveSeerr(address: String, key: String?): SeerrCheck = throw CoreException(NO_SEERR)
+
+    /** The Seerr kept, asked again. */
+    fun testSeerr(): SeerrCheck = throw CoreException(NO_SEERR)
+
+    /** Forgets Seerr's address and key. */
+    fun forgetSeerr() {}
+
+    /** Discover's rows: trending, popular films, popular series, upcoming. */
+    fun seerrDiscover(): List<SeerrShelf> = throw CoreException(NO_SEERR)
+
+    /** The viewer's requests, the latest first. */
+    fun seerrRequests(): List<SeerrRequest> = throw CoreException(NO_SEERR)
+
+    fun seerrTitle(kind: SeerrKind, tmdb: Long): SeerrTitle = throw CoreException(NO_SEERR)
+
+    /** Asks for a film, or the [seasons] of a series; the title, read again, shows as asked. */
+    fun seerrRequest(kind: SeerrKind, tmdb: Long, seasons: List<Int>): SeerrTitle = throw CoreException(NO_SEERR)
+
+    /** "Not on your server": Seerr's titles for [query] the library does not hold; none without Seerr. */
+    fun seerrSearch(query: String): List<SeerrCard> = emptyList()
+
+    /** The bytes of a TMDb picture by its [path], fetched by the core without the key. */
+    fun seerrImage(path: String, width: Int): ByteArray = throw CoreException(NO_SEERR)
 }
+
+/** What a Seerr call says while Seerr is not set up, as the desktop's Settings say it. */
+const val NO_SEERR = "Add the address and the API key to connect."
 
 /** A server, as it names itself before anyone signs in. */
 data class Server(val name: String, val version: String)

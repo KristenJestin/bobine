@@ -26,6 +26,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.bobine.core.BobineCore
 import org.bobine.core.Picture
+import org.bobine.core.PictureKind
 
 /**
  * The server's images, fetched by the core ([BobineCore.image]: the token goes in a header, the app
@@ -70,7 +71,7 @@ class Images(
             }
             file.delete()
         }
-        val bytes = fetching.withPermit { runCatching { core.image(picture, width) }.getOrNull() }
+        val bytes = fetching.withPermit { runCatching { fetch(picture, width) }.getOrNull() }
             ?.takeIf { it.isNotEmpty() } ?: return@withContext null
         val bitmap = decode(bytes) ?: return@withContext null
         // Signed out meanwhile: the page that asked is gone, and nothing of the account is kept.
@@ -78,6 +79,10 @@ class Images(
         keep(file, bytes)
         bitmap.also { memory.put(key, it) }
     }
+
+    /** A TMDb picture is Seerr's (#246), fetched by the core without the key; any other the server's. */
+    private fun fetch(picture: Picture, width: Int): ByteArray =
+        if (picture.item == TMDB) core.seerrImage(picture.tag, width) else core.image(picture, width)
 
     /** Where [picture] at [width] is kept on the disk. */
     fun file(picture: Picture, width: Int) = File(folder, name(key(picture, width)))
@@ -129,8 +134,14 @@ class Images(
         const val STILL = 480
         const val BACKDROP = 1280
         const val LOGO = 600
+
+        /** The item of a TMDb picture: no item of a server is named so. */
+        const val TMDB = "tmdb"
     }
 }
+
+/** A picture of TMDb, by its path there (`/abc.jpg`), kept as the server's are. */
+fun tmdbPicture(path: String?): Picture? = path?.let { Picture(Images.TMDB, PictureKind.Primary, it) }
 
 private fun decoded(bytes: ByteArray): ImageBitmap? = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
 
