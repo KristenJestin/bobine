@@ -1,5 +1,6 @@
 package org.bobine.app
 
+import android.content.res.Configuration
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -38,6 +39,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -54,8 +59,11 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import org.bobine.core.Account
+import org.bobine.core.Featured
 import org.bobine.core.Library
+import org.bobine.core.Opens
 
 // The Home.
 
@@ -69,29 +77,33 @@ internal fun HomeScreen(
     onOpenFile: () -> Unit,
     onSignOut: () -> Unit,
 ) {
+    // Asked again each time the Home shows anew: back from a page, or the app back from another
+    // (the observer is told the activity's state at once, then each change).
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, model) {
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_START) model.refresh() }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    val state = model.state
+    val featuring = model.featuring
+    val featured = state is Load.Ready && featuring.shown != null
+    // The titles turn while the top is seen: the Home on the screen (composed), the app in front,
+    // the list not scrolled past them.
+    val resumed = lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
+    val atTop by remember(list) { derivedStateOf { list.firstVisibleItemIndex == 0 } }
+    SideEffect { featuring.seen = featured && resumed && atTop }
+    DisposableEffect(featuring) { onDispose { featuring.seen = false } }
+    LaunchedEffect(featuring) { featuring.turn() }
+    val play = LocalPlay.current
+    val menu: @Composable () -> Unit = { Menu(account, onOpenFile, { open(Page.Settings) }, onSignOut) }
     Column(Modifier.fillMaxSize().background(Ink)) {
-        Row(
-            Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Image(painterResource(R.drawable.mark), contentDescription = "Bobine", Modifier.size(28.dp))
-            Spacer(Modifier.width(12.dp))
-            Text("Home", color = Cream, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            IconButton(onClick = { open(Page.Search) }, modifier = Modifier.testTag("search")) {
-                Icon(Icons.Search, contentDescription = "Search", tint = Cream)
-            }
-            Menu(account, onOpenFile, { open(Page.Settings) }, onSignOut)
+        // No featured title: the rows start at the top, under the mark, as before (#238).
+        if (!featured) {
+            TopRow(title = true, menu)
+            UpdateOnHome(PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp))
         }
-        UpdateOnHome(PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp))
-        // Asked again each time the Home shows anew: back from a page, or the app back from
-        // another (the observer is told the activity's state at once, then each change).
-        val lifecycle = LocalLifecycleOwner.current.lifecycle
-        DisposableEffect(lifecycle, model) {
-            val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_START) model.refresh() }
-            lifecycle.addObserver(observer)
-            onDispose { lifecycle.removeObserver(observer) }
-        }
-        when (val state = model.state) {
+        when (state) {
             Load.Loading -> LoadingRows()
             is Load.Failed -> Failure(state) { model.load() }
             is Load.Ready -> PullToRefreshBox(
@@ -104,14 +116,33 @@ internal fun HomeScreen(
                 val rows = homeRows(state.value) { card -> marks?.watched(card) == true }
                 // Kept across a refresh: rows already shown do not rise in again.
                 val seen = remember(model) { mutableSetOf<Any>() }
+                val configuration = LocalConfiguration.current
+                val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                // Full width, at most 60 % of the height (landscape).
+                val top = minOf(configuration.screenHeightDp * 0.6f, configuration.screenWidthDp * 1.1f).dp
                 LazyColumn(
                     state = list,
                     modifier = Modifier.fillMaxSize().testTag("home"),
                     contentPadding = PaddingValues(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(24.dp),
                 ) {
+                    if (featured) {
+                        item(key = "featured") {
+                            Column {
+                                FeaturedTop(
+                                    featuring,
+                                    top,
+                                    compact = landscape,
+                                    onPlay = { title -> model.play(title, play, open) },
+                                    onMore = { title -> open(title.page()) },
+                                ) { TopRow(title = false, menu) }
+                                // A new version of the app (#242): under the picture, above the rows.
+                                UpdateOnHome(PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp))
+                            }
+                        }
+                    }
                     item(key = "libraries") {
-                        Libraries(state.value.libraries, state.value.collections, model.discover, { open(Page.Lists) }, { open(Page.Collections) }, { open(Page.Discover) }) {
+                        Libraries(state.value.libraries, state.value.collections, model.discover, { open(Page.Collections) }, { open(Page.Discover) }) {
                             open(Page.Shelf(it))
                         }
                     }
@@ -130,6 +161,30 @@ internal fun HomeScreen(
     }
 }
 
+/** The mark and the menu; the page's name beside them when no picture is under them. */
+@Composable
+private fun TopRow(title: Boolean, menu: @Composable () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Image(painterResource(R.drawable.mark), contentDescription = "Bobine", Modifier.size(28.dp))
+        Spacer(Modifier.width(12.dp))
+        if (title) {
+            Text("Home", color = Cream, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        } else {
+            Spacer(Modifier.weight(1f))
+        }
+        menu()
+    }
+}
+
+/** The page a featured title's More info opens. */
+private fun Featured.page(): Page = when (opens) {
+    Opens.Film -> Page.Film(id)
+    Opens.Series -> Page.Series(id)
+}
+
 @Composable
 private fun Menu(account: Account, onOpenFile: () -> Unit, onSettings: () -> Unit, onSignOut: () -> Unit) {
     var open by remember { mutableStateOf(false) }
@@ -145,9 +200,6 @@ private fun Menu(account: Account, onOpenFile: () -> Unit, onSettings: () -> Uni
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
             DropdownMenuItem(text = { Text("Open a file", color = Cream) }, onClick = { open = false; onOpenFile() })
-            LocalOpenDownloads.current?.let { go ->
-                DropdownMenuItem(text = { Text("Downloads", color = Cream) }, onClick = { open = false; go() }, modifier = Modifier.testTag("downloads-page"))
-            }
             DropdownMenuItem(
                 text = { Text("Settings", color = Cream) },
                 onClick = { open = false; onSettings() },
@@ -163,21 +215,19 @@ private fun Menu(account: Account, onOpenFile: () -> Unit, onSettings: () -> Uni
 }
 
 /**
- * My list, then the libraries, as pills: each opens its page; then Collections, when the server has
- * some, and Discover once Seerr is set up (#246).
+ * The libraries as pills: each opens its page; then Collections, when the server has some, and
+ * Discover once Seerr is set up (#246). My list is in the bar (#238).
  */
 @Composable
 private fun Libraries(
     libraries: List<Library>,
     collections: Boolean,
     discover: Boolean,
-    onLists: () -> Unit,
     onCollections: () -> Unit,
     onDiscover: () -> Unit,
     onOpen: (Library) -> Unit,
 ) {
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        item(key = "my-list") { Pill("My list", selected = false, Modifier.testTag("my-list-page"), onClick = onLists) }
         items(libraries, key = { it.id }) { library ->
             Pill(library.name, selected = false, Modifier.testTag("library-${library.name}")) { onOpen(library) }
         }

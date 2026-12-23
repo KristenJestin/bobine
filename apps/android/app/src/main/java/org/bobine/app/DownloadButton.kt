@@ -53,9 +53,6 @@ import org.bobine.core.Downloads
 /** The downloads the pages' buttons queue into: none where the app has none (the tests' pages). */
 val LocalDownloads = compositionLocalOf<Downloads?> { null }
 
-/** Opens the Downloads page, from the Home's menu. */
-val LocalOpenDownloads = compositionLocalOf<(() -> Unit)?> { null }
-
 /** What a Download button queues: a film or an episode, [version] or its first one. */
 data class Downloadable(val id: String, val episode: Boolean = false, val version: String? = null)
 

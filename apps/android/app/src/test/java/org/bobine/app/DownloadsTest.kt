@@ -475,7 +475,8 @@ class DownloadsTest {
             // A server that does not answer may take 15 s: the downloads show meanwhile.
             val until = System.currentTimeMillis() + 10_000
             while (shown.isEmpty() && System.currentTimeMillis() < until) delay(20)
-            assertEquals(listOf<Gate>(Gate.OnDownloads(account, offline = true, asking = true)), shown.toList())
+            // Signed in, offline while it is asked: the bar is there, on the downloads.
+            assertEquals(listOf<Gate>(Gate.SignedIn(account, offline = true, asking = true)), shown.toList())
             assertFalse("landed before the server answered", landed.isCompleted)
             answer.countDown()
             assertEquals(Gate.SignedIn(account), landed.await())

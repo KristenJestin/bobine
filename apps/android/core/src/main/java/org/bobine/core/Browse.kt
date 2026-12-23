@@ -51,6 +51,21 @@ data class Home(
 )
 
 /**
+ * A title the top of the Home shows (#238), on its [backdrop]: its [logo] in place of its [title]
+ * when the server has one, its [facts] apart (`1998`, `★ 7.4`, `1h 50m`, `PG-13`), and what its
+ * Play says ([play]: `Resume from 20m` for a film started).
+ */
+data class Featured(
+    val id: String,
+    val opens: Opens,
+    val title: String,
+    val logo: Picture?,
+    val backdrop: Picture?,
+    val facts: List<String>,
+    val play: String,
+)
+
+/**
  * One page of a library's posters, and how many there are in all; [start] is where its first card
  * stands in the whole library (the first title of the letter asked, after a jump).
  */

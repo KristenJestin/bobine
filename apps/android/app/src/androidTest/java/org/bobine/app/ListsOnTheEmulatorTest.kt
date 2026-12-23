@@ -2,6 +2,7 @@ package org.bobine.app
 
 import android.os.SystemClock
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onFirst
@@ -11,6 +12,10 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.AMBER
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.COPPER
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.HARBOUR
@@ -25,6 +30,7 @@ import org.bobine.app.BrowseOnTheEmulatorTest.Companion.items
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.series
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 /**
@@ -55,6 +61,21 @@ class ListsOnTheEmulatorTest : EmulatorTest() {
     private fun sent(server: FakeServer, line: String, timeoutMs: Long = 20_000) =
         waitUntil(timeoutMs) { server.requests.toList().any { it.startsWith("$line?") || it.startsWith("$line ") } }
 
+    /** What a press on a poster lands on: the posters named so, the row, the bar, the keyboard, a sheet. */
+    private fun pressState(): String {
+        val posters = rule.onAllNodes(hasText("Amber Fields")).fetchSemanticsNodes().map { it.boundsInWindow }
+        val texts = rule.onAllNodes(hasText("Amber Fields"), useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsInWindow }
+        val row = rule.onAllNodes(hasText("Recently added", substring = true)).fetchSemanticsNodes().map { it.boundsInWindow }
+        val bar = rule.onAllNodes(hasTestTag("places")).fetchSemanticsNodes().map { it.boundsInWindow }
+        var keyboard = false
+        rule.runOnUiThread {
+            keyboard = ViewCompat.getRootWindowInsets(rule.activity.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        }
+        val sheet = rule.onAllNodes(hasTestTag("actions"), useUnmergedTree = true).fetchSemanticsNodes().size
+        val dialogs = rule.onAllNodes(isDialog()).fetchSemanticsNodes().size
+        return "posters $posters, texts $texts, row heading $row, bar $bar, keyboard $keyboard, sheets $sheet, dialogs $dialogs"
+    }
+
     private fun signIn(server: FakeServer) {
         rule.waitUntil(20_000) { rule.onAllNodes(hasTestTag("address")).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("address").performTextClearance()
@@ -66,8 +87,8 @@ class ListsOnTheEmulatorTest : EmulatorTest() {
     }
 
     private fun openMyList() {
-        assertTrue("the Home has no My list", waitForTag("my-list-page"))
-        rule.onNodeWithTag("my-list-page").performClick()
+        assertTrue("the Home has no My list", waitForTag("place-lists"))
+        rule.onNodeWithTag("place-lists").performClick()
     }
 
     @Test
@@ -115,8 +136,35 @@ class ListsOnTheEmulatorTest : EmulatorTest() {
     fun a_poster_puts_its_title_in_a_playlist_and_in_a_new_one() {
         FakeServer(ROUTES + LISTS, token = TOKEN).use { server ->
             signIn(server)
+            // The sign-in's keyboard down, the bar shows; the films' row is under it until the Home
+            // scrolls to it. The poster is pressed once it is whole above the bar.
+            rule.runOnUiThread {
+                val window = rule.activity.window
+                WindowCompat.getInsetsController(window, window.decorView).hide(WindowInsetsCompat.Type.ime())
+            }
+            assertTrue("the bar never showed", waitForTag("place-lists"))
+            idle()
+            // The row is composed ahead of the list's end, not placed: its poster's bounds are empty
+            // there, and the scrolls to a node stop at once. The Home is swiped until it shows.
+            val poster = rule.onAllNodes(hasText("Amber Fields")).onFirst()
+            val bar = rule.onNodeWithTag("places").fetchSemanticsNode().boundsInWindow
+            fun whole() = rule.onAllNodes(hasText("Amber Fields")).fetchSemanticsNodes().firstOrNull()?.boundsInWindow
+                ?.let { it.width > 0f && it.height > 0f && it.top >= 0f && it.bottom <= bar.top } == true
+            repeat(8) {
+                if (!whole()) {
+                    rule.onNodeWithTag("home").performTouchInput { swipeUp(startY = centerY, endY = centerY - 400f) }
+                    idle()
+                }
+            }
+            val at = poster.fetchSemanticsNode().boundsInWindow
+            assertTrue("the poster ($at) is not whole above the bar ($bar)", whole())
+            screenshot("before-press")
+            val before = pressState()
             longPress("Amber Fields")
-            assertTrue("a long press on a poster opened no sheet", waitForTag("actions"))
+            if (!waitForTag("actions")) {
+                screenshot("no-sheet")
+                fail("a long press on a poster opened no sheet: before the press $before; after it ${pressState()}")
+            }
             tap("Add to a playlist")
             assertTrue("the sheet never listed the playlists", waitForTag("playlist-sheet") && waitFor("Watchlist"))
             SystemClock.sleep(800)

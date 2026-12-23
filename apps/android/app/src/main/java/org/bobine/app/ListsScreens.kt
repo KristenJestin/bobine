@@ -75,7 +75,7 @@ import org.bobine.core.PlaylistLine
 
 /** My list: the playlists in a row above, the favourites as a grid of posters, the last added first. */
 @Composable
-internal fun ListsScreen(model: ListsModel, grid: LazyGridState, open: (Page) -> Unit, back: () -> Unit) {
+internal fun ListsScreen(model: ListsModel, grid: LazyGridState, open: (Page) -> Unit, back: (() -> Unit)?) {
     // Asked again each time it shows anew: back from a page, or the app back from another.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, model) {

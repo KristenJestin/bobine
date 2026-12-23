@@ -133,6 +133,7 @@ class Images(
         const val PHOTO = 200
         const val STILL = 480
         const val BACKDROP = 1280
+        const val LOGO = 600
 
         /** The item of a TMDb picture: no item of a server is named so. */
         const val TMDB = "tmdb"
