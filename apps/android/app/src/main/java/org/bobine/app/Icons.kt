@@ -32,8 +32,29 @@ object Icons {
     /** The Home's place in the bar: a house, its door cut out. */
     val Home = icon("home", "M12 2.8l9 7.6V21h-6.5v-6.2h-5V21H3V10.4z")
 
-    /** My list's place in the bar: a bookmark. */
-    val Bookmark = icon("bookmark", "M6 2.5h12a1 1 0 0 1 1 1v18l-7-4.6-7 4.6v-18a1 1 0 0 1 1-1z")
+    /** A favourite (#294), and the Favorites' place in the bar: a heart, filled. */
+    val Heart = icon(
+        "heart",
+        "M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z",
+    )
+
+    /** Not a favourite: [Heart]'s outline, of [CheckRing]'s stroke. */
+    val HeartOutline = icon(
+        "heart-outline",
+        "M16.5 3c-1.74 0-3.41.81-4.5 2.09C10.91 3.81 9.24 3 7.5 3 4.42 3 2 5.42 2 8.5c0 3.78 3.4 6.86 8.55 11.54L12 21.35l1.45-1.32C18.6 15.36 22 12.28 22 8.5 22 5.42 19.58 3 16.5 3zm-4.4 15.55l-.1.1-.1-.1C7.14 14.24 4 11.39 4 8.5 4 6.5 5.5 5 7.5 5c1.54 0 3.04.99 3.57 2.36h1.87C13.46 5.99 14.96 5 16.5 5c2 0 3.5 1.5 3.5 3.5 0 2.89-3.14 5.74-7.9 10.05z",
+    )
+    /** Trailer (#294): a clapperboard, its stick open over its box. */
+    val Clapperboard = icon(
+        "clapperboard",
+        "M3 10.5h18V21H3zm2 2V19h14v-6.5z",
+        "M2.7 6.8l17.2-4.5.9 3.3L3.6 10.1zm3.1 1.1l1.9-.5-1.3-1.5-1.9.5zm4.7-1.2l1.9-.5-1.3-1.5-1.9.5zm4.7-1.2l1.9-.5-1.3-1.5-1.9.5z",
+    )
+
+    /** A title on the phone (#294): the download arrow, cut out of a filled disc. */
+    val Downloaded = icon(
+        "downloaded",
+        "M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20zm-1 4h2v5.7l2.2-2.2 1.4 1.4L12 15.5l-4.6-4.6 1.4-1.4L11 11.7zM7.5 16.5h9v1.7h-9z",
+    )
     val Star = icon("star", "M12 2.6l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.5l-5.9 3.1 1.2-6.5-4.8-4.6 6.6-.9z")
     val More = icon(
         "more",
@@ -50,7 +71,7 @@ object Icons {
         "M10.6 15.6l-4-4 1.4-1.4 2.6 2.6 5.4-5.4 1.4 1.4z",
     )
 
-    /** Add to My list. */
+    /** Add: a playlist, a title to one. */
     val Plus = icon("plus", "M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7z")
     val Play = icon("play", "M8 4.5v15l12-7.5z")
     val Pause = icon("pause", "M6 4.5h4.5v15H6zM13.5 4.5H18v15h-4.5z")

@@ -46,7 +46,7 @@ import androidx.compose.ui.unit.sp
  * one in full ink, the others muted; the change eases as the desktop's bar does. No pill, no
  * Material colours: the app's ground with a line above it. It keeps clear of the navigation bar
  * and, in landscape, of a camera's cutout. Its names grow with the phone's font up to [BAR_FONT_SCALE],
- * as the system's own bars do, so that the four fit a narrow phone.
+ * as the system's own bars do, so that the three fit a narrow phone.
  */
 @Composable
 internal fun PlacesBar(places: List<Place>, current: Place, onTap: (Place) -> Unit) {
@@ -103,6 +103,5 @@ private val Place.icon: ImageVector
     get() = when (this) {
         Place.Home -> Icons.Home
         Place.Search -> Icons.Search
-        Place.Lists -> Icons.Bookmark
-        Place.Downloads -> Icons.Download
+        Place.Lists -> Icons.Heart
     }

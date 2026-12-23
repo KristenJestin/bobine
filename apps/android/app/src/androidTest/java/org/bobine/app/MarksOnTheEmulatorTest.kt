@@ -84,12 +84,14 @@ class MarksOnTheEmulatorTest : EmulatorTest() {
             rule.onNodeWithTag("watched").assertIsOff()
             SystemClock.sleep(600)
             screenshot("film-unmarked")
+            assertTrue("the film's page does not say Favorite", shown("Favorite"))
+            assertFalse("the film's page still says My list", shown("My list"))
 
             rule.onNodeWithTag("my-list").performScrollTo().performClick()
             rule.onNodeWithTag("watched").performScrollTo().performClick()
             rule.onNodeWithTag("my-list").assertIsOn()
             rule.onNodeWithTag("watched").assertIsOn()
-            assertTrue("the server was not told of My list", sent(server, "POST /UserFavoriteItems/$HARBOUR"))
+            assertTrue("the server was not told of the favourite", sent(server, "POST /UserFavoriteItems/$HARBOUR"))
             assertTrue("the server was not told it was watched", sent(server, "POST /UserPlayedItems/$HARBOUR"))
             assertFalse("watched, the film still offers to resume", shown("Resume"))
             SystemClock.sleep(600)
@@ -103,7 +105,7 @@ class MarksOnTheEmulatorTest : EmulatorTest() {
             signIn(server)
             longPress("The Quiet Harbour")
             assertTrue("a long press on a poster opened no sheet", waitForTag("actions"))
-            listOf("Open", "Resume", "Add to My list", "Mark as watched").forEach { assertTrue("the poster's sheet has no $it", shown(it)) }
+            listOf("Open", "Resume", "Add to Favorites", "Mark as watched").forEach { assertTrue("the poster's sheet has no $it", shown(it)) }
             SystemClock.sleep(600)
             screenshot("poster-sheet")
             tap("Open")
@@ -123,7 +125,7 @@ class MarksOnTheEmulatorTest : EmulatorTest() {
             assertTrue("Continue watching has no Low Water", waitFor(episode))
             longPress(episode)
             assertTrue("a long press on an episode's poster opened no sheet", waitForTag("actions"))
-            assertFalse("an episode's poster offers My list, which is its series'", shown("Add to My list"))
+            assertFalse("an episode's poster offers Favorites, which are its series'", shown("Add to Favorites"))
             SystemClock.sleep(600)
             screenshot("episode-poster-sheet")
             tap("Mark as watched")
@@ -165,7 +167,7 @@ class MarksOnTheEmulatorTest : EmulatorTest() {
             runCatching { rule.onNodeWithTag("series").performScrollToNode(hasTestTag("my-list")) }
             rule.onNodeWithTag("my-list").performClick()
             rule.onNodeWithTag("my-list").assertIsOn()
-            assertTrue("the server was not told of My list", sent(server, "POST /UserFavoriteItems/$TIDEWATER"))
+            assertTrue("the server was not told of the favourite", sent(server, "POST /UserFavoriteItems/$TIDEWATER"))
         }
     }
 
@@ -195,7 +197,7 @@ class MarksOnTheEmulatorTest : EmulatorTest() {
             screenshot("narrow")
             val width = with(rule.density) { NARROW.dp.toPx() }
             whole("play", "Resume", width)
-            whole("my-list", "My list", width)
+            whole("my-list", "Favorite", width)
             whole("watched", "Watched", width)
         }
     }

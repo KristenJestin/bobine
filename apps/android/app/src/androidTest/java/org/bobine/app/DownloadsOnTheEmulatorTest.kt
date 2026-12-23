@@ -92,7 +92,7 @@ class DownloadsOnTheEmulatorTest : EmulatorTest() {
             }
             // The server is gone: the film plays from its file all the same, in Fill and zoomed in.
             prefs.fitMode = FitMode.Fill
-            rule.onNodeWithTag("place-downloads").performClick()
+            openDownloads()
             waitFor("play:$FILM")
             screenshot("downloads")
             rule.onNodeWithTag("play:$FILM").performClick()
@@ -129,7 +129,7 @@ class DownloadsOnTheEmulatorTest : EmulatorTest() {
             thread { Phone.downloads(context).downloadFilm(FILM, null) }.join()
             downloadTheFilm()
         }
-        rule.onNodeWithTag("place-downloads").performClick()
+        openDownloads()
         waitFor("play:$FILM")
         rule.onNodeWithTag("play:$FILM").performClick()
         rule.waitUntil(60_000) { rule.onAllNodes(hasText("This download cannot be played.")).fetchSemanticsNodes().isNotEmpty() }
@@ -153,7 +153,7 @@ class DownloadsOnTheEmulatorTest : EmulatorTest() {
         }
         // Deleted outside the app, and no server to play it from.
         File(context.getExternalFilesDir(null), "downloads").walkTopDown().single { it.name == "media.mkv" }.delete()
-        rule.onNodeWithTag("place-downloads").performClick()
+        openDownloads()
         waitFor("download:$FILM", "File missing")
         assertTrue("a missing file offers Play", rule.onAllNodes(hasTestTag("play:$FILM")).fetchSemanticsNodes().isEmpty())
         assertTrue("a missing file cannot be removed", rule.onAllNodes(hasTestTag("remove:$FILM")).fetchSemanticsNodes().isNotEmpty())
@@ -194,7 +194,7 @@ class DownloadsOnTheEmulatorTest : EmulatorTest() {
 
             rule.onNodeWithTag("back").performClick()
             waitFor("home")
-            rule.onNodeWithTag("place-downloads").performClick()
+            openDownloads()
             waitFor("download:$FILM")
             waitFor("space", "used")
             screenshot("downloads")

@@ -17,7 +17,7 @@ import org.bobine.core.EpisodeRow
 import org.bobine.core.FilmPage
 import org.bobine.core.PlaylistLine
 
-/** What a title can be marked: in My list (the server's favourites), or watched. */
+/** What a title can be marked: a favourite of the server, or watched. */
 enum class Mark { MyList, Watched }
 
 /** The line said at the bottom when the server did not take a change; [count] tells two apart. */
@@ -80,7 +80,7 @@ class Marks(
             core.setWatched(id, it)
         }
 
-    /** A press on My list of [id], whose list says [listed]. False when one is on its way. */
+    /** A press on Favorite of [id], whose list says [listed]. False when one is on its way. */
     fun toggleListed(id: String, listed: Boolean): Boolean =
         toggle(Mark.MyList, listOf(id to shown(id, Mark.MyList, listed)), !shown(id, Mark.MyList, listed)) {
             core.setFavourite(id, it)

@@ -138,6 +138,14 @@ pub trait MediaServer: Send + Sync {
     /// (all of them when `None`) and how many it holds. A playlist the server will not read is
     /// left out.
     fn playlists(&self, first: Option<usize>) -> Result<Vec<Playlist>, ProviderError>;
+    /// The `count` playlists made last, the last first, each as [`MediaServer::playlists`] gives
+    /// it: only those are read, one request each. A playlist of music counts among them and is
+    /// left out, so fewer may come.
+    fn latest_playlists(
+        &self,
+        count: usize,
+        first: Option<usize>,
+    ) -> Result<Vec<Playlist>, ProviderError>;
     /// What a playlist holds, in its order, the episodes with their versions.
     fn playlist(&self, playlist: &ItemId) -> Result<Vec<PlaylistEntry>, ProviderError>;
     /// Makes a playlist named `name` that holds `item`: its id, and how many entries it holds.

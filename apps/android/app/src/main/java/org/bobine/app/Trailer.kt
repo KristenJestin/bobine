@@ -34,7 +34,7 @@ fun openOutside(context: Context, address: String): Boolean = try {
 internal fun TrailerAction(id: String, trailer: Trailer, modifier: Modifier = Modifier) {
     val play = LocalPlay.current
     val context = LocalContext.current
-    IconAction("Trailer", Icons.Play, null, "trailer", modifier) {
+    IconAction("Trailer", TRAILER_ICON, null, "trailer", modifier) {
         when (trailer) {
             Trailer.Server -> play(PlayRequest(id, trailer = true))
             is Trailer.Web -> openOutside(context, trailer.address)
