@@ -42,6 +42,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.bobine.core.EpisodeRow
 import org.bobine.core.Version
 import org.bobine.core.SeriesPage
@@ -66,10 +78,14 @@ private fun years(series: SeriesPage): String? = when {
 /** `S2 · E1`. */
 private fun EpisodeRow.place(): String = listOfNotNull(seasonNumber?.let { "S$it" }, number?.let { "E$it" }).joinToString(" · ")
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListState, back: () -> Unit) {
     val seen = remember { mutableSetOf<Any>() }
     val play = LocalPlay.current
+    val marks = LocalMarks.current
+    // The sheet's actions outlive it: a download it queues is not cancelled as it closes.
+    val scope = rememberCoroutineScope()
     // An episode in several versions asks which one plays, as the film page's pills do.
     var choosing by remember { mutableStateOf<EpisodeRow?>(null) }
     val start: (EpisodeRow) -> Unit = { episode ->
@@ -82,6 +98,9 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
     choosing?.let { episode ->
         VersionChoice(episode, onChoose = { version -> choosing = null; play(PlayRequest(episode.id, version.id)) }, onDismiss = { choosing = null })
     }
+    // A long press on an episode: its actions.
+    var acting by remember { mutableStateOf<EpisodeRow?>(null) }
+    acting?.let { episode -> EpisodeSheet(episode, marks, scope, onPlay = { start(episode) }, onDismiss = { acting = null }) }
     LazyColumn(
         state = list,
         modifier = Modifier.fillMaxSize().testTag("series"),
@@ -93,6 +112,12 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
                 Header(series.backdrop, series.poster, series.title, listOfNotNull(years(series), series.ageRating).joinToString(" · "), series.rating, back)
                 if (series.genres.isNotEmpty()) Text(series.genres.joinToString(", "), color = Muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
                 series.overview?.let { Paragraph(it) }
+                if (marks != null) {
+                    val inList = marks.shown(series.id, Mark.MyList, series.favourite)
+                    IconAction("My list", if (inList) Icons.Check else Icons.Plus, inList, "my-list", Modifier.padding(horizontal = 10.dp)) {
+                        marks.toggleListed(series.id, series.favourite)
+                    }
+                }
             }
         }
         series.next?.let { next ->
@@ -113,7 +138,18 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
                 }
             }
         }
-        model.season?.let { season -> item(key = "download-season") { DownloadSeason(series.id, season, Modifier.padding(horizontal = 16.dp)) } }
+        model.season?.let { season ->
+            item(key = "season-actions") {
+                FlowRow(
+                    Modifier.padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (marks != null) SeasonWatched(season, model.episodes, marks)
+                    DownloadSeason(series.id, season)
+                }
+            }
+        }
         when (val episodes = model.episodes) {
             Load.Loading -> item(key = "loading") { LoadingGrid() }
             is Load.Failed -> item(key = "failed") { Failure(episodes) { model.season?.let { model.choose(it) } } }
@@ -121,7 +157,8 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
                 if (episodes.value.isEmpty()) item(key = "none") { Quiet("No episode in this season.") }
                 itemsIndexed(episodes.value, key = { _, row -> row.id }) { at, episode ->
                     Appearing(episode.id, at, seen, Modifier.animateItem()) {
-                        Episode(episode, next = episode.id == series.next?.id) { start(episode) }
+                        val watched = marks?.shown(episode.id, Mark.Watched, episode.watched) ?: episode.watched
+                        Episode(episode, next = episode.id == series.next?.id, watched = watched, onLongPress = { acting = episode }) { start(episode) }
                     }
                 }
             }
@@ -152,12 +189,57 @@ private fun VersionChoice(episode: EpisodeRow, onChoose: (Version) -> Unit, onDi
     )
 }
 
+/** Mark season as watched, or as unwatched when each of its episodes shown is. */
 @Composable
-private fun Episode(episode: EpisodeRow, next: Boolean, onPlay: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onPlay).padding(horizontal = 16.dp).testTag("episode"), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+private fun SeasonWatched(season: String, episodes: Load<List<EpisodeRow>>, marks: Marks) {
+    val shown = (episodes as? Load.Ready)?.value.orEmpty()
+    OutlinedButton(
+        onClick = { marks.toggleSeason(season, shown) },
+        enabled = shown.isNotEmpty(),
+        modifier = Modifier.testTag("season-watched"),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = Cream),
+    ) { Text(if (marks.allWatched(shown)) "Mark season as unwatched" else "Mark season as watched") }
+}
+
+/** An episode's actions: Play, Mark as watched or unwatched, Download when it may be. */
+@Composable
+private fun EpisodeSheet(episode: EpisodeRow, marks: Marks?, scope: CoroutineScope, onPlay: () -> Unit, onDismiss: () -> Unit) {
+    val downloads = LocalDownloads.current
+    val context = LocalContext.current
+    val actions = buildList {
+        add(Action("Play", Icons.Play, "action-play", onPlay))
+        if (marks != null) {
+            val watched = marks.shown(episode.id, Mark.Watched, episode.watched)
+            add(
+                Action(if (watched) "Mark as unwatched" else "Mark as watched", if (watched) Icons.CheckRing else Icons.Check, "action-watched") {
+                    marks.toggleWatched(episode.id, episode.watched)
+                },
+            )
+        }
+        if (downloads != null && episode.downloadable) {
+            add(
+                Action("Download", Icons.Download, "action-download") {
+                    scope.launch {
+                        runCatching { withContext(Dispatchers.IO) { downloads.downloadEpisode(episode.id, null) } }
+                            .onSuccess { Downloading.start(context) }
+                    }
+                },
+            )
+        }
+    }
+    ActionSheet(listOf(episode.place(), episode.title).filter { it.isNotEmpty() }.joinToString(" · "), null, actions, onDismiss)
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Episode(episode: EpisodeRow, next: Boolean, watched: Boolean, onLongPress: () -> Unit, onPlay: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().combinedClickable(onLongClick = onLongPress, onClick = onPlay).padding(horizontal = 16.dp).testTag("episode"),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
         Box(Modifier.width(STILL_WIDTH).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).border(1.dp, if (next) Cream else Line, RoundedCornerShape(8.dp))) {
             ServerImage(episode.still, Images.STILL, Modifier.fillMaxSize())
-            episode.progress?.let { Progress(it, Modifier.align(Alignment.BottomCenter).padding(6.dp)) }
+            episode.progress?.takeUnless { watched }?.let { Progress(it, Modifier.align(Alignment.BottomCenter).padding(6.dp)) }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
@@ -171,7 +253,7 @@ private fun Episode(episode: EpisodeRow, next: Boolean, onPlay: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 episode.minutes?.let { Text("${it}m", color = Muted, fontSize = 12.sp) }
                 if (next) Text("Next", color = Cream, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                if (episode.watched) Icon(Icons.Check, contentDescription = "Watched", tint = Muted, modifier = Modifier.size(14.dp))
+                if (watched) Icon(Icons.Check, contentDescription = "Watched", tint = Muted, modifier = Modifier.size(14.dp))
             }
             episode.overview?.let { Text(it, color = Muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
             if (episode.downloadable) DownloadButton(Downloadable(episode.id, episode = true))

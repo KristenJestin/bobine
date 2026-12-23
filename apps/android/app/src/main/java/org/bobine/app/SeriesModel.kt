@@ -20,6 +20,8 @@ class SeriesModel(
     val id: String,
     private val scope: CoroutineScope,
     private val io: CoroutineContext = Dispatchers.IO,
+    /** The marks the page shows over what the server said ([Marks.heard]). */
+    private val marks: Marks? = null,
 ) {
     var state by mutableStateOf<Load<SeriesPage>>(Load.Loading)
         private set
@@ -31,7 +33,7 @@ class SeriesModel(
     fun load() {
         state = Load.Loading
         scope.launch {
-            val page = loaded(io) { core.series(id) }
+            val page = page()
             state = page
             if (page is Load.Ready) {
                 val first = page.value.next?.season ?: page.value.seasons.firstOrNull()?.id
@@ -43,9 +45,9 @@ class SeriesModel(
     /** Asked again, back from the player: the page stays as it is until the server answers. */
     fun refresh() {
         scope.launch {
-            (loaded(io) { core.series(id) } as? Load.Ready)?.let { state = it }
+            (page() as? Load.Ready)?.let { state = it }
             val shown = season ?: return@launch
-            val found = loaded(io) { core.episodes(id, shown) }
+            val found = episodesOf(shown)
             if (found is Load.Ready && season == shown) episodes = found
         }
     }
@@ -56,8 +58,20 @@ class SeriesModel(
         this.season = season
         episodes = Load.Loading
         scope.launch {
-            val found = loaded(io) { core.episodes(id, season) }
+            val found = episodesOf(season)
             if (this@SeriesModel.season == season) episodes = found
+        }
+    }
+
+    private suspend fun page(): Load<SeriesPage> {
+        val at = marks?.stamp() ?: 0L
+        return loaded(io) { core.series(id) }.also { if (it is Load.Ready) marks?.heard(at, listOf(id)) }
+    }
+
+    private suspend fun episodesOf(season: String): Load<List<EpisodeRow>> {
+        val at = marks?.stamp() ?: 0L
+        return loaded(io) { core.episodes(id, season) }.also { found ->
+            if (found is Load.Ready) marks?.heard(at, found.value.map { it.id })
         }
     }
 }

@@ -11,6 +11,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -28,6 +29,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.os.BundleCompat
@@ -71,12 +73,12 @@ internal val LocalSignedOut = compositionLocalOf<(String) -> Unit> { {} }
 /** Plays a film or an episode of the server: the player opens over the page, which stays as it was. */
 internal val LocalPlay = compositionLocalOf<(PlayRequest) -> Unit> { {} }
 
-private fun model(page: Page, core: BobineCore, scope: CoroutineScope): Any? = when (page) {
-    Page.Home -> HomeModel(core, scope).apply { load() }
+private fun model(page: Page, core: BobineCore, scope: CoroutineScope, marks: Marks): Any? = when (page) {
+    Page.Home -> HomeModel(core, scope, marks = marks).apply { load() }
     is Page.Shelf -> LibraryModel(core, page.library, scope, newest = page.newest).apply { more() }
     is Page.All -> RowModel(core, page.row, scope).apply { load() }
-    is Page.Film -> FilmModel(core, page.id, scope).apply { load() }
-    is Page.Series -> SeriesModel(core, page.id, scope).apply { load() }
+    is Page.Film -> FilmModel(core, page.id, scope, marks = marks).apply { load() }
+    is Page.Series -> SeriesModel(core, page.id, scope, marks = marks).apply { load() }
     Page.Search -> SearchModel(core, scope)
 }
 
@@ -98,13 +100,15 @@ fun Browser(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val images = remember(core) { Images(core, context.cacheDir) }
+    // What a page or a poster marked (#236): the pages under it, the Home, show it too.
+    val marks = remember(core) { Marks(core, scope) }
     // The pages outlive the activity (the system closing the app, a change of font size or
     // language) in its saved state, under a key of their own: ids and titles, nothing else.
     val registry = (context as? SavedStateRegistryOwner)?.savedStateRegistry
     val pages = remember {
         val saved = registry?.takeIf { it.isRestored }?.consumeRestoredStateForKey(SAVED_PAGES)
-        BackStack(Entry(Page.Home, model(Page.Home, core, scope))).apply {
-            pagesOf(saved).filter { it != Page.Home }.forEach { push(Entry(it, model(it, core, scope))) }
+        BackStack(Entry(Page.Home, model(Page.Home, core, scope, marks))).apply {
+            pagesOf(saved).filter { it != Page.Home }.forEach { push(Entry(it, model(it, core, scope, marks))) }
         }
     }
     DisposableEffect(registry) {
@@ -114,7 +118,7 @@ fun Browser(
     }
     val open: (Page) -> Unit = { page ->
         // A double tap on a poster opens its page once.
-        if (pages.entries.last().page != page) pages.push(Entry(page, model(page, core, scope)))
+        if (pages.entries.last().page != page) pages.push(Entry(page, model(page, core, scope, marks)))
     }
     BackHandler(enabled = pages.entries.size > 1) { pages.back() }
     // Back from the player: the progress and the watched mark are the server's again.
@@ -126,35 +130,43 @@ fun Browser(
             }
         }
     }
-    CompositionLocalProvider(LocalImages provides images, LocalSignedOut provides onSignedOut, LocalPlay provides onPlay) {
-        AnimatedContent(
-            targetState = pages.entries,
-            transitionSpec = {
-                if (targetState.size >= initialState.size) {
-                    (slideInHorizontally(tween(320)) { it / 3 } + fadeIn(tween(320))) togetherWith
-                        (slideOutHorizontally(tween(320)) { -it / 8 } + fadeOut(tween(220)))
-                } else {
-                    (slideInHorizontally(tween(320)) { -it / 8 } + fadeIn(tween(320))) togetherWith
-                        (slideOutHorizontally(tween(320)) { it / 3 } + fadeOut(tween(220)))
+    CompositionLocalProvider(
+        LocalImages provides images,
+        LocalSignedOut provides onSignedOut,
+        LocalPlay provides onPlay,
+        LocalMarks provides marks,
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            AnimatedContent(
+                targetState = pages.entries,
+                transitionSpec = {
+                    if (targetState.size >= initialState.size) {
+                        (slideInHorizontally(tween(320)) { it / 3 } + fadeIn(tween(320))) togetherWith
+                            (slideOutHorizontally(tween(320)) { -it / 8 } + fadeOut(tween(220)))
+                    } else {
+                        (slideInHorizontally(tween(320)) { -it / 8 } + fadeIn(tween(320))) togetherWith
+                            (slideOutHorizontally(tween(320)) { it / 3 } + fadeOut(tween(220)))
+                    }
+                },
+                contentKey = { it.last() },
+                label = "pages",
+                // In landscape the navigation bar and a camera's cutout sit on a side: the pages keep
+                // clear of them, their ground under.
+                modifier = Modifier.fillMaxSize().background(Ink)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+            ) { now ->
+                val entry = now.last()
+                val back = { pages.back(from = entry) }
+                when (val page = entry.page) {
+                    Page.Home -> HomeScreen(entry.model as HomeModel, entry.list, account, open, onOpenFile, onSignOut)
+                    is Page.Shelf -> LibraryScreen(entry.model as LibraryModel, entry.grid, open, back)
+                    is Page.All -> CardsScreen(entry.model as RowModel, entry.grid, open, back)
+                    is Page.Film -> FilmScreen(entry.model as FilmModel, entry.scroll, back)
+                    is Page.Series -> SeriesScreen(entry.model as SeriesModel, entry.list, back)
+                    Page.Search -> (entry.model as SearchModel).let { SearchScreen(it, it.grid, open, back) }
                 }
-            },
-            contentKey = { it.last() },
-            label = "pages",
-            // In landscape the navigation bar and a camera's cutout sit on a side: the pages keep
-            // clear of them, their ground under.
-            modifier = Modifier.fillMaxSize().background(Ink)
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
-        ) { now ->
-            val entry = now.last()
-            val back = { pages.back(from = entry) }
-            when (val page = entry.page) {
-                Page.Home -> HomeScreen(entry.model as HomeModel, entry.list, account, open, onOpenFile, onSignOut)
-                is Page.Shelf -> LibraryScreen(entry.model as LibraryModel, entry.grid, open, back)
-                is Page.All -> CardsScreen(entry.model as RowModel, entry.grid, open, back)
-                is Page.Film -> FilmScreen(entry.model as FilmModel, entry.scroll, back)
-                is Page.Series -> SeriesScreen(entry.model as SeriesModel, entry.list, back)
-                Page.Search -> (entry.model as SearchModel).let { SearchScreen(it, it.grid, open, back) }
             }
+            MarkFailure(marks, Modifier.align(Alignment.BottomCenter))
         }
     }
 }

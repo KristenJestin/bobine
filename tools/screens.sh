@@ -53,6 +53,8 @@ scenarios=(
   "playlist-menu detail 3.75 2.35"
   "settings-screen home 7.25 2.85 4.15"
   "panel playing 4.75 2.45"
+  "home-scroll home 4.25 1.35 1.85 2.35"
+  "stats-scroll stats-played 2.25 1.75"
 )
 
 failures=()
