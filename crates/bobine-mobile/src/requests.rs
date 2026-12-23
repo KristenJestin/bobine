@@ -126,12 +126,26 @@ pub struct SeerrPerson {
     pub photo: Option<String>,
 }
 
-/// A season a series' request offers: neither had nor asked for.
+/// A season a series' request offers: neither had nor asked for, in standard or in 4K.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct SeerrSeason {
     pub number: u32,
     pub name: String,
     pub episodes: u32,
+    /// It may be asked for in standard definition.
+    pub standard: bool,
+    /// It may be asked for in 4K.
+    pub ultra_hd: bool,
+}
+
+/// A title's 4K version, which Seerr keeps apart: shown only when Seerr has a 4K Radarr (or
+/// Sonarr) and lets the viewer ask in 4K.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SeerrUltraHd {
+    /// Its pill, `4K · Pending`; none while nobody asked for it.
+    pub status: Option<String>,
+    /// It may be asked for: a film nobody asked in 4K, a series with seasons left to ask in 4K.
+    pub can_request: bool,
 }
 
 /// A title's page.
@@ -151,10 +165,13 @@ pub struct SeerrTitle {
     /// The page's pill: `Pending`, `Downloading · 62% · 2 min left`, `In library`.
     pub status: Option<String>,
     pub in_library: Option<String>,
-    /// Request shows: a film nobody asked for, a series with seasons left to ask for.
+    /// A standard request may be made: a film nobody asked for, a series with seasons left to
+    /// ask for.
     pub can_request: bool,
-    /// The seasons a request may ask for, all of them checked at first.
+    /// The seasons a request may ask for, in standard or in 4K, all of them checked at first.
     pub seasons: Vec<SeerrSeason>,
+    /// Its 4K version; none when Seerr offers no 4K to the viewer, or cannot say.
+    pub ultra_hd: Option<SeerrUltraHd>,
 }
 
 /// The client of the Seerr configured, for the account it was made for.
@@ -393,6 +410,8 @@ fn title_page(detail: &TitleDetail, index: Option<&TmdbIndex>) -> SeerrTitle {
             number: season.number,
             name: season.name.clone(),
             episodes: season.episodes,
+            standard: true,
+            ultra_hd: false,
         })
         .collect();
     let can_request = index.is_some()
@@ -428,6 +447,7 @@ fn title_page(detail: &TitleDetail, index: Option<&TmdbIndex>) -> SeerrTitle {
         in_library,
         can_request,
         seasons,
+        ultra_hd: None,
     }
 }
 
@@ -693,6 +713,7 @@ impl Core {
         kind: SeerrKind,
         tmdb: u64,
         seasons: Vec<u32>,
+        _ultra_hd: bool,
     ) -> Result<SeerrTitle, MobileError> {
         let seerr = self.configured_seerr()?;
         let ask = match kind {

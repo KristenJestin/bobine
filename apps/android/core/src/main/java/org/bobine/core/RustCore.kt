@@ -239,8 +239,8 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
 
     override fun seerrTitle(kind: SeerrKind, tmdb: Long) = said { core.seerrTitle(kind.ffi(), tmdb.toULong()).page() }
 
-    override fun seerrRequest(kind: SeerrKind, tmdb: Long, seasons: List<Int>) =
-        said { core.seerrRequest(kind.ffi(), tmdb.toULong(), seasons.map { it.toUInt() }).page() }
+    override fun seerrRequest(kind: SeerrKind, tmdb: Long, seasons: List<Int>, ultraHd: Boolean) =
+        said { core.seerrRequest(kind.ffi(), tmdb.toULong(), seasons.map { it.toUInt() }, ultraHd).page() }
 
     override fun seerrSearch(query: String) = said { core.seerrSearch(query).map { it.card() } }
 
@@ -342,7 +342,8 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
         status = status,
         inLibrary = inLibrary,
         canRequest = canRequest,
-        seasons = seasons.map { SeerrSeason(it.number.toInt(), it.name, it.episodes.toInt()) },
+        seasons = seasons.map { SeerrSeason(it.number.toInt(), it.name, it.episodes.toInt(), it.standard, it.ultraHd) },
+        ultraHd = ultraHd?.let { SeerrUltraHd(it.status, it.canRequest) },
     )
 
     /** A call to Seerr: as [refused], and Seerr out of reach said in the desktop's words. */
@@ -512,7 +513,7 @@ class RefusedCore(private val why: String, private val afresh: () -> BobineCore)
 
     override fun seerrTitle(kind: SeerrKind, tmdb: Long) = signedIn().seerrTitle(kind, tmdb)
 
-    override fun seerrRequest(kind: SeerrKind, tmdb: Long, seasons: List<Int>) = signedIn().seerrRequest(kind, tmdb, seasons)
+    override fun seerrRequest(kind: SeerrKind, tmdb: Long, seasons: List<Int>, ultraHd: Boolean) = signedIn().seerrRequest(kind, tmdb, seasons, ultraHd)
 
     override fun seerrSearch(query: String) = signedIn().seerrSearch(query)
 

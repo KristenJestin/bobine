@@ -37,8 +37,14 @@ data class SeerrRequest(val card: SeerrCard, val label: String)
 
 data class SeerrPerson(val name: String, val character: String?, val photo: String?)
 
-/** A season a series' request offers. */
-data class SeerrSeason(val number: Int, val name: String, val episodes: Int)
+/** A season a series' request offers: in standard definition, in 4K, or both. */
+data class SeerrSeason(val number: Int, val name: String, val episodes: Int, val standard: Boolean = true, val ultraHd: Boolean = false)
+
+/**
+ * A title's 4K version, which Seerr keeps apart: its pill (`4K · Pending`), and whether it may be
+ * asked for. Only when Seerr has a 4K server and lets the viewer ask in 4K.
+ */
+data class SeerrUltraHd(val status: String?, val canRequest: Boolean)
 
 /** A title's page: what it is, its state, and what a request may ask for. */
 data class SeerrTitle(
@@ -56,4 +62,6 @@ data class SeerrTitle(
     val inLibrary: String?,
     val canRequest: Boolean,
     val seasons: List<SeerrSeason>,
+    /** None: nothing of 4K shows. */
+    val ultraHd: SeerrUltraHd? = null,
 )

@@ -359,6 +359,7 @@ impl Details {
             .map(|season| SeasonOffer {
                 number: season.season_number,
                 taken: taken(season.season_number),
+                taken_4k: false,
                 name: if season.name.is_empty() {
                     format!("Season {}", season.season_number)
                 } else {
@@ -398,6 +399,7 @@ impl Details {
             seasons,
             trailer: trailer(self.related_videos),
             downloads,
+            availability_4k: Availability::Missing,
         })
     }
 }
