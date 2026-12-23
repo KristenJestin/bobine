@@ -39,13 +39,13 @@ class MediaControlsOnTheEmulatorTest : EmulatorTest() {
         showControls()
         home()
         waitFor("the film did not go into the small window when the app was left", 15_000) { inSmallWindow() }
+        // It plays on there: the session says so, before the twenty-second film ends.
+        waitFor("the film does not play on in the small window", 5_000) { session().playbackState?.state == PlaybackState.STATE_PLAYING }
         settle()
         waitFor("the controls stay drawn in the small window", 5_000) { !drawn("player-back") && !drawn("play-pause") }
         assertSubtitleInsideTheSmallWindow()
         assertTheSmallWindowShowsTheFilmsRatio()
         screenshot("small-window")
-        // It plays on there: the session says so.
-        assertEquals(PlaybackState.STATE_PLAYING, session().playbackState?.state)
     }
 
     @Test

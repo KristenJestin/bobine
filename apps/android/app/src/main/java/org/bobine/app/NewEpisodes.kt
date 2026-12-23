@@ -11,6 +11,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Build
+import android.os.Bundle
 import androidx.core.app.NotificationCompat
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -165,6 +166,12 @@ data class EpisodesTap(val account: String, val series: String, val season: Stri
         private const val ACCOUNT = "account"
         private const val SERIES = "series"
         private const val SEASON = "season"
+
+        /**
+         * The tap the activity is created with: none when the system rebuilds it ([savedInstanceState]),
+         * which hands the intent it was started with again.
+         */
+        fun opening(intent: Intent?, savedInstanceState: Bundle?): EpisodesTap? = if (savedInstanceState != null) null else from(intent)
 
         fun from(intent: Intent?): EpisodesTap? {
             if (intent?.action != ACTION) return null

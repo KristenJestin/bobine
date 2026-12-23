@@ -54,19 +54,26 @@ class RowModel(
     val row: Row,
     private val scope: CoroutineScope,
     private val io: CoroutineContext = Dispatchers.IO,
+    /** The marks the posters show over what the server said ([Marks.heard]). */
+    private val marks: Marks? = null,
 ) {
     var state by mutableStateOf<Load<List<Card>>>(Load.Loading)
         private set
 
+    /** What the page shows: a title marked watched since the row was asked has left it, as on the Home. */
+    val shown: Load<List<Card>>
+        get() = state.let { now -> if (now is Load.Ready && marks != null) Load.Ready(now.value.filterNot(marks::watched)) else now }
+
     fun load() {
         state = Load.Loading
         scope.launch {
+            val at = marks?.stamp() ?: 0L
             state = loaded(io) {
                 when (row) {
                     Row.ContinueWatching -> core.continueWatching()
                     Row.NextUp -> core.nextUp()
                 }
-            }
+            }.also { if (it is Load.Ready) marks?.heardCards(at, it.value) }
         }
     }
 }

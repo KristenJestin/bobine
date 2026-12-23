@@ -78,7 +78,7 @@ class MainActivity : ComponentActivity() {
         // is left, and killed, in the middle of one.
         Syncing.start(this)
         lifecycle.addObserver(SyncOnLeaving(applicationContext))
-        tapped = EpisodesTap.from(intent)
+        tapped = EpisodesTap.opening(intent, savedInstanceState)
         setContent { BobineTheme { App(core, Phone.downloads(this), tap = tapped, onTapped = { tapped = null }) } }
     }
 

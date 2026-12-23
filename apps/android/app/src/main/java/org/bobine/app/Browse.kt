@@ -142,7 +142,7 @@ private fun model(
 ): Any? = when (page) {
     Page.Home -> HomeModel(core, scope, marks = marks).apply { load() }
     is Page.Shelf -> LibraryModel(core, page.library, scope, ask = restored ?: LibraryAsks.opening(page), marks = marks).apply { need(0) }
-    is Page.All -> RowModel(core, page.row, scope).apply { load() }
+    is Page.All -> RowModel(core, page.row, scope, marks = marks).apply { load() }
     is Page.Film -> FilmModel(core, page.id, scope, marks = marks).apply { load() }
     is Page.Series -> SeriesModel(core, page.id, scope, marks = marks, opening = page.season).apply { load() }
     Page.Search -> SearchModel(core, scope, marks = marks)

@@ -393,7 +393,7 @@ private fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
 internal fun CardsScreen(model: RowModel, grid: LazyGridState, open: (Page) -> Unit, back: () -> Unit) {
     Column(Modifier.fillMaxSize().background(Ink)) {
         Bar(model.row.heading, back)
-        when (val state = model.state) {
+        when (val state = model.shown) {
             Load.Loading -> LoadingGrid()
             is Load.Failed -> Failure(state) { model.load() }
             is Load.Ready -> if (state.value.isEmpty()) Quiet("Nothing here any more.") else PosterGrid(state.value, grid, open)
