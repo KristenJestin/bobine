@@ -288,6 +288,45 @@ impl Jellyfin {
             .collect())
     }
 
+    /// The playlists in the `order` asked, each with its first `first` entries: one request for
+    /// the playlists, then one per playlist for what it holds, one after another (a user has a
+    /// few). One the server will not read (shared, then taken away) is left out rather than
+    /// failing the others.
+    fn playlists_in(
+        &self,
+        order: &[(&str, String)],
+        first: Option<usize>,
+    ) -> Result<Vec<Playlist>, ProviderError> {
+        let mut query = vec![
+            ("includeItemTypes", "Playlist".into()),
+            ("recursive", "true".into()),
+            ("fields", "DateCreated".into()),
+        ];
+        query.extend_from_slice(order);
+        let found = self.items("playlists", &query)?;
+        let mut playlists = Vec::new();
+        for item in found.items {
+            if item.media_type.as_deref() == Some("Audio") {
+                continue;
+            }
+            let added = item.date_created.as_deref().and_then(dto::date_ticks);
+            let id = ItemId(item.id);
+            let (entries, count) = match self.entries(&id, "", first) {
+                Ok(read) => read,
+                Err(ProviderError::Forbidden | ProviderError::NotFound) => continue,
+                Err(error) => return Err(error),
+            };
+            playlists.push(Playlist {
+                id,
+                name: item.name,
+                entries,
+                count,
+                added,
+            });
+        }
+        Ok(playlists)
+    }
+
     /// What a playlist holds, in its order, its first `limit` entries only if given, and how
     /// many it holds; only what plays here: films and episodes (a series put in a playlist is
     /// put in as its episodes).
@@ -1129,44 +1168,23 @@ impl MediaServer for Jellyfin {
     /// another: a user has a few. One the server will not read (shared, then taken away) is
     /// left out rather than failing the others.
     fn playlists(&self, first: Option<usize>) -> Result<Vec<Playlist>, ProviderError> {
-        let found = self.items(
-            "playlists",
-            &[
-                ("includeItemTypes", "Playlist".into()),
-                ("recursive", "true".into()),
-                ("sortBy", "SortName".into()),
-                ("fields", "DateCreated".into()),
-            ],
-        )?;
-        let mut playlists = Vec::new();
-        for item in found.items {
-            if item.media_type.as_deref() == Some("Audio") {
-                continue;
-            }
-            let added = item.date_created.as_deref().and_then(dto::date_ticks);
-            let id = ItemId(item.id);
-            let (entries, count) = match self.entries(&id, "", first) {
-                Ok(read) => read,
-                Err(ProviderError::Forbidden | ProviderError::NotFound) => continue,
-                Err(error) => return Err(error),
-            };
-            playlists.push(Playlist {
-                id,
-                name: item.name,
-                entries,
-                count,
-                added,
-            });
-        }
-        Ok(playlists)
+        self.playlists_in(&[("sortBy", "SortName".into())], first)
     }
 
+    /// The server sorts and cuts the list: only the playlists kept are read.
     fn latest_playlists(
         &self,
-        _count: usize,
+        count: usize,
         first: Option<usize>,
     ) -> Result<Vec<Playlist>, ProviderError> {
-        self.playlists(first)
+        self.playlists_in(
+            &[
+                ("sortBy", "DateCreated".into()),
+                ("sortOrder", "Descending".into()),
+                ("limit", count.to_string()),
+            ],
+            first,
+        )
     }
 
     /// An episode played from the playlist plays without its page: it needs its versions now.

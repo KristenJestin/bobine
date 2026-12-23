@@ -1859,10 +1859,13 @@ impl MediaServer for FakeServer {
 
     fn latest_playlists(
         &self,
-        _count: usize,
+        count: usize,
         first: Option<usize>,
     ) -> Result<Vec<Playlist>, ProviderError> {
-        self.playlists(first)
+        let mut found = self.playlists(first)?;
+        found.sort_by(|a, b| b.added.cmp(&a.added));
+        found.truncate(count);
+        Ok(found)
     }
 
     fn playlist(&self, playlist: &ItemId) -> Result<Vec<PlaylistEntry>, ProviderError> {
