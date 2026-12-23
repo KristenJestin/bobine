@@ -24,6 +24,7 @@ fun row(
     received: Long = 1_000_000_000,
     size: Long? = 1_000_000_000,
     playable: Boolean = state == DownloadState.Done,
+    versionName: String? = null,
 ) = DownloadRow(
     id = id,
     title = title,
@@ -40,6 +41,7 @@ fun row(
     gone = false,
     update = false,
     version = "s1",
+    versionName = versionName,
     playable = playable,
 )
 
@@ -62,6 +64,8 @@ class FakeDownloads : Downloads {
     /** A run goes on until it is stopped, as a long transfer: at most 5 s here. */
     var blocking = false
     val plays = mutableListOf<Triple<String, Long, Boolean>>()
+    /** Why a removal is refused, as a disk that does not let the files go. */
+    var removeRefused: String? = null
 
     override fun page() = synchronized(rows) { DownloadsPage(rows.toList(), rows.sumOf { it.received }, free) }.also { calls += "page" }
 
@@ -111,6 +115,7 @@ class FakeDownloads : Downloads {
 
     override fun remove(id: String) {
         calls += "remove $id"
+        removeRefused?.let { throw CoreException(it) }
         rows.removeAll { it.id == id }
     }
 

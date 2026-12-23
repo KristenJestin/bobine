@@ -172,7 +172,10 @@ fun App(
         val film = playing
         // A file opened before anyone signed in plays alone: the sign-in's field would take the keyboard.
         if (film == null || gate is Gate.SignedIn) {
-            Gates(core, downloads, gate, { gate = it }, scope, onOpenFile = { picker.launch(arrayOf("video/*")) }, onPlay = { fromServer = it }, played = played, tap = tap, onTapped = onTapped)
+            // The title playing is not removed under the viewer from its page (#298).
+            CompositionLocalProvider(LocalPlaying provides fromServer?.item) {
+                Gates(core, downloads, gate, { gate = it }, scope, onOpenFile = { picker.launch(arrayOf("video/*")) }, onPlay = { fromServer = it }, played = played, tap = tap, onTapped = onTapped)
+            }
         }
         val request = fromServer
         if (film != null) {
