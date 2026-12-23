@@ -455,11 +455,12 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
         // The picture keeps clear of a camera cutout, so no subtitle ever sits under it.
         // mpv's surface is made once the screen lies down, at that size: made upright and resized as
         // the phone turns, mpv went on drawing into a buffer of the upright size, stretched by the
-        // system (#253). A phone that never turns gets it after a few seconds.
+        // system (#253). A split screen ignores the orientation asked: the surface is made at once
+        // there. A phone that never turns gets it after a few seconds.
         val lyingDown = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
         var surfaceMade by remember { mutableStateOf(false) }
         LaunchedEffect(lyingDown) {
-            if (!lyingDown) delay(TURN_WAIT_MS)
+            if (!lyingDown && !activity.isInMultiWindowMode) delay(TURN_WAIT_MS)
             surfaceMade = true
         }
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout).onSizeChanged { pictureHeight = it.height }) {
