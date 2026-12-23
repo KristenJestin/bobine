@@ -44,6 +44,8 @@ class FakeMpv : Mpv {
     override fun getInt(name: String): Int? = properties[name]?.toIntOrNull()
 
     override fun getBoolean(name: String): Boolean? = properties[name]?.let { it == "yes" }
+
+    override fun ask(read: () -> Unit) = read()
 }
 
 /** Picked files as the tests play them: each URI opens as the descriptor it was given. */
