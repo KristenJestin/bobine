@@ -8,6 +8,10 @@ import android.view.Surface
 import dev.jdtech.mpv.MPVLib
 import dev.jdtech.mpv.MPVLib.MpvFormat
 import java.io.File
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.read
 import kotlin.concurrent.thread
@@ -88,13 +92,26 @@ class MpvLibCore(context: Context, fontsConf: File, header: String?, authorities
 /**
  * [Mpv] on libmpv ([MpvCore]). One per film: made when the player opens, [destroy]ed when it
  * closes. Called from the main thread, and its observer is called there too: see [observe].
+ *
+ * Each of mpv's calls waits for its core, which a decoder that stops giving pictures can hold for
+ * ever (#260): the main thread's calls go to a thread of their own, `mpv-calls`, which makes them
+ * in the order they were made, and the main thread waits for it only to let go of the surface,
+ * [letGoMs] at most. The binding has no `_async` calls.
  */
 class LibMpv(private val core: MpvCore, private val letGoMs: Long = LET_GO_MS) : Mpv {
     constructor(context: Context, fontsConf: File, header: String? = null, authorities: File? = null) :
         this(MpvLibCore(context, fontsConf, header, authorities))
 
+    /** Read and written on `mpv-calls` alone. */
     private var attached = false
     @Volatile private var destroyed = false
+
+    /**
+     * mpv did not let go of the surface in time: it is left as it is, `mpv-calls` with it, and
+     * never freed, which would wait for its core too.
+     */
+    @Volatile var givenUp = false
+        private set
 
     /**
      * Held by each call into mpv, and by its destruction alone: a call made off the main thread (a
@@ -102,6 +119,7 @@ class LibMpv(private val core: MpvCore, private val letGoMs: Long = LET_GO_MS) :
      */
     private val using = ReentrantReadWriteLock()
     private val main = Handler(Looper.getMainLooper())
+    private val calls = Executors.newSingleThreadExecutor { Thread(it, "mpv-calls").apply { isDaemon = true } }
 
     /** [call] into mpv, unless it is destroyed or being destroyed. */
     private fun <T> alive(call: () -> T): T? {
@@ -109,21 +127,27 @@ class LibMpv(private val core: MpvCore, private val letGoMs: Long = LET_GO_MS) :
         return using.read { if (destroyed) null else call() }
     }
 
-    override fun setProperty(name: String, value: String) {
-        alive { core.setProperty(name, value) }
+    /** [call] into mpv: from the main thread on `mpv-calls`, after the calls made before it; from another thread, there. */
+    private fun send(call: () -> Unit) {
+        if (destroyed) return
+        if (Looper.myLooper() == Looper.getMainLooper()) calls.execute { alive(call) } else alive(call)
     }
+
+    override fun setProperty(name: String, value: String) = send { core.setProperty(name, value) }
 
     override fun command(vararg args: String) {
-        alive { core.command(arrayOf(*args)) }
+        val command = arrayOf(*args)
+        send { core.command(command) }
     }
 
+    /** Waits for mpv's core: never from the main thread, [ask] from there. */
     override fun getString(name: String): String? = alive { core.getString(name) }
 
     override fun getInt(name: String): Int? = alive { core.getInt(name) }
 
     override fun getBoolean(name: String): Boolean? = alive { core.getBoolean(name) }
 
-    override fun ask(read: () -> Unit) = read()
+    override fun ask(read: () -> Unit) = send(read)
 
     /**
      * [observedProperties], each in the type mpv gives it, passed to [onProperty], and mpv's events
@@ -131,7 +155,7 @@ class LibMpv(private val core: MpvCore, private val letGoMs: Long = LET_GO_MS) :
      * were it to change the screen's state itself, it could wait for the composition while the main
      * thread, disposing the player, waits for it in [destroy] (the emulator's tests hung so, #194).
      */
-    fun observe(onProperty: (String, Any?) -> Unit, onEvent: (Int) -> Unit = {}) {
+    fun observe(onProperty: (String, Any?) -> Unit, onEvent: (Int) -> Unit = {}) = send {
         core.observe(
             observedProperties,
             { name, value -> main.post { if (!destroyed) onProperty(name, value) } },
@@ -140,8 +164,7 @@ class LibMpv(private val core: MpvCore, private val letGoMs: Long = LET_GO_MS) :
     }
 
     /** The SurfaceView's surface, as mpv's Android rendering context takes it (`--wid`). */
-    fun attach(surface: Surface) {
-        if (destroyed) return
+    fun attach(surface: Surface) = send {
         core.attachSurface(surface)
         core.setOption("force-window", "yes")
         core.setProperty("vo", "gpu")
@@ -154,26 +177,45 @@ class LibMpv(private val core: MpvCore, private val letGoMs: Long = LET_GO_MS) :
      * Without a surface mpv would reopen the decoder as `mediacodec-copy`, which can spin in
      * `MediaCodec.dequeueInputBuffer` while holding mpv's lock, and every call from the main
      * thread then waits for ever (seen on the emulator, #168): it decodes in software until the
-     * surface comes back. Whether mpv let go of the surface.
+     * surface comes back. Whether mpv let go of the surface within [letGoMs]; past that, it is
+     * [givenUp].
      */
-    fun detach(): Boolean {
-        if (destroyed || !attached) return true
-        core.setProperty("hwdec", "no")
-        core.setProperty("vo", "null")
-        core.setOption("force-window", "no")
-        core.detachSurface()
-        attached = false
-        return true
+    fun detach(): Boolean = waitFor {
+        if (attached) {
+            core.setProperty("hwdec", "no")
+            core.setProperty("vo", "null")
+            core.setOption("force-window", "no")
+            core.detachSurface()
+            attached = false
+        }
+    }
+
+    /** [call] on `mpv-calls`, after the calls made before it, waited for [letGoMs] at most. */
+    private fun waitFor(call: () -> Unit): Boolean {
+        if (givenUp) return false
+        if (destroyed) return true
+        val done = calls.submit(Callable { using.read { call() } })
+        return try {
+            done.get(letGoMs, TimeUnit.MILLISECONDS)
+            true
+        } catch (e: TimeoutException) {
+            givenUp = true
+            destroyed = true
+            false
+        }
     }
 
     /**
-     * mpv stops drawing at once; it is freed once the calls already in it from another thread are
-     * done, on a thread of its own, so closing the player never waits for a download.
+     * mpv lets go of the surface, [letGoMs] at most; it is freed once the calls already in it from
+     * another thread are done, on a thread of its own, so closing the player never waits for a
+     * download. A player [givenUp] is never freed.
      */
     fun destroy() {
         if (destroyed) return
-        detach()
+        val letGo = detach()
         destroyed = true
+        if (!letGo) return
+        calls.shutdown()
         thread(name = "mpv-destroy") { using.write { core.destroy() } }
     }
 
