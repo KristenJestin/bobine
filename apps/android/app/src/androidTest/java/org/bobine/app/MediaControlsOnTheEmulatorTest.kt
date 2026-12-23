@@ -1,6 +1,5 @@
 package org.bobine.app
 
-import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
 import android.graphics.Bitmap
@@ -22,7 +21,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
 
 /**
@@ -167,15 +165,6 @@ class MediaControlsOnTheEmulatorTest : EmulatorTest() {
 
     private fun shell(command: String): String =
         ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).bufferedReader().use { it.readText() }
-
-    /** Allowed, as a phone asked once allows it: the tests are of the session, not of the permission. */
-    @Before
-    fun allowNotifications() {
-        instrumentation.uiAutomation.grantRuntimePermission(
-            instrumentation.targetContext.packageName,
-            Manifest.permission.POST_NOTIFICATIONS,
-        )
-    }
 
     private companion object {
         const val FILM_4X3 = "film-4x3-h264.mkv"
