@@ -52,6 +52,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -282,14 +283,27 @@ internal fun Cast(cast: List<Person>, open: (Page) -> Unit) {
     LazyRow(Modifier.testTag("cast"), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         // No key: one person may be in the cast twice, an actor who also directed.
         items(cast) { person ->
-            Column(Modifier.width(84.dp).clip(RoundedCornerShape(10.dp)).clickable { open(person.page()) }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(Modifier.size(72.dp).clip(CircleShape).border(1.dp, Line, CircleShape)) {
-                    ServerImage(person.photo, Images.PHOTO, Modifier.fillMaxSize())
-                    if (person.photo == null) Initial(person.name)
-                }
-                Text(person.name, color = Cream, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                person.role?.let { Text(it, color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            CastFace(person.name, person.role, Modifier.clip(RoundedCornerShape(10.dp)).clickable { open(person.page()) }) {
+                ServerImage(person.photo, Images.PHOTO, Modifier.fillMaxSize())
+                if (person.photo == null) Initial(person.name)
             }
         }
     }
 }
+
+/**
+ * A face of a cast, on a title's page and on Seerr's: its [photo], then the name and the [role],
+ * each on one line, centred, cut when long (#282). The whole name is in the line's words, which a
+ * screen reader says, and on the person's page.
+ */
+@Composable
+internal fun CastFace(name: String, role: String?, modifier: Modifier = Modifier, photo: @Composable () -> Unit) {
+    Column(modifier.width(CAST_WIDTH), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.size(72.dp).clip(CircleShape).border(1.dp, Line, CircleShape)) { photo() }
+        Text(name, color = Cream, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+        role?.let { Text(it, color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) }
+    }
+}
+
+/** A face's width: room on one line for most names. */
+private val CAST_WIDTH = 92.dp
