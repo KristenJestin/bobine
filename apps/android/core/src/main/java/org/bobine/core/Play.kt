@@ -75,6 +75,9 @@ interface ServerPlayback {
     /** The subtitle files the server holds beside the film. */
     fun subtitles(): List<ServerSubtitle>
 
+    /** What the player calls the tracks of what mpv opens now ([stream]). */
+    fun trackNames(): TrackNames = TrackNames()
+
     /** The address of the subtitle file [index], without the token: mpv sends [Stream.header]. */
     fun subtitleUrl(index: Int): String?
 
@@ -184,8 +187,17 @@ data class Thumbnails(val width: Int, val height: Int, val columns: Int, val row
 /** Where a thumbnail is: its [tile], and its [column] and [row] in it. */
 data class Cell(val tile: Int, val column: Int, val row: Int)
 
-/** A subtitle file of the server: [index] is the server's. */
-data class ServerSubtitle(val index: Int, val title: String, val language: String?)
+/**
+ * A subtitle file of the server: [index] is the server's; [name], what the player calls it, the
+ * film's page's name for it.
+ */
+data class ServerSubtitle(val index: Int, val title: String, val language: String?, val name: String = title)
+
+/**
+ * What the player calls the file's own tracks, in the file's order: the film's page's names, so
+ * both say the same. Empty while the server converts, whose stream holds other tracks.
+ */
+data class TrackNames(val audio: List<String> = emptyList(), val subtitles: List<String> = emptyList())
 
 /** The episode that follows: [label] is `S2 · E2 · Bell Tower`; [version], the one to play. */
 data class NextEpisode(val id: String, val label: String, val version: String? = null)

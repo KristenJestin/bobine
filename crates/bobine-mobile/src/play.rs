@@ -143,6 +143,15 @@ pub struct ServerSubtitle {
     pub index: i32,
     pub title: String,
     pub language: Option<String>,
+    /// What the player calls it: the film's page's name for it.
+    pub name: String,
+}
+
+/// What the player calls the file's own tracks, in the file's order.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TrackNames {
+    pub audio: Vec<String>,
+    pub subtitles: Vec<String>,
 }
 
 /// The episode that follows the one playing.
@@ -664,15 +673,25 @@ impl Playing {
                     .subtitles
                     .iter()
                     .find(|t| t.index == external.index);
+                let title = track
+                    .and_then(|t| t.title.clone().or(t.codec.clone()))
+                    .unwrap_or_else(|| format!("Subtitle {}", external.index));
                 ServerSubtitle {
                     index: external.index,
-                    title: track
-                        .and_then(|t| t.title.clone().or(t.codec.clone()))
-                        .unwrap_or_else(|| format!("Subtitle {}", external.index)),
+                    name: title.clone(),
+                    title,
                     language: track.and_then(|t| t.language.clone()),
                 }
             })
             .collect()
+    }
+
+    /// What the player calls the file's own tracks: not yet the film's page's names.
+    pub fn track_names(&self) -> TrackNames {
+        TrackNames {
+            audio: Vec::new(),
+            subtitles: Vec::new(),
+        }
     }
 
     /// The address of the subtitle file `index`, without the token, where the server's own

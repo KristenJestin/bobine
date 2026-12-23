@@ -20,6 +20,16 @@ pub fn version(source: &MediaSource) -> String {
     format!("{resolution}{range}")
 }
 
+/// The names of a version's audio tracks, in its order.
+pub fn audios(tracks: &[AudioTrack]) -> Vec<String> {
+    tracks.iter().map(audio).collect()
+}
+
+/// The names of a version's subtitles, in its order, the files beside it included.
+pub fn subtitles(tracks: &[SubtitleTrack]) -> Vec<String> {
+    tracks.iter().map(subtitle).collect()
+}
+
 pub fn audio(track: &AudioTrack) -> String {
     let mut parts: Vec<String> = Vec::new();
     parts.extend(track.language.as_deref().and_then(language));
@@ -115,5 +125,67 @@ fn layout(channels: u32) -> Option<&'static str> {
         6 => Some("5.1"),
         8 => Some("7.1"),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pgs(index: i32) -> SubtitleTrack {
+        SubtitleTrack {
+            index,
+            language: None,
+            codec: Some("hdmv_pgs_subtitle".into()),
+            title: None,
+            forced: false,
+            default: false,
+            external: false,
+        }
+    }
+
+    #[test]
+    fn tracks_without_a_language_are_told_apart() {
+        let english = SubtitleTrack {
+            language: Some("eng".into()),
+            codec: Some("subrip".into()),
+            ..pgs(2)
+        };
+        let names = subtitles(&[english, pgs(3), pgs(4), pgs(5), pgs(6)]);
+        assert_eq!(
+            names,
+            [
+                "English · SRT",
+                "Unknown language · PGS · #1",
+                "Unknown language · PGS · #2",
+                "Unknown language · PGS · #3",
+                "Unknown language · PGS · #4",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_track_already_unique_keeps_its_name() {
+        let undetermined = SubtitleTrack {
+            language: Some("und".into()),
+            ..pgs(3)
+        };
+        assert_eq!(subtitles(&[undetermined]), ["Unknown language · PGS"]);
+        let audio = |index: i32, language: Option<&str>| AudioTrack {
+            index,
+            language: language.map(Into::into),
+            codec: Some("ac3".into()),
+            channels: Some(6),
+            title: None,
+            default: false,
+        };
+        assert_eq!(
+            audios(&[audio(1, Some("fre")), audio(2, None), audio(3, None)]),
+            [
+                "French · AC-3 5.1",
+                "Unknown language · AC-3 5.1 · #1",
+                "Unknown language · AC-3 5.1 · #2",
+            ]
+        );
     }
 }
