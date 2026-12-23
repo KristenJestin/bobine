@@ -94,6 +94,24 @@ class ServerPlay(private val playback: Playback, val server: ServerPlayback) {
         skip(playback.state.value.position)?.let { playback.seek(it.to) }
     }
 
+    /** The intros already skipped by themselves: one the viewer comes back into by hand plays. */
+    private val skippedByThemselves = mutableSetOf<Marked>()
+
+    /**
+     * Skips the intro the viewer is in when the settings say so, as its button does: once each,
+     * never again once they came back into it by hand. Whether it skipped.
+     */
+    fun skipByItself(position: Double): Boolean {
+        if (!playback.prefs.skipIntros) return false
+        val intro = marked.firstOrNull { it.kind == StretchKind.Intro && position >= it.start && position < it.end - 1 } ?: return false
+        if (!skippedByThemselves.add(intro)) return false
+        skipNow()
+        return true
+    }
+
+    /** Whether the next episode plays at the end with no tap (the settings). */
+    val nextByItself: Boolean get() = playback.prefs.playNext
+
     private var left = false
 
     /**

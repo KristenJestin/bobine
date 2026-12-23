@@ -92,3 +92,6 @@ class RustPlayer(private val core: RustCore) : ServerPlayer {
         throw CoreException(error.why, unreachable = true)
     }
 }
+
+/** The qualities a film of the server can start at under Original, the player's own: the Settings' choices (#241). */
+fun qualityCaps(): List<Long> = org.bobine.core.ffi.qualityCaps().map { it.toLong() }
