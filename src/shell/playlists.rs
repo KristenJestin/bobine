@@ -1241,7 +1241,7 @@ mod tests {
         });
         click(&window, cx, "playlist-line Late night");
         let said = window.read_with(cx, |shell, _| shell.notice).unwrap();
-        assert_eq!(said, Some(playlists::FAILED));
+        assert_eq!(said, Some(bobine_core::playlists::FAILED));
     }
 
     #[gpui_kit::test]

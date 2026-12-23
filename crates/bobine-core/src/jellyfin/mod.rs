@@ -267,6 +267,27 @@ impl Jellyfin {
         self.http.get(what, "/Items", &query)
     }
 
+    /// The films and series of the user's list, in the `order` given.
+    fn listed(&self, order: &[(&str, String)]) -> Result<Vec<Favourite>, ProviderError> {
+        let mut query = vec![
+            ("filters", "IsFavorite".into()),
+            ("includeItemTypes", "Movie,Series".into()),
+            ("recursive", "true".into()),
+            ("imageTypeLimit", "1".into()),
+            ("enableImageTypes", "Primary,Backdrop".into()),
+        ];
+        query.extend_from_slice(order);
+        let found = self.items("favorites", &query)?;
+        Ok(found
+            .items
+            .iter()
+            .map(|item| match item.kind.as_deref() {
+                Some("Series") => Favourite::Series(item.series()),
+                _ => Favourite::Film(item.film()),
+            })
+            .collect())
+    }
+
     /// What a playlist holds, in its order, its first `limit` entries only if given, and how
     /// many it holds; only what plays here: films and episodes (a series put in a playlist is
     /// put in as its episodes).
@@ -1076,25 +1097,16 @@ impl MediaServer for Jellyfin {
     }
 
     fn favourites(&self) -> Result<Vec<Favourite>, ProviderError> {
-        let found = self.items(
-            "favorites",
-            &[
-                ("filters", "IsFavorite".into()),
-                ("includeItemTypes", "Movie,Series".into()),
-                ("recursive", "true".into()),
-                ("sortBy", "SortName".into()),
-                ("imageTypeLimit", "1".into()),
-                ("enableImageTypes", "Primary,Backdrop".into()),
-            ],
-        )?;
-        Ok(found
-            .items
-            .iter()
-            .map(|item| match item.kind.as_deref() {
-                Some("Series") => Favourite::Series(item.series()),
-                _ => Favourite::Film(item.film()),
-            })
-            .collect())
+        self.listed(&[("sortBy", "SortName".into())])
+    }
+
+    /// Jellyfin keeps no date of when a title went in the list: the date it was added to the
+    /// server is the nearest it gives.
+    fn favourites_by_date_added(&self) -> Result<Vec<Favourite>, ProviderError> {
+        self.listed(&[
+            ("sortBy", "DateCreated,SortName".into()),
+            ("sortOrder", "Descending,Ascending".into()),
+        ])
     }
 
     fn set_favourite(&self, item: &ItemId, favourite: bool) -> Result<(), ProviderError> {

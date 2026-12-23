@@ -50,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bobine.core.Card
+import org.bobine.core.Opens
 
 /**
  * A poster with its title and caption under it, and how far it was watched. A tap opens its page;
@@ -60,7 +61,13 @@ import org.bobine.core.Card
 internal fun PosterCard(card: Card, modifier: Modifier = Modifier, onOpen: () -> Unit) {
     val marks = LocalMarks.current
     var acting by remember { mutableStateOf(false) }
-    if (acting && marks != null) PosterSheet(card, marks, onOpen) { acting = false }
+    var adding by remember { mutableStateOf(false) }
+    val playlists = LocalPlaylists.current
+    if (acting && marks != null) {
+        PosterSheet(card, marks, onOpen, onAddToPlaylist = playlists?.let { { adding = true } }) { acting = false }
+    }
+    // An episode's card is keyed by the episode: the episode goes in, not its series.
+    if (adding) AddToPlaylistSheet(card.title, card.key, series = card.opens == Opens.Series && card.key == card.id) { adding = false }
     val watched = marks?.watched(card) == true
     Column(
         modifier.clip(RoundedCornerShape(10.dp)).combinedClickable(onLongClick = marks?.let { { acting = true } }, onClick = onOpen),

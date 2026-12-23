@@ -1,0 +1,185 @@
+package org.bobine.app
+
+import android.os.SystemClock
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import org.bobine.app.BrowseOnTheEmulatorTest.Companion.AMBER
+import org.bobine.app.BrowseOnTheEmulatorTest.Companion.COPPER
+import org.bobine.app.BrowseOnTheEmulatorTest.Companion.HARBOUR
+import org.bobine.app.BrowseOnTheEmulatorTest.Companion.LOW_WATER
+import org.bobine.app.BrowseOnTheEmulatorTest.Companion.PASSWORD
+import org.bobine.app.BrowseOnTheEmulatorTest.Companion.ROUTES
+import org.bobine.app.BrowseOnTheEmulatorTest.Companion.TIDEWATER
+import org.bobine.app.BrowseOnTheEmulatorTest.Companion.TOKEN
+import org.bobine.app.BrowseOnTheEmulatorTest.Companion.USER
+import org.bobine.app.BrowseOnTheEmulatorTest.Companion.film
+import org.bobine.app.BrowseOnTheEmulatorTest.Companion.items
+import org.bobine.app.BrowseOnTheEmulatorTest.Companion.series
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * My list and the playlists (#237) in the real app, over the real Rust core and a fake server
+ * inside the test (the browsing test's invented titles): My list, a playlist, a title taken out and
+ * brought back, the sheet "Add to a playlist", and My list empty. A screenshot of each.
+ */
+class ListsOnTheEmulatorTest : EmulatorTest() {
+    private fun shown(text: String) = rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
+
+    /** How many nodes say exactly [text]. */
+    private fun exactly(text: String) = rule.onAllNodes(hasText(text)).fetchSemanticsNodes().size
+
+    private fun waitUntil(timeoutMs: Long = 20_000, condition: () -> Boolean): Boolean {
+        runCatching { rule.waitUntil(timeoutMs) { condition() } }
+        return condition()
+    }
+
+    private fun waitFor(text: String) = waitUntil { shown(text) }
+
+    private fun waitForTag(tag: String) = waitUntil { rule.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty() }
+
+    private fun tap(text: String) = rule.onAllNodes(hasText(text)).onFirst().performClick()
+
+    private fun longPress(text: String) = rule.onAllNodes(hasText(text)).onFirst().performTouchInput { longClick() }
+
+    /** Whether the server was sent [line] (`DELETE /Playlists/<id>/Items`), waiting for it. */
+    private fun sent(server: FakeServer, line: String, timeoutMs: Long = 20_000) =
+        waitUntil(timeoutMs) { server.requests.toList().any { it.startsWith("$line?") || it.startsWith("$line ") } }
+
+    private fun signIn(server: FakeServer) {
+        rule.waitUntil(20_000) { rule.onAllNodes(hasTestTag("address")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("address").performTextClearance()
+        rule.onNodeWithTag("address").performTextInput(server.address)
+        rule.onNodeWithTag("user").performTextInput(USER)
+        rule.onNodeWithTag("password").performTextInput(PASSWORD)
+        rule.onNodeWithTag("password").performImeAction()
+        assertTrue("the Home never showed", waitFor("Continue watching"))
+    }
+
+    private fun openMyList() {
+        assertTrue("the Home has no My list", waitForTag("my-list-page"))
+        rule.onNodeWithTag("my-list-page").performClick()
+    }
+
+    @Test
+    fun my_list_shows_the_favourites_and_a_playlist_its_titles_and_a_title_taken_out_comes_back_with_undo() {
+        FakeServer(ROUTES + LISTS, token = TOKEN).use { server ->
+            signIn(server)
+            openMyList()
+            assertTrue("My list never showed", waitFor("Rainy Sundays") && waitFor("Amber Fields"))
+            assertTrue("the playlist's count", shown("3 titles"))
+            SystemClock.sleep(800)
+            screenshot("my-list")
+
+            rule.onNodeWithTag("playlist-Rainy Sundays").performClick()
+            assertTrue("the playlist never showed", waitFor("Play all") && waitFor("Copper Sky"))
+            assertTrue("an episode says its place", shown("S2 · E1 · Low Water"))
+            assertTrue("a title watched says so", shown("Watched"))
+            SystemClock.sleep(800)
+            screenshot("playlist")
+
+            // Taken out, and Undo left to pass: the server is told.
+            longPress("Copper Sky")
+            assertTrue("no Undo after a long press", waitForTag("undo"))
+            assertTrue("the title did not go at once", waitUntil(5_000) { exactly("Copper Sky") == 0 })
+            screenshot("taken-out")
+            assertTrue(
+                "the server was not told once Undo passed",
+                sent(server, "DELETE /Playlists/$RAINY_SUNDAYS/Items", timeoutMs = 15_000),
+            )
+            assertTrue("the place taken out was not Copper Sky's", server.requests.toList().any { "entryIds=$COPPER_ENTRY" in it })
+
+            // Taken out, and Undo pressed at once: it comes back, and the server is told nothing.
+            longPress("The Quiet Harbour")
+            assertTrue("no Undo after a long press", waitUntil(5_000) { exactly("The Quiet Harbour") == 0 })
+            rule.onNodeWithTag("undo").performClick()
+            assertTrue("Undo did not bring it back", waitUntil(5_000) { exactly("The Quiet Harbour") == 1 })
+            // Past the time Undo is offered, on the test's clock that runs the app's effects.
+            rule.mainClock.advanceTimeBy(PlaylistModel.UNDO_MS + 1_000)
+            idle()
+            SystemClock.sleep(1_000)
+            assertFalse("Undo asked the server anyway", server.requests.toList().any { "entryIds=$HARBOUR_ENTRY" in it })
+        }
+    }
+
+    @Test
+    fun a_poster_puts_its_title_in_a_playlist_and_in_a_new_one() {
+        FakeServer(ROUTES + LISTS, token = TOKEN).use { server ->
+            signIn(server)
+            longPress("Amber Fields")
+            assertTrue("a long press on a poster opened no sheet", waitForTag("actions"))
+            tap("Add to a playlist")
+            assertTrue("the sheet never listed the playlists", waitForTag("playlist-sheet") && waitFor("Watchlist"))
+            SystemClock.sleep(800)
+            screenshot("add-sheet")
+
+            tap("Watchlist")
+            assertTrue("the server was not asked to put it in", sent(server, "POST /Playlists/$WATCHLIST/Items"))
+            assertTrue("the title sent was not Amber Fields", server.requests.toList().any { it.startsWith("POST /Playlists/$WATCHLIST/Items") && "ids=$AMBER" in it })
+
+            rule.onNodeWithTag("new-playlist").performClick()
+            assertTrue("New playlist asks no name", waitForTag("new-playlist-name"))
+            rule.onNodeWithTag("new-playlist-name").performTextInput("Road trip")
+            rule.onNodeWithTag("new-playlist-create").performClick()
+            assertTrue("the server was not asked to make it", sent(server, "POST /Playlists"))
+            assertTrue("the new playlist does not show", waitFor("Road trip"))
+            SystemClock.sleep(800)
+            screenshot("new-playlist")
+        }
+    }
+
+    @Test
+    fun my_list_empty_says_how_to_fill_it() {
+        val empty = mapOf(
+            "/Items?Filters=IsFavorite" to items(),
+            "/Items?IncludeItemTypes=Playlist" to items(),
+        )
+        FakeServer(ROUTES + empty, token = TOKEN).use { server ->
+            signIn(server)
+            openMyList()
+            assertTrue("My list empty says nothing", waitFor(MY_LIST_EMPTY))
+            SystemClock.sleep(800)
+            screenshot("my-list-empty")
+        }
+    }
+
+    private companion object {
+        const val RAINY_SUNDAYS = "p0000000000000000000000000000001"
+        const val WATCHLIST = "p0000000000000000000000000000002"
+        const val ROAD_TRIP = "p0000000000000000000000000000009"
+        const val HARBOUR_ENTRY = "a1000000000000000000000000000001"
+        const val COPPER_ENTRY = "a1000000000000000000000000000003"
+
+        /** [json], an item, at the place [entry] of a playlist. */
+        fun placed(json: String, entry: String) = json.replaceFirst("{", """{"PlaylistItemId":"$entry",""")
+
+        fun playlist(id: String, name: String) = """{"Id":"$id","Name":"$name","Type":"Playlist","MediaType":"Video"}"""
+
+        /** My list, the last added first; Rainy Sundays and Watchlist; what Jellyfin answers to a change. */
+        val LISTS: Map<String, Any> = mapOf(
+            "/Items?Filters=IsFavorite" to items(
+                film(AMBER, "Amber Fields", 2011, ""","UserData":{"IsFavorite":true,"Played":false}"""),
+                series(TIDEWATER, "Tidewater", 2021),
+                film(HARBOUR, "The Quiet Harbour", 1998, ""","UserData":{"IsFavorite":true,"Played":false}"""),
+            ),
+            "/Items?IncludeItemTypes=Playlist" to items(playlist(RAINY_SUNDAYS, "Rainy Sundays"), playlist(WATCHLIST, "Watchlist")),
+            "/Playlists/$RAINY_SUNDAYS/Items" to items(
+                placed(film(HARBOUR, "The Quiet Harbour", 1998, ""","UserData":{"Played":true}"""), HARBOUR_ENTRY),
+                placed(LOW_WATER, "a1000000000000000000000000000002"),
+                placed(film(COPPER, "Copper Sky", 1987), COPPER_ENTRY),
+            ),
+            "/Playlists/$WATCHLIST/Items" to items(),
+            "/Playlists" to """{"Id":"$ROAD_TRIP"}""",
+            "/Playlists/$ROAD_TRIP/Items" to items(placed(film(AMBER, "Amber Fields", 2011), "a1000000000000000000000000000009")),
+        )
+    }
+}

@@ -10,4 +10,7 @@ interface Mpv {
     fun getString(name: String): String?
     fun getInt(name: String): Int?
     fun getBoolean(name: String): Boolean?
+
+    /** Runs [read], which reads mpv with the calls above, where waiting for mpv's core freezes nothing. */
+    fun ask(read: () -> Unit)
 }

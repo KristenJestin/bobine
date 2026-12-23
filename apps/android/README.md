@@ -36,6 +36,15 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     `crates/bobine-mobile/src/marks.rs`); a refusal puts it back and says so at the bottom, a second
     press on its way asks nothing, and a list or a page read after the change has the last word, as
     the desktop's posters do (`MarksTest`).
+  - Lists (#237): My list, a pill of the Home, shows the playlists in a row (each the mosaic of its
+    first four posters, its name, its count) above the favourites, the last added first (Jellyfin
+    dates no favourite: the last added to the server first). A playlist's page lists its titles in
+    order; Play all plays them one after the other from the first not finished (`PlayRequest`'s
+    `playlist`: the player's Next offers the title after, nothing after the last); a long press
+    takes a title out at once, and the server is asked only once Undo has passed. "Add to a
+    playlist", in a poster's and an episode's sheet, checks the playlists that hold the title and
+    makes a new one. The words and rules are the desktop's (`bobine_core::playlists`,
+    `crates/bobine-mobile/src/lists.rs`); `ListsTest` tests the screens' state.
   - People and collections (#240): a face of a cast, or a director's name, opens the person's page
     (`PersonScreen`: their films then their series, the newest first). A film of a collection
     shows the row "In this collection" under its tracks, asked beside the page and left out when
@@ -52,6 +61,10 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     app's cache, by item, kind, tag and width. `Icons`: the app's few filled icons.
   - `Mpv` is the player as the logic sees it; `LibMpv` is the real one, over the prebuilt AAR
     `dev.jdtech.mpv:libmpv` (THIRD-PARTY-NOTICES.md). The tests use a fake (`app/src/test`).
+    Every call to mpv waits for its core, which a stalled decoder can hold for ever (#260): the
+    main thread's calls go in order to a thread of their own (`mpv-calls`), the tracks are read
+    there, and the main thread waits only for mpv to let go of the surface, two seconds at most;
+    past that the player is given up, the server told where the film stopped, and the film closes.
   - `MpvOptions`: every option the app sets on mpv, and why: the renderer and the hardware decoder,
     the scalers (bilinear: no table of weights, #226), the subtitles kept on the screen, the fit
     modes, the fonts.

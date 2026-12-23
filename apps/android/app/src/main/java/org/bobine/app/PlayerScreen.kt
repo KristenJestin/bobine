@@ -191,6 +191,9 @@ sealed interface PlayerSource {
         val onRetry: (() -> Unit)? = null,
         /** The server no longer accepts the token. */
         val onSignedOut: () -> Unit = {},
+        /** Played through a playlist: its end offers [after], the title after it, and nothing after the last. */
+        val inPlaylist: Boolean = false,
+        val after: NextEpisode? = null,
     ) : PlayerSource
 }
 
@@ -332,6 +335,9 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
     }
     LaunchedEffect(thumbs) { thumbs?.load() }
 
+    // mpv did not let go of the surface in time (#260): the server is told where the film stopped, and it closes.
+    var givenUp by remember { mutableStateOf(false) }
+    LaunchedEffect(givenUp) { if (givenUp) close() }
     val surface = remember {
         object : SurfaceHolder.Callback {
             private var opened = false
@@ -355,7 +361,7 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
 
             override fun surfaceDestroyed(holder: SurfaceHolder) {
                 player.setProperty("pause", "yes")
-                player.detach()
+                if (!player.detach()) givenUp = true
             }
         }
     }
@@ -568,7 +574,9 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
                 next = null
                 left = null
                 if (!state.ended) return@LaunchedEffect
-                val found = runCatching { withContext(Dispatchers.IO) { server.nextAtTheEnd() } }.getOrNull() ?: return@LaunchedEffect
+                // In a playlist, the title after it, and nothing after the last.
+                val found = (if (source.inPlaylist) source.after else runCatching { withContext(Dispatchers.IO) { server.nextAtTheEnd() } }.getOrNull())
+                    ?: return@LaunchedEffect
                 upNext.offer(found, server.nextByItself)
                 next = found
                 while (upNext.episode != null) {

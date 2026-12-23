@@ -71,6 +71,9 @@ object Icons {
     /** Download: an arrow into a tray. */
     val Download = icon("download", "M11 3h2v9.2l3.3-3.3 1.4 1.4L12 16l-5.7-5.7 1.4-1.4 3.3 3.3z", "M4 18h16v2.5H4z")
 
+    /** A playlist: lines, and a play mark beside the last. */
+    val Playlist = icon("playlist", "M3 5h14v2H3zM3 10h14v2H3zM3 15h8v2H3z", "M15 14v7l6-3.5z")
+
     /** Remove: a bin. */
     val Trash = icon("trash", "M9 2.5h6l1 1.5h4v2.2H4V4h4z", "M5.8 8h12.4l-1.1 13.5H6.9z")
 
