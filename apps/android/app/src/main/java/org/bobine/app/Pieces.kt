@@ -236,9 +236,18 @@ internal fun Placeholders(modifier: Modifier = Modifier, content: @Composable ()
     Box(modifier.alpha(alpha).testTag("placeholder")) { content() }
 }
 
+/** A heading over a page's posters (a person's Films); [modifier] draws its placeholder. */
+@Composable
+internal fun ShelfHeading(heading: String, modifier: Modifier = Modifier, color: Color = Cream) {
+    Box(Modifier.padding(top = 8.dp)) {
+        Text(heading, color = color, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = modifier)
+    }
+}
+
 /**
  * Posters on their way, as [PosterGrid] lays them out (#300); [heading] over them when the page's
- * titles come under one (a person's Films).
+ * titles come under one, the way a person's grid has it: under the face by the grid's gap (16 dp),
+ * the heading's own height and paddings.
  */
 @Composable
 internal fun LoadingGrid(heading: Boolean = false) {
@@ -246,18 +255,20 @@ internal fun LoadingGrid(heading: Boolean = false) {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(108.dp),
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = if (heading) 16.dp else 8.dp, bottom = 24.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             userScrollEnabled = false,
         ) {
             if (heading) {
+                // A grid's item takes the whole width: the 72 dp bar is the text's inside it, a blank
+                // line of the real heading's height.
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    Box(Modifier.padding(top = 10.dp).width(72.dp).height(18.dp).clip(RoundedCornerShape(6.dp)).background(Raised))
+                    ShelfHeading(" ", Modifier.width(72.dp).clip(RoundedCornerShape(6.dp)).background(Raised), color = Color.Transparent)
                 }
             }
             items(12) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.testTag("placeholder-poster"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp)).background(Raised))
                     Box(Modifier.fillMaxWidth(0.7f).height(12.dp).clip(RoundedCornerShape(6.dp)).background(Raised))
                 }

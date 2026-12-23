@@ -67,7 +67,7 @@ private fun Titles(page: Page.Person, titles: PersonPage, grid: LazyGridState, o
 private fun LazyGridScope.shelf(heading: String, cards: List<Card>, open: (Page) -> Unit) {
     if (cards.isEmpty()) return
     item(key = "heading-$heading", span = { GridItemSpan(maxLineSpan) }) {
-        Text(heading, color = Cream, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
+        ShelfHeading(heading)
     }
     items(cards, key = { "$heading-${it.key}" }) { card -> PosterCard(card) { open(card.page()) } }
 }
