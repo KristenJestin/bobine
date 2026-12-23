@@ -62,7 +62,7 @@ class PlayerOnTheEmulatorTest : EmulatorTest() {
         rule.onNodeWithText("Styled", substring = true).assertExists()
         screenshot("menu")
         rule.onNodeWithText("Styled", substring = true).performClick()
-        rule.waitForIdle()
+        idle()
         hideControls()
         val styled = waitForSubtitle(SubtitleInk.Magenta, "styled")
         assertSubtitleInside(styled, SubtitleInk.Magenta, "Styled")

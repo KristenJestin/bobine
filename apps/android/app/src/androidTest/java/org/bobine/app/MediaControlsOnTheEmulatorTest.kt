@@ -120,6 +120,7 @@ class MediaControlsOnTheEmulatorTest : EmulatorTest() {
     private fun assertSubtitleInsideTheSmallWindow() {
         val until = SystemClock.uptimeMillis() + 30_000
         while (true) {
+            rule.mainClock.advanceTimeByFrame()
             val shot = instrumentation.uiAutomation.takeScreenshot()
             val area = surfaceArea()
             if (shot != null && area != null && area.width() > 0 && area.height() > 0 &&

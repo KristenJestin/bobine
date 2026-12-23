@@ -13,6 +13,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.key
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -26,6 +27,7 @@ import java.io.File
 import java.io.FileNotFoundException
 import java.util.Locale
 import kotlin.concurrent.thread
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -43,8 +45,14 @@ import org.junit.rules.TestName
  * run's artefact `android-screens`.
  */
 abstract class EmulatorTest {
+    /**
+     * What the app's effects do after a wait is queued, and the test's clock runs it on the main
+     * thread. The rule's own dispatcher resumes them where the wait ended, on `Dispatchers.IO`'s
+     * threads too, and recomposes there while the main thread composes (#265).
+     */
+    @OptIn(ExperimentalTestApi::class)
     @get:Rule
-    val rule = createAndroidComposeRule<MainActivity>()
+    val rule = createAndroidComposeRule<MainActivity>(StandardTestDispatcher())
 
     @get:Rule
     val test = TestName()
@@ -94,12 +102,18 @@ abstract class EmulatorTest {
         // A new App each time: setContent keeps the composition, and with it the film closed before.
         val opening = ++openings
         rule.runOnUiThread { rule.activity.setContent { key(opening) { BobineTheme { App(rule.activity.core, start = Uri.fromFile(file)) } } } }
+        idle()
+    }
+
+    /** The app did what it could: what was queued runs with the clock's next frame, then it is idle. */
+    fun idle() {
+        rule.mainClock.advanceTimeByFrame()
         rule.waitForIdle()
     }
 
     /** The screen now, kept as `screens/<test>-<step>.png`. */
     fun screenshot(step: String): Bitmap {
-        rule.waitForIdle()
+        idle()
         val shot = instrumentation.uiAutomation.takeScreenshot() ?: error("no screenshot of $step")
         keep(shot, step)
         return shot
@@ -112,7 +126,7 @@ abstract class EmulatorTest {
     fun screenshotAfter(step: String, before: Bitmap, timeoutMs: Long = 10_000): Bitmap {
         val until = SystemClock.uptimeMillis() + timeoutMs
         while (true) {
-            rule.waitForIdle()
+            idle()
             val shot = instrumentation.uiAutomation.takeScreenshot()
             if (shot != null && (!shot.sameAs(before) || SystemClock.uptimeMillis() > until)) {
                 // Let the page's own animations end before it is kept.
@@ -127,7 +141,7 @@ abstract class EmulatorTest {
     fun waitForSubtitle(paint: SubtitleInk, step: String, timeoutMs: Long = 60_000): Bitmap {
         val until = SystemClock.uptimeMillis() + timeoutMs
         while (true) {
-            rule.waitForIdle()
+            idle()
             val shot = instrumentation.uiAutomation.takeScreenshot()
             if (shot != null && inked(shot, paint).pixels >= MIN_INK) {
                 keep(shot, step)
@@ -248,7 +262,7 @@ abstract class EmulatorTest {
 
     /** Lets mpv draw what was just asked of it before a screenshot. */
     fun settle() {
-        rule.waitForIdle()
+        idle()
         SystemClock.sleep(1_500)
     }
 
@@ -263,7 +277,7 @@ abstract class EmulatorTest {
         showControls()
         rule.onNodeWithTag("play-pause").performClick()
         runCatching { rule.waitUntil(5_000) { rule.onAllNodes(hasContentDescription("Play")).fetchSemanticsNodes().isNotEmpty() } }
-        rule.waitForIdle()
+        idle()
     }
 
     /** Where the film is, as the controls say it (`0:00:12`), in seconds. */
@@ -314,7 +328,7 @@ abstract class EmulatorTest {
         rule.onRoot().performTouchInput { click(Offset(width * 0.3f, height * 0.5f)) }
         runCatching { rule.waitUntil(5_000) { controlsShown() == shown } }
         assertTrue("the controls did not ${if (shown) "show" else "hide"}", controlsShown() == shown)
-        rule.waitForIdle()
+        idle()
     }
 
     /** Kept, and when the player is on the screen, its picture is not drawn under a grid (#226). */

@@ -58,7 +58,7 @@ class OrientationOnTheEmulatorTest : EmulatorTest() {
             rule.activity.requestedOrientation,
         )
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
-        rule.waitForIdle()
+        idle()
         screenshot("closed")
         assertEquals(
             "the orientation is not given back once the player closes",
