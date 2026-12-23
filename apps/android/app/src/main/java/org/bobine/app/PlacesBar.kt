@@ -79,7 +79,8 @@ private fun PlaceItem(place: Place, selected: Boolean, modifier: Modifier, onCli
                 role = Role.Tab,
                 onClick = onClick,
             )
-            .padding(horizontal = 4.dp, vertical = 4.dp),
+            // No side padding: at the largest font a name takes the item's whole width.
+            .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
     ) {
