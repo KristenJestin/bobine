@@ -26,6 +26,11 @@ object Icons {
         "M10.5 3a7.5 7.5 0 1 0 0 15a7.5 7.5 0 1 0 0-15zm0 2.4a5.1 5.1 0 1 1 0 10.2a5.1 5.1 0 1 1 0-10.2z",
         "M15.4 17.1l1.7-1.7 4.6 4.6-1.7 1.7z",
     )
+    /** The Home's place in the bar: a house, its door cut out. */
+    val Home = icon("home", "M12 2.8l9 7.6V21h-6.5v-6.2h-5V21H3V10.4z")
+
+    /** My list's place in the bar: a bookmark. */
+    val Bookmark = icon("bookmark", "M6 2.5h12a1 1 0 0 1 1 1v18l-7-4.6-7 4.6v-18a1 1 0 0 1 1-1z")
     val Star = icon("star", "M12 2.6l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.5l-5.9 3.1 1.2-6.5-4.8-4.6 6.6-.9z")
     val More = icon(
         "more",

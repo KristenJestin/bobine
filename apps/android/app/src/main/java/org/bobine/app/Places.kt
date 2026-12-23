@@ -45,29 +45,47 @@ class Places<T>(start: Place = Place.Home, private val opening: (Place) -> BackS
 
     /** A tap in the bar: another place shows as it was left; the current one goes back to its first page, then to its top. */
     fun tap(place: Place) {
-        current = place
+        if (place != current) {
+            current = place
+            return
+        }
+        val pages = stacks[place] ?: return
+        if (pages.entries.size > 1) pages.toFirst() else tops++
     }
 
     /** Whether Back stays in the app: a page over a place's first, or a place other than the Home. */
-    val canGoBack: Boolean get() = false
+    val canGoBack: Boolean get() = current != Place.Home || (stacks[current]?.entries?.size ?: 1) > 1
 
     /** Back: the page under this one, else the Home. */
-    fun back() {}
+    fun back() {
+        val pages = stacks[current]
+        if (pages != null && pages.entries.size > 1) pages.back() else current = Place.Home
+    }
 }
 
 /** Where the browser opens: the Downloads with no server; else where the system left it ([kept]), or the Home. */
-internal fun startingPlace(offline: Boolean, kept: Place?): Place = Place.Home
+internal fun startingPlace(offline: Boolean, kept: Place?): Place = if (offline) Place.Downloads else kept ?: Place.Home
 
 /**
  * Whether the server answering again takes the app to the Home: only when it was [asked] (the start
  * still waited for it, or Try again was pressed). Back by itself, the place shown stays.
  */
-internal fun homeOnReturn(asked: Boolean, offline: Boolean): Boolean = false
+internal fun homeOnReturn(asked: Boolean, offline: Boolean): Boolean = asked && !offline
 
 /** The places as the saved state keeps them: the current one, and each one's pages. */
 internal class KeptPlaces(val current: Place, val pages: Map<Place, List<Kept>>)
 
-internal fun savedPlaces(current: Place, pages: Map<Place, List<Kept>>): Bundle = Bundle()
+internal fun savedPlaces(current: Place, pages: Map<Place, List<Kept>>): Bundle = Bundle().apply {
+    putString("current", current.name)
+    pages.forEach { (place, kept) -> putBundle("place:${place.name}", saved(kept)) }
+}
 
-/** The places [savedPlaces] kept; none when nothing was kept. */
-internal fun placesOf(saved: Bundle?): KeptPlaces? = null
+/** The places [savedPlaces] kept; none when nothing was kept. A place's pages always start on its own. */
+internal fun placesOf(saved: Bundle?): KeptPlaces? {
+    val current = saved?.getString("current")?.let { name -> Place.entries.firstOrNull { it.name == name } } ?: return null
+    val pages = Place.entries.mapNotNull { place ->
+        val kept = pagesOf(saved.getBundle("place:${place.name}"))
+        if (kept.firstOrNull()?.page == place.first) place to kept else null
+    }.toMap()
+    return KeptPlaces(current, pages)
+}

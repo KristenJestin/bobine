@@ -25,6 +25,14 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     film, a series, the search), each sliding over the one it came from; `Models` holds what each
     page asks of the core and shows, tested against the fake core (`BrowseTest`). The core answers
     records (ids, titles, image keys), never the token or an address.
+  - The bottom bar (#238, `PlacesBar`, `Places`): Home, Search, My list and Downloads, each place
+    with its own back stack and scroll, kept in the saved state (`PlacesTest`). A second tap on the
+    current place goes back to its first page, then to its top; Back from a place's first page goes
+    to the Home, then out of the app. With no server the app opens on Downloads, and the other
+    places say the server cannot be reached, with Try again. The top of the Home (`FeaturedTop`,
+    `Featuring`): the desktop's featured titles (`Core::featured`, five at most) on their backdrop,
+    their logo or name, their facts, Play or Resume and More info, turning every 8 s with a
+    cross-fade while seen, or with a sideways swipe (`HomeTopTest`).
   - A library's grid (`GridScreens`, `LibraryModel`, #239): the sort, Unwatched, Genre and Decade
     pills, each asked of the server over the whole library (`Core::library` takes one record), and
     the alphabet beside a grid by title, which jumps to a letter's first title, loaded or not: the
@@ -36,7 +44,7 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     `crates/bobine-mobile/src/marks.rs`); a refusal puts it back and says so at the bottom, a second
     press on its way asks nothing, and a list or a page read after the change has the last word, as
     the desktop's posters do (`MarksTest`).
-  - Lists (#237): My list, a pill of the Home, shows the playlists in a row (each the mosaic of its
+  - Lists (#237): My list, a place of the bottom bar, shows the playlists in a row (each the mosaic of its
     first four posters, its name, its count) above the favourites, the last added first (Jellyfin
     dates no favourite: the last added to the server first). A playlist's page lists its titles in
     order; Play all plays them one after the other from the first not finished (`PlayRequest`'s

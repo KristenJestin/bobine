@@ -11,15 +11,23 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.material3.Text
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
@@ -27,20 +35,31 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.os.BundleCompat
 import androidx.core.os.bundleOf
 import androidx.savedstate.SavedStateRegistryOwner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.bobine.core.Account
 import org.bobine.core.BobineCore
 import org.bobine.core.Card
+import org.bobine.core.Downloads
 import org.bobine.core.Library
 import org.bobine.core.LibraryAsk
 import org.bobine.core.LibraryKind
@@ -112,7 +131,15 @@ internal val LocalSignedOut = compositionLocalOf<(String) -> Unit> { {} }
 internal val LocalPlay = compositionLocalOf<(PlayRequest) -> Unit> { {} }
 
 /** The model of [page]; a library's grid opens on [restored] when the saved state kept one. */
-private fun model(page: Page, core: BobineCore, scope: CoroutineScope, marks: Marks, restored: LibraryAsk? = null): Any? = when (page) {
+private fun model(
+    page: Page,
+    core: BobineCore,
+    scope: CoroutineScope,
+    marks: Marks,
+    downloads: Downloads?,
+    startDownloads: () -> Unit,
+    restored: LibraryAsk? = null,
+): Any? = when (page) {
     Page.Home -> HomeModel(core, scope, marks = marks).apply { load() }
     is Page.Shelf -> LibraryModel(core, page.library, scope, ask = restored ?: LibraryAsks.opening(page), marks = marks).apply { need(0) }
     is Page.All -> RowModel(core, page.row, scope).apply { load() }
@@ -124,14 +151,22 @@ private fun model(page: Page, core: BobineCore, scope: CoroutineScope, marks: Ma
     is Page.Person -> PersonModel(core, page.id, scope, marks = marks).apply { load() }
     Page.Collections -> CollectionsModel(core, scope).apply { load() }
     is Page.Collection -> CollectionModel(core, page.id, scope, marks = marks).apply { load() }
+    Page.Downloads -> downloads?.let { DownloadsModel(it, scope) { startDownloads() } }
     // Made by its screen, with the downloads it shows.
-    Page.Settings, Page.Downloads -> null
+    Page.Settings -> null
 }
 
+/** What the browser shows: a place, and its pages. */
+private data class Shown(val place: Place, val entries: List<Entry>)
+
 /**
- * Signed in: the Home, and what it opens, each page sliding over the one it came from and back.
- * The phone's back gesture goes back a page.
+ * Signed in: the places of the bottom bar (#238), the Home, the search, My list and the downloads,
+ * each with its own pages, each page sliding over the one it came from and back. The phone's back
+ * gesture goes back a page, then to the Home, then out of the app. [offline]: the server cannot be
+ * reached, the app opens on the downloads and the other places say so, with [onRetry]; [asking]
+ * while the start still waits for its answer.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun Browser(
     core: BobineCore,
@@ -145,6 +180,11 @@ fun Browser(
     /** A notification of new episodes tapped, until it is opened ([onTapped]). */
     tap: EpisodesTap? = null,
     onTapped: () -> Unit = {},
+    downloads: Downloads? = null,
+    offline: Boolean = false,
+    asking: Boolean = false,
+    /** Asks the server again; says whether it answered. */
+    onRetry: (suspend () -> Boolean)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -152,90 +192,199 @@ fun Browser(
     // What a page or a poster marked (#236): the pages under it, the Home, show it too.
     val marks = remember(core) { Marks(core, scope) }
     val playlists = remember(core) { Playlists(core, scope) }
-    // The pages outlive the activity (the system closing the app, a change of font size or
+    val startDownloads = { Downloading.start(context) }
+    val make = { page: Page, restored: LibraryAsk? -> Entry(page, model(page, core, scope, marks, downloads, startDownloads, restored)) }
+    // The places outlive the activity (the system closing the app, a change of font size or
     // language) in its saved state, under a key of their own: ids and titles, nothing else.
     val registry = (context as? SavedStateRegistryOwner)?.savedStateRegistry
-    val pages = remember {
-        val saved = registry?.takeIf { it.isRestored }?.consumeRestoredStateForKey(SAVED_PAGES)
-        BackStack(Entry(Page.Home, model(Page.Home, core, scope, marks))).apply {
-            pagesOf(saved).filter { it.page != Page.Home }.forEach { push(Entry(it.page, model(it.page, core, scope, marks, it.ask))) }
+    val places = remember {
+        val kept = placesOf(registry?.takeIf { it.isRestored }?.consumeRestoredStateForKey(SAVED_PAGES))
+        Places(startingPlace(offline, kept?.current)) { place ->
+            val pages = kept?.pages?.get(place).orEmpty()
+            BackStack(make(place.first, null), pages.drop(1).map { make(it.page, it.ask) })
         }
     }
     DisposableEffect(registry) {
         registry?.unregisterSavedStateProvider(SAVED_PAGES)
         registry?.registerSavedStateProvider(SAVED_PAGES) {
-            saved(pages.entries.map { Kept(it.page, (it.model as? LibraryModel)?.ask) })
+            savedPlaces(places.current, places.opened().mapValues { (_, entries) -> entries.map { Kept(it.page, (it.model as? LibraryModel)?.ask) } })
         }
         onDispose { registry?.unregisterSavedStateProvider(SAVED_PAGES) }
     }
-    val open: (Page) -> Unit = { page ->
-        // A double tap on a poster opens its page once.
-        if (pages.entries.last().page != page) pages.push(Entry(page, model(page, core, scope, marks)))
+    // The server answering while the start still waited: the Home. Back by itself (the retry
+    // every few seconds), the place stays as it is, and works again.
+    var wasAsking by remember { mutableStateOf(asking) }
+    LaunchedEffect(offline, asking) {
+        if (homeOnReturn(asked = wasAsking, offline = offline)) places.go(Place.Home)
+        wasAsking = asking
     }
-    BackHandler(enabled = pages.entries.size > 1) { pages.back() }
+    // Try again pressed, and the server answers: the Home.
+    val retry: (() -> Unit)? = onRetry?.let { ask ->
+        {
+            scope.launch { if (ask()) places.go(Place.Home) }
+            Unit
+        }
+    }
+    val open: (Page) -> Unit = { page ->
+        val pages = places.stack()
+        // A double tap on a poster opens its page once.
+        if (pages.entries.last().page != page) pages.push(make(page, null))
+    }
+    BackHandler(enabled = places.canGoBack) { places.back() }
     // The series on the season of its new episode, for the account it was told to only.
     LaunchedEffect(tap) {
         if (tap == null) return@LaunchedEffect
-        tap.page(withContext(Dispatchers.IO) { core.accountKey() })?.let(open)
+        tap.page(withContext(Dispatchers.IO) { core.accountKey() })?.let { page ->
+            places.go(Place.Home)
+            open(page)
+        }
         onTapped()
     }
     // Back from the player: the progress and the watched mark are the server's again.
     LaunchedEffect(played) {
         if (played > 0) {
-            when (val model = pages.entries.last().model) {
+            when (val model = places.opened(places.current)?.entries?.last()?.model) {
                 is FilmModel -> model.refresh()
                 is SeriesModel -> model.refresh()
                 is PlaylistModel -> model.refresh()
             }
         }
     }
+    // A second tap on a place at its first page: that page goes back to its top.
+    LaunchedEffect(places.tops) {
+        if (places.tops == 0) return@LaunchedEffect
+        val first = places.opened(places.current)?.entries?.first() ?: return@LaunchedEffect
+        when (first.page) {
+            Page.Home, Page.Downloads -> first.list.animateScrollToItem(0)
+            Page.Lists -> first.grid.animateScrollToItem(0)
+            Page.Search -> (first.model as? SearchModel)?.grid?.animateScrollToItem(0)
+            else -> {}
+        }
+    }
+    val bar = barPlaces(downloads != null)
+    // The keyboard takes the bar's place: the search's results end above it.
+    val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     CompositionLocalProvider(
         LocalImages provides images,
         LocalSignedOut provides onSignedOut,
         LocalPlay provides onPlay,
         LocalMarks provides marks,
         LocalPlaylists provides playlists,
-        LocalLibraries provides ((pages.entries.first().model as? HomeModel)?.state as? Load.Ready)?.value?.libraries.orEmpty(),
+        LocalLibraries provides ((places.opened(Place.Home)?.entries?.first()?.model as? HomeModel)?.state as? Load.Ready)?.value?.libraries.orEmpty(),
     ) {
-        Box(Modifier.fillMaxSize()) {
-            AnimatedContent(
-                targetState = pages.entries,
-                transitionSpec = {
-                    if (targetState.size >= initialState.size) {
-                        (slideInHorizontally(tween(320)) { it / 3 } + fadeIn(tween(320))) togetherWith
-                            (slideOutHorizontally(tween(320)) { -it / 8 } + fadeOut(tween(220)))
-                    } else {
-                        (slideInHorizontally(tween(320)) { -it / 8 } + fadeIn(tween(320))) togetherWith
-                            (slideOutHorizontally(tween(320)) { it / 3 } + fadeOut(tween(220)))
-                    }
-                },
-                contentKey = { it.last() },
-                label = "pages",
-                // In landscape the navigation bar and a camera's cutout sit on a side: the pages keep
-                // clear of them, their ground under.
-                modifier = Modifier.fillMaxSize().background(Ink)
-                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
-            ) { now ->
-                val entry = now.last()
-                val back = { pages.back(from = entry) }
-                when (val page = entry.page) {
-                    Page.Home -> HomeScreen(entry.model as HomeModel, entry.list, account, open, onOpenFile, onSignOut)
-                    is Page.Shelf -> LibraryScreen(entry.model as LibraryModel, entry.grid, open, back, title = page.genre ?: page.library.name)
-                    is Page.All -> CardsScreen(entry.model as RowModel, entry.grid, open, back)
-                    is Page.Film -> FilmScreen(entry.model as FilmModel, entry.scroll, open, back)
-                    is Page.Series -> SeriesScreen(entry.model as SeriesModel, entry.list, open, back)
-                    Page.Search -> (entry.model as SearchModel).let { SearchScreen(it, it.grid, open, back) }
-                    Page.Lists -> ListsScreen(entry.model as ListsModel, entry.grid, open, back)
-                    is Page.Playlist -> PlaylistScreen(entry.model as PlaylistModel, entry.list, open, back)
-                    is Page.Person -> PersonScreen(entry.model as PersonModel, page, entry.grid, open, back)
-                    Page.Collections -> CollectionsScreen(entry.model as CollectionsModel, entry.grid, open, back)
-                    is Page.Collection -> CollectionScreen(entry.model as CollectionModel, page, entry.scroll, open, back)
-                    Page.Settings -> SettingsScreen(core, account, entry.scroll, back)
-                    Page.Downloads -> {}
+        Column(Modifier.fillMaxSize().background(Ink)) {
+            Box(
+                Modifier.weight(1f).fillMaxWidth()
+                    // The bar keeps clear of the navigation bar: the pages above it need not.
+                    .then(if (typing) Modifier else Modifier.consumeWindowInsets(WindowInsets.navigationBars)),
+            ) {
+                val place = places.current
+                // With no server, only the downloads show; the other places say why.
+                if (offline && place != Place.Downloads) {
+                    Unreachable(asking, retry)
+                } else {
+                    Pages(Shown(place, places.stack(place).entries), places, account, core, open, onOpenFile, onSignOut, offline, asking, retry, onPlay)
                 }
+                MarkFailure(marks, Modifier.align(Alignment.BottomCenter))
             }
-            MarkFailure(marks, Modifier.align(Alignment.BottomCenter))
+            if (!typing) PlacesBar(bar, places.current) { places.tap(it) }
         }
+    }
+}
+
+/** The places of the bar: the downloads only when the phone can keep some. */
+private fun barPlaces(downloads: Boolean): List<Place> = Place.entries.filter { downloads || it != Place.Downloads }
+
+/** The pages of the place shown: another place fades in, a page slides over the one it came from. */
+@Composable
+private fun Pages(
+    shown: Shown,
+    places: Places<Entry>,
+    account: Account,
+    core: BobineCore,
+    open: (Page) -> Unit,
+    onOpenFile: () -> Unit,
+    onSignOut: () -> Unit,
+    offline: Boolean,
+    asking: Boolean,
+    onRetry: (() -> Unit)?,
+    onPlay: (PlayRequest) -> Unit,
+) {
+    AnimatedContent(
+        targetState = shown,
+        transitionSpec = {
+            when {
+                targetState.place != initialState.place -> fadeIn(tween(220)) togetherWith fadeOut(tween(160))
+                targetState.entries.size >= initialState.entries.size ->
+                    (slideInHorizontally(tween(320)) { it / 3 } + fadeIn(tween(320))) togetherWith
+                        (slideOutHorizontally(tween(320)) { -it / 8 } + fadeOut(tween(220)))
+                else ->
+                    (slideInHorizontally(tween(320)) { -it / 8 } + fadeIn(tween(320))) togetherWith
+                        (slideOutHorizontally(tween(320)) { it / 3 } + fadeOut(tween(220)))
+            }
+        },
+        contentKey = { it.entries.last() },
+        label = "pages",
+        // In landscape the navigation bar and a camera's cutout sit on a side: the pages keep
+        // clear of them, their ground under.
+        modifier = Modifier.fillMaxSize().background(Ink)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+    ) { now ->
+        val entry = now.entries.last()
+        val pages = places.stack(now.place)
+        val back = { pages.back(from = entry) }
+        // A place's own page has no Back: the bar is there.
+        val first = entry === now.entries.first()
+        when (val page = entry.page) {
+            Page.Home -> HomeScreen(entry.model as HomeModel, entry.list, account, open, onOpenFile, onSignOut)
+            is Page.Shelf -> LibraryScreen(entry.model as LibraryModel, entry.grid, open, back, title = page.genre ?: page.library.name)
+            is Page.All -> CardsScreen(entry.model as RowModel, entry.grid, open, back)
+            is Page.Film -> FilmScreen(entry.model as FilmModel, entry.scroll, open, back)
+            is Page.Series -> SeriesScreen(entry.model as SeriesModel, entry.list, open, back)
+            Page.Search -> (entry.model as SearchModel).let { SearchScreen(it, it.grid, open, back.takeUnless { first }) }
+            Page.Lists -> ListsScreen(entry.model as ListsModel, entry.grid, open, back.takeUnless { first })
+            is Page.Playlist -> PlaylistScreen(entry.model as PlaylistModel, entry.list, open, back)
+            is Page.Person -> PersonScreen(entry.model as PersonModel, page, entry.grid, open, back)
+            Page.Collections -> CollectionsScreen(entry.model as CollectionsModel, entry.grid, open, back)
+            is Page.Collection -> CollectionScreen(entry.model as CollectionModel, page, entry.scroll, open, back)
+            Page.Settings -> SettingsScreen(core, account, entry.scroll, back)
+            Page.Downloads -> (entry.model as? DownloadsModel)?.let { model ->
+                DownloadsScreen(
+                    model,
+                    offline = offline,
+                    asking = asking,
+                    onBack = null,
+                    onRetry = onRetry.takeIf { offline && !asking },
+                    onPlay = { onPlay(PlayRequest(it)) },
+                    list = entry.list,
+                )
+            }
+        }
+    }
+}
+
+/** A place that needs the server, with none: why, and Try again ([onRetry]); [asking] while the start waits for it. */
+@Composable
+private fun Unreachable(asking: Boolean, onRetry: (() -> Unit)?) {
+    Column(
+        Modifier.fillMaxSize().statusBarsPadding().padding(24.dp).testTag("unreachable"),
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            if (asking) "Connecting to the server…" else "The server cannot be reached.",
+            color = Cream,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            "What is downloaded still plays, from Downloads.",
+            color = Muted,
+            fontSize = 14.sp,
+            textAlign = TextAlign.Center,
+        )
+        if (!asking && onRetry != null) Pill("Try again", selected = false, Modifier.testTag("unreachable-retry"), onClick = onRetry)
     }
 }
 
