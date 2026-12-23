@@ -37,9 +37,18 @@ for attempt in 1 2 3; do
 done
 
 step "the core, the unit tests, the debug APK and the release APK"
-status=0
-"$android/gradle.sh" "${gradle_version[@]}" :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease \
-  >"$log/gradle.log" 2>&1 || status=$?
+# A download that failed is tried again; a build that failed on the code is not.
+for attempt in 1 2 3; do
+  status=0
+  "$android/gradle.sh" "${gradle_version[@]}" :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease \
+    >"$log/gradle.log" 2>&1 || status=$?
+  if [ "$status" -ne 0 ] && [ "$attempt" -lt 3 ] && grep -qE 'Could not (resolve|GET|HEAD|download)' "$log/gradle.log"; then
+    echo "attempt $attempt failed on a download, again in 20 s"
+    sleep 20
+    continue
+  fi
+  break
+done
 for result in "$android"/app/build/test-results/testDebugUnitTest/*.xml; do
   [ -f "$result" ] || continue
   grep -oE 'testcase name="[^"]*"|<failure message="[^"]{0,300}' "$result" || true

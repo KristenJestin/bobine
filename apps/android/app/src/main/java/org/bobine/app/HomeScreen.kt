@@ -80,7 +80,7 @@ internal fun HomeScreen(
             IconButton(onClick = { open(Page.Search) }, modifier = Modifier.testTag("search")) {
                 Icon(Icons.Search, contentDescription = "Search", tint = Cream)
             }
-            Menu(account, onOpenFile, onSignOut)
+            Menu(account, onOpenFile, { open(Page.Settings) }, onSignOut)
         }
         UpdateOnHome(PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp))
         // Asked again each time the Home shows anew: back from a page, or the app back from
@@ -110,7 +110,9 @@ internal fun HomeScreen(
                     contentPadding = PaddingValues(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(24.dp),
                 ) {
-                    item(key = "libraries") { Libraries(state.value.libraries, onLists = { open(Page.Lists) }) { open(Page.Shelf(it)) } }
+                    item(key = "libraries") {
+                        Libraries(state.value.libraries, state.value.collections, { open(Page.Lists) }, { open(Page.Collections) }) { open(Page.Shelf(it)) }
+                    }
                     // A library's row by its id: two libraries may share a name.
                     itemsIndexed(rows, key = { _, row -> row.library?.id ?: row.heading }) { at, row ->
                         Appearing(row.library?.id ?: row.heading, at, seen, Modifier.animateItem()) {
@@ -127,7 +129,7 @@ internal fun HomeScreen(
 }
 
 @Composable
-private fun Menu(account: Account, onOpenFile: () -> Unit, onSignOut: () -> Unit) {
+private fun Menu(account: Account, onOpenFile: () -> Unit, onSettings: () -> Unit, onSignOut: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }, modifier = Modifier.testTag("menu")) {
@@ -144,7 +146,11 @@ private fun Menu(account: Account, onOpenFile: () -> Unit, onSignOut: () -> Unit
             LocalOpenDownloads.current?.let { go ->
                 DropdownMenuItem(text = { Text("Downloads", color = Cream) }, onClick = { open = false; go() }, modifier = Modifier.testTag("downloads-page"))
             }
-            CheckForUpdates { open = false }
+            DropdownMenuItem(
+                text = { Text("Settings", color = Cream) },
+                onClick = { open = false; onSettings() },
+                modifier = Modifier.testTag("settings-menu"),
+            )
             DropdownMenuItem(
                 text = { Text("Sign out", color = Cream) },
                 onClick = { open = false; onSignOut() },
@@ -154,13 +160,16 @@ private fun Menu(account: Account, onOpenFile: () -> Unit, onSignOut: () -> Unit
     }
 }
 
-/** My list, then the libraries, as pills: each opens its page. */
+/** My list, then the libraries, as pills: each opens its page; then Collections, when the server has some. */
 @Composable
-private fun Libraries(libraries: List<Library>, onLists: () -> Unit, onOpen: (Library) -> Unit) {
+private fun Libraries(libraries: List<Library>, collections: Boolean, onLists: () -> Unit, onCollections: () -> Unit, onOpen: (Library) -> Unit) {
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         item(key = "my-list") { Pill("My list", selected = false, Modifier.testTag("my-list-page"), onClick = onLists) }
         items(libraries, key = { it.id }) { library ->
             Pill(library.name, selected = false, Modifier.testTag("library-${library.name}")) { onOpen(library) }
+        }
+        if (collections) {
+            item(key = "collections") { Pill("Collections", selected = false, Modifier.testTag("collections"), onClick = onCollections) }
         }
     }
 }

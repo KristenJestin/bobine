@@ -722,10 +722,19 @@ impl Item {
             .collect()
     }
 
+    pub fn director_people(&self) -> Vec<CastMember> {
+        self.credited("Director")
+    }
+
     pub fn cast(&self) -> Vec<CastMember> {
+        self.credited("Actor")
+    }
+
+    /// The people credited as `kind`, with their id, their role and their photo.
+    fn credited(&self, kind: &str) -> Vec<CastMember> {
         self.people
             .iter()
-            .filter(|p| p.kind.as_deref() == Some("Actor"))
+            .filter(|p| p.kind.as_deref() == Some(kind))
             .map(|p| CastMember {
                 id: ItemId(p.id.clone()),
                 name: p.name.clone(),

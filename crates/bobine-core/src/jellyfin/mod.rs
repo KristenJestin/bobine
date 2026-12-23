@@ -596,6 +596,7 @@ impl MediaServer for Jellyfin {
             film: item.film(),
             logo: item.logo(),
             directors: item.directors(),
+            director_people: item.director_people(),
             cast: item.cast(),
             similar: similar.items.iter().map(Item::film).collect(),
             overview: item.overview,

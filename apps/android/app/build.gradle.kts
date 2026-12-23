@@ -121,6 +121,26 @@ tasks.register("every_bundled_library_is_in_the_notices") {
     }
 }
 
+// The licences the Settings page shows (#241): THIRD-PARTY-NOTICES.md, among the APK's assets.
+abstract class NoticesAsset : DefaultTask() {
+    @get:InputFile
+    abstract val licences: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val folder: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val into = folder.get().asFile
+        into.mkdirs()
+        licences.get().asFile.copyTo(into.resolve("THIRD-PARTY-NOTICES.md"), overwrite = true)
+    }
+}
+val noticesAsset = tasks.register<NoticesAsset>("noticesAsset") { licences.set(notices) }
+androidComponents {
+    onVariants { variant -> variant.sources.assets?.addGeneratedSourceDirectory(noticesAsset, NoticesAsset::folder) }
+}
+
 dependencies {
     implementation(project(":core"))
     // libmpv 0.41.0 with ffmpeg 8.1, libass and libplacebo, for Android (THIRD-PARTY-NOTICES.md).

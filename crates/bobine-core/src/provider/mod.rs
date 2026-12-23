@@ -582,6 +582,10 @@ pub struct FilmDetail {
     /// The age rating, `PG-13`, `TV-MA`…
     pub official_rating: Option<String>,
     pub directors: Vec<String>,
+    /// The directors with their ids, to open a director's page: the people `directors` names.
+    /// Empty in what an older version kept of a download.
+    #[serde(default)]
+    pub director_people: Vec<CastMember>,
     pub cast: Vec<CastMember>,
     pub similar: Vec<Film>,
     pub versions: Vec<MediaSource>,

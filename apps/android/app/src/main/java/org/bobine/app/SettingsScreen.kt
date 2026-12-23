@@ -1,0 +1,401 @@
+package org.bobine.app
+
+import android.content.Context
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.bobine.core.Account
+import org.bobine.core.BobineCore
+import org.bobine.core.DownloadRow
+import org.bobine.core.DownloadState
+import org.bobine.core.Downloads
+import org.bobine.core.DownloadsPage
+import org.bobine.core.Server
+import org.bobine.core.qualityCaps
+
+/**
+ * The downloads "Remove watched downloads" takes: finished and watched, a play finished offline
+ * counted (the core's journal, as the Downloads page reads it). One queued again is kept.
+ */
+fun watchedDownloads(rows: List<DownloadRow>): List<DownloadRow> = rows.filter { it.watched && it.state == DownloadState.Done }
+
+/** What the watched downloads take on the phone. */
+private fun weight(rows: List<DownloadRow>): Long = rows.sumOf { it.size ?: it.received }
+
+/** What "Remove watched downloads" asks: how many, and how much they take. */
+fun removeQuestion(watched: List<DownloadRow>): String = when (watched.size) {
+    1 -> "Remove 1 watched download? It takes ${size(weight(watched))}."
+    else -> "Remove ${watched.size} watched downloads? They take ${size(weight(watched))}."
+}
+
+/** Removes the watched downloads ([watchedDownloads]), the others kept: how many went. */
+suspend fun removeWatched(downloads: Downloads, io: CoroutineDispatcher = Dispatchers.IO): Int = withContext(io) {
+    watchedDownloads(downloads.page().rows).count { runCatching { downloads.remove(it.id) }.isSuccess }
+}
+
+/**
+ * The Settings page's values. Each change is kept at once and applies at once: the player reads
+ * [prefs] at each film, the downloads' network follows [Downloading.setWifiOnly].
+ */
+class SettingsModel(
+    private val context: Context,
+    private val core: BobineCore,
+    private val prefs: PlayerPrefs,
+    private val downloads: Downloads?,
+    private val scope: CoroutineScope,
+    /** The qualities offered under Original, the player's ([qualityCaps]). */
+    val qualities: List<Long> = emptyList(),
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+) {
+    var fitMode by mutableStateOf(prefs.fitMode)
+        private set
+    var subtitleScale by mutableStateOf(prefs.subtitleScale)
+        private set
+    var skipIntros by mutableStateOf(prefs.skipIntros)
+        private set
+    var playNext by mutableStateOf(prefs.playNext)
+        private set
+    var wifiOnly by mutableStateOf(Downloading.wifiOnly(context))
+        private set
+
+    /** The quality a film of the server starts at on Wi-Fi, in bits per second; null for Original. */
+    var wifiQuality by mutableStateOf(prefs.wifiQuality)
+        private set
+
+    /** The same over mobile data. */
+    var mobileQuality by mutableStateOf(prefs.mobileQuality)
+        private set
+
+    /** What the downloads take and what is free; none until asked, or with no storage. */
+    var space by mutableStateOf<DownloadsPage?>(null)
+        private set
+    var watched by mutableStateOf<List<DownloadRow>>(emptyList())
+        private set
+
+    /** The server's name and version, as it says them; none until it answered. */
+    var server by mutableStateOf<Server?>(null)
+        private set
+
+    fun pickFit(mode: FitMode) {
+        prefs.fitMode = mode
+        fitMode = mode
+    }
+
+    fun changeSubtitleSize(steps: Int) {
+        val scale = subtitleScaleBy(subtitleScale, steps)
+        prefs.subtitleScale = scale
+        subtitleScale = scale
+    }
+
+    fun chooseWifiQuality(quality: Long?) {
+        prefs.wifiQuality = quality
+        wifiQuality = quality
+    }
+
+    fun chooseMobileQuality(quality: Long?) {
+        prefs.mobileQuality = quality
+        mobileQuality = quality
+    }
+
+    fun changeSkipIntros(on: Boolean) {
+        prefs.skipIntros = on
+        skipIntros = on
+    }
+
+    fun changePlayNext(on: Boolean) {
+        prefs.playNext = on
+        playNext = on
+    }
+
+    fun changeWifiOnly(on: Boolean) {
+        wifiOnly = on
+        scope.launch { Downloading.setWifiOnly(context, on, downloads ?: NoStorage, io) }
+    }
+
+    fun refresh() {
+        scope.launch {
+            val page = downloads?.let { runCatching { withContext(io) { it.page() } }.getOrNull() }
+            space = page
+            watched = page?.let { watchedDownloads(it.rows) }.orEmpty()
+        }
+    }
+
+    fun askServer() {
+        scope.launch {
+            server = runCatching { withContext(io) { core.lastAddress()?.let(core::probe) } }.getOrNull()
+        }
+    }
+
+    fun removeWatched() {
+        val kept = downloads ?: return
+        scope.launch {
+            removeWatched(kept, io)
+            refresh()
+        }
+    }
+}
+
+/** The file of the licences, the repository's `THIRD-PARTY-NOTICES.md`, among the APK's assets. */
+private const val NOTICES = "THIRD-PARTY-NOTICES.md"
+
+/**
+ * The Settings, as the desktop's: cards with a heading, each line with its name, a short
+ * explanation and its control.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun SettingsScreen(core: BobineCore, account: Account, scroll: ScrollState, back: () -> Unit) {
+    val context = LocalContext.current
+    val downloads = LocalDownloads.current
+    val scope = rememberCoroutineScope()
+    val model = remember {
+        val prefs = SharedPlayerPrefs(context.getSharedPreferences(SharedPlayerPrefs.NAME, Context.MODE_PRIVATE))
+        val qualities = runCatching { qualityCaps() }.getOrDefault(emptyList())
+        SettingsModel(context.applicationContext, core, prefs, downloads, scope, qualities).apply {
+            refresh()
+            askServer()
+        }
+    }
+    val version = remember {
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
+    }
+    var licences by remember { mutableStateOf(false) }
+    var asking by remember { mutableStateOf(false) }
+    if (licences) {
+        Licences { licences = false }
+        return
+    }
+    Column(Modifier.fillMaxSize().background(Ink)) {
+        Bar("Settings", back)
+        Column(
+            Modifier.fillMaxSize().verticalScroll(scroll).testTag("settings-page").navigationBarsPadding()
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            SettingsCard("Playback") {
+                SettingLine("Picture", "What the next film starts with.")
+                FlowRow(
+                    Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FitMode.entries.forEach { mode -> Pill(mode.label, model.fitMode == mode, Modifier.testTag("fit-${mode.name}")) { model.pickFit(mode) } }
+                }
+                SettingLine("Subtitle size", "What the next film's subtitles start with.")
+                // Under its name, as the picture's: beside it, a large font leaves the name no room.
+                Row(
+                    Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Pill("A−", selected = false) { model.changeSubtitleSize(-1) }
+                    Text(MpvOptions.number(model.subtitleScale).dropLast(2) + "×", color = Cream, fontSize = 14.sp)
+                    Pill("A+", selected = false) { model.changeSubtitleSize(1) }
+                }
+                // Drawn at the size chosen, as the player draws a subtitle.
+                Box(
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp).clip(RoundedCornerShape(10.dp))
+                        .background(Color.Black).heightIn(min = 64.dp).padding(12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("The tide comes in at dawn.", color = Color.White, fontSize = (16 * model.subtitleScale).sp, textAlign = TextAlign.Center)
+                }
+                if (model.qualities.isNotEmpty()) {
+                    QualityLine("Quality on Wi-Fi", "What a film of the server starts at on Wi-Fi.", "quality-wifi", model.qualities, model.wifiQuality) {
+                        model.chooseWifiQuality(it)
+                    }
+                    QualityLine(
+                        "Quality on mobile data",
+                        "What it starts at over mobile data: a high one stops every few seconds there.",
+                        "quality-mobile-data",
+                        model.qualities,
+                        model.mobileQuality,
+                    ) { model.chooseMobileQuality(it) }
+                }
+                SwitchLine("Skip intros by itself", "Off: the Skip intro button shows.", model.skipIntros, "skip-intros") { model.changeSkipIntros(it) }
+                SwitchLine("Play the next episode by itself", "After ten seconds to say no. Off: it waits for a tap.", model.playNext, "play-next") { model.changePlayNext(it) }
+            }
+            if (downloads != null) {
+                SettingsCard("Downloads") {
+                    SwitchLine("Only on Wi-Fi", "Off: the downloads use mobile data too.", model.wifiOnly, "wifi-only") { model.changeWifiOnly(it) }
+                    SettingLine("Space", model.space?.let { "${size(it.used)} used · ${size(it.free)} free" } ?: "…")
+                    val watched = model.watched
+                    SettingLine(
+                        "Remove watched downloads",
+                        if (watched.isEmpty()) "No watched download on the phone." else "${watched.size} · ${size(weight(watched))}",
+                        Modifier.testTag("remove-watched"),
+                    ) {
+                        OutlinedButton(
+                            onClick = { asking = true },
+                            enabled = watched.isNotEmpty(),
+                            border = BorderStroke(1.dp, Line),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Cream),
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                        ) { Text("Remove", fontSize = 13.sp, maxLines = 1) }
+                    }
+                    if (asking) {
+                        AlertDialog(
+                            onDismissRequest = { asking = false },
+                            title = { Text(removeQuestion(watched)) },
+                            text = { Text("Their files are deleted from the phone. They can be downloaded again from their pages.") },
+                            confirmButton = {
+                                TextButton(onClick = { asking = false; model.removeWatched() }, modifier = Modifier.testTag("remove-watched-confirm")) {
+                                    Text("Remove", color = Danger)
+                                }
+                            },
+                            dismissButton = { TextButton(onClick = { asking = false }) { Text("Keep", color = Cream) } },
+                            containerColor = Raised,
+                            titleContentColor = Cream,
+                            textContentColor = Muted,
+                        )
+                    }
+                }
+            }
+            SettingsCard("Subtitles and audio") {
+                SettingLine("Languages", "Your languages are those of your Jellyfin account.")
+            }
+            SettingsCard("About") {
+                SettingLine("Version", "Bobine $version")
+                val server = model.server
+                SettingLine("Server", listOfNotNull(server?.name ?: account.serverName, server?.version?.let { "Jellyfin $it" }).joinToString(" · "))
+                // A build that looks for its next version (#242): it looks now, its card under it.
+                val updates = remember { Updates.model(context) }
+                if (updates != null) {
+                    SettingLine(
+                        "Check for updates",
+                        "Bobine looks for its next version by itself. This looks now.",
+                        Modifier.clickable { updates.check() }.testTag("check-updates"),
+                    )
+                    UpdateCard(updates, padding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp))
+                }
+                SettingLine(
+                    "Licences",
+                    "The libraries Bobine carries, and their licences.",
+                    Modifier.clickable { licences = true }.testTag("licences"),
+                )
+            }
+        }
+    }
+}
+
+/** A card of the page: its heading, then its lines. */
+@Composable
+private fun SettingsCard(title: String, content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    Column(Modifier.fillMaxWidth().clip(shape).background(Raised).border(1.dp, Line, shape).padding(vertical = 8.dp)) {
+        Text(
+            title,
+            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            color = Cream,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+        content()
+    }
+}
+
+/** A line of a card: its name, what it means under it, and its control at the end. */
+@Composable
+private fun SettingLine(label: String, hint: String?, modifier: Modifier = Modifier, control: @Composable () -> Unit = {}) {
+    Row(
+        modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(label, color = Cream, fontSize = 15.sp)
+            hint?.let { Text(it, color = Muted, fontSize = 13.sp) }
+        }
+        control()
+    }
+}
+
+/** A quality to start at: its name, then Original and each of [qualities], the one [chosen] lit. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun QualityLine(label: String, hint: String, tag: String, qualities: List<Long>, chosen: Long?, choose: (Long?) -> Unit) {
+    SettingLine(label, hint, Modifier.testTag(tag))
+    FlowRow(
+        Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        (listOf<Long?>(null) + qualities).forEach { offered ->
+            Pill(qualityLabel(offered), offered == chosen, Modifier.testTag("$tag-${offered ?: 0}")) { choose(offered) }
+        }
+    }
+}
+
+/** A line whose whole width turns [on] over, its switch at the end. */
+@Composable
+private fun SwitchLine(label: String, hint: String, on: Boolean, tag: String, onChange: (Boolean) -> Unit) {
+    SettingLine(label, hint, Modifier.toggleable(value = on, role = Role.Switch, onValueChange = onChange).testTag(tag)) {
+        Switch(on)
+    }
+}
+
+/** The licences, as `THIRD-PARTY-NOTICES.md` says them; Back goes back to the Settings. */
+@Composable
+private fun Licences(back: () -> Unit) {
+    val context = LocalContext.current
+    val text = remember {
+        runCatching { context.assets.open(NOTICES).bufferedReader().use { it.readText() } }.getOrDefault("The licences could not be read.")
+    }
+    BackHandler(onBack = back)
+    Column(Modifier.fillMaxSize().background(Ink)) {
+        Bar("Licences", back)
+        Text(
+            text,
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp).testTag("licences-text"),
+            color = Cream,
+            fontSize = 13.sp,
+        )
+    }
+}
