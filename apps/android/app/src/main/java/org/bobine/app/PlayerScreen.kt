@@ -75,6 +75,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -168,6 +169,12 @@ const val UNREACHABLE = "The server cannot be reached. Check the phone's connect
 /** What a title of the server says when the phone does not trust its certificate. */
 const val UNTRUSTED = "The phone does not trust this server's certificate. Check the network the phone is on, then try again."
 
+/** What a film whose decoder stalled, the phone's and then the software one, says (#268). */
+const val STOPPED = "This film stopped playing."
+
+/** How often the player looks whether the film stalled ([Playback.watch]). */
+private const val WATCH_EVERY_MS = 1000L
+
 /** What a download that does not play says: it is never converted. */
 private const val CANNOT_PLAY_DOWNLOAD = "This download cannot be played."
 
@@ -209,12 +216,17 @@ fun PlayerScreen(film: Uri, onClose: () -> Unit) = PlayerScreen(PlayerSource.Fil
 @Composable
 fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
     val context = LocalContext.current
-    val player = remember {
+    val newPlayer = { hwdec: String ->
         val fonts = File(context.filesDir, "fonts.conf")
         fonts.writeText(MpvOptions.fontsConf(File(context.cacheDir, "fontconfig").path))
         val served = source as? PlayerSource.Server
-        LibMpv(context.applicationContext, fonts, served?.playback?.stream()?.header, served?.authorities)
+        LibMpv(context.applicationContext, fonts, served?.playback?.stream()?.header, served?.authorities, hwdec)
     }
+    // Replaced in place when its decoder stalls (#268): the film goes on with another mpv and surface.
+    var inUse by remember { mutableStateOf(newPlayer(MpvOptions.HWDEC)) }
+    val player = inUse
+    // Where the film opens again on a new player; none for the first.
+    var reopenAt by remember { mutableStateOf<Double?>(null) }
     val playback = remember {
         val prefs = SharedPlayerPrefs(context.getSharedPreferences(SharedPlayerPrefs.NAME, Context.MODE_PRIVATE))
         Playback(player, ContentDocuments(context.contentResolver), prefs)
@@ -260,6 +272,9 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
     val activity = context.findActivity()
     DisposableEffect(player) {
         player.observe(playback::onProperty, playback::onEvent)
+        onDispose { player.destroy() }
+    }
+    DisposableEffect(Unit) {
         // A film is watched in landscape, either way up; the app follows the phone again after.
         activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         val window = activity.window
@@ -269,7 +284,6 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose {
             leave()
-            player.destroy()
             bars.show(WindowInsetsCompat.Type.systemBars())
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             // The phone's own brightness comes back.
@@ -338,7 +352,35 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
     // mpv did not let go of the surface in time (#260): the server is told where the film stopped, and it closes.
     var givenUp by remember { mutableStateOf(false) }
     LaunchedEffect(givenUp) { if (givenUp) close() }
-    val surface = remember {
+    // A decoder that stalls (#268): the film goes on where it was with the software decoder, once,
+    // with no word to the viewer; if that stalls too, it stopped playing. Try again starts over.
+    val goOn = { software: Boolean ->
+        val at = playback.state.value.position
+        player.abandon()
+        val next = newPlayer(if (software) "no" else MpvOptions.HWDEC)
+        playback.use(next, software)
+        reopenAt = at
+        inUse = next
+    }
+    LaunchedEffect(player) {
+        while (true) {
+            delay(WATCH_EVERY_MS)
+            if (failure != null) continue
+            when (playback.watch()) {
+                is Watch.Software -> {
+                    goOn(true)
+                    break
+                }
+                Watch.Stopped -> {
+                    player.abandon()
+                    failure = STOPPED
+                    break
+                }
+                Watch.Plays -> {}
+            }
+        }
+    }
+    val surface = remember(player) {
         object : SurfaceHolder.Callback {
             private var opened = false
 
@@ -347,9 +389,11 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
                 if (opened) return
                 opened = true
                 try {
-                    when (source) {
-                        is PlayerSource.File -> playback.open(source.uri)
-                        is PlayerSource.Server -> server?.start(source.start)
+                    val at = reopenAt
+                    when {
+                        source is PlayerSource.File -> playback.open(source.uri, at ?: 0.0)
+                        source is PlayerSource.Server && at != null -> server?.reopen(at)
+                        source is PlayerSource.Server -> server?.start(source.start)
                     }
                 } catch (e: Exception) {
                     failure = "This file cannot be opened."
@@ -361,7 +405,8 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
 
             override fun surfaceDestroyed(holder: SurfaceHolder) {
                 player.setProperty("pause", "yes")
-                if (!player.detach()) givenUp = true
+                // A player replaced for a stalled one lets go of nothing: the film goes on.
+                if (!player.detach() && player === inUse) givenUp = true
             }
         }
     }
@@ -487,10 +532,13 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
         }
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout).onSizeChanged { pictureHeight = it.height }) {
             if (surfaceMade) {
-                AndroidView(
-                    factory = { SurfaceView(it).apply { holder.addCallback(surface) } },
-                    modifier = Modifier.fillMaxSize(),
-                )
+                // A new player gets a new surface: the one given up keeps the old one.
+                key(player) {
+                    AndroidView(
+                        factory = { SurfaceView(it).apply { holder.addCallback(surface) } },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
         }
         Box(
@@ -705,12 +753,18 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
         AnimatedVisibility(failure != null, enter = fadeIn(tween(250)), exit = fadeOut(tween(0))) {
             val remove = (source as? PlayerSource.Server)?.onRemove?.takeIf { failure == CANNOT_PLAY_DOWNLOAD }
             val retry = (source as? PlayerSource.Server)?.onRetry?.takeIf { failure == UNREACHABLE }
+            val tryAgain: (() -> Unit)? = when {
+                // The film left is told to the server, which the next try resumes from.
+                retry != null -> { { leave(); retry() } }
+                // A film that stopped playing starts over in place, with the phone's decoder.
+                failure == STOPPED -> { { failure = null; goOn(false) } }
+                else -> null
+            }
             PlayerError(
                 failure.orEmpty(),
                 onBack = close,
                 onRemove = remove?.let { { it(); close() } },
-                // The film left is told to the server, which the next try resumes from.
-                onRetry = retry?.let { { leave(); it() } },
+                onRetry = tryAgain,
             )
         }
     }

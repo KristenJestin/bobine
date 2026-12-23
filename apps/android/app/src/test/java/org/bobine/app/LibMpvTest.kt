@@ -55,6 +55,14 @@ class LibMpvTest {
     }
 
     @Test
+    fun a_player_made_for_the_software_decoder_never_asks_for_the_phones() {
+        val made = FakeMpvCore()
+        LibMpv(made, hwdec = "no").attach(android.view.Surface(android.graphics.SurfaceTexture(0)))
+        waitFor { made.calls.any { it.startsWith("hwdec=") } }
+        assertEquals(listOf("hwdec=no"), made.calls.filter { it.startsWith("hwdec=") })
+    }
+
+    @Test
     fun leaving_a_film_whose_player_no_longer_answers_comes_back_within_two_seconds_and_tells_the_server_where_it_stopped() {
         val playback = Playback(mpv, FakeDocuments(emptyMap()))
         val server = FakeServerPlayback()
