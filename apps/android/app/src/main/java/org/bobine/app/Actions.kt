@@ -217,7 +217,7 @@ internal fun ActionLabel(text: String, ink: Color = Cream) {
         text,
         style = TextStyle(color = ink, fontSize = 12.sp, lineHeight = LINE_HEIGHT, textAlign = TextAlign.Center),
         maxLines = 1,
-        autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 12.sp, stepSize = 0.5.sp),
+        autoSize = TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = 12.sp, stepSize = 0.5.sp),
     )
 }
 

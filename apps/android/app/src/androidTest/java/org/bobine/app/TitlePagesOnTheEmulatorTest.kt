@@ -24,6 +24,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
@@ -158,6 +161,11 @@ class TitlePagesOnTheEmulatorTest : EmulatorTest() {
         assertTrue("$tag is cut: $action in $width", action.left >= -0.5f && action.right <= width + 0.5f)
         val text = rule.onAllNodes(hasText(label) and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true).onFirst().fetchSemanticsNode().boundsInRoot
         assertTrue("$label lies outside $tag: $text in $action", text.left >= action.left - 0.5f && text.right <= action.right + 0.5f && text.width > 1f)
+        // Shrunk if it must, never cut: `Downloa` is no word.
+        val layout = mutableListOf<TextLayoutResult>()
+        rule.onAllNodes(hasText(label) and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true).onFirst()
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
+        assertFalse("$label is cut in $tag", layout.first().hasVisualOverflow)
     }
 
     @Test
