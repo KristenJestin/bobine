@@ -248,7 +248,9 @@ class TitleToolsOnTheEmulatorTest : EmulatorTest() {
             assertEquals("Unwatched went with the genre", ToggleableState.On, semantics("chip-unwatched").getOrNull(SemanticsProperties.ToggleableState))
             assertTrue(
                 "the server was not asked the unwatched nineties",
-                server.requests.any { it.contains("IsPlayed=false") && it.contains("Years=") && !it.contains("Genres=") },
+                server.requests.any {
+                    it.contains("isPlayed=false", ignoreCase = true) && it.contains("years=", ignoreCase = true) && !it.contains("genres=", ignoreCase = true)
+                },
             )
             SystemClock.sleep(600)
             screenshot("genre-removed")
