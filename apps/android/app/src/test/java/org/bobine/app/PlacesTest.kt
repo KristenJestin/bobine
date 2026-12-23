@@ -93,6 +93,18 @@ class PlacesTest {
     }
 
     @Test
+    fun back_after_the_app_was_closed_by_the_system_goes_to_the_page_under() {
+        // The Home brought back on a film's page, before anything showed its pages.
+        val places = Places<Page>(Place.Home) { place ->
+            if (place == Place.Home) BackStack(Page.Home, listOf(Page.Film("f1"))) else BackStack(place.first)
+        }
+        assertTrue("Back leaves the app from a page the saved state brought back", places.canGoBack)
+        places.back()
+        assertEquals(listOf<Page>(Page.Home), places.shown())
+        assertFalse("Back from the Home's first page stays in the app", places.canGoBack)
+    }
+
+    @Test
     fun the_server_back_by_itself_leaves_the_place_as_it_is() {
         assertFalse("the retry every few seconds throws the downloads to the Home", homeOnReturn(asked = false, offline = false))
         assertTrue("the server answering while the start waited does not show the Home", homeOnReturn(asked = true, offline = false))
