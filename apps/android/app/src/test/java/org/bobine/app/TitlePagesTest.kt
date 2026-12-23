@@ -36,6 +36,10 @@ class TitlePagesTest {
     fun a_started_title_says_the_time_left() {
         assertEquals("1h 11m left", timeLeft(141, 0.5f))
         assertEquals("18m left", timeLeft(28, 0.36f))
+        // A whole hour says no minutes; a minute begun counts whole, as the Home says it.
+        assertEquals("2h left", timeLeft(150, 0.2f))
+        assertEquals("1h 1m left", timeLeft(120, 0.495f))
+        assertEquals("1m left", timeLeft(52, 0.999f))
         assertNull(timeLeft(141, null))
         assertNull(timeLeft(null, 0.5f))
     }

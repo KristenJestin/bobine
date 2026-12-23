@@ -4,7 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlin.coroutines.CoroutineContext
-import kotlin.math.roundToInt
+import kotlin.math.ceil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -83,6 +83,12 @@ internal fun filmFacts(year: Int?, minutes: Int?, ageRating: String?, versions: 
 /** What is left of a started title: `1h 12m left`, `18m left`. */
 internal fun timeLeft(minutes: Int?, progress: Float?): String? {
     if (minutes == null || progress == null) return null
-    val left = (minutes * (1f - progress.coerceIn(0f, 1f))).roundToInt().coerceAtLeast(1)
-    return if (left >= 60) "${left / 60}h ${left % 60}m left" else "${left}m left"
+    // A minute begun counts whole, as the core's `time_left` says it on the Home (#284); the
+    // thousandth spares a float's dust a minute of its own.
+    val left = ceil(minutes * (1f - progress.coerceIn(0f, 1f)) - 0.001f).toInt().coerceAtLeast(1)
+    return when {
+        left < 60 -> "${left}m left"
+        left % 60 == 0 -> "${left / 60}h left"
+        else -> "${left / 60}h ${left % 60}m left"
+    }
 }
