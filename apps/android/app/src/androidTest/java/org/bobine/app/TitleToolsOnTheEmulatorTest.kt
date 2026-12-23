@@ -76,6 +76,9 @@ class TitleToolsOnTheEmulatorTest : EmulatorTest() {
 
     private fun semantics(tag: String): SemanticsConfiguration = rule.onNodeWithTag(tag).fetchSemanticsNode().config
 
+    /** A mark inside a chip, merged into it for TalkBack. */
+    private fun mark(tag: String) = rule.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+
     private fun sheetGone() = waitUntil(5_000) { !tagged("sheet") }
 
     /** The app on a phone [NARROW] wide, at [font] times the font's size. */
@@ -183,22 +186,22 @@ class TitleToolsOnTheEmulatorTest : EmulatorTest() {
             val unwatched = semantics("chip-unwatched")
             assertEquals("Unwatched is not a switch", Role.Switch, unwatched.getOrNull(SemanticsProperties.Role))
             assertEquals("Unwatched is not off", ToggleableState.Off, unwatched.getOrNull(SemanticsProperties.ToggleableState))
-            assertTrue("Unwatched off shows a tick", !tagged("unwatched-tick"))
+            assertTrue("Unwatched off shows a tick", !mark("unwatched-tick"))
             val genre = semantics("chip-genre")
             assertEquals("Genre is not a list", Role.DropdownList, genre.getOrNull(SemanticsProperties.Role))
             assertEquals("Genre does not say what it is", listOf("Genre"), genre.getOrNull(SemanticsProperties.ContentDescription))
-            assertTrue("Genre has no chevron", tagged("genre-chevron"))
+            assertTrue("Genre has no chevron", mark("genre-chevron"))
             assertTrue("Genre unchosen has a cross", !tagged("remove-genre"))
 
             rule.onNodeWithTag("chip-unwatched").performClick()
             assertTrue("Unwatched is not on", waitUntil(5_000) { semantics("chip-unwatched").getOrNull(SemanticsProperties.ToggleableState) == ToggleableState.On })
-            assertTrue("Unwatched on shows no tick", tagged("unwatched-tick"))
+            assertTrue("Unwatched on shows no tick", mark("unwatched-tick"))
             pickGenre("Drama")
             assertTrue("the dramas never came", waitUntil { countShown(DRAMAS.size) })
             val chosen = semantics("chip-genre")
             assertEquals("Genre chosen does not say what it is", listOf("Genre"), chosen.getOrNull(SemanticsProperties.ContentDescription))
             assertEquals("Genre chosen does not say its choice", "Drama", chosen.getOrNull(SemanticsProperties.StateDescription))
-            assertTrue("Genre chosen keeps its chevron", !tagged("genre-chevron"))
+            assertTrue("Genre chosen keeps its chevron", !mark("genre-chevron"))
             val cross = semantics("remove-genre")
             assertEquals("the cross is not a button", Role.Button, cross.getOrNull(SemanticsProperties.Role))
             assertEquals("the cross does not say what it does", listOf("Remove the genre"), cross.getOrNull(SemanticsProperties.ContentDescription))
