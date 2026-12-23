@@ -160,7 +160,7 @@ class MarksTest {
         val model = HomeModel(core, scope, io, marks)
         model.load()
         val home = ready(model.state)
-        fun watching(home: org.bobine.core.Home) = homeRows(home) { marks.watched(it) }[0].cards.map { it.title }
+        fun watching(home: org.bobine.core.Home) = homeRows(home, marks)[0].cards.map { it.title }
         assertEquals(listOf("The Quiet Harbour", "Tidewater"), watching(home))
         assertTrue(marks.toggleWatched(FakeCore.LOW_WATER.key, listed = false))
         assertEquals("not left at once, before the server answers", listOf("The Quiet Harbour"), watching(home))

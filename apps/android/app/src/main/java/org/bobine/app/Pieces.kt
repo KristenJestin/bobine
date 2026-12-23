@@ -71,7 +71,6 @@ internal fun PosterCard(card: Card, modifier: Modifier = Modifier, onOpen: () ->
     }
     // An episode's card is keyed by the episode: the episode goes in, not its series.
     if (adding) AddToPlaylistSheet(card.title, card.key, series = card.opens == Opens.Series && card.key == card.id) { adding = false }
-    val watched = marks?.watched(card) == true
     Column(
         modifier.clip(RoundedCornerShape(10.dp)).combinedClickable(onLongClick = marks?.let { { acting = true } }, onClick = onOpen),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -79,7 +78,7 @@ internal fun PosterCard(card: Card, modifier: Modifier = Modifier, onOpen: () ->
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp)).border(1.dp, Line, RoundedCornerShape(10.dp))) {
             ServerImage(card.poster, Images.POSTER, Modifier.fillMaxSize())
             if (card.poster == null) Initial(card.title)
-            card.progress?.takeUnless { watched }?.let { Progress(it, Modifier.align(Alignment.BottomCenter).padding(8.dp)) }
+            marks.progress(card)?.let { Progress(it, Modifier.align(Alignment.BottomCenter).padding(8.dp)) }
         }
         Text(card.title, color = Cream, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         card.caption?.let { Text(it, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }

@@ -54,22 +54,22 @@ data class HomeRow(
 
 /**
  * The Home's rows, in the order of [slots] (the viewer's, #284), the hidden and the empty ones
- * left out; the [featured] picture among them when it has a title. A title shown [watched] (marked
- * since the Home was asked) has left Continue watching and Next up.
+ * left out; the [featured] picture among them when it has a title. A title [Marks.left] (marked
+ * watched by a press here) has left Continue watching and Next up.
  */
 fun homeRows(
     home: Home,
+    marks: Marks? = null,
     slots: List<Slot> = homeSlots(null, home.libraries),
     myList: List<Card> = emptyList(),
     featured: Boolean = false,
-    watched: (Card) -> Boolean = { false },
 ): List<HomeRow> {
     val shelves = home.recentlyAdded.associateBy { Slots.library(it.library.id) }
     return slots.filter { it.shown }.mapNotNull { slot ->
         when (slot.key) {
             Slots.FEATURED -> HomeRow(slot.label, emptyList(), key = Slots.FEATURED).takeIf { featured }
-            Slots.CONTINUE_WATCHING -> HomeRow(Row.ContinueWatching.heading, home.continueWatching.filterNot(watched), row = Row.ContinueWatching)
-            Slots.NEXT_UP -> HomeRow(Row.NextUp.heading, home.nextUp.filterNot(watched), row = Row.NextUp)
+            Slots.CONTINUE_WATCHING -> HomeRow(Row.ContinueWatching.heading, home.continueWatching.filterNot { marks?.left(it) == true }, row = Row.ContinueWatching)
+            Slots.NEXT_UP -> HomeRow(Row.NextUp.heading, home.nextUp.filterNot { marks?.left(it) == true }, row = Row.NextUp)
             Slots.MY_LIST -> HomeRow(slot.label, myList, key = Slots.MY_LIST)
             else -> shelves[slot.key]?.let { HomeRow(slot.label, it.cards, it.library) }
         }?.takeIf { it.featured || it.cards.isNotEmpty() }
@@ -90,7 +90,7 @@ class RowModel(
 
     /** What the page shows: a title marked watched since the row was asked has left it, as on the Home. */
     val shown: Load<List<Card>>
-        get() = state.let { now -> if (now is Load.Ready && marks != null) Load.Ready(now.value.filterNot(marks::watched)) else now }
+        get() = state.let { now -> if (now is Load.Ready && marks != null) Load.Ready(now.value.filterNot(marks::left)) else now }
 
     fun load() {
         state = Load.Loading

@@ -103,11 +103,11 @@ internal fun HomeScreen(
     }
     val state = model.state
     val featuring = model.featuring
-    // The rows in the viewer's order (#284). A title marked watched since the Home was asked leaves
-    // Continue watching at once.
+    // The rows in the viewer's order (#284). A title marked watched here since the Home was asked
+    // leaves Continue watching at once (#286).
     val marks = LocalMarks.current
     val rows = (state as? Load.Ready)?.value?.let { home ->
-        homeRows(home, model.slots, model.myList, featured = featuring.shown != null) { card -> marks?.watched(card) == true }
+        homeRows(home, marks, model.slots, model.myList, featured = featuring.shown != null)
     }.orEmpty()
     // The featured picture first: under the status bar, the mark and the menu over it, as before
     // (#238); lower, a card among the rows.
@@ -334,7 +334,9 @@ private fun WideCard(card: Card, modifier: Modifier, onPlay: () -> Unit, onOpen:
     // An episode's card is keyed by the episode: the episode goes in, not its series.
     if (adding) AddToPlaylistSheet(card.title, card.key, series = card.opens == Opens.Series && card.key == card.id) { adding = false }
     val actions: (() -> Unit)? = marks?.let { { acting = true } }
-    val watched = marks?.watched(card) == true
+    // A title watched before and started again shows its progress and what is left (#286), until
+    // a press here marks it either way.
+    val progress = marks.progress(card)
     Column(modifier.testTag("wide-${card.key}")) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).border(1.dp, Line, RoundedCornerShape(8.dp))
@@ -346,7 +348,7 @@ private fun WideCard(card: Card, modifier: Modifier, onPlay: () -> Unit, onOpen:
                 Modifier.align(Alignment.Center).size(38.dp).clip(CircleShape).background(Ink.copy(alpha = 0.6f)),
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.Play, contentDescription = null, tint = Cream, modifier = Modifier.size(18.dp)) }
-            card.progress?.takeUnless { watched }?.let { Progress(it, Modifier.align(Alignment.BottomCenter).padding(6.dp)) }
+            progress?.let { Progress(it, Modifier.align(Alignment.BottomCenter).padding(6.dp)) }
         }
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).combinedClickable(onLongClick = actions, onClick = onOpen)
@@ -354,7 +356,7 @@ private fun WideCard(card: Card, modifier: Modifier, onPlay: () -> Unit, onOpen:
             verticalArrangement = Arrangement.spacedBy(1.dp),
         ) {
             Text(card.title, color = Cream, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            (card.left ?: card.caption)?.let { Text(it, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            (card.left?.takeIf { progress != null } ?: card.caption)?.let { Text(it, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
     }
 }

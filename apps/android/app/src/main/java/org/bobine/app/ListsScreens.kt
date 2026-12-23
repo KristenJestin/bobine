@@ -252,7 +252,7 @@ private fun PlaylistRow(line: PlaylistLine, modifier: Modifier, onOpen: () -> Un
         Box(Modifier.width(128.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(Raised).border(1.dp, Line, RoundedCornerShape(8.dp))) {
             ServerImage(line.picture, Images.STILL, Modifier.fillMaxSize())
             if (line.picture == null) Initial(line.title)
-            line.progress?.takeUnless { line.watched }?.let { Progress(it, Modifier.align(Alignment.BottomCenter).padding(6.dp)) }
+            LocalMarks.current.progress(line)?.let { Progress(it, Modifier.align(Alignment.BottomCenter).padding(6.dp)) }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(line.title, color = Cream, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
