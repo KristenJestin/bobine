@@ -16,6 +16,9 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
@@ -38,6 +41,7 @@ import org.bobine.app.BrowseOnTheEmulatorTest.Companion.USER
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.episode
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.film
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.items
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -168,9 +172,14 @@ class TidyPagesOnTheEmulatorTest : EmulatorTest() {
             tap("The Quiet Harbour")
             assertTrue("the film's page never showed", waitFor("PG-13"))
             // The rating ends the facts' line (#283), which wraps rather than cuts.
-            assertTrue("the facts do not end with the rating", waitUntil { rule.onAllNodes(hasTestTag("facts") and hasText("★ 7.4", substring = true)).fetchSemanticsNodes().isNotEmpty() })
+            assertTrue("the facts do not end with the rating", waitUntil { rule.onAllNodes(hasTestTag("facts") and hasText("★\u00A07.4", substring = true)).fetchSemanticsNodes().isNotEmpty() })
             SystemClock.sleep(800)
             screenshot("narrow-film")
+            // The star and its number wrap together, never apart.
+            val layout = mutableListOf<TextLayoutResult>()
+            rule.onNodeWithTag("facts").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
+            val star = layout.first().layoutInput.text.indexOf('★')
+            assertEquals("the rating's star is apart from its number", layout.first().getLineForOffset(star), layout.first().getLineForOffset(star + 4))
             val facts = bounds("facts")
             val width = with(rule.density) { NARROW.dp.toPx() }
             assertTrue("the facts are cut: $facts in $width", facts.left >= 0f && facts.right <= width + 0.5f)

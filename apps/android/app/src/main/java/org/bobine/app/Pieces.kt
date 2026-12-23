@@ -245,7 +245,7 @@ internal fun TitleHeader(
     // About 310 dp high on a phone 360 dp wide; less when the screen is low (landscape).
     val screen = LocalConfiguration.current
     val height = minOf(screen.screenWidthDp * 310f / 360f, screen.screenHeightDp * 0.55f, 420f).dp
-    val line = listOfNotNull(facts.ifEmpty { null }, rating?.let { "★ %.1f".format(java.util.Locale.US, it) }).joinToString(" · ")
+    val line = listOfNotNull(facts.ifEmpty { null }, rating?.let { "★\u00A0%.1f".format(java.util.Locale.US, it) }).joinToString(" · ")
     Box(Modifier.fillMaxWidth().heightIn(min = height)) {
         Box(Modifier.matchParentSize()) {
             backdrop(Modifier.fillMaxSize())
