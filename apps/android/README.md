@@ -31,6 +31,13 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     `crates/bobine-mobile/src/marks.rs`); a refusal puts it back and says so at the bottom, a second
     press on its way asks nothing, and a list or a page read after the change has the last word, as
     the desktop's posters do (`MarksTest`).
+  - People and collections (#240): a face of a cast, or a director's name, opens the person's page
+    (`PersonScreen`: their films then their series, the newest first). A film of a collection
+    shows the row "In this collection" under its tracks, asked beside the page and left out when
+    it cannot be had (`FilmModel`); its heading opens the collection's page. The Home's library
+    pills end with Collections when the server has some (`CollectionScreens`: each with its own
+    poster, else its first film's, asked after the grid shows). Over
+    `crates/bobine-mobile/src/people.rs` and `collections.rs`.
   - `Images`: an image's bytes are fetched by the core (`BobineCore.image`), the token in a header,
     so the app never holds an image address; they are kept decoded in memory and as files in the
     app's cache, by item, kind, tag and width. `Icons`: the app's few filled icons.

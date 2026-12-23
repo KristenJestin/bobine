@@ -46,12 +46,32 @@ data class Home(
     val nextUp: List<Card>,
     val recentlyAdded: List<Shelf>,
     val libraries: List<Library>,
+    /** The server has collections: the libraries' pills end with Collections (#240). */
+    val collections: Boolean = false,
 )
 
 /** One page of a library's posters, and how many there are in all. */
 data class Posters(val cards: List<Card>, val total: Int)
 
 data class Person(val id: String, val name: String, val role: String?, val photo: Picture?)
+
+/** A film's director, with the [id] that opens their page when the server gives one. */
+data class Director(val id: String?, val name: String)
+
+/** What a person took part in on this server, the newest first (#240). */
+data class PersonPage(val films: List<Card>, val series: List<Card>)
+
+/** The collection a film belongs to, with its other [films], by year. */
+data class CollectionRow(val id: String, val name: String, val films: List<Card>)
+
+/**
+ * A collection in the grid of them all: its own [poster], none when it has none (then its first
+ * film's is asked: [BobineCore.collectionPoster]), and how many [films] it holds, when known.
+ */
+data class CollectionCard(val id: String, val name: String, val films: Int?, val poster: Picture?)
+
+/** A collection's page: its films by year. */
+data class CollectionPage(val id: String, val name: String, val overview: String?, val backdrop: Picture?, val films: List<Card>)
 
 /** One version of a film, `4K HDR10`, with its tracks named (`English · TrueHD 7.1`). */
 data class Version(val id: String, val name: String, val audio: List<String>, val subtitles: List<String>)
@@ -64,7 +84,7 @@ data class FilmPage(
     val minutes: Int?,
     val ageRating: String?,
     val genres: List<String>,
-    val directors: List<String>,
+    val directors: List<Director>,
     val overview: String?,
     val poster: Picture?,
     val backdrop: Picture?,

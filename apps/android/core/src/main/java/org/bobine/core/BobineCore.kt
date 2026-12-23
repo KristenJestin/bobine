@@ -53,6 +53,21 @@ interface BobineCore {
     /** The films and series whose title holds [query]. */
     fun search(query: String): List<Card>
 
+    /** The films and the series [person] took part in, the newest first (#240). */
+    fun person(person: String): PersonPage
+
+    /** The collection [film] belongs to, with its other films; null when it is in none. */
+    fun collectionOf(film: String): CollectionRow?
+
+    /** Every collection of the server, by name, with its own poster when it has one. */
+    fun collections(): List<CollectionCard>
+
+    /** The poster of the first film of [collection] that has one: for a collection with none of its own. */
+    fun collectionPoster(collection: String): Picture?
+
+    /** A collection: its backdrop, name, overview, and its films by year. */
+    fun collection(collection: String): CollectionPage
+
     /**
      * Marks [id] watched, or no longer: a film, an episode, or a season or a series with each of
      * its episodes (#236).

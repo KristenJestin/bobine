@@ -720,6 +720,10 @@ impl Item {
             .collect()
     }
 
+    pub fn director_people(&self) -> Vec<CastMember> {
+        Vec::new()
+    }
+
     pub fn cast(&self) -> Vec<CastMember> {
         self.people
             .iter()

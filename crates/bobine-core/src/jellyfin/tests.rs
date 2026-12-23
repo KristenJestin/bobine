@@ -1522,6 +1522,21 @@ fn detail_with_synopsis_genres_people_and_similar() {
     );
 }
 
+#[test]
+fn a_film_gives_its_directors_with_their_ids() {
+    let s = Setup::new();
+    let detail = s.signed_in().film(&film()).unwrap();
+    assert_eq!(
+        detail.director_people,
+        [CastMember {
+            id: ItemId("p0000000000000000000000000000001".into()),
+            name: "Ines Varga".into(),
+            role: None,
+            photo: None,
+        }]
+    );
+}
+
 const OTHER_FILM: &str = "f0000000000000000000000000000009";
 
 fn boxset_lookups(s: &Setup) -> Vec<Seen> {

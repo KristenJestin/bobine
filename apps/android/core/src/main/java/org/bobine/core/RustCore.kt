@@ -44,6 +44,7 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
                 nextUp = home.nextUp.map { it.card() },
                 recentlyAdded = home.recentlyAdded.map { shelf -> Shelf(shelf.library.library(), shelf.cards.map { it.card() }) },
                 libraries = home.libraries.map { it.library() },
+                collections = home.collections,
             )
         }
     }
@@ -79,7 +80,7 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
                 minutes = minutes?.toInt(),
                 ageRating = ageRating,
                 genres = genres,
-                directors = directors,
+                directors = directors.map { Director(it.id, it.name) },
                 overview = overview,
                 poster = poster?.picture(),
                 backdrop = backdrop?.picture(),
@@ -117,6 +118,26 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
     override fun episodes(series: String, season: String) = refused { core.episodes(series, season).map { it.episode() } }
 
     override fun search(query: String) = refused { core.search(query).map { it.card() } }
+
+    override fun person(person: String) = refused {
+        core.person(person).let { page -> PersonPage(page.films.map { it.card() }, page.series.map { it.card() }) }
+    }
+
+    override fun collectionOf(film: String) = refused {
+        core.collectionOf(film)?.let { row -> CollectionRow(row.id, row.name, row.films.map { it.card() }) }
+    }
+
+    override fun collections() = refused {
+        core.collections().map { CollectionCard(it.id, it.name, it.films?.toInt(), it.poster?.picture()) }
+    }
+
+    override fun collectionPoster(collection: String) = refused { core.collectionPoster(collection)?.picture() }
+
+    override fun collection(collection: String) = refused {
+        core.collection(collection).let { page ->
+            CollectionPage(page.id, page.name, page.overview, page.backdrop?.picture(), page.films.map { it.card() })
+        }
+    }
 
     override fun setWatched(id: String, watched: Boolean) = refused { core.setWatched(id, watched) }
 
@@ -292,6 +313,16 @@ class RefusedCore(private val why: String, private val afresh: () -> BobineCore)
     override fun episodes(series: String, season: String) = signedIn().episodes(series, season)
 
     override fun search(query: String) = signedIn().search(query)
+
+    override fun person(person: String) = signedIn().person(person)
+
+    override fun collectionOf(film: String) = signedIn().collectionOf(film)
+
+    override fun collections() = signedIn().collections()
+
+    override fun collectionPoster(collection: String) = signedIn().collectionPoster(collection)
+
+    override fun collection(collection: String) = signedIn().collection(collection)
 
     override fun setWatched(id: String, watched: Boolean) = signedIn().setWatched(id, watched)
 

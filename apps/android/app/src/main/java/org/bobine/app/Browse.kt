@@ -42,6 +42,8 @@ import org.bobine.core.Card
 import org.bobine.core.Library
 import org.bobine.core.LibraryKind
 import org.bobine.core.Opens
+import org.bobine.core.Picture
+import org.bobine.core.PictureKind
 
 /** A page of the browser: what the back stack holds. */
 sealed interface Page {
@@ -58,6 +60,15 @@ sealed interface Page {
     data class Series(val id: String) : Page
 
     data object Search : Page
+
+    /** A person's page, their films and series (#240): the [name] and the [photo] are the face's. */
+    data class Person(val id: String, val name: String, val photo: Picture? = null) : Page
+
+    /** Every collection of the server. */
+    data object Collections : Page
+
+    /** A collection's page; its [name] shows while it comes. */
+    data class Collection(val id: String, val name: String) : Page
 }
 
 /** A page on the stack, with its model and where it was scrolled, kept while it is under another. */
@@ -80,6 +91,9 @@ private fun model(page: Page, core: BobineCore, scope: CoroutineScope, marks: Ma
     is Page.Film -> FilmModel(core, page.id, scope, marks = marks).apply { load() }
     is Page.Series -> SeriesModel(core, page.id, scope, marks = marks).apply { load() }
     Page.Search -> SearchModel(core, scope)
+    is Page.Person -> PersonModel(core, page.id, scope).apply { load() }
+    Page.Collections -> CollectionsModel(core, scope).apply { load() }
+    is Page.Collection -> CollectionModel(core, page.id, scope).apply { load() }
 }
 
 /**
@@ -161,9 +175,12 @@ fun Browser(
                     Page.Home -> HomeScreen(entry.model as HomeModel, entry.list, account, open, onOpenFile, onSignOut)
                     is Page.Shelf -> LibraryScreen(entry.model as LibraryModel, entry.grid, open, back)
                     is Page.All -> CardsScreen(entry.model as RowModel, entry.grid, open, back)
-                    is Page.Film -> FilmScreen(entry.model as FilmModel, entry.scroll, back)
-                    is Page.Series -> SeriesScreen(entry.model as SeriesModel, entry.list, back)
+                    is Page.Film -> FilmScreen(entry.model as FilmModel, entry.scroll, open, back)
+                    is Page.Series -> SeriesScreen(entry.model as SeriesModel, entry.list, open, back)
                     Page.Search -> (entry.model as SearchModel).let { SearchScreen(it, it.grid, open, back) }
+                    is Page.Person -> PersonScreen(entry.model as PersonModel, page, entry.grid, open, back)
+                    Page.Collections -> CollectionsScreen(entry.model as CollectionsModel, entry.grid, open, back)
+                    is Page.Collection -> CollectionScreen(entry.model as CollectionModel, page, entry.scroll, open, back)
                 }
             }
             MarkFailure(marks, Modifier.align(Alignment.BottomCenter))
@@ -174,7 +191,7 @@ fun Browser(
 private const val SAVED_PAGES = "org.bobine.app.pages"
 
 /** The pages as the saved state keeps them: ids and titles, never a token or an address. */
-private fun saved(pages: List<Page>): Bundle = Bundle().apply {
+internal fun saved(pages: List<Page>): Bundle = Bundle().apply {
     putParcelableArrayList(
         "pages",
         ArrayList(
@@ -192,6 +209,15 @@ private fun saved(pages: List<Page>): Bundle = Bundle().apply {
                     is Page.Film -> bundleOf("page" to "film", "id" to page.id)
                     is Page.Series -> bundleOf("page" to "series", "id" to page.id)
                     Page.Search -> bundleOf("page" to "search")
+                    is Page.Person -> bundleOf(
+                        "page" to "person",
+                        "id" to page.id,
+                        "name" to page.name,
+                        "photo" to page.photo?.item,
+                        "tag" to page.photo?.tag,
+                    )
+                    Page.Collections -> bundleOf("page" to "collections")
+                    is Page.Collection -> bundleOf("page" to "collection", "id" to page.id, "name" to page.name)
                 }
             },
         ),
@@ -199,7 +225,7 @@ private fun saved(pages: List<Page>): Bundle = Bundle().apply {
 }
 
 /** The pages [saved] kept; what cannot be read again is left out. */
-private fun pagesOf(saved: Bundle?): List<Page> =
+internal fun pagesOf(saved: Bundle?): List<Page> =
     saved?.let { BundleCompat.getParcelableArrayList(it, "pages", Bundle::class.java) }.orEmpty().mapNotNull { page ->
         runCatching {
             when (page.getString("page")) {
@@ -221,3 +247,6 @@ internal fun Card.page(): Page = when (opens) {
     Opens.Film -> Page.Film(id)
     Opens.Series -> Page.Series(id)
 }
+
+/** The page a face of a cast opens. */
+internal fun org.bobine.core.Person.page(): Page = Page.Person(id, name, photo)

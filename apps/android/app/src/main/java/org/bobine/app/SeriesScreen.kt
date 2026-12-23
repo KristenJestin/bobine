@@ -59,12 +59,12 @@ import org.bobine.core.Version
 import org.bobine.core.SeriesPage
 
 @Composable
-internal fun SeriesScreen(model: SeriesModel, list: LazyListState, back: () -> Unit) {
+internal fun SeriesScreen(model: SeriesModel, list: LazyListState, open: (Page) -> Unit, back: () -> Unit) {
     AnimatedContent(model.state, contentKey = { it.javaClass }, label = "series", modifier = Modifier.fillMaxSize().background(Ink)) { state ->
         when (state) {
             Load.Loading -> Column { Bar("", back); LoadingGrid() }
             is Load.Failed -> Column { Bar("", back); Failure(state) { model.load() } }
-            is Load.Ready -> SeriesBody(state.value, model, list, back)
+            is Load.Ready -> SeriesBody(state.value, model, list, open, back)
         }
     }
 }
@@ -80,7 +80,7 @@ private fun EpisodeRow.place(): String = listOfNotNull(seasonNumber?.let { "S$it
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListState, back: () -> Unit) {
+private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListState, open: (Page) -> Unit, back: () -> Unit) {
     val seen = remember { mutableSetOf<Any>() }
     val play = LocalPlay.current
     val marks = LocalMarks.current
@@ -163,6 +163,7 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
                 }
             }
         }
+        if (series.cast.isNotEmpty()) item(key = "cast") { Section("Cast") { Cast(series.cast, open) } }
     }
 }
 

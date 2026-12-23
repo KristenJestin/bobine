@@ -1204,6 +1204,7 @@ impl MediaServer for FakeServer {
             genres: vec!["Drame".into(), "Aventure".into()],
             official_rating: Some("12+".into()),
             directors: vec!["Inès Vallard".into()],
+            director_people: Vec::new(),
             cast: CAST
                 .iter()
                 .enumerate()

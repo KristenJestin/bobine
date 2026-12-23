@@ -8,6 +8,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,12 +47,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bobine.core.CollectionRow
+import org.bobine.core.Director
 import org.bobine.core.Version
 import org.bobine.core.FilmPage
 import org.bobine.core.Person
 
 @Composable
-private fun Section(heading: String, content: @Composable () -> Unit) {
+internal fun Section(heading: String, content: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(heading, color = Cream, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 16.dp))
         content()
@@ -58,19 +62,19 @@ private fun Section(heading: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-internal fun FilmScreen(model: FilmModel, scroll: ScrollState, back: () -> Unit) {
+internal fun FilmScreen(model: FilmModel, scroll: ScrollState, open: (Page) -> Unit, back: () -> Unit) {
     AnimatedContent(model.state, contentKey = { it.javaClass }, label = "film", modifier = Modifier.fillMaxSize().background(Ink)) { state ->
         when (state) {
             Load.Loading -> Column { Bar("", back); LoadingGrid() }
             is Load.Failed -> Column { Bar("", back); Failure(state) { model.load() } }
-            is Load.Ready -> FilmBody(state.value, model, scroll, back)
+            is Load.Ready -> FilmBody(state.value, model, scroll, open, back)
         }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FilmBody(film: FilmPage, model: FilmModel, scroll: ScrollState, back: () -> Unit) {
+private fun FilmBody(film: FilmPage, model: FilmModel, scroll: ScrollState, open: (Page) -> Unit, back: () -> Unit) {
     Column(
         Modifier.fillMaxSize().verticalScroll(scroll).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 24.dp).testTag("film"),
         verticalArrangement = Arrangement.spacedBy(20.dp),
@@ -117,9 +121,7 @@ private fun FilmBody(film: FilmPage, model: FilmModel, scroll: ScrollState, back
                 if (film.downloadable) DownloadButton(Downloadable(film.id, version = film.versions.getOrNull(model.version)?.id), centred, stacked = true)
             }
             film.overview?.let { Paragraph(it) }
-            if (film.directors.isNotEmpty()) {
-                Text("Directed by ${film.directors.joinToString(", ")}", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
-            }
+            if (film.directors.isNotEmpty()) Directors(film.directors, open)
         }
         if (film.versions.isNotEmpty()) {
             val version = film.versions[model.version.coerceIn(film.versions.indices)]
@@ -141,7 +143,49 @@ private fun FilmBody(film: FilmPage, model: FilmModel, scroll: ScrollState, back
                 }
             }
         }
-        if (film.cast.isNotEmpty()) Section("Cast") { Cast(film.cast) }
+        model.collection?.takeIf { it.films.isNotEmpty() }?.let { row -> InCollection(row, open) }
+        if (film.cast.isNotEmpty()) Section("Cast") { Cast(film.cast, open) }
+    }
+}
+
+/** `Directed by Ines Varga`: a name the server gave an id opens that person's page. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Directors(directors: List<Director>, open: (Page) -> Unit) {
+    FlowRow(Modifier.padding(horizontal = 16.dp).testTag("directors"), verticalArrangement = Arrangement.Center) {
+        Text("Directed by ", color = Muted, fontSize = 13.sp)
+        directors.forEachIndexed { at, director ->
+            val id = director.id
+            Text(
+                director.name + if (at < directors.lastIndex) ", " else "",
+                color = if (id != null) Cream else Muted,
+                fontSize = 13.sp,
+                modifier = if (id != null) Modifier.clickable { open(Page.Person(id, director.name)) } else Modifier,
+            )
+        }
+    }
+}
+
+/** The other films of the film's collection, by year; the heading opens the collection's page. */
+@Composable
+private fun InCollection(row: CollectionRow, open: (Page) -> Unit) {
+    Column(Modifier.fillMaxWidth().testTag("in-collection"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            Modifier.fillMaxWidth().clickable { open(Page.Collection(row.id, row.name)) }.padding(horizontal = 16.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("In this collection", color = Cream, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text(row.name, color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(Icons.Forward, contentDescription = null, tint = Muted, modifier = Modifier.size(16.dp))
+        }
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(row.films, key = { it.key }) { card ->
+                PosterCard(card, Modifier.width(118.dp)) { open(card.page()) }
+            }
+        }
     }
 }
 
@@ -177,12 +221,13 @@ internal fun Watched(modifier: Modifier = Modifier) {
     }
 }
 
+/** The faces of a cast: a tap opens the person's page (#240). */
 @Composable
-private fun Cast(cast: List<Person>) {
-    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+internal fun Cast(cast: List<Person>, open: (Page) -> Unit) {
+    LazyRow(Modifier.testTag("cast"), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         // No key: one person may be in the cast twice, an actor who also directed.
         items(cast) { person ->
-            Column(Modifier.width(84.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.width(84.dp).clip(RoundedCornerShape(10.dp)).clickable { open(person.page()) }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(Modifier.size(72.dp).clip(CircleShape).border(1.dp, Line, CircleShape)) {
                     ServerImage(person.photo, Images.PHOTO, Modifier.fillMaxSize())
                     if (person.photo == null) Initial(person.name)
