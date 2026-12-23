@@ -1206,6 +1206,7 @@ impl MediaServer for FakeServer {
             genres: vec!["Drame".into(), "Aventure".into()],
             official_rating: Some("12+".into()),
             directors: vec!["Inès Vallard".into()],
+            director_people: Vec::new(),
             cast: CAST
                 .iter()
                 .enumerate()
@@ -1789,6 +1790,20 @@ impl MediaServer for FakeServer {
         found.sort_by_key(|favourite| match favourite {
             Favourite::Film(film) => film.title.to_lowercase(),
             Favourite::Series(series) => series.title.to_lowercase(),
+        });
+        Ok(found)
+    }
+
+    /// The order the titles went in the list, the last first.
+    fn favourites_by_date_added(&self) -> Result<Vec<Favourite>, ProviderError> {
+        let mut found = self.favourites()?;
+        let state = self.state();
+        found.sort_by_key(|favourite| {
+            let id = match favourite {
+                Favourite::Film(film) => &film.id,
+                Favourite::Series(series) => &series.id,
+            };
+            std::cmp::Reverse(state.favourites.iter().position(|listed| listed == id))
         });
         Ok(found)
     }

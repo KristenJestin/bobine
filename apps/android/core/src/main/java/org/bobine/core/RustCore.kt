@@ -20,6 +20,7 @@ import org.bobine.core.ffi.SeerrCard as FfiSeerrCard
 import org.bobine.core.ffi.SeerrCheck as FfiSeerrCheck
 import org.bobine.core.ffi.SeerrKind as FfiSeerrKind
 import org.bobine.core.ffi.SeerrTitle as FfiSeerrTitle
+import org.bobine.core.ffi.Trailer as FfiTrailer
 
 /**
  * The core, over the generated bindings: the app's private folder keeps the account file (nothing
@@ -50,6 +51,7 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
                 nextUp = home.nextUp.map { it.card() },
                 recentlyAdded = home.recentlyAdded.map { shelf -> Shelf(shelf.library.library(), shelf.cards.map { it.card() }) },
                 libraries = home.libraries.map { it.library() },
+                collections = home.collections,
             )
         }
     }
@@ -96,7 +98,7 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
                 minutes = minutes?.toInt(),
                 ageRating = ageRating,
                 genres = genres,
-                directors = directors,
+                directors = directors.map { Director(it.id, it.name) },
                 overview = overview,
                 poster = poster?.picture(),
                 backdrop = backdrop?.picture(),
@@ -106,6 +108,7 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
                 cast = cast.map { it.person() },
                 downloadable = downloadable,
                 favourite = favourite,
+                trailer = trailer?.kept(),
             )
         }
     }
@@ -127,6 +130,7 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
                 seasons = seasons.map { SeasonRow(it.id, it.name, it.unwatched.toInt()) },
                 next = next?.episode(),
                 favourite = favourite,
+                trailer = trailer?.kept(),
             )
         }
     }
@@ -135,9 +139,64 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
 
     override fun search(query: String) = refused { core.search(query).map { it.card() } }
 
+    override fun person(person: String) = refused {
+        core.person(person).let { page -> PersonPage(page.films.map { it.card() }, page.series.map { it.card() }) }
+    }
+
+    override fun collectionOf(film: String) = refused {
+        core.collectionOf(film)?.let { row -> CollectionRow(row.id, row.name, row.films.map { it.card() }) }
+    }
+
+    override fun collections() = refused {
+        core.collections().map { CollectionCard(it.id, it.name, it.films?.toInt(), it.poster?.picture()) }
+    }
+
+    override fun collectionPoster(collection: String) = refused { core.collectionPoster(collection)?.picture() }
+
+    override fun collection(collection: String) = refused {
+        core.collection(collection).let { page ->
+            CollectionPage(page.id, page.name, page.overview, page.backdrop?.picture(), page.films.map { it.card() })
+        }
+    }
+
     override fun setWatched(id: String, watched: Boolean) = refused { core.setWatched(id, watched) }
 
     override fun setFavourite(id: String, favourite: Boolean) = refused { core.setFavourite(id, favourite) }
+
+    override fun lists() = refused {
+        core.lists().let { lists ->
+            Lists(
+                myList = lists.myList.map { it.card() },
+                playlists = lists.playlists.map { card -> PlaylistCard(card.id, card.name, card.count.toInt(), card.mosaic.map { it.picture() }) },
+            )
+        }
+    }
+
+    override fun playlist(id: String) = refused {
+        core.playlist(id).map { line ->
+            PlaylistLine(
+                entry = line.entry,
+                id = line.id,
+                opens = line.opens.opens(),
+                page = line.page,
+                season = line.season,
+                title = line.title,
+                caption = line.caption,
+                picture = line.picture?.picture(),
+                progress = line.progress,
+                watched = line.watched,
+            )
+        }
+    }
+
+    override fun playlistChoices(item: String) = refused { core.playlistChoices(item).map { PlaylistChoice(it.id, it.name, it.holds) } }
+
+    override fun addToPlaylist(playlist: String, item: String, series: Boolean) = refused { core.addToPlaylist(playlist, item, series) }
+
+    override fun createPlaylist(name: String, item: String, series: Boolean) =
+        refused { core.createPlaylist(name, item, series).let { NewPlaylist(it.id, it.told) } }
+
+    override fun removeFromPlaylist(playlist: String, entry: String) = refused { core.removeFromPlaylist(playlist, entry) }
 
     override fun image(picture: Picture, width: Int) = refused {
         val kind = when (picture.kind) {
@@ -185,6 +244,8 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
 
     override fun play(item: String, version: String?, quality: Long?) = RustPlayer(this).play(item, version, quality)
 
+    override fun trailer(item: String) = RustPlayer(this).trailer(item)
+
     override fun toString() = "RustCore"
 
     /** The bindings' core, for the downloads over its session ([RustDownloads]). */
@@ -216,12 +277,14 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
         tag,
     )
 
+    private fun FfiOpens.opens() = when (this) {
+        FfiOpens.FILM -> Opens.Film
+        FfiOpens.SERIES -> Opens.Series
+    }
+
     private fun FfiCard.card() = Card(
         key = key,
-        opens = when (opens) {
-            FfiOpens.FILM -> Opens.Film
-            FfiOpens.SERIES -> Opens.Series
-        },
+        opens = opens.opens(),
         id = id,
         title = title,
         caption = caption,
@@ -279,6 +342,11 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
     }
 
     private fun FfiPerson.person() = Person(id, name, role, photo?.picture())
+
+    private fun FfiTrailer.kept(): Trailer = when (this) {
+        is FfiTrailer.Server -> Trailer.Server
+        is FfiTrailer.Web -> Trailer.Web(address)
+    }
 
     private fun FfiEpisode.episode() = EpisodeRow(
         id = id,
@@ -383,9 +451,31 @@ class RefusedCore(private val why: String, private val afresh: () -> BobineCore)
 
     override fun search(query: String) = signedIn().search(query)
 
+    override fun person(person: String) = signedIn().person(person)
+
+    override fun collectionOf(film: String) = signedIn().collectionOf(film)
+
+    override fun collections() = signedIn().collections()
+
+    override fun collectionPoster(collection: String) = signedIn().collectionPoster(collection)
+
+    override fun collection(collection: String) = signedIn().collection(collection)
+
     override fun setWatched(id: String, watched: Boolean) = signedIn().setWatched(id, watched)
 
     override fun setFavourite(id: String, favourite: Boolean) = signedIn().setFavourite(id, favourite)
+
+    override fun lists() = signedIn().lists()
+
+    override fun playlist(id: String) = signedIn().playlist(id)
+
+    override fun playlistChoices(item: String) = signedIn().playlistChoices(item)
+
+    override fun addToPlaylist(playlist: String, item: String, series: Boolean) = signedIn().addToPlaylist(playlist, item, series)
+
+    override fun createPlaylist(name: String, item: String, series: Boolean) = signedIn().createPlaylist(name, item, series)
+
+    override fun removeFromPlaylist(playlist: String, entry: String) = signedIn().removeFromPlaylist(playlist, entry)
 
     override fun image(picture: Picture, width: Int) = signedIn().image(picture, width)
 
@@ -414,6 +504,8 @@ class RefusedCore(private val why: String, private val afresh: () -> BobineCore)
     override fun seerrImage(path: String, width: Int) = signedIn().seerrImage(path, width)
 
     override fun play(item: String, version: String?, quality: Long?) = (signedIn() as ServerPlayer).play(item, version, quality)
+
+    override fun trailer(item: String) = (signedIn() as ServerPlayer).trailer(item)
 
     override fun toString() = "RefusedCore"
 }

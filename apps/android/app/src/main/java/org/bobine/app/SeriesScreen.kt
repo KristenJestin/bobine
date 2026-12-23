@@ -55,16 +55,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.bobine.core.EpisodeRow
+import org.bobine.core.LibraryKind
 import org.bobine.core.Version
 import org.bobine.core.SeriesPage
 
 @Composable
-internal fun SeriesScreen(model: SeriesModel, list: LazyListState, back: () -> Unit) {
+internal fun SeriesScreen(model: SeriesModel, list: LazyListState, open: (Page) -> Unit, back: () -> Unit) {
     AnimatedContent(model.state, contentKey = { it.javaClass }, label = "series", modifier = Modifier.fillMaxSize().background(Ink)) { state ->
         when (state) {
             Load.Loading -> Column { Bar("", back); LoadingGrid() }
             is Load.Failed -> Column { Bar("", back); Failure(state) { model.load() } }
-            is Load.Ready -> SeriesBody(state.value, model, list, back)
+            is Load.Ready -> SeriesBody(state.value, model, list, open, back)
         }
     }
 }
@@ -80,7 +81,7 @@ private fun EpisodeRow.place(): String = listOfNotNull(seasonNumber?.let { "S$it
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListState, back: () -> Unit) {
+private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListState, open: (Page) -> Unit, back: () -> Unit) {
     val seen = remember { mutableSetOf<Any>() }
     val play = LocalPlay.current
     val marks = LocalMarks.current
@@ -100,7 +101,23 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
     }
     // A long press on an episode: its actions.
     var acting by remember { mutableStateOf<EpisodeRow?>(null) }
-    acting?.let { episode -> EpisodeSheet(episode, marks, scope, onPlay = { start(episode) }, onDismiss = { acting = null }) }
+    var adding by remember { mutableStateOf<EpisodeRow?>(null) }
+    val playlists = LocalPlaylists.current
+    acting?.let { episode ->
+        EpisodeSheet(
+            episode,
+            marks,
+            scope,
+            onPlay = { start(episode) },
+            onAddToPlaylist = playlists?.let { { adding = episode } },
+            onDismiss = { acting = null },
+        )
+    }
+    adding?.let { episode ->
+        AddToPlaylistSheet(listOf(series.title, episode.place(), episode.title).filter { it.isNotEmpty() }.joinToString(" · "), episode.id, series = false) {
+            adding = null
+        }
+    }
     LazyColumn(
         state = list,
         modifier = Modifier.fillMaxSize().testTag("series"),
@@ -110,12 +127,17 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
         item(key = "header") {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Header(series.backdrop, series.poster, series.title, listOfNotNull(years(series), series.ageRating).joinToString(" · "), series.rating, back)
-                if (series.genres.isNotEmpty()) Text(series.genres.joinToString(", "), color = Muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
+                if (series.genres.isNotEmpty()) Genres(series.genres, LibraryKind.Series, open)
                 series.overview?.let { Paragraph(it) }
-                if (marks != null) {
-                    val inList = marks.shown(series.id, Mark.MyList, series.favourite)
-                    IconAction("My list", if (inList) Icons.Check else Icons.Plus, inList, "my-list", Modifier.padding(horizontal = 10.dp)) {
-                        marks.toggleListed(series.id, series.favourite)
+                if (marks != null || series.trailer != null) {
+                    FlowRow(Modifier.padding(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (marks != null) {
+                            val inList = marks.shown(series.id, Mark.MyList, series.favourite)
+                            IconAction("My list", if (inList) Icons.Check else Icons.Plus, inList, "my-list") {
+                                marks.toggleListed(series.id, series.favourite)
+                            }
+                        }
+                        series.trailer?.let { TrailerAction(series.id, it) }
                     }
                 }
             }
@@ -163,6 +185,7 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
                 }
             }
         }
+        if (series.cast.isNotEmpty()) item(key = "cast") { Section("Cast") { Cast(series.cast, open) } }
     }
 }
 
@@ -201,9 +224,16 @@ private fun SeasonWatched(season: String, episodes: Load<List<EpisodeRow>>, mark
     ) { Text(if (marks.allWatched(shown)) "Mark season as unwatched" else "Mark season as watched") }
 }
 
-/** An episode's actions: Play, Mark as watched or unwatched, Download when it may be. */
+/** An episode's actions: Play, Mark as watched or unwatched, Download when it may be, Add to a playlist. */
 @Composable
-private fun EpisodeSheet(episode: EpisodeRow, marks: Marks?, scope: CoroutineScope, onPlay: () -> Unit, onDismiss: () -> Unit) {
+private fun EpisodeSheet(
+    episode: EpisodeRow,
+    marks: Marks?,
+    scope: CoroutineScope,
+    onPlay: () -> Unit,
+    onAddToPlaylist: (() -> Unit)?,
+    onDismiss: () -> Unit,
+) {
     val downloads = LocalDownloads.current
     val context = LocalContext.current
     val actions = buildList {
@@ -226,6 +256,7 @@ private fun EpisodeSheet(episode: EpisodeRow, marks: Marks?, scope: CoroutineSco
                 },
             )
         }
+        onAddToPlaylist?.let { add(Action("Add to a playlist", Icons.Playlist, "action-playlist", it)) }
     }
     ActionSheet(listOf(episode.place(), episode.title).filter { it.isNotEmpty() }.joinToString(" · "), null, actions, onDismiss)
 }

@@ -5,12 +5,12 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use bobine_core::jellyfin::fake::{
-    EPISODE, FILM, FILMS_LIBRARY, FakeServer, IMAGE, PASSWORD, SEASON, SERIES, SERIES_LIBRARY,
-    TOKEN, USER,
+    EPISODE, FILM, FILMS_LIBRARY, FakeServer, IMAGE, PASSWORD, REMOTE_TRAILER, SEASON, SERIES,
+    SERIES_LIBRARY, TOKEN, USER,
 };
 use bobine_mobile::{
     Core, LibraryAsk, LibraryKind, LibrarySort, MobileError, Opens, Picture, PictureKind,
-    TokenVault,
+    TokenVault, Trailer,
 };
 use tempfile::TempDir;
 
@@ -172,7 +172,7 @@ fn a_film_page_holds_its_versions_tracks_and_cast() {
     assert_eq!(film.title, "The Quiet Harbour");
     assert_eq!(film.year, Some(1998));
     assert_eq!(film.age_rating.as_deref(), Some("PG-13"));
-    assert_eq!(film.directors, ["Ines Varga"]);
+    assert_eq!(film.directors[0].name, "Ines Varga");
     assert!(film.backdrop.is_some());
 
     let versions: Vec<&str> = film.versions.iter().map(|v| v.name.as_str()).collect();
@@ -554,4 +554,56 @@ fn a_library_offers_its_genres_and_decades() {
     let choices = phone.core.library_choices(FILMS_LIBRARY.into()).unwrap();
     assert_eq!(choices.genres, ["Drama", "Mystery", "Thriller"]);
     assert_eq!(choices.decades, [2020, 2010, 2000, 1990, 1980]);
+}
+
+#[test]
+fn a_trailer_on_the_server_is_offered_before_one_elsewhere() {
+    let phone = signed_in();
+    {
+        let mut state = phone.fake.state.lock().unwrap();
+        state.local_trailer = true;
+        state.remote_trailers = vec![REMOTE_TRAILER.into()];
+    }
+    assert_eq!(
+        phone.core.film(FILM.into()).unwrap().trailer,
+        Some(Trailer::Server)
+    );
+    assert_eq!(
+        phone.core.series(SERIES.into()).unwrap().trailer,
+        Some(Trailer::Server)
+    );
+}
+
+#[test]
+fn a_trailer_elsewhere_is_offered_by_its_address() {
+    let phone = signed_in();
+    phone.fake.state.lock().unwrap().remote_trailers = vec![REMOTE_TRAILER.into()];
+    let web = Some(Trailer::Web {
+        address: REMOTE_TRAILER.into(),
+    });
+    assert_eq!(phone.core.film(FILM.into()).unwrap().trailer, web);
+    assert_eq!(phone.core.series(SERIES.into()).unwrap().trailer, web);
+}
+
+#[test]
+fn a_trailer_not_over_https_or_of_another_site_is_not_offered() {
+    let phone = signed_in();
+    for address in [
+        "http://www.youtube.com/watch?v=aBcDeFgHiJk",
+        "https://video.example/watch?v=abc",
+    ] {
+        phone.fake.state.lock().unwrap().remote_trailers = vec![address.into()];
+        assert_eq!(
+            phone.core.film(FILM.into()).unwrap().trailer,
+            None,
+            "{address}"
+        );
+    }
+}
+
+#[test]
+fn a_title_without_a_trailer_offers_none() {
+    let phone = signed_in();
+    assert_eq!(phone.core.film(FILM.into()).unwrap().trailer, None);
+    assert_eq!(phone.core.series(SERIES.into()).unwrap().trailer, None);
 }

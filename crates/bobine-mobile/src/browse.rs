@@ -10,7 +10,7 @@ use std::time::Duration;
 use bobine_core::library::Sort;
 use bobine_core::provider::{
     self, CastMember, Episode, Film, FilmQuery, FilmSort, Filters, ImageKind, ImageRef, ItemId,
-    MediaServer, MediaSource, Series, Title,
+    MediaServer, MediaSource, Series, SeriesHit, Title, Trailers,
 };
 
 use crate::{Core, MobileError, labels};
@@ -92,6 +92,9 @@ pub struct Home {
     /// One row per library of films or series, the newest first.
     pub recently_added: Vec<Shelf>,
     pub libraries: Vec<MediaLibrary>,
+    /// The server has collections: the libraries' pills end with Collections (#240). False too
+    /// when they could not be asked: the Home shows without them.
+    pub collections: bool,
 }
 
 /// One page of a library's posters, and how many there are in all.
@@ -145,6 +148,13 @@ pub struct Person {
     pub photo: Option<Picture>,
 }
 
+/// A film's director, with the id that opens their page when the server gives one.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Director {
+    pub id: Option<String>,
+    pub name: String,
+}
+
 /// One version of a film or an episode, named as the desktop names it (`4K HDR10`), with its
 /// tracks (`English · TrueHD 7.1`, `French · SRT · forced`).
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -153,6 +163,16 @@ pub struct Version {
     pub name: String,
     pub audio: Vec<String>,
     pub subtitles: Vec<String>,
+}
+
+/// The trailer a page offers (#245).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum Trailer {
+    /// The file the server holds: [`Core::trailer`] plays it in the app's player.
+    Server,
+    /// A page of YouTube or Vimeo, `https` only: the phone's own app for it opens it, never the
+    /// app's player.
+    Web { address: String },
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -165,7 +185,7 @@ pub struct FilmPage {
     /// The age rating, `PG-13`.
     pub age_rating: Option<String>,
     pub genres: Vec<String>,
-    pub directors: Vec<String>,
+    pub directors: Vec<Director>,
     pub overview: Option<String>,
     pub poster: Option<Picture>,
     pub backdrop: Option<Picture>,
@@ -177,6 +197,7 @@ pub struct FilmPage {
     pub cast: Vec<Person>,
     /// The server lets the user download it: its page shows Download (#149).
     pub downloadable: bool,
+    pub trailer: Option<Trailer>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -223,6 +244,7 @@ pub struct SeriesPage {
     pub seasons: Vec<SeasonRow>,
     /// The episode the user would watch next; none when every one is watched.
     pub next: Option<EpisodeRow>,
+    pub trailer: Option<Trailer>,
 }
 
 impl Core {
@@ -317,47 +339,53 @@ impl Core {
     /// The Home: Continue watching, Next up, what each library gained, and the libraries.
     pub fn home(&self) -> Result<Home, MobileError> {
         let session = self.signed_in()?;
-        let continue_watching: Vec<Card> = session
-            .continue_watching()?
-            .iter()
-            .map(card_of_title)
-            .collect();
-        let next_up = next_cards(session.as_ref(), &continue_watching, HOME_ROW)?;
-        let libraries: Vec<MediaLibrary> = session
-            .libraries()?
-            .into_iter()
-            .filter_map(|library| {
-                let kind = match library.kind {
-                    provider::LibraryKind::Films => LibraryKind::Films,
-                    provider::LibraryKind::Series => LibraryKind::Series,
-                    provider::LibraryKind::Other => return None,
-                };
-                Some(MediaLibrary {
-                    id: library.id.0,
-                    name: library.name,
-                    kind,
-                })
-            })
-            .collect();
-        let mut recently_added = Vec::new();
-        for library in &libraries {
-            let cards: Vec<Card> = session
-                .latest(&ItemId(library.id.clone()), HOME_ROW)?
+        // Whether the server has collections is asked beside the rows, never after them: the
+        // Home is not one request slower for its Collections pill.
+        std::thread::scope(|scope| -> Result<Home, MobileError> {
+            let asked = scope.spawn(|| session.collections().is_ok_and(|found| !found.is_empty()));
+            let continue_watching: Vec<Card> = session
+                .continue_watching()?
                 .iter()
                 .map(card_of_title)
                 .collect();
-            if !cards.is_empty() {
-                recently_added.push(Shelf {
-                    library: library.clone(),
-                    cards,
-                });
+            let next_up = next_cards(session.as_ref(), &continue_watching, HOME_ROW)?;
+            let libraries: Vec<MediaLibrary> = session
+                .libraries()?
+                .into_iter()
+                .filter_map(|library| {
+                    let kind = match library.kind {
+                        provider::LibraryKind::Films => LibraryKind::Films,
+                        provider::LibraryKind::Series => LibraryKind::Series,
+                        provider::LibraryKind::Other => return None,
+                    };
+                    Some(MediaLibrary {
+                        id: library.id.0,
+                        name: library.name,
+                        kind,
+                    })
+                })
+                .collect();
+            let mut recently_added = Vec::new();
+            for library in &libraries {
+                let cards: Vec<Card> = session
+                    .latest(&ItemId(library.id.clone()), HOME_ROW)?
+                    .iter()
+                    .map(card_of_title)
+                    .collect();
+                if !cards.is_empty() {
+                    recently_added.push(Shelf {
+                        library: library.clone(),
+                        cards,
+                    });
+                }
             }
-        }
-        Ok(Home {
-            continue_watching,
-            next_up,
-            recently_added,
-            libraries,
+            Ok(Home {
+                continue_watching,
+                next_up,
+                recently_added,
+                libraries,
+                collections: asked.join().unwrap_or(false),
+            })
         })
     }
 
@@ -413,7 +441,7 @@ impl Core {
             minutes: minutes(film.runtime),
             age_rating: detail.official_rating.clone(),
             genres: detail.genres.clone(),
-            directors: detail.directors.clone(),
+            directors: directors(&detail.directors, &detail.director_people),
             overview: detail.overview.clone(),
             poster: picture(film.poster.as_ref()),
             backdrop: picture(film.backdrop.as_ref()),
@@ -423,6 +451,7 @@ impl Core {
             versions: detail.versions.iter().map(version).collect(),
             cast: detail.cast.iter().map(person).collect(),
             downloadable: detail.downloadable,
+            trailer: trailer(&detail.trailers),
         })
     }
 
@@ -455,6 +484,7 @@ impl Core {
                 })
                 .collect(),
             next: next.as_ref().map(episode_row),
+            trailer: trailer(&detail.trailers),
         })
     }
 
@@ -470,17 +500,7 @@ impl Core {
     pub fn search(&self, query: String) -> Result<Vec<Card>, MobileError> {
         let found = self.signed_in()?.search(&query, SEARCH_GROUP)?;
         let films = found.films.iter().map(card_of_film);
-        let series = found.series.iter().map(|hit| Card {
-            key: hit.id.0.clone(),
-            opens: Opens::Series,
-            id: hit.id.0.clone(),
-            title: hit.title.clone(),
-            caption: hit.year.map(|year| year.to_string()),
-            poster: picture(hit.poster.as_ref()),
-            progress: None,
-            favourite: hit.favourite,
-            watched: hit.watched,
-        });
+        let series = found.series.iter().map(card_of_series_hit);
         Ok(films.chain(series).collect())
     }
 
@@ -535,12 +555,52 @@ pub(crate) fn picture(image: Option<&ImageRef>) -> Option<Picture> {
     })
 }
 
+/// The trailer a page offers: the server's own first, as on the desktop (`src/trailer.rs`).
+fn trailer(trailers: &Trailers) -> Option<Trailer> {
+    if trailers.local {
+        return Some(Trailer::Server);
+    }
+    trailers
+        .remote
+        .clone()
+        .filter(|address| opens_outside(address))
+        .map(|address| Trailer::Web { address })
+}
+
+/// The hosts of YouTube and Vimeo whose pages the phone's own apps open.
+const OUTSIDE: [&str; 7] = [
+    "youtube.com",
+    "www.youtube.com",
+    "m.youtube.com",
+    "youtu.be",
+    "vimeo.com",
+    "www.vimeo.com",
+    "player.vimeo.com",
+];
+
+/// Whether the phone may open `address` outside the app: a page of YouTube or Vimeo, over https.
+fn opens_outside(address: &str) -> bool {
+    let Some(rest) = address
+        .get(..8)
+        .filter(|scheme| scheme.eq_ignore_ascii_case("https://"))
+        .map(|_| &address[8..])
+    else {
+        return false;
+    };
+    if rest.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return false;
+    }
+    // A port or a user part (`youtube.com@elsewhere`) leaves the host unknown: not offered.
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    OUTSIDE.iter().any(|known| host.eq_ignore_ascii_case(known))
+}
+
 fn minutes(runtime: Option<Duration>) -> Option<u32> {
     runtime.map(|runtime| (runtime.as_secs() / 60) as u32)
 }
 
 /// How far into a film or an episode the viewer is, when they started it and did not finish.
-fn progress(film: &Film) -> Option<f32> {
+pub(crate) fn progress(film: &Film) -> Option<f32> {
     let (resume, runtime) = (film.resume?, film.runtime?);
     if film.watched || runtime.is_zero() {
         return None;
@@ -548,7 +608,7 @@ fn progress(film: &Film) -> Option<f32> {
     Some((resume.as_secs_f32() / runtime.as_secs_f32()).clamp(0., 1.))
 }
 
-fn card_of_film(film: &Film) -> Card {
+pub(crate) fn card_of_film(film: &Film) -> Card {
     Card {
         key: film.id.0.clone(),
         opens: Opens::Film,
@@ -562,7 +622,22 @@ fn card_of_film(film: &Film) -> Card {
     }
 }
 
-fn card_of_series(series: &Series) -> Card {
+/// A series as a search or a person's page lists it.
+pub(crate) fn card_of_series_hit(hit: &SeriesHit) -> Card {
+    Card {
+        key: hit.id.0.clone(),
+        opens: Opens::Series,
+        id: hit.id.0.clone(),
+        title: hit.title.clone(),
+        caption: hit.year.map(|year| year.to_string()),
+        poster: picture(hit.poster.as_ref()),
+        progress: None,
+        favourite: hit.favourite,
+        watched: hit.watched,
+    }
+}
+
+pub(crate) fn card_of_series(series: &Series) -> Card {
     let years = match (series.year, series.end_year) {
         (Some(start), Some(end)) if end != start => Some(format!("{start}–{end}")),
         (Some(start), _) => Some(start.to_string()),
@@ -586,7 +661,7 @@ fn card_of_series(series: &Series) -> Card {
 }
 
 /// `S2 · E1 · Low Water`.
-fn episode_caption(episode: &Episode) -> String {
+pub(crate) fn episode_caption(episode: &Episode) -> String {
     let mut parts = Vec::new();
     parts.extend(episode.season_number.map(|n| format!("S{n}")));
     parts.extend(episode.number.map(|n| format!("E{n}")));
@@ -648,11 +723,98 @@ fn person(member: &CastMember) -> Person {
     }
 }
 
+/// The directors named, each with their id when the server gave one.
+fn directors(names: &[String], people: &[CastMember]) -> Vec<Director> {
+    names
+        .iter()
+        .map(|name| Director {
+            id: people
+                .iter()
+                .find(|person| person.name == *name && !person.id.0.is_empty())
+                .map(|person| person.id.0.clone()),
+            name: name.clone(),
+        })
+        .collect()
+}
+
 fn version(source: &MediaSource) -> Version {
     Version {
         id: source.id.0.clone(),
         name: labels::version(source),
         audio: source.audio.iter().map(labels::audio).collect(),
         subtitles: source.subtitles.iter().map(labels::subtitle).collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_trailer_of_youtube_or_vimeo_over_https_opens_outside() {
+        for address in [
+            "https://www.youtube.com/watch?v=aBcDeFgHiJk",
+            "https://youtube.com/watch?v=aBcDeFgHiJk",
+            "https://m.youtube.com/watch?v=aBcDeFgHiJk",
+            "https://youtu.be/aBcDeFgHiJk",
+            "HTTPS://WWW.YOUTUBE.COM/watch?v=aBcDeFgHiJk",
+            "https://vimeo.com/123456",
+            "https://www.vimeo.com/123456",
+            "https://player.vimeo.com/video/123456",
+        ] {
+            assert!(opens_outside(address), "{address}");
+        }
+    }
+
+    #[test]
+    fn an_address_that_is_not_https_or_of_another_site_is_not_offered() {
+        for address in [
+            "http://www.youtube.com/watch?v=aBcDeFgHiJk",
+            "intent://www.youtube.com/watch#Intent;end",
+            "file:///sdcard/trailer.mp4",
+            "https://video.example/watch?v=abc",
+            "https://youtube.com.example/watch?v=abc",
+            "https://notyoutube.com/watch?v=abc",
+            "https://www.youtube.com@video.example/watch?v=abc",
+            "https://www.youtube.com:8443/watch?v=abc",
+            "https://www.youtube.com /watch?v=abc",
+            "https://",
+            "",
+        ] {
+            assert!(!opens_outside(address), "{address}");
+        }
+    }
+
+    fn trailers(local: bool, remote: Option<&str>) -> Trailers {
+        Trailers {
+            local,
+            remote: remote.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn the_servers_own_trailer_comes_first() {
+        let youtube = Some("https://www.youtube.com/watch?v=aBcDeFgHiJk");
+        assert_eq!(trailer(&trailers(true, youtube)), Some(Trailer::Server));
+        assert_eq!(trailer(&trailers(true, None)), Some(Trailer::Server));
+    }
+
+    #[test]
+    fn a_trailer_elsewhere_is_offered_by_its_address_when_it_may_open_outside() {
+        assert_eq!(
+            trailer(&trailers(false, Some("https://vimeo.com/123456"))),
+            Some(Trailer::Web {
+                address: "https://vimeo.com/123456".into()
+            })
+        );
+        assert_eq!(
+            trailer(&trailers(false, Some("http://vimeo.com/123456"))),
+            None
+        );
+    }
+
+    #[test]
+    fn a_title_without_a_trailer_offers_none() {
+        assert_eq!(trailer(&trailers(false, None)), None);
     }
 }

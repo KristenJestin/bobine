@@ -130,6 +130,8 @@ pub trait MediaServer: Send + Sync {
     fn collection(&self, collection: &ItemId) -> Result<CollectionDetail, ProviderError>;
     /// The films and series the user put in their list, by title.
     fn favourites(&self) -> Result<Vec<Favourite>, ProviderError>;
+    /// The same list, the last added first.
+    fn favourites_by_date_added(&self) -> Result<Vec<Favourite>, ProviderError>;
     /// Puts a film or a series in the user's list, or takes it out.
     fn set_favourite(&self, item: &ItemId, favourite: bool) -> Result<(), ProviderError>;
     /// The user's playlists of films and episodes, by name, each with its first `first` entries
@@ -580,6 +582,10 @@ pub struct FilmDetail {
     /// The age rating, `PG-13`, `TV-MA`…
     pub official_rating: Option<String>,
     pub directors: Vec<String>,
+    /// The directors with their ids, to open a director's page: the people `directors` names.
+    /// Empty in what an older version kept of a download.
+    #[serde(default)]
+    pub director_people: Vec<CastMember>,
     pub cast: Vec<CastMember>,
     pub similar: Vec<Film>,
     pub versions: Vec<MediaSource>,

@@ -56,6 +56,21 @@ interface BobineCore {
     /** The films and series whose title holds [query]. */
     fun search(query: String): List<Card>
 
+    /** The films and the series [person] took part in, the newest first (#240). */
+    fun person(person: String): PersonPage
+
+    /** The collection [film] belongs to, with its other films; null when it is in none. */
+    fun collectionOf(film: String): CollectionRow?
+
+    /** Every collection of the server, by name, with its own poster when it has one. */
+    fun collections(): List<CollectionCard>
+
+    /** The poster of the first film of [collection] that has one: for a collection with none of its own. */
+    fun collectionPoster(collection: String): Picture?
+
+    /** A collection: its backdrop, name, overview, and its films by year. */
+    fun collection(collection: String): CollectionPage
+
     /**
      * Marks [id] watched, or no longer: a film, an episode, or a season or a series with each of
      * its episodes (#236).
@@ -64,6 +79,27 @@ interface BobineCore {
 
     /** Puts [id], a film or a series, in the user's list (the server's favourites), or takes it out. */
     fun setFavourite(id: String, favourite: Boolean)
+
+    /** My list, the last added first, and the playlists, each with its first posters (#237). */
+    fun lists(): Lists
+
+    /** The titles of the playlist [id], in its order. */
+    fun playlist(id: String): List<PlaylistLine>
+
+    /** The playlists, each checked when it holds [item] itself: a series goes in as its episodes. */
+    fun playlistChoices(item: String): List<PlaylistChoice>
+
+    /**
+     * Puts [item] at the end of [playlist]: what to tell once a [series] went in as its episodes.
+     * A refusal says why: `You can't change this playlist.`
+     */
+    fun addToPlaylist(playlist: String, item: String, series: Boolean): String?
+
+    /** Makes a playlist named [name] that holds [item]. */
+    fun createPlaylist(name: String, item: String, series: Boolean): NewPlaylist
+
+    /** Takes the title at [entry] out of [playlist]. */
+    fun removeFromPlaylist(playlist: String, entry: String)
 
     /**
      * The bytes of an image, [width] pixels wide at most, fetched by the core with the token in a

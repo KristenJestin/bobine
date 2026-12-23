@@ -44,9 +44,39 @@ private const val SIGNED_OUT = "The server ended the session: sign in again."
 
 /**
  * A film or an episode of the server to play: its id, and the version chosen, if one was. [next]:
- * the episode after the one that ended, whose download plays whatever its version.
+ * the episode after the one that ended, whose download plays whatever its version. [trailer]: the
+ * trailer file the server holds for the film or the series [item] (#245). [playlist]: it is played
+ * through a playlist (#237), and these titles come after it, in order; none after the last.
  */
-data class PlayRequest(val item: String, val version: String? = null, val next: Boolean = false)
+data class PlayRequest(
+    val item: String,
+    val version: String? = null,
+    val next: Boolean = false,
+    val trailer: Boolean = false,
+    val playlist: List<Queued>? = null,
+)
+
+/** Blocks: the playback [request] asks for, a film or an episode at [quality]; a trailer as it is. */
+internal fun ServerPlayer.open(request: PlayRequest, quality: Long? = null): ServerPlayback = when {
+    request.trailer -> trailer(request.item)
+    request.next -> playNext(request.item, request.version, quality)
+    else -> play(request.item, request.version, quality)
+}
+
+/** A title of a playlist that plays after the one before: its id, and what Next says of it. */
+data class Queued(val id: String, val label: String)
+
+/**
+ * What the end of [this] offers in its playlist: the title after it, nothing after the last; null
+ * outside a playlist, where the series' next episode is offered.
+ */
+fun PlayRequest.afterThis(): NextEpisode? = playlist?.firstOrNull()?.let { NextEpisode(it.id, it.label) }
+
+/** What plays once Next was pressed at the end of [this]: in a playlist, the title after it. */
+fun PlayRequest.following(next: NextEpisode): PlayRequest = when (playlist) {
+    null -> PlayRequest(next.id, next.version, next = true)
+    else -> PlayRequest(next.id, playlist = playlist.drop(1))
+}
 
 /** Where the opening of a film of the server is. */
 private sealed interface Opening {
@@ -63,7 +93,8 @@ private sealed interface Opening {
 
 /**
  * Plays [request] from the server: what a film or an episode page calls. A title started elsewhere
- * offers to resume or to start again; the end of an episode offers the next, which plays here. A
+ * offers to resume or to start again; the end of an episode offers the next, which plays here (in a
+ * playlist, the title after it). A
  * server out of reach offers to try again; one that no longer accepts the token calls [onSignedOut]
  * with why. A title starts at the quality kept for the network it starts on ([metered]: mobile
  * data's, else Wi-Fi's).
@@ -81,7 +112,7 @@ fun PlayFromServer(
     // Each try opens the title again, as the first did.
     var tries by remember { mutableIntStateOf(0) }
     key(playing, tries) {
-        OpenAndPlay(player, playing, onClose, onNext = { playing = PlayRequest(it.id, it.version, next = true) }, onRemove, onRetry = { tries++ }, onSignedOut, metered)
+        OpenAndPlay(player, playing, onClose, onNext = { playing = playing.following(it) }, onRemove, onRetry = { tries++ }, onSignedOut, metered)
     }
 }
 
@@ -103,10 +134,7 @@ private fun OpenAndPlay(
             withContext(Dispatchers.IO) {
                 val prefs = SharedPlayerPrefs(context.getSharedPreferences(SharedPlayerPrefs.NAME, Context.MODE_PRIVATE))
                 val quality = startingQuality(prefs, (metered ?: PhoneMetered(context)).now())
-                val playback = when {
-                    request.next -> player.playNext(request.item, request.version, quality)
-                    else -> player.play(request.item, request.version, quality)
-                }
+                val playback = player.open(request, quality)
                 val pem = Authorities.forStream(playback.stream().url)
                 val authorities = pem?.let { File(context.filesDir, Authorities.FILE).apply { writeText(it) } }
                 val choices = startChoices(playback.resumeAt)
@@ -135,6 +163,8 @@ private fun OpenAndPlay(
                 now.authorities,
                 onRetry = onRetry,
                 onSignedOut = { onSignedOut(SIGNED_OUT) },
+                inPlaylist = request.playlist != null,
+                after = request.afterThis(),
             ),
             onClose,
         )

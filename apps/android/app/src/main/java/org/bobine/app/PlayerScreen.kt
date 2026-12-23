@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.AudioManager
@@ -95,6 +96,7 @@ import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -135,6 +137,9 @@ private const val CONTROLS_SHOWN_MS = 3000L
 
 /** How long a picture known without mpv saying it plays waits before it shows. */
 private const val FIRST_PICTURE_WAIT_MS = 3000L
+
+/** How long the player waits for the screen to lie down before it makes mpv's surface anyway. */
+private const val TURN_WAIT_MS = 5000L
 
 /** What −10, +10 and a double tap on either half of the picture skip, in seconds. */
 private const val SKIP_SECONDS = 10.0
@@ -186,6 +191,9 @@ sealed interface PlayerSource {
         val onRetry: (() -> Unit)? = null,
         /** The server no longer accepts the token. */
         val onSignedOut: () -> Unit = {},
+        /** Played through a playlist: its end offers [after], the title after it, and nothing after the last. */
+        val inPlaylist: Boolean = false,
+        val after: NextEpisode? = null,
     ) : PlayerSource
 }
 
@@ -346,7 +354,7 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
             }
 
             override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) =
-                player.resize(width, height)
+                playback.resize(width, height)
 
             override fun surfaceDestroyed(holder: SurfaceHolder) {
                 player.setProperty("pause", "yes")
@@ -464,11 +472,23 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         // The picture keeps clear of a camera cutout, so no subtitle ever sits under it.
+        // mpv's surface is made once the screen lies down, at that size: made upright and resized as
+        // the phone turns, mpv went on drawing into a buffer of the upright size, stretched by the
+        // system (#253). A split screen ignores the orientation asked: the surface is made at once
+        // there. A phone that never turns gets it after a few seconds.
+        val lyingDown = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+        var surfaceMade by remember { mutableStateOf(false) }
+        LaunchedEffect(lyingDown) {
+            if (!lyingDown && !activity.isInMultiWindowMode) delay(TURN_WAIT_MS)
+            surfaceMade = true
+        }
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout).onSizeChanged { pictureHeight = it.height }) {
-            AndroidView(
-                factory = { SurfaceView(it).apply { holder.addCallback(surface) } },
-                modifier = Modifier.fillMaxSize(),
-            )
+            if (surfaceMade) {
+                AndroidView(
+                    factory = { SurfaceView(it).apply { holder.addCallback(surface) } },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
         Box(
             Modifier
@@ -551,7 +571,9 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
                 next = null
                 left = null
                 if (!state.ended) return@LaunchedEffect
-                val found = runCatching { withContext(Dispatchers.IO) { server.nextAtTheEnd() } }.getOrNull() ?: return@LaunchedEffect
+                // In a playlist, the title after it, and nothing after the last.
+                val found = (if (source.inPlaylist) source.after else runCatching { withContext(Dispatchers.IO) { server.nextAtTheEnd() } }.getOrNull())
+                    ?: return@LaunchedEffect
                 upNext.offer(found, server.nextByItself)
                 next = found
                 while (upNext.episode != null) {
@@ -637,9 +659,11 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
             )
         }
 
-        // Until the first picture is drawn, the title over black: nothing mpv draws before it (a
-        // subtitle stretched while the phone turns) is seen. `playback-restart` says mpv plays; a
-        // picture that came without it still shows after a few seconds.
+        // Until the first picture is drawn at the surface's size, the title over black: nothing mpv
+        // draws before it (a picture drawn upright, stretched while the phone turns, #253) is seen.
+        // `playback-restart` says mpv plays; a picture that came without it still shows after a few
+        // seconds. Once the film showed, a change of the surface's size shows black, not a stretched
+        // picture, until mpv draws at the new size.
         var waited by remember { mutableStateOf(false) }
         LaunchedEffect(state.picture) {
             waited = false
@@ -648,12 +672,28 @@ fun PlayerScreen(source: PlayerSource, onClose: () -> Unit) {
                 waited = true
             }
         }
-        val drawn = state.picture && (state.restarted || waited)
-        LaunchedEffect(drawn) {
-            if (drawn && server?.choosing != true) changing = false
+        val ready = state.picture && (state.restarted || waited)
+        // A size mpv never reports as the surface's (a phone of its own, a return while paused)
+        // never hides the film for good.
+        var sizeWaited by remember { mutableStateOf(false) }
+        LaunchedEffect(ready, state.drawnAtSurfaceSize) {
+            sizeWaited = false
+            if (ready && !state.drawnAtSurfaceSize) {
+                delay(FIRST_PICTURE_WAIT_MS)
+                sizeWaited = true
+            }
+        }
+        var revealed by remember { mutableStateOf(false) }
+        LaunchedEffect(ready) {
+            if (ready && server?.choosing != true) changing = false
         }
         // A change of quality keeps the last picture, the turning mark over it.
-        AnimatedVisibility(!drawn && failure == null && !changing, enter = fadeIn(tween(0)), exit = fadeOut(tween(300))) {
+        val hidden = if (changing) Cover.None else cover(ready, state.drawnAtSurfaceSize, revealed, sizeWaited)
+        LaunchedEffect(hidden) { if (hidden == Cover.None) revealed = true }
+        AnimatedVisibility(hidden == Cover.Black && failure == null, enter = fadeIn(tween(0)), exit = fadeOut(tween(150))) {
+            Box(Modifier.fillMaxSize().background(Color.Black))
+        }
+        AnimatedVisibility(hidden == Cover.Opening && failure == null, enter = fadeIn(tween(0)), exit = fadeOut(tween(300))) {
             PlayerLoading(title, onBack = close)
         }
         if (changing && failure == null) {

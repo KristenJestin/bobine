@@ -8,9 +8,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.bobine.core.BobineCore
+import org.bobine.core.CollectionRow
 import org.bobine.core.FilmPage
 
-/** A film's page, and the version whose tracks it shows. */
+/**
+ * A film's page, the version whose tracks it shows, and the collection it belongs to (#240): asked
+ * beside the page, never before it, and left out when it cannot be had.
+ */
 class FilmModel(
     private val core: BobineCore,
     val id: String,
@@ -23,9 +27,22 @@ class FilmModel(
         private set
     var version by mutableStateOf(0)
 
+    /** The collection the film belongs to, with its other films; null while unknown, or in none. */
+    var collection by mutableStateOf<CollectionRow?>(null)
+        private set
+
     fun load() {
         state = Load.Loading
         scope.launch { state = asked() }
+        if (collection == null) {
+            scope.launch {
+                val at = marks?.stamp() ?: 0L
+                (loaded(io) { core.collectionOf(id) } as? Load.Ready)?.value?.let { row ->
+                    marks?.heardCards(at, row.films)
+                    collection = row
+                }
+            }
+        }
     }
 
     /** Asked again, back from the player: the page stays as it is until the server answers. */

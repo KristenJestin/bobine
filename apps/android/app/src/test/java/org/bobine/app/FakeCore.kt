@@ -8,7 +8,11 @@ import java.util.concurrent.atomic.AtomicInteger
 import org.bobine.core.Account
 import org.bobine.core.BobineCore
 import org.bobine.core.Card
+import org.bobine.core.CollectionCard
+import org.bobine.core.CollectionPage
+import org.bobine.core.CollectionRow
 import org.bobine.core.CoreException
+import org.bobine.core.Director
 import org.bobine.core.EpisodeRow
 import org.bobine.core.FilmPage
 import org.bobine.core.Home
@@ -17,10 +21,16 @@ import org.bobine.core.LibraryAsk
 import org.bobine.core.LibraryChoices
 import org.bobine.core.LibraryKind
 import org.bobine.core.LibrarySort
+import org.bobine.core.Lists
+import org.bobine.core.NewPlaylist
 import org.bobine.core.Opens
 import org.bobine.core.Person
+import org.bobine.core.PersonPage
 import org.bobine.core.Picture
 import org.bobine.core.PictureKind
+import org.bobine.core.PlaylistCard
+import org.bobine.core.PlaylistChoice
+import org.bobine.core.PlaylistLine
 import org.bobine.core.Posters
 import org.bobine.core.SeasonRow
 import org.bobine.core.SeriesPage
@@ -128,6 +138,75 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
         if (favourite) favourites += id else favourites -= id
     }
 
+    /** The playlists, in order: their name, and their titles in order. */
+    val playlists: MutableMap<String, Pair<String, MutableList<PlaylistLine>>> = Collections.synchronizedMap(
+        linkedMapOf(
+            RAINY_SUNDAYS to ("Rainy Sundays" to RAINY.toMutableList()),
+            WATCHLIST to ("Watchlist" to mutableListOf()),
+        ),
+    )
+
+    /** The playlists the user may not change: the server answers 403. */
+    val forbidden: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
+
+    /** What the screens changed in the playlists, in order: `add p1 f2`, `remove p1 x2`, `create Road trip f1`. */
+    val changedPlaylists: MutableList<String> = Collections.synchronizedList(mutableListOf())
+    private var made = 0
+
+    override fun lists(): Lists {
+        asked += "lists"
+        signedIn()
+        val cards = (FILM_CARDS + SERIES_CARDS).associateBy { it.key }
+        return Lists(
+            // The last put in My list first.
+            myList = synchronized(favourites) { favourites.toList() }.reversed().mapNotNull { cards[it]?.copy(favourite = true) },
+            playlists = synchronized(playlists) { playlists.toList() }.map { (id, playlist) ->
+                PlaylistCard(id, playlist.first, playlist.second.size, playlist.second.mapNotNull { it.picture }.take(4))
+            },
+        )
+    }
+
+    override fun playlist(id: String): List<PlaylistLine> {
+        asked += "playlist $id"
+        signedIn()
+        return playlists[id]?.second?.toList() ?: throw CoreException("The playlist could not be changed.")
+    }
+
+    override fun playlistChoices(item: String): List<PlaylistChoice> {
+        asked += "playlist choices $item"
+        signedIn()
+        return synchronized(playlists) { playlists.toList() }.map { (id, playlist) -> PlaylistChoice(id, playlist.first, playlist.second.any { it.id == item }) }
+    }
+
+    /** Refused as the core refuses it: the desktop's words. */
+    private fun changing(playlist: String) {
+        signedIn()
+        if (playlist in forbidden) throw CoreException("You can't change this playlist.")
+    }
+
+    override fun addToPlaylist(playlist: String, item: String, series: Boolean): String? {
+        changedPlaylists += "add $playlist $item"
+        changing(playlist)
+        val lines = if (series) SERIES_LINES else listOf(line(item))
+        playlists.getValue(playlist).second += lines
+        return if (series) "Added ${lines.size} episodes." else null
+    }
+
+    override fun createPlaylist(name: String, item: String, series: Boolean): NewPlaylist {
+        changedPlaylists += "create $name $item"
+        signedIn()
+        val id = "new-${++made}"
+        val lines = if (series) SERIES_LINES else listOf(line(item))
+        playlists[id] = name to lines.toMutableList()
+        return NewPlaylist(id, if (series) "Added ${lines.size} episodes." else null)
+    }
+
+    override fun removeFromPlaylist(playlist: String, entry: String) {
+        changedPlaylists += "remove $playlist $entry"
+        changing(playlist)
+        playlists.getValue(playlist).second.removeAll { it.entry == entry }
+    }
+
     override fun home(): Home {
         asked += "home"
         signedIn()
@@ -137,6 +216,7 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
             nextUp = listOf(GLASS_ORCHARD),
             recentlyAdded = listOf(Shelf(FILMS, FILM_CARDS.take(3)), Shelf(SERIES, emptyList())),
             libraries = listOf(FILMS, SERIES),
+            collections = true,
         )
     }
 
@@ -212,7 +292,7 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
             minutes = 110,
             ageRating = "PG-13",
             genres = listOf("Drama", "Mystery"),
-            directors = listOf("Ines Varga"),
+            directors = listOf(Director("p1", "Ines Varga"), Director(null, "Oskar Mint")),
             overview = "A lighthouse keeper finds a boat with no crew.",
             poster = Picture(id, PictureKind.Primary, "poster-qh"),
             backdrop = Picture(id, PictureKind.Backdrop, "backdrop-qh"),
@@ -267,6 +347,55 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
         val found = (FILM_CARDS + SERIES_CARDS).filter { it.title.contains(query.trim(), ignoreCase = true) }
         if (order > 0) gate?.countDown()
         return found
+    }
+
+    override fun person(person: String): PersonPage {
+        asked += "person $person"
+        signedIn()
+        return PersonPage(films = listOf(film(8, "Northbound", 2019), QUIET_HARBOUR).now(), series = SERIES_CARDS.take(1))
+    }
+
+    /** The cards as the server has them now: watched as marked since the start. */
+    private fun List<Card>.now() = map { card -> watchedNow[card.key]?.let { card.copy(watched = it) } ?: card }
+
+    /** The collection lookup fails, as a server that drops it. */
+    @Volatile
+    var collectionFails = false
+
+    /** When set, the collection lookup waits for it: a slow look through every collection. */
+    @Volatile
+    var collectionGate: CountDownLatch? = null
+
+    override fun collectionOf(film: String): CollectionRow? {
+        collectionGate?.await(5, TimeUnit.SECONDS)
+        asked += "collection of $film"
+        signedIn()
+        if (collectionFails) throw CoreException("the server cannot be reached: timed out", unreachable = true)
+        return if (film == QUIET_HARBOUR.id) HARBOUR_TRILOGY.copy(films = HARBOUR_TRILOGY.films.drop(1).now()) else null
+    }
+
+    override fun collections(): List<CollectionCard> {
+        asked += "collections"
+        signedIn()
+        return COLLECTIONS
+    }
+
+    override fun collectionPoster(collection: String): Picture? {
+        asked += "collection poster $collection"
+        signedIn()
+        return if (collection == "c2") Picture("f9", PictureKind.Primary, "poster-9") else null
+    }
+
+    override fun collection(collection: String): CollectionPage {
+        asked += "collection $collection"
+        signedIn()
+        return CollectionPage(
+            collection,
+            HARBOUR_TRILOGY.name,
+            "A lighthouse, a return, and the lights that follow.",
+            Picture(collection, PictureKind.Backdrop, "backdrop-$collection"),
+            HARBOUR_TRILOGY.films.now(),
+        )
     }
 
     /** What the server answers for an image, by its tag: nothing when not given. */
@@ -460,6 +589,53 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
 
         private fun episode(season: String, s: Int, n: Int, title: String, progress: Float? = null, watched: Boolean = false) =
             EpisodeRow("e$s$n", season, s, n, title, null, null, 52, progress, watched)
+
+        const val RAINY_SUNDAYS = "p1"
+        const val WATCHLIST = "p2"
+
+        /** A title of a playlist, at the place `x<id>`. */
+        fun line(id: String, watched: Boolean = false, progress: Float? = null): PlaylistLine {
+            val card = (FILM_CARDS + SERIES_CARDS).firstOrNull { it.key == id }
+            return PlaylistLine(
+                entry = "x$id",
+                id = id,
+                opens = Opens.Film,
+                page = id,
+                season = null,
+                title = card?.title ?: "Invented $id",
+                caption = card?.caption.orEmpty(),
+                picture = card?.poster,
+                progress = progress,
+                watched = watched,
+            )
+        }
+
+        /** Rainy Sundays: The Quiet Harbour, watched; Low Water, started; Copper Sky. */
+        val RAINY = listOf(
+            line("f1", watched = true),
+            PlaylistLine("xe21", "e21", Opens.Series, "s1", SEASON_2, "Tidewater", "S2 · E1 · Low Water", null, 0.23f, false),
+            line("f3"),
+        )
+
+        /** What a series puts in a playlist: its episodes. */
+        val SERIES_LINES = listOf(
+            PlaylistLine("xe11", "e11", Opens.Series, "s1", SEASON_1, "Tidewater", "S1 · E1 · First Light", null, null, false),
+            PlaylistLine("xe12", "e12", Opens.Series, "s1", SEASON_1, "Tidewater", "S1 · E2 · Salt", null, null, false),
+        )
+
+        /** The Quiet Harbour's collection, its films by year. */
+        val HARBOUR_TRILOGY = CollectionRow(
+            "c1",
+            "Harbour Trilogy",
+            listOf(FILM_CARDS.first(), film(6, "Return to the Harbour", 2002), film(7, "Harbour Lights", 2006)),
+        )
+
+        /** One with its own poster, one whose first film has one, one with none at all. */
+        val COLLECTIONS = listOf(
+            CollectionCard("c1", "Harbour Trilogy", 3, Picture("c1", PictureKind.Primary, "poster-c1")),
+            CollectionCard("c2", "Lone Wolves", null, null),
+            CollectionCard("c3", "Paper Moons", 0, null),
+        )
 
         val EPISODES = mapOf(
             SEASON_1 to listOf(episode(SEASON_1, 1, 1, "First Light", watched = true), episode(SEASON_1, 1, 2, "Salt", watched = true)),

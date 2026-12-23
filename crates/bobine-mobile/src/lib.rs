@@ -1,8 +1,9 @@
 //! Bobine's core for the Android app (#147): `bobine-core` behind a coarse boundary the Kotlin app
 //! reaches through UniFFI: what signing in needs (a server's public information, the sign-in
 //! itself, the session of the last start and a call that proves its token still works), then
-//! what the screens browse (`browse`, #194) and mark (`marks`, #236), and Seerr's Discover and
-//! requests (`requests`, #246).
+//! what the screens browse (`browse`, #194), mark (`marks`, #236), list (`lists`, #237), and
+//! the people and the collections they open (`people`, `collections`, #240), and Seerr's
+//! Discover and requests (`requests`, #246).
 //!
 //! The token crosses to Kotlin once, as bytes handed to the app's [`TokenVault`], which seals them
 //! with the Android Keystore at once and keeps only the sealed form. The password is a parameter
@@ -11,22 +12,28 @@
 uniffi::setup_scaffolding!();
 
 mod browse;
+mod collections;
 mod downloads;
 mod episodes;
 mod labels;
+mod lists;
 mod marks;
+mod people;
 mod play;
 mod requests;
 
 pub use browse::{
-    Card, EpisodeRow, FilmPage, Home, LibraryAsk, LibraryChoices, LibraryKind, LibrarySort,
-    MediaLibrary, Opens, Person, Picture, PictureKind, Posters, SeasonRow, SeriesPage, Shelf,
-    Version,
+    Card, Director, EpisodeRow, FilmPage, Home, LibraryAsk, LibraryChoices, LibraryKind,
+    LibrarySort, MediaLibrary, Opens, Person, Picture, PictureKind, Posters, SeasonRow, SeriesPage,
+    Shelf, Trailer, Version,
 };
+pub use collections::{CollectionCard, CollectionPage, CollectionRow};
 pub use downloads::{
     DownloadRow, DownloadState, DownloadedTitle, Downloader, DownloadsPage, RunEnd, RunStop,
 };
 pub use episodes::{EpisodesCheck, NewEpisodes};
+pub use lists::{Lists, NewPlaylist, PlaylistCard, PlaylistChoice, PlaylistLine};
+pub use people::PersonPage;
 pub use play::{
     FirstTracks, Marked, NextEpisode, PlayerTick, Playing, ServerSubtitle, Step, Stretch,
     Thumbnails,

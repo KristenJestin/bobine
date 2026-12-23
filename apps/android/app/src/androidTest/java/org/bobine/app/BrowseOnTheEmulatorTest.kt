@@ -46,7 +46,7 @@ class BrowseOnTheEmulatorTest : EmulatorTest() {
     /** Scrolls the lazy list tagged [list] until [text] is composed, and says whether it is. */
     private fun scrolledTo(list: String, text: String): Boolean {
         runCatching { rule.onNodeWithTag(list).performScrollToNode(hasText(text, substring = true)) }
-        rule.waitForIdle()
+        idle()
         return shown(text)
     }
 
@@ -54,7 +54,7 @@ class BrowseOnTheEmulatorTest : EmulatorTest() {
 
     private fun back() {
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
-        rule.waitForIdle()
+        idle()
     }
 
     @Test
@@ -103,7 +103,7 @@ class BrowseOnTheEmulatorTest : EmulatorTest() {
             assertTrue("Resume on the film's page asks nothing", asks && shown("From the start"))
             // A tap beside the choice, on the page's Back under it, stays on the choice.
             runCatching { rule.onAllNodesWithContentDescription("Back").onFirst().performClick() }
-            rule.waitForIdle()
+            idle()
             assertTrue("a tap beside Resume went through to the film's page", shown("4K HDR10") && shown("From the start"))
             if (asks) tap("From the start")
             val homeAsked = server.requests.count { it.startsWith("GET /UserItems/Resume") }
