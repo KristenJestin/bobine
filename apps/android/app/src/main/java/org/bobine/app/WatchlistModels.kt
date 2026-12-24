@@ -33,7 +33,7 @@ const val NO_WATCHLIST = "No watchlist is chosen. Choose one of your playlists i
 
 /** Whether the watchlist holds the film or the series [id]: null with none chosen, or when the server cannot say. */
 internal suspend fun inWatchlist(core: BobineCore, id: String, io: CoroutineContext): Boolean? =
-    null
+    (loaded(io) { core.inWatchlist(id) } as? Load.Ready)?.value
 
 /** What a poster's long press asks (#338): whether the watchlist holds its title. */
 class WatchlistAsk(private val core: BobineCore, private val io: CoroutineContext = Dispatchers.IO) {
@@ -94,7 +94,7 @@ class WatchlistModel(
 
     /** The server's watchlist; with none to answer, the one kept at the last start, read on the phone. */
     private suspend fun read(): Load<WatchlistPage?> {
-        val read: Load<WatchlistPage?> = Load.Ready(null)
+        val read = loaded(io) { core.watchlist() }
         if (read is Load.Failed && !read.signedOut) {
             val kept = runCatching { withContext(io) { core.keptHome()?.watchlist } }.getOrNull()
             if (kept != null) return Load.Ready(kept)
@@ -216,7 +216,7 @@ class WatchlistSettingsModel(
         if (trimmed.isEmpty()) return false
         error = null
         scope.launch {
-            when (val made: Load<String> = Load.Loading) {
+            when (val made = loaded(io) { core.makeWatchlist(trimmed, before.delay) }) {
                 is Load.Ready -> {
                     home?.watchlistChosen(true)
                     choices = loaded(io) { core.watchlistChoices() }
@@ -234,7 +234,7 @@ class WatchlistSettingsModel(
         error = null
         choices = Load.Ready(next.copy(playlists = next.playlists.map { it.copy(holds = it.id == next.chosen) }))
         scope.launch {
-            when (val asked: Load<Unit> = Load.Loading) {
+            when (val asked = loaded(io) { ask() }) {
                 is Load.Ready -> if (chosen) home?.watchlistChosen(next.chosen != null)
                 is Load.Failed -> {
                     choices = Load.Ready(before)

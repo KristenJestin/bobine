@@ -334,7 +334,7 @@ class HomeModel(
             readingWatchlist?.cancel()
         }
         readingWatchlist = scope.launch {
-            when (val read: Load<WatchlistPage?> = Load.Loading) {
+            when (val read = loaded(io) { core.watchlist() }) {
                 is Load.Ready -> {
                     val page = read.value
                     when {

@@ -6,8 +6,6 @@
 //! [`Core::watchlist`] is the one call that takes titles out by itself (`Watchlist::read`): the app
 //! makes it when the Home's tile or the page is read from the server, never in a loop.
 
-#![allow(dead_code, unused_imports)]
-
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -134,15 +132,46 @@ impl Core {
     /// The watchlist read from the server: the titles past their day leave it first. None when no
     /// playlist is chosen, or the one chosen is gone. Kept with the Home for the next start.
     pub fn watchlist(&self) -> Result<Option<WatchlistPage>, MobileError> {
-        Ok(None)
+        let session = self.signed_in()?;
+        let shown = self.rules()?.read(SystemTime::now())?;
+        let now = Self::server_now(session.as_ref());
+        let page = shown.map(|shown| WatchlistPage {
+            to_watch: shown.to_watch.iter().map(card).collect(),
+            watched: shown
+                .watched
+                .iter()
+                .map(|watched| Card {
+                    caption: watched.leaves.map(|leaves| leaves_said(leaves, now)),
+                    ..card(&watched.listed)
+                })
+                .collect(),
+        });
+        self.keep_home(session.as_ref(), |kept| kept.watchlist = page.clone());
+        Ok(page)
     }
 
     /// The Settings' lines: what is chosen, and the playlists to choose from.
     pub fn watchlist_choices(&self) -> Result<WatchlistChoices, MobileError> {
+        let settings = self.rules()?.settings()?;
+        let chosen = settings
+            .choice
+            .as_ref()
+            .map(|choice| choice.playlist.0.clone());
+        let playlists = self.signed_in()?.playlists(Some(0))?;
         Ok(WatchlistChoices {
-            chosen: None,
-            delay: WatchDelay::SevenDays,
-            playlists: Vec::new(),
+            delay: settings
+                .choice
+                .map_or(Delay::default(), |choice| choice.delay)
+                .into(),
+            playlists: playlists
+                .into_iter()
+                .map(|playlist| PlaylistChoice {
+                    holds: chosen.as_deref() == Some(playlist.id.0.as_str()),
+                    id: playlist.id.0,
+                    name: playlist.name,
+                })
+                .collect(),
+            chosen,
         })
     }
 
@@ -150,37 +179,64 @@ impl Core {
     /// watchlist, and nothing of it shows anywhere.
     pub fn choose_watchlist(
         &self,
-        _playlist: Option<String>,
-        _delay: WatchDelay,
+        playlist: Option<String>,
+        delay: WatchDelay,
     ) -> Result<(), MobileError> {
+        let session = self.signed_in()?;
+        let rules = self.rules()?;
+        let before = rules.settings()?.choice.map(|choice| choice.playlist.0);
+        rules.choose(playlist.clone().map(|playlist| Choice {
+            playlist: ItemId(playlist),
+            delay: delay.into(),
+        }))?;
+        // Another playlist's titles are not this one's: the next read keeps it.
+        if before != playlist {
+            self.keep_home(session.as_ref(), |kept| kept.watchlist = None);
+        }
         Ok(())
     }
 
     /// Makes an empty playlist named `name` and chooses it as the watchlist: its id.
-    pub fn make_watchlist(&self, _name: String, _delay: WatchDelay) -> Result<String, MobileError> {
-        Ok(String::new())
+    pub fn make_watchlist(&self, name: String, delay: WatchDelay) -> Result<String, MobileError> {
+        let made = self
+            .signed_in()?
+            .make_playlist(name.trim())
+            .map_err(changed)?;
+        self.choose_watchlist(Some(made.0.clone()), delay)?;
+        Ok(made.0)
     }
 
     /// Whether the watchlist holds the film or the series `item`: the button on its page. None
     /// when no watchlist is chosen, and the button is not there.
-    pub fn in_watchlist(&self, _item: String) -> Result<Option<bool>, MobileError> {
-        Ok(None)
+    pub fn in_watchlist(&self, item: String) -> Result<Option<bool>, MobileError> {
+        let rules = self.rules()?;
+        if rules.settings()?.choice.is_none() {
+            return Ok(None);
+        }
+        Ok(Some(rules.holds(&ItemId(item))?))
     }
 
     /// Puts the film or the series `item` at the end of the watchlist, or takes it out; one
     /// already `watched` goes in to be watched again.
     pub fn set_in_watchlist(
         &self,
-        _item: String,
-        _on: bool,
-        _watched: bool,
+        item: String,
+        on: bool,
+        watched: bool,
     ) -> Result<(), MobileError> {
-        Ok(())
+        let rules = self.rules()?;
+        let item = ItemId(item);
+        let done = if on {
+            rules.add(&item, watched, SystemTime::now()).map(|_| ())
+        } else {
+            rules.remove(&item)
+        };
+        done.map_err(changed)
     }
 
     /// Keep: a watched title goes back to watch, and stays until played again.
-    pub fn keep_in_watchlist(&self, _item: String) -> Result<(), MobileError> {
-        Ok(())
+    pub fn keep_in_watchlist(&self, item: String) -> Result<(), MobileError> {
+        Ok(self.rules()?.keep(&ItemId(item), SystemTime::now())?)
     }
 }
 

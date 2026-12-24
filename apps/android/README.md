@@ -63,6 +63,14 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     first, a card lower. The order is kept per account in the preferences `home`, by the rows'
     names (a library by its id): a new library comes at the end, one gone is forgotten
     (`HomeOrderTest`, `HomeOrderOnTheEmulatorTest`).
+  - The watchlist (#338, `WatchlistModels`, `WatchlistScreens`): one of the viewer's playlists,
+    chosen in the Settings (`Core::choose_watchlist`), its rules in the core (`Watchlist`). Its
+    tile under Continue watching (a row of Edit Home, kept with the Home, read after the other
+    rows and shown at the next Home rather than moving it), its page (what is left to watch, then
+    the watched titles and when they leave, Keep), its button on a film's and a series' page and
+    in a poster's long press. With none chosen, none of it shows (`WatchlistTest`,
+    `WatchlistOnTheEmulatorTest`). Only `Core::watchlist` takes watched titles out, when the tile
+    or the page is read from the server.
   - A library's grid (`GridScreens`, `LibraryModel`, #239): one line of tools (#301), the filters
     as chips at the left (Unwatched a switch, Genre and Decade lists, each choice with its cross),
     the order an icon at the right with its line under it, as on My list; each asked of the server
