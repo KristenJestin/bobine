@@ -859,7 +859,7 @@ mod tests {
     fn the_choice_is_read_once_per_session_and_again_when_the_watchlist_is_asked() {
         let (fake, watchlist) = session();
         chosen(&fake, "7", &[]);
-        let reads = || fake.asked().iter().filter(|a| *a == "preferences").count();
+        let reads = || fake.asked().iter().filter(|a| **a == "preferences").count();
         watchlist.settings().unwrap();
         watchlist.holds(&ItemId(FIRST.into())).unwrap();
         watchlist.settings().unwrap();
