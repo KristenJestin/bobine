@@ -2,6 +2,7 @@ package org.bobine.app
 
 import android.app.Notification
 import android.app.NotificationManager
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.media.MediaMetadata
@@ -20,6 +21,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
@@ -76,6 +78,20 @@ class MediaControlsOnTheEmulatorTest : EmulatorTest() {
             assertFalse("the system's sessions hold an address ($address)", address in dump)
         }
         screenshot("playing")
+    }
+
+    /**
+     * The film back from the small window to the full screen before the test ends, as a viewer
+     * opening the app again brings it. A test ended with the app in the small window left
+     * Android's own small window holding that task: the next test's film, left the same way,
+     * stayed out of it now and then.
+     */
+    @After
+    fun leaveTheSmallWindow() {
+        if (!inSmallWindow()) return
+        val activity = rule.activity
+        activity.startActivity(Intent(activity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+        waitFor("the film did not come back from the small window", 10_000) { !inSmallWindow() }
     }
 
     /** The player's session, as the notification that carries it gives it to the system. */
