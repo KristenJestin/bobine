@@ -12,11 +12,12 @@ use bobine_core::provider::{
     self, CastMember, Episode, Feature, FeatureKind, Film, FilmQuery, FilmSort, Filters, ImageKind,
     ImageRef, ItemId, MediaServer, MediaSource, Series, SeriesHit, Title, Trailers,
 };
+use serde::{Deserialize, Serialize};
 
 use crate::{Core, MobileError, labels};
 
 /// Which picture of an item.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum, Serialize, Deserialize)]
 pub enum PictureKind {
     /// A poster, a person's photo, an episode's still.
     Primary,
@@ -27,7 +28,7 @@ pub enum PictureKind {
 
 /// An image the server holds, by its item, its kind and its tag (which changes when the image
 /// does): what the app hands back to [`Core::image`], and its cache's key. No address.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record, Serialize, Deserialize)]
 pub struct Picture {
     pub item: String,
     pub kind: PictureKind,
@@ -35,14 +36,14 @@ pub struct Picture {
 }
 
 /// Which page a card opens.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum, Serialize, Deserialize)]
 pub enum Opens {
     Film,
     Series,
 }
 
 /// A poster in a row, a grid or the search: an episode is shown by its series, which it opens.
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record, Serialize, Deserialize)]
 pub struct Card {
     /// The item's own id, unique in a list: what a lazy list keys it by.
     pub key: String,
@@ -71,7 +72,7 @@ pub struct Card {
     pub left: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum, Serialize, Deserialize)]
 pub enum LibraryKind {
     Films,
     Series,
@@ -79,7 +80,7 @@ pub enum LibraryKind {
 
 /// A library of films or of series: the others (collections, music) are not browsed here. Not
 /// `Library`: the Kotlin bindings import JNA's `Library`, which that name would hide.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record, Serialize, Deserialize)]
 pub struct MediaLibrary {
     pub id: String,
     pub name: String,
@@ -87,13 +88,13 @@ pub struct MediaLibrary {
 }
 
 /// What a library gained lately.
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record, Serialize, Deserialize)]
 pub struct Shelf {
     pub library: MediaLibrary,
     pub cards: Vec<Card>,
 }
 
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record, Serialize, Deserialize)]
 pub struct Home {
     pub continue_watching: Vec<Card>,
     /// The next episode of each series in progress, those already in Continue watching left out.
@@ -107,7 +108,7 @@ pub struct Home {
 }
 
 /// A title the top of the Home shows (#238): the desktop's header (`featured`), on its backdrop.
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record, Serialize, Deserialize)]
 pub struct Featured {
     pub id: String,
     pub opens: Opens,
@@ -373,7 +374,7 @@ impl Core {
         // second or more on mobile data. What each library gained is asked as soon as the
         // libraries are known, all at once. The answers are read in the order they were asked
         // before, so a failure is said as it was.
-        std::thread::scope(|scope| -> Result<Home, MobileError> {
+        let home = std::thread::scope(|scope| -> Result<Home, MobileError> {
             let collections =
                 scope.spawn(|| session.collections().is_ok_and(|found| !found.is_empty()));
             let watching = scope.spawn(|| session.continue_watching());
@@ -414,14 +415,18 @@ impl Core {
                 libraries,
                 collections: joined(collections),
             })
-        })
+        })?;
+        self.keep_home(session, |kept| kept.home = Some(home.clone()));
+        Ok(home)
     }
 
     /// The titles the top of the Home shows, five at most: the newest not watched, with a
     /// backdrop, as on the desktop.
     pub fn featured(&self) -> Result<Vec<Featured>, MobileError> {
-        let titles = self.signed_in()?.featured(FEATURED)?;
-        Ok(titles.iter().map(featured).collect())
+        let session = self.signed_in()?;
+        let titles: Vec<Featured> = session.featured(FEATURED)?.iter().map(featured).collect();
+        self.keep_home(session.as_ref(), |kept| kept.featured = titles.clone());
+        Ok(titles)
     }
 
     /// Continue watching, whole: what its See all opens.
