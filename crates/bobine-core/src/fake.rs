@@ -14,10 +14,10 @@ use crate::provider::{
     Feature, FeatureKind, Fetched, Film, FilmDetail, FilmQuery, FilmSort, FilterChoices,
     HistorySource, ImageKind, ImageRef, ItemId, Library, LibraryKind, LocalTime, MediaServer,
     MediaSource, MediaSourceId, NewEpisode, Page, PersonHit, PersonTitles, Play, PlaySessionId,
-    Playback, PlaybackReport, Playlist, PlaylistEntry, ProviderError, SearchResults, Season,
-    Segment, Series, SeriesDetail, SeriesHit, ServerInfo, Sink, StreamUrl, SubtitleTrack, Title,
-    TmdbIndex, Token, TokenStore, Trailers, TranscodeRequest, Trickplay, UserData, VideoRange,
-    VideoTrack, WatchHistory, Watched, WatchedKind,
+    Playback, PlaybackReport, Playlist, PlaylistEntry, Preferences, ProviderError, SearchResults,
+    Season, Segment, Series, SeriesDetail, SeriesHit, ServerInfo, Sink, StreamUrl, SubtitleTrack,
+    Title, TmdbIndex, Token, TokenStore, Trailers, TranscodeRequest, Trickplay, UserData,
+    VideoRange, VideoTrack, WatchHistory, Watched, WatchedKind,
 };
 
 pub const USER: &str = "camille";
@@ -169,6 +169,8 @@ pub struct Record {
     pub most_fetches_at_once: usize,
     /// Every user's data the server took, in order.
     pub user_data_sets: Vec<(ItemId, UserData)>,
+    /// Every write of Bobine's preferences, answered or refused: the keys and their texts.
+    pub preference_writes: Vec<Vec<(String, Option<String>)>>,
     /// Every request the session made, by the name of its call, answered or not.
     pub asked: Vec<&'static str>,
 }
@@ -284,6 +286,10 @@ pub struct State {
     pub unreadable_playlists: Vec<ItemId>,
     /// How many playlists were made so far, for the ids of the next.
     pub playlists_made: usize,
+    /// Bobine's preferences, as the server keeps them for the user.
+    pub preferences: Preferences,
+    /// Reading or writing the preferences fails with this.
+    pub preferences_refusal: Option<ProviderError>,
     /// The id of the user the next login or restore gives a session to.
     pub user_id: String,
     /// The trailers every film and every series has.
@@ -891,6 +897,8 @@ impl FakeServer {
                 refused_entries: Vec::new(),
                 unreadable_playlists: Vec::new(),
                 playlists_made: 0,
+                preferences: Preferences::new(),
+                preferences_refusal: None,
                 user_id: USER_ID.into(),
                 tmdb: vec![
                     (ItemId(FILM.into()), IN_LIBRARY_FILM),
@@ -1970,6 +1978,53 @@ impl MediaServer for FakeServer {
             .find(|p| &p.id == playlist)
             .ok_or(ProviderError::NotFound)?;
         found.entries.retain(|(id, _)| id != entry);
+        Ok(())
+    }
+
+    fn playlist_titles(&self, playlist: &ItemId) -> Result<Vec<PlaylistEntry>, ProviderError> {
+        self.knock("playlist_titles")?;
+        let state = self.state();
+        if state.unreadable_playlists.contains(playlist) {
+            return Err(ProviderError::Forbidden);
+        }
+        let found = state
+            .playlists
+            .iter()
+            .find(|p| &p.id == playlist)
+            .ok_or(ProviderError::NotFound)?;
+        Ok(Self::entries(&state, found))
+    }
+
+    fn preferences(&self) -> Result<Preferences, ProviderError> {
+        self.knock("preferences")?;
+        let state = self.state();
+        match &state.preferences_refusal {
+            Some(refusal) => Err(refusal.clone()),
+            None => Ok(state.preferences.clone()),
+        }
+    }
+
+    fn set_preferences(&self, changes: &[(&str, Option<String>)]) -> Result<(), ProviderError> {
+        self.knock("set_preferences")?;
+        let mut state = self.state();
+        let write = changes
+            .iter()
+            .map(|(key, text)| (key.to_string(), text.clone()))
+            .collect();
+        state.record.preference_writes.push(write);
+        if let Some(refusal) = state.preferences_refusal.clone() {
+            return Err(refusal);
+        }
+        for (key, text) in changes {
+            match text {
+                Some(text) => {
+                    state.preferences.insert(key.to_string(), text.clone());
+                }
+                None => {
+                    state.preferences.remove(*key);
+                }
+            }
+        }
         Ok(())
     }
 

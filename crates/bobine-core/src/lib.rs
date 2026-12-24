@@ -15,6 +15,7 @@ pub mod quality;
 pub mod reports;
 pub mod requests;
 pub mod seerr;
+pub mod watchlist;
 
 /// The version of this build. `Cargo.toml` stays at 0.0.0: CI names the version it computed in
 /// `BOBINE_BUILD_VERSION`, and a local build is `0.0.0-dev` (`build.rs`, docs/releases.md).

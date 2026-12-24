@@ -5085,3 +5085,176 @@ fn a_redirect_to_another_host_is_not_followed() {
     assert_eq!(server.landing(&stream, soon()), stream);
     assert!(elsewhere.seen().is_empty(), "another host was asked");
 }
+
+/// Where Bobine's preferences are kept on the server.
+const PREFERENCES: &str = "/DisplayPreferences/bobine";
+
+/// A record of display preferences as a client wrote it, with `custom` as its own preferences.
+fn written_preferences(s: &Setup, id: &str, client: &str, custom: serde_json::Value) {
+    let record = serde_json::json!({
+        "Id": id,
+        "SortBy": "DateCreated",
+        "SortOrder": "Descending",
+        "ShowBackdrop": false,
+        "CustomPrefs": custom,
+        "Client": client,
+    });
+    let mut state = s.fake.state.lock().unwrap();
+    state
+        .display_preferences
+        .push((id.into(), client.into(), record));
+}
+
+#[test]
+fn the_preferences_are_read_from_bobines_own_display_preferences() {
+    let s = Setup::new();
+    let custom = serde_json::json!({ "watchlist.playlist": "p1", "chromecastVersion": "stable" });
+    written_preferences(&s, "bobine", "Bobine", custom);
+    let read = s.signed_in().preferences().unwrap();
+    assert_eq!(
+        read.get("watchlist.playlist").map(String::as_str),
+        Some("p1")
+    );
+    let asked = s.fake.last("GET", PREFERENCES);
+    assert_eq!(asked.param("client"), Some("Bobine"));
+    assert_eq!(asked.param("userId"), Some(USER_ID));
+}
+
+#[test]
+fn a_write_sends_back_every_preference_the_server_holds_with_the_changes() {
+    let s = Setup::new();
+    let custom = serde_json::json!({ "watchlist.playlist": "p1", "later": "kept" });
+    written_preferences(&s, "bobine", "Bobine", custom);
+    s.signed_in()
+        .set_preferences(&[
+            ("watchlist.leave", Some("30".into())),
+            ("watchlist.playlist", None),
+        ])
+        .unwrap();
+    let sent = s.fake.last("POST", PREFERENCES);
+    assert_eq!(sent.param("client"), Some("Bobine"));
+    assert_eq!(sent.param("userId"), Some(USER_ID));
+    let record = sent.json();
+    assert_eq!(
+        record["CustomPrefs"],
+        serde_json::json!({ "later": "kept", "watchlist.leave": "30" })
+    );
+    // The rest of the record is what the server held, not its defaults.
+    assert_eq!(record["SortBy"], "DateCreated");
+    assert_eq!(record["SortOrder"], "Descending");
+    assert_eq!(record["ShowBackdrop"], false);
+}
+
+#[test]
+fn the_first_write_starts_from_the_record_the_server_makes() {
+    let s = Setup::new();
+    let server = s.signed_in();
+    server
+        .set_preferences(&[("watchlist.playlist", Some("p1".into()))])
+        .unwrap();
+    let record = s.fake.last("POST", PREFERENCES).json();
+    assert_eq!(record["CustomPrefs"]["watchlist.playlist"], "p1");
+    assert_eq!(record["SortBy"], "SortName");
+    let read = server.preferences().unwrap();
+    assert_eq!(
+        read.get("watchlist.playlist").map(String::as_str),
+        Some("p1")
+    );
+}
+
+#[test]
+fn another_clients_preferences_are_never_read_nor_written() {
+    let s = Setup::new();
+    let theirs = serde_json::json!({ "watchlist.playlist": "theirs" });
+    written_preferences(&s, "usersettings", "emby", theirs.clone());
+    written_preferences(&s, "bobine", "emby", theirs);
+    let server = s.signed_in();
+    assert_eq!(
+        server.preferences().unwrap().get("watchlist.playlist"),
+        None
+    );
+    server
+        .set_preferences(&[("watchlist.playlist", Some("p1".into()))])
+        .unwrap();
+    let asked: Vec<Seen> = s
+        .fake
+        .seen()
+        .into_iter()
+        .filter(|seen| seen.path.starts_with("/DisplayPreferences"))
+        .collect();
+    assert_eq!(asked.len(), 3);
+    for seen in &asked {
+        assert_eq!(seen.path, PREFERENCES);
+        assert_eq!(seen.param("client"), Some("Bobine"));
+    }
+    let state = s.fake.state.lock().unwrap();
+    let emby = state
+        .display_preferences
+        .iter()
+        .filter(|(_, c, _)| c == "emby");
+    for (_, _, record) in emby {
+        assert_eq!(record["CustomPrefs"]["watchlist.playlist"], "theirs");
+    }
+}
+
+#[test]
+fn a_server_that_refuses_the_preferences_says_why() {
+    let s = Setup::new();
+    s.fake.state.lock().unwrap().broken = vec![(PREFERENCES.into(), 403)];
+    let server = s.signed_in();
+    assert_eq!(server.preferences(), Err(ProviderError::Forbidden));
+    assert_eq!(
+        server.set_preferences(&[("watchlist.playlist", None)]),
+        Err(ProviderError::Forbidden)
+    );
+    assert!(
+        !s.fake
+            .seen()
+            .iter()
+            .any(|seen| seen.method == "POST" && seen.path == PREFERENCES),
+        "nothing written over what could not be read"
+    );
+}
+
+#[test]
+fn a_token_or_an_address_never_reaches_the_preferences() {
+    use crate::watchlist::{Choice, Delay, Watchlist};
+    let s = Setup::new();
+    let watchlist = Watchlist::new(s.signed_in());
+    let now = std::time::SystemTime::now();
+    watchlist
+        .choose(Some(Choice {
+            playlist: rainy_sundays(),
+            delay: Delay::OneDay,
+        }))
+        .unwrap();
+    assert!(watchlist.read(now).unwrap().is_some());
+    watchlist.keep(&film(), now).unwrap();
+    let host = s.fake.url.trim_start_matches("http://");
+    let writes: Vec<Seen> = s
+        .fake
+        .seen()
+        .into_iter()
+        .filter(|seen| seen.path.starts_with("/DisplayPreferences") && seen.method == "POST")
+        .collect();
+    assert!(writes.len() >= 2);
+    for seen in &writes {
+        let sent = format!("{} {:?} {}", seen.path, seen.query, seen.body);
+        assert!(!sent.contains(TOKEN), "a token in {sent}");
+        assert!(!sent.contains(host), "an address in {sent}");
+        assert!(!sent.contains(USER), "a user name in {sent}");
+    }
+}
+
+#[test]
+fn the_watchlist_reads_a_playlist_without_its_files_streams() {
+    let s = Setup::new();
+    let entries = s.signed_in().playlist_titles(&rainy_sundays()).unwrap();
+    assert_eq!(
+        titles_of(&entries),
+        ["Northbound", "Low Water", "The Quiet Harbour"]
+    );
+    let asked = s.fake.last("GET", &format!("/Playlists/{PLAYLIST}/Items"));
+    assert_eq!(asked.param("userId"), Some(USER_ID));
+    assert!(!asked.param("fields").unwrap().contains("MediaSources"));
+}

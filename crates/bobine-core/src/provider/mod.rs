@@ -157,6 +157,16 @@ pub trait MediaServer: Send + Sync {
     /// Takes one entry out of a playlist.
     fn remove_from_playlist(&self, playlist: &ItemId, entry: &EntryId)
     -> Result<(), ProviderError>;
+    /// What a playlist holds, in its order, as [`MediaServer::playlist`] gives it but without the
+    /// episodes' versions, which are heavy: what the watchlist reads (#337).
+    fn playlist_titles(&self, playlist: &ItemId) -> Result<Vec<PlaylistEntry>, ProviderError>;
+
+    /// What Bobine keeps for the user on the server, in its own preferences and no other
+    /// client's: the same on every device the user signs in on.
+    fn preferences(&self) -> Result<Preferences, ProviderError>;
+    /// Writes the keys given, each to its text, or takes it out when `None`: the others stay as
+    /// they are.
+    fn set_preferences(&self, changes: &[(&str, Option<String>)]) -> Result<(), ProviderError>;
 
     /// How the trickplay thumbnails of one version are laid out, at the size to show; none when
     /// the server made none for it.
@@ -233,6 +243,9 @@ pub trait MediaServer: Send + Sync {
         address.to_owned()
     }
 }
+
+/// Bobine's preferences on the server, key by key: plain text, never a token or an address.
+pub type Preferences = std::collections::BTreeMap<String, String>;
 
 /// The server's clock minus the machine's, in seconds: positive when the machine's runs slow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
