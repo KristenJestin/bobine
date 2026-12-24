@@ -31,7 +31,10 @@ class UpNext(private val now: () -> Long) {
     }
 
     /** The share of the count still to go, 1 to 0; none when it waits for a tap or is gone. */
-    fun share(): Float? = 0f
+    fun share(): Float? {
+        if (episode == null || !counting) return null
+        return ((UP_NEXT_MS - (now() - since)).coerceIn(0, UP_NEXT_MS)).toFloat() / UP_NEXT_MS
+    }
 
     /** The cross, a seek back from the end, Back: the viewer stays on this film. */
     fun cancel() {

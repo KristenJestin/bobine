@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -32,6 +33,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -79,6 +81,9 @@ class PlayerReelOnTheEmulatorTest : EmulatorTest() {
         save(automation.takeScreenshot() ?: error("no screenshot of $step"), step)
     }
 
+    /** A node tagged [tag], inside a button too (a button merges what it holds). */
+    private fun inside(tag: String) = rule.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+
     private fun described(text: String) = runCatching { rule.onNodeWithContentDescription(text).assertExists() }.isSuccess
 
     @Test
@@ -105,14 +110,15 @@ class PlayerReelOnTheEmulatorTest : EmulatorTest() {
         // The film already plays under it: half way through, its middle shows through the hole.
         val half = after(400, "circle-half")!!
         assertEquals("the picture does not show through the circle", PICTURE, pixel(half, half.width / 2, half.height / 2))
-        assertEquals("the circle is open to the corners already", BLACK, pixel(half, 4, 4))
+        // The cover, or the ring growing out of the screen, still hides the picture there.
+        assertNotEquals("the circle is open to the edges already", PICTURE, pixel(half, EDGE, half.height / 6))
         rule.onRoot().performTouchInput { click(center) }
         after(50)
         assertEquals("a tap during the circle does not reach the picture", 1, taps)
         after(800)
         assertFalse("the circle is still there", tagged("opening-circle") || tagged("player-loading"))
         val open = after(0, "film")!!
-        assertEquals("the film is not whole", PICTURE, pixel(open, 4, 4))
+        assertEquals("the film is not whole", PICTURE, pixel(open, EDGE, open.height / 6))
     }
 
     @Test
@@ -186,7 +192,7 @@ class PlayerReelOnTheEmulatorTest : EmulatorTest() {
         }
         set { buffering = true }
         after(500, "network-wait-controls")
-        assertTrue("the middle button does not carry the mark", tagged("play-pause-mark"))
+        assertTrue("the middle button does not carry the mark", inside("play-pause-mark"))
         assertFalse("a second mark at the middle", tagged("network-mark"))
         rule.onNodeWithTag("play-pause").performClick()
         after(50)
@@ -201,7 +207,7 @@ class PlayerReelOnTheEmulatorTest : EmulatorTest() {
             QualityMark()
         }
         val shot = after(700, "quality")!!
-        assertEquals("the last picture is not under the mark", PICTURE, pixel(shot, 4, 4))
+        assertEquals("the last picture is not under the mark", PICTURE, pixel(shot, EDGE, shot.height / 6))
         assertTrue(tagged("quality-changing"))
     }
 
@@ -235,7 +241,7 @@ class PlayerReelOnTheEmulatorTest : EmulatorTest() {
         }
         set { share = 0.6f }
         idle()
-        assertTrue("the countdown has no mark", tagged("offer-mark"))
+        assertTrue("the countdown has no mark", inside("offer-mark"))
         shot("countdown")
         rule.onNodeWithTag("offer-dismiss").performClick()
         idle()
@@ -326,5 +332,8 @@ class PlayerReelOnTheEmulatorTest : EmulatorTest() {
     private companion object {
         const val PICTURE = 0xFF40C0C0.toInt()
         const val BLACK = 0xFF000000.toInt()
+
+        /** Away from the screen's left edge, where nothing of the system draws. */
+        const val EDGE = 20
     }
 }

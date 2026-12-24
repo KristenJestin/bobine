@@ -121,7 +121,7 @@ sealed interface Watch {
 val observedProperties = listOf(
     "pause", "time-pos", "duration", "track-list", "hwdec-current", "video-format",
     "video-params/w", "video-params/h", "frame-drop-count", "decoder-frame-drop-count", "eof-reached",
-    "osd-width", "osd-height", "paused-for-cache",
+    "osd-width", "osd-height", "paused-for-cache", "cache-buffering-state",
 )
 
 /**
@@ -477,6 +477,7 @@ class Playback(
             }
             "eof-reached" -> current.update { it.copy(ended = value as? Boolean ?: it.ended) }
             "paused-for-cache" -> current.update { it.copy(buffering = value as? Boolean ?: it.buffering) }
+            "cache-buffering-state" -> current.update { it.copy(cacheFilling = value as? Long ?: it.cacheFilling) }
             "duration" -> current.update { it.copy(duration = (value as? Double) ?: it.duration) }
             "hwdec-current" -> current.update { it.copy(decoder = value as? String ?: "") }
             "video-format" -> current.update { it.copy(videoFormat = value as? String ?: "") }

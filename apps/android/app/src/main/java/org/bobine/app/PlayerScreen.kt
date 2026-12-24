@@ -856,21 +856,22 @@ internal fun PlayerLoading(
             RoundIcon(Icons.Back, "Back", Modifier.align(Alignment.TopStart).windowInsetsPadding(safe).padding(12.dp), onClick = onBack)
         }
         Column(
-            Modifier
-                .align(Alignment.Center)
-                .padding(horizontal = 48.dp)
-                .clearAndSetSemantics {
-                    contentDescription = listOfNotNull("Loading", title?.takeIf { !small && it.isNotEmpty() }).joinToString(", ")
-                    liveRegion = LiveRegionMode.Polite
-                },
+            Modifier.align(Alignment.Center).padding(horizontal = 48.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
+            // What a screen reader hears, once; the mark in it says nothing, and its tag stays for the tests.
             Box(
-                Modifier.size(size).onGloballyPositioned {
-                    val bounds = it.boundsInRoot()
-                    onMark(bounds.center, bounds.width / 2)
-                },
+                Modifier
+                    .size(size)
+                    .onGloballyPositioned {
+                        val bounds = it.boundsInRoot()
+                        onMark(bounds.center, bounds.width / 2)
+                    }
+                    .semantics {
+                        contentDescription = listOfNotNull("Loading", title?.takeIf { !small && it.isNotEmpty() }).joinToString(", ")
+                        liveRegion = LiveRegionMode.Polite
+                    },
             ) {
                 // Drawn by the circle while it opens.
                 if (markShown && ending == null) Reel(pose, size, Modifier.testTag("opening-mark"))
@@ -878,7 +879,8 @@ internal fun PlayerLoading(
             if (markShown && !small && !title.isNullOrEmpty()) {
                 Text(
                     title,
-                    Modifier.graphicsLayer { alpha = ending?.invoke()?.words ?: 1f },
+                    // Said with "Loading" above.
+                    Modifier.graphicsLayer { alpha = ending?.invoke()?.words ?: 1f }.clearAndSetSemantics {},
                     color = Cream,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -912,6 +914,7 @@ fun PlayerError(why: String, onBack: () -> Unit, onRemove: (() -> Unit)? = null,
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             // The server lost: the ball falls and swings, still at last; not for the other errors.
+            if (why == UNREACHABLE) LostMark()
             Text(why, color = Cream, fontSize = 16.sp, textAlign = TextAlign.Center)
             // The way out of the error first, filled; Back beside it, the quiet one. Alone, Back is the main action.
             val main = onRetry?.let { Triple("Try again", "error-retry", it) } ?: onRemove?.let { Triple("Remove", "error-remove", it) }
@@ -1526,6 +1529,7 @@ internal fun Offer(label: String, modifier: Modifier, onDismiss: (() -> Unit)? =
             contentAlignment = Alignment.Center,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (mark != null) Reel(mark, OFFER_MARK, Modifier.testTag("offer-mark"))
                 Text(label, color = Cream, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             }
         }
