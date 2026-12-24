@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12 and later show their own start screen: the ground alone, with no icon, so the
+         logo drawing itself starts from an empty screen there as everywhere (#313). -->
+    <style name="Theme.Bobine" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/ink</item>
+        <item name="android:windowSplashScreenBackground">@color/ink</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/nothing</item>
+    </style>
+</resources>

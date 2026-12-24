@@ -21,6 +21,14 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
   AAR asks for it).
   - `SignIn`: the sign-in (server address, user, password), the desktop's look. `MainActivity`'s
     `App`: a user signed in at the last start goes straight past it, to the browser.
+  - `StartLogo` (#313): at a start from the icon (the launcher's intent, not an activity rebuilt,
+    a notification, nor with the phone's animations off), the mark draws itself in the middle of
+    the ground, turning, then flies to the page's own mark (the Home's, the sign-in's; measured
+    where it is, and hidden until the flying one takes its place), the page loading under it,
+    in 1.3 s; with no mark at 760 ms it fades with the ground. A tap or Back skips it. Its timeline
+    is a plain function of the time (`logoFrame`), drawn by one `Canvas` that reads it in the
+    drawing only. Android 12's own start screen is the ground alone. The emulator's tests turn it
+    off (`EmulatorTest`), but for its own.
   - `Browse`: the browser's pages on a back stack (the Home, a library's grid, a row's See all, a
     film, a series, the search), each sliding over the one it came from; `Models` holds what each
     page asks of the core and shows, tested against the fake core (`BrowseTest`). The core answers

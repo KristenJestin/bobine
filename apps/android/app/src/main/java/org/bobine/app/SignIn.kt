@@ -155,7 +155,7 @@ fun SignInScreen(model: SignInModel, onSignedIn: (Account) -> Unit) {
                 Modifier.verticalScroll(rememberScrollState()).padding(28.dp).animateContentSize(),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Image(painterResource(R.drawable.mark), contentDescription = "Bobine", Modifier.size(44.dp))
+                Image(painterResource(R.drawable.mark), contentDescription = "Bobine", Modifier.size(44.dp).landingMark())
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Connect to a server", color = Cream, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
                     Text("Jellyfin for now.", color = Muted, fontSize = 13.sp)

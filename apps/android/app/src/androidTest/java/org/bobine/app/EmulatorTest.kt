@@ -49,6 +49,12 @@ import org.junit.rules.TestName
  * run's artefact `android-screens`.
  */
 abstract class EmulatorTest {
+    init {
+        // The logo of the start (#313) plays in its own tests only: the rule's activity is a start
+        // from the icon, and every other test would lose more than a second to it.
+        StartLogo.animations = { false }
+    }
+
     /**
      * The `v2` rule runs the app's effects on a `StandardTestDispatcher` (#265): what comes back
      * from another thread is queued, and the test clock runs it on the main thread, as the app

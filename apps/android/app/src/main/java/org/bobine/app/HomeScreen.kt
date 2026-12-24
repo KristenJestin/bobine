@@ -203,7 +203,7 @@ private fun TopRow(title: Boolean, menu: @Composable () -> Unit) {
         Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Image(painterResource(R.drawable.mark), contentDescription = "Bobine", Modifier.size(28.dp))
+        Image(painterResource(R.drawable.mark), contentDescription = "Bobine", Modifier.size(28.dp).landingMark())
         Spacer(Modifier.width(12.dp))
         if (title) {
             Text("Home", color = Cream, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
