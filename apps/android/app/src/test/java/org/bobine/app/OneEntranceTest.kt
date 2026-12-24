@@ -23,6 +23,7 @@ class OneEntranceTest {
 
     private companion object {
         val PAGES = listOf(
+            "HomeScreen.kt",
             "FilmScreen.kt",
             "SeriesScreen.kt",
             "PersonScreen.kt",
