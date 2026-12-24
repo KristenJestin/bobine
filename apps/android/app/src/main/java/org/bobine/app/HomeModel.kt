@@ -62,6 +62,9 @@ data class HomeRow(
 
     /** Its posters show a favourite's heart (#327): not the Favorites', which all are. */
     val hearts: Boolean get() = key != Slots.MY_LIST
+
+    /** The page [card] opens: from the Favorites, an episode's series on its season, as their page does (#327). */
+    fun page(card: Card): Page = if (key == Slots.MY_LIST) card.favoritePage() else card.page()
 }
 
 /**

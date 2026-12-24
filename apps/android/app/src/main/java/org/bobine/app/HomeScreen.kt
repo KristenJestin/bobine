@@ -290,7 +290,7 @@ private fun ShelfRow(row: HomeRow, open: (Page) -> Unit, seeAll: () -> Unit) {
         RowHeading(row.heading, seeAll)
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(row.cards, key = { it.key }) { card ->
-                PosterCard(card, Modifier.width(POSTER_WIDTH).animateItem(), hearts = row.hearts) { open(card.page()) }
+                PosterCard(card, Modifier.width(POSTER_WIDTH).animateItem(), hearts = row.hearts) { open(row.page(card)) }
             }
         }
     }

@@ -151,7 +151,11 @@ class HeartsTest {
         // Empty, the part says so and how to fill it, in the words of the others.
         assertEquals("No episode in Favorites yet." to "Long-press an episode and choose Add to Favorites.", ListPart.Episodes.empty())
         assertEquals("Films, series and episodes you add to Favorites show here.", MY_LIST_EMPTY)
-        // The Home's row holds the episodes too, the last added first.
+        // The Home's row holds the episodes too, the last added first, and opens them as the page does.
         assertEquals(listOf("s1", "e21", "f2"), core.myList().map { it.key })
+        val row = homeRows(Home(emptyList(), emptyList(), emptyList(), emptyList()), myList = core.myList()).single { it.key == Slots.MY_LIST }
+        assertEquals(Page.Series("s1", season = SEASON_2), row.page(row.cards.single { it.key == "e21" }))
+        val started = homeRows(Home(listOf(LOW_WATER), emptyList(), emptyList(), emptyList())).single()
+        assertEquals("Continue watching no longer opens on the next episode", LOW_WATER.page(), started.page(LOW_WATER))
     }
 }
