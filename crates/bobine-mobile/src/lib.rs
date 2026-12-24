@@ -15,6 +15,7 @@ mod browse;
 mod collections;
 mod downloads;
 mod episodes;
+mod kept;
 mod labels;
 mod lists;
 mod marks;
@@ -33,6 +34,7 @@ pub use downloads::{
     RunStop,
 };
 pub use episodes::{EpisodesCheck, NewEpisodes};
+pub use kept::KeptHome;
 pub use labels::TrackLabel;
 pub use lists::{NewPlaylist, PlaylistCard, PlaylistChoice, PlaylistLine};
 pub use people::PersonPage;
