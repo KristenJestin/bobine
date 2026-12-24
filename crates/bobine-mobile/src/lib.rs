@@ -380,10 +380,10 @@ impl Core {
         Ok(account(session.as_ref()))
     }
 
-    /// Ends the session: the Home kept is removed, Seerr's key and address are forgotten, the server is told when it can be
-    /// reached, the token is forgotten. When the account file cannot be saved, the session stays
-    /// and the error says so: the next start would sign back in, so the screen must not show the
-    /// user signed out.
+    /// Ends the session: the Home kept is removed, Seerr's key and address are forgotten, the
+    /// server is told when it can be reached, the token is forgotten. When the account file cannot
+    /// be saved, the session stays and the error says so: the next start would sign back in, so
+    /// the screen must not show the user signed out.
     pub fn sign_out(&self) -> Result<(), MobileError> {
         // The Home kept goes first, whatever the server says, and nothing keeps it again until
         // the session is gone: the viewer's library and history leave the phone with them.
