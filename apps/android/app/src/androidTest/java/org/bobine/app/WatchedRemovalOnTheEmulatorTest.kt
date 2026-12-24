@@ -114,7 +114,7 @@ class WatchedRemovalOnTheEmulatorTest : EmulatorTest() {
             waitFor("settings-page")
             rule.onNodeWithTag("settings-page").performScrollToNode(hasTestTag("remove-by-themselves"))
             rule.onNodeWithTag("remove-by-themselves").performClick()
-            waitForText("1 watched download goes now.")
+            waitForText("1 watched download is removed now.")
             SystemClock.sleep(800)
             screenshot("question")
 

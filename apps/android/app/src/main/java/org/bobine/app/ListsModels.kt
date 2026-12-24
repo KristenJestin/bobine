@@ -39,7 +39,7 @@ const val PLAYLISTS_EMPTY = "No playlist yet."
 const val PLAYLISTS_HOW = "Long-press a poster or an episode, choose Add to a playlist, then New playlist."
 
 /** What a playlist's page says when it holds nothing: the desktop's words. */
-const val PLAYLIST_EMPTY = "Add a movie, a series or an episode from its page."
+const val PLAYLIST_EMPTY = "Add a film, a series or an episode from its page."
 
 /** A part of the Favorites (#285): their films and series together, or apart. */
 enum class ListPart(val label: String) {

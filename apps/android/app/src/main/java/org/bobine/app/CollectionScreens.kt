@@ -51,7 +51,7 @@ internal fun CollectionsScreen(model: CollectionsModel, grid: LazyGridState, ope
             Load.Loading -> LoadingGrid()
             is Load.Failed -> Failure(state) { model.load() }
             is Load.Ready -> if (state.value.isEmpty()) {
-                Quiet("The server has no collection.")
+                Quiet("The server has no collection yet. Collections made on the server show here.")
             } else {
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(108.dp),

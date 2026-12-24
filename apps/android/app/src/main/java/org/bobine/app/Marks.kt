@@ -161,7 +161,7 @@ class Marks(
     fun heardCards(asked: Long, cards: List<Card>) = heard(asked, cards.map { it.key })
 
     companion object {
-        const val FAILED = "The server did not answer: not saved."
+        const val FAILED = "The server did not answer. Nothing was saved."
     }
 }
 
