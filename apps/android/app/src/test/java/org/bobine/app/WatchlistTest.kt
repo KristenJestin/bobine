@@ -220,6 +220,36 @@ class WatchlistTest {
     }
 
     @Test
+    fun a_title_taken_out_then_put_back_from_its_page_shows_again() {
+        core.watchlistChosen = FakeCore.WATCHLIST
+        val model = page()
+        model.remove(model.toWatch[1])
+        assertTrue("the server was not told", "watchlist f3 false" in core.marked)
+        assertEquals(listOf("f2", "s1"), model.toWatch.map { it.id })
+        // Put back from its own page: the next read of the page holds it again.
+        model.refresh()
+        assertEquals("the title put back stays hidden", listOf("f2", "f3", "s1"), model.toWatch.map { it.id })
+    }
+
+    @Test
+    fun a_read_started_before_keep_was_answered_leaves_the_title_above() {
+        core.watchlistChosen = FakeCore.WATCHLIST
+        val model = WatchlistModel(core, threads, Dispatchers.IO, undoFor = 0).apply { load() }
+        waitUntil("the page never came") { model.watched.isNotEmpty() }
+        // A read on its way, the server's page from before Keep.
+        val gate = CountDownLatch(1).also { core.watchlistGate = it }
+        model.refresh()
+        waitUntil("the page was not read again") { core.asked.count { it == "watchlist" } == 2 }
+        model.keep(model.watched.single())
+        waitUntil("the server was not told") { "keep f1" in core.marked }
+        Thread.sleep(100)
+        gate.countDown()
+        Thread.sleep(300)
+        assertEquals("the title kept jumped back under Watched", listOf("f2", "f3", "s1", "f1"), model.toWatch.map { it.id })
+        assertEquals(emptyList<String>(), model.watched.map { it.id })
+    }
+
+    @Test
     fun with_no_server_the_page_of_the_last_start_shows_and_its_changes_are_refused() {
         core.watchlistChosen = FakeCore.WATCHLIST
         core.kept = KeptHome(Home(emptyList(), emptyList(), emptyList(), emptyList(), false), emptyList(), emptyList(), emptyList(), FakeCore.WATCHLIST_PAGE)

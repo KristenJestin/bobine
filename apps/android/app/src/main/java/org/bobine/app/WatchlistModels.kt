@@ -78,6 +78,15 @@ class WatchlistModel(
     private val out = mutableStateListOf<String>()
     private val waiting = mutableMapOf<String, Job>()
 
+    /** The reads of the page started so far. */
+    private var reads = 0
+
+    /**
+     * For each title kept or taken out that the server agreed to, the reads started before it
+     * answered: one started after says it, and only then is the title left to the server's page.
+     */
+    private val answered = mutableMapOf<String, Int>()
+
     /** The last title taken out, while Undo can bring it back. */
     var taken by mutableStateOf<Card?>(null)
         private set
@@ -102,13 +111,22 @@ class WatchlistModel(
 
     /** The server's watchlist; with none to answer, the one kept at the last start, read on the phone. */
     private suspend fun read(): Load<WatchlistPage?> {
+        val number = ++reads
         val read = loaded(io) { core.watchlist() }
         if (read is Load.Failed && !read.signedOut) {
             val kept = runCatching { withContext(io) { core.keptHome()?.watchlist } }.getOrNull()
             if (kept != null) return Load.Ready(kept)
         }
-        if (read is Load.Ready) kept.clear()
+        if (read is Load.Ready) settle(number)
         return read
+    }
+
+    /** What the server's page read [number] says of the titles kept or taken out before it started. */
+    private fun settle(number: Int) {
+        val settled = answered.filterValues { it < number }.keys
+        kept.removeAll(settled)
+        out.removeAll(settled)
+        settled.forEach { answered.remove(it) }
     }
 
     private val page: WatchlistPage? get() = (state as? Load.Ready)?.value
@@ -135,6 +153,7 @@ class WatchlistModel(
         said = null
         scope.launch {
             val asked = loaded(io) { core.keepInWatchlist(card.id) }
+            if (asked is Load.Ready) answered[card.id] = reads
             if (asked is Load.Failed) {
                 kept -= card.id
                 if (asked.signedOut) state = asked else said = Said(asked.why, (said?.count ?: 0) + 1)
@@ -153,6 +172,7 @@ class WatchlistModel(
             if (taken == card) taken = null
             val asked = loaded(io) { core.setInWatchlist(card.id, on = false, watched = false) }
             waiting.remove(card.id)
+            if (asked is Load.Ready) answered[card.id] = reads
             if (asked is Load.Failed) {
                 out -= card.id
                 if (asked.signedOut) state = asked else said = Said(asked.why, (said?.count ?: 0) + 1)
