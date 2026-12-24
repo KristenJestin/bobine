@@ -1085,6 +1085,69 @@ mod tests {
         assert!(holds_first(&fake));
     }
 
+    /// Another title of the fake's watchlist: `film-0`, watched.
+    const OTHER: &str = "film-0";
+
+    #[test]
+    fn two_devices_keeping_each_a_title_both_stay_to_watch() {
+        let (fake, phone) = session();
+        chosen(&fake, "7", &[(FIRST, T - 8 * DAY), (OTHER, T - 8 * DAY)]);
+        watch(&fake, FIRST, T - 400 * DAY);
+        watch(&fake, OTHER, T - 400 * DAY);
+        phone.settings().unwrap();
+        let desktop = Watchlist::new(Arc::new(fake.clone()));
+        desktop.keep(&ItemId(FIRST.into()), at(T)).unwrap();
+        phone.keep(&ItemId(OTHER.into()), at(T)).unwrap();
+        let shown = phone.read(at(T + DAY)).unwrap().unwrap();
+        let to_watch = ids(&shown.to_watch);
+        assert!(
+            to_watch.contains(&FIRST) && to_watch.contains(&OTHER),
+            "{to_watch:?}"
+        );
+        assert!(removals(&fake).is_empty());
+    }
+
+    #[test]
+    fn choosing_another_delay_keeps_what_another_device_kept() {
+        let (fake, phone) = session();
+        chosen(&fake, "7", &[(FIRST, T - 8 * DAY)]);
+        watch(&fake, FIRST, T - 400 * DAY);
+        phone.settings().unwrap();
+        let desktop = Watchlist::new(Arc::new(fake.clone()));
+        desktop.keep(&ItemId(FIRST.into()), at(T)).unwrap();
+        let choice = Choice {
+            playlist: ItemId(WATCHLIST.into()),
+            delay: Delay::OneDay,
+        };
+        phone.choose(Some(choice)).unwrap();
+        phone.keep(&ItemId(OTHER.into()), at(T)).unwrap();
+        let memory = settings(&fake.state.lock().unwrap().preferences).memory;
+        assert_eq!(memory.kept.get(FIRST), Some(&T));
+        let shown = phone.read(at(T + DAY)).unwrap().unwrap();
+        assert!(ids(&shown.to_watch).contains(&FIRST));
+        assert!(removals(&fake).is_empty());
+    }
+
+    #[test]
+    fn keep_or_choose_whose_read_fails_writes_nothing() {
+        let (fake, watchlist) = session();
+        chosen(&fake, "7", &[]);
+        watchlist.settings().unwrap();
+        let refusal = ProviderError::Unreachable("timed out".into());
+        fake.state.lock().unwrap().preferences_refusal = Some(refusal.clone());
+        let first = ItemId(FIRST.into());
+        assert_eq!(watchlist.keep(&first, at(T)), Err(refusal.clone()));
+        let choice = Choice {
+            playlist: ItemId(WATCHLIST.into()),
+            delay: Delay::OneDay,
+        };
+        assert_eq!(watchlist.choose(Some(choice)), Err(refusal.clone()));
+        assert_eq!(watchlist.add(&first, true, at(T)), Err(refusal));
+        let state = fake.state.lock().unwrap();
+        assert!(state.record.preference_writes.is_empty());
+        assert!(state.record.playlist_calls.is_empty());
+    }
+
     #[test]
     fn the_dates_are_taken_on_the_servers_clock() {
         let (fake, watchlist) = session();
