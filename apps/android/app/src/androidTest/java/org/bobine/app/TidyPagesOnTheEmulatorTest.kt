@@ -136,9 +136,13 @@ class TidyPagesOnTheEmulatorTest : EmulatorTest() {
             assertFalse("the old line of the next episode is still there", rule.onAllNodes(hasTestTag("next")).fetchSemanticsNodes().isNotEmpty())
             SystemClock.sleep(600)
             screenshot("started")
+            // Resume resumes (#308): the player asks the server for the episode's stream at once.
             rule.onNodeWithTag("play").performClick()
-            assertTrue("the main button does not play the episode", waitFor("From the start"))
-            screenshot("started-resume")
+            assertTrue(
+                "the main button does not play the episode",
+                waitUntil(30_000) { server.requests.toList().any { it.contains(" /Videos/$LOW_WATER_ID/stream") } },
+            )
+            assertFalse("the main button asked where to start", shown("From the start"))
         }
     }
 

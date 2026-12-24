@@ -83,13 +83,11 @@ class HomeOrderTest {
         model.resume(episode, { played += it }, { opened += it })
         assertEquals(
             "the picture does not play from where the viewer stopped",
-            listOf(PlayRequest("f1", resume = true), PlayRequest("e21", resume = true)),
+            listOf(PlayRequest("f1"), PlayRequest("e21")),
             played,
         )
         assertTrue("the picture opened a page", opened.isEmpty())
-        assertEquals("it asks where to start", 1_200.0, startWithoutAsking(1_200.0, resume = true))
-        assertNull("a page's Play no longer asks where to start", startWithoutAsking(1_200.0, resume = false))
-        assertEquals("a title never started asks", 0.0, startWithoutAsking(null, resume = false))
+        assertEquals("it asks where to start", 1_200.0, startAt(1_200.0, fromStart = false), 0.0)
         assertEquals(
             "a tap on its name does not open its page",
             listOf(Page.Film("f1"), Page.Series("s1", toNext = true)),

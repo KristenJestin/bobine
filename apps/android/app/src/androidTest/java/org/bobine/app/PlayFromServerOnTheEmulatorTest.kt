@@ -24,7 +24,7 @@ import org.junit.Test
 
 /**
  * A film of a fake Jellyfin server played by the real app, the real Rust core and the real libmpv:
- * it was started elsewhere, so the player offers to resume it; it streams with the token in a
+ * it was started elsewhere, so it resumes there without asking (#308); it streams with the token in a
  * header, never in an address; the intro can be skipped; the server is told it plays, where the
  * viewer is, and that it ended at its end, which marks it watched. The token reaches no log.
  *
@@ -51,13 +51,9 @@ class PlayFromServerOnTheEmulatorTest : EmulatorTest() {
                 rule.activity.setContent { BobineTheme { PlayFromServer(RustPlayer(core), PlayRequest(FILM), onClose = {}) } }
             }
 
-            waitFor("no Resume at 0:00:05", 20_000) { shown("Resume at 0:00:05") }
-            assertTrue(shown("From the start"))
-            screenshot("resume")
-            rule.onNodeWithText("Resume at 0:00:05").performClick()
             screenshot("loading")
-
             waitForSubtitle(SubtitleInk.Yellow, "playing")
+            assertFalse("the player asked where to start", shown("From the start") || shown("Resume at", substring = true))
             // Paused at once: what follows takes as long as the emulator needs, the film waits.
             pause()
             showControls()
@@ -160,18 +156,16 @@ class PlayFromServerOnTheEmulatorTest : EmulatorTest() {
         val files = mapOf("/Videos/$FILM/stream" to film)
         val first = FakeServer(ROUTES, files = files, token = TOKEN)
         val port = first.port
+        val core = rule.activity.core as RustCore
         try {
-            val core = rule.activity.core as RustCore
             core.signIn(first.address, USER, PASSWORD)
-            rule.runOnUiThread {
-                rule.activity.setContent { BobineTheme { PlayFromServer(RustPlayer(core), PlayRequest(FILM), onClose = {}) } }
-            }
-            waitFor("no Resume at 0:00:05", 20_000) { shown("Resume at 0:00:05") }
         } finally {
-            // The server goes away before the film is read.
+            // The server goes away before the film is asked for.
             first.close()
         }
-        rule.onNodeWithText("Resume at 0:00:05").performClick()
+        rule.runOnUiThread {
+            rule.activity.setContent { BobineTheme { PlayFromServer(RustPlayer(core), PlayRequest(FILM), onClose = {}) } }
+        }
         waitFor("the player does not say the server cannot be reached", 120_000) { shown("The server cannot be reached", substring = true) }
         assertFalse("a server out of reach is said to be a film that cannot play", shown("This film cannot be played", substring = true))
         settle()
@@ -183,8 +177,7 @@ class PlayFromServerOnTheEmulatorTest : EmulatorTest() {
 
         FakeServer(ROUTES, files = files, token = TOKEN, port = port).use {
             rule.onNodeWithTag("error-retry").performClick()
-            waitFor("Try again did not ask the server again", 20_000) { shown("Resume at 0:00:05") }
-            screenshot("tried-again")
+            waitForSubtitle(SubtitleInk.Yellow, "tried-again")
         }
     }
 

@@ -66,7 +66,7 @@ class FakeDocuments(private val files: Map<Uri, Pair<Int, String>>) : Documents 
  * [STALL_MS] at most, so a test of a player that waits fails rather than hangs.
  */
 class FakeMpvCore : MpvCore {
-    val calls: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
+    val calls: MutableList<String> = java.util.concurrent.CopyOnWriteArrayList()
     @Volatile private var gate = java.util.concurrent.CountDownLatch(0)
     @Volatile var destroyed = false
         private set

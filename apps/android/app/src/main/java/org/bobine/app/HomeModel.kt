@@ -352,7 +352,7 @@ class HomeModel(
      * without asking; a series' own card (no episode to play) opens its page.
      */
     fun resume(card: Card, play: (PlayRequest) -> Unit, open: (Page) -> Unit) {
-        if (card.opens == Opens.Series && card.key == card.id) open(card.page()) else play(PlayRequest(card.key, resume = true))
+        if (card.opens == Opens.Series && card.key == card.id) open(card.page()) else play(PlayRequest(card.key))
     }
 
     /** Whether Seerr is set up, from what the core keeps: no request. */

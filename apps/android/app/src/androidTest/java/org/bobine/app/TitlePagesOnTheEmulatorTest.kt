@@ -33,12 +33,15 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.util.Collections
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.BELL_TOWER
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.FIRST_LIGHT
@@ -92,6 +95,14 @@ class TitlePagesOnTheEmulatorTest : EmulatorTest() {
     private fun bounds(tag: String): Rect = rule.onAllNodesWithTag(tag).onFirst().fetchSemanticsNode().boundsInRoot
 
     private fun px(dp: Int) = with(rule.density) { dp.dp.toPx() }
+
+    /**
+     * The playback [report] says the title plays from its start: the first one is sent once the
+     * film is loaded, so a few seconds in, inside the 20 seconds of the file served, far from where
+     * the viewer stopped (0:20:00 for the film, 0:12:00 for the episode).
+     */
+    private fun fromTheStart(report: Pair<String, String>): Boolean =
+        (Regex("\"PositionTicks\":\\s*(\\d+)").find(report.second)?.groupValues?.get(1)?.toLong() ?: -1) in 0 until 200_000_000
 
     private fun signIn(server: FakeServer) {
         rule.waitUntil(20_000) { tagged("address") }
@@ -179,7 +190,7 @@ class TitlePagesOnTheEmulatorTest : EmulatorTest() {
             val play = bounds("play")
             assertTrue("Play does not take the width: $play in $width", play.width >= width - px(32) - 1f)
             assertTrue("Play is not a thumb high: $play", play.height >= px(48) - 0.5f)
-            listOf("my-list", "watched", "trailer", "download").forEach { tag ->
+            listOf("my-list", "watched", "start-over", "trailer", "download").forEach { tag ->
                 assertTrue("$tag is not under Play", bounds(tag).top >= play.bottom - 0.5f)
             }
             // Started: its progress just above Play, with the time left.
@@ -211,6 +222,7 @@ class TitlePagesOnTheEmulatorTest : EmulatorTest() {
             openFilm()
             assertTrue("a film not started does not offer Play", waitUntil { rule.onAllNodes(hasText("Play") and hasAnyAncestor(hasTestTag("play")), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() })
             assertFalse("a film not started shows a progress", tagged("progress"))
+            assertFalse("a film not started offers to start over", tagged("start-over"))
             SystemClock.sleep(800)
             screenshot("film-not-started")
         }
@@ -222,8 +234,9 @@ class TitlePagesOnTheEmulatorTest : EmulatorTest() {
             signIn(server)
             narrow(Held())
             openFilm()
-            val tags = listOf("my-list", "watched", "trailer", "download")
-            assertTrue("the film has not its four actions", tags.all { waitForTag(it) })
+            // Started: Start over beside the others (#308), five actions.
+            val tags = listOf("my-list", "watched", "start-over", "trailer", "download")
+            assertTrue("the film has not its five actions", tags.all { waitForTag(it) })
             val boxes = tags.map { bounds(it) }
             assertTrue("the actions are not on one line: $boxes", boxes.all { abs(it.top - boxes[0].top) < 1f })
             assertTrue("the actions are not equal columns: $boxes", boxes.all { abs(it.width - boxes[0].width) < 2f })
@@ -239,6 +252,7 @@ class TitlePagesOnTheEmulatorTest : EmulatorTest() {
             val width = px(NARROW)
             whole("my-list", "Favorite", width)
             whole("watched", "Watched", width)
+            whole("start-over", "Start over", width)
             whole("trailer", "Trailer", width)
             whole("download", "Download", width)
             // Play's own word is the button's, at the theme's size: only its box is measured.
@@ -311,14 +325,16 @@ class TitlePagesOnTheEmulatorTest : EmulatorTest() {
             rule.onNodeWithTag("download").performScrollTo().performClick()
             assertTrue("Download did not queue the version chosen", waitUntil { held.calls.contains("film $HARBOUR $SOURCE_1080") })
 
-            // So does Play: the server is asked for the version chosen.
-            rule.onNodeWithTag("play").performScrollTo().performClick()
-            assertTrue("Play asks nothing", waitFor("From the start"))
-            tap("From the start")
+            // So does Start over, which plays it from its start at once (#308): the server is asked
+            // for the version chosen, and told it plays from 0.
+            rule.onNodeWithTag("start-over").performScrollTo().performClick()
             assertTrue(
-                "Play did not play the version chosen",
+                "Start over did not play the version chosen",
                 waitUntil(30_000) { server.reports.toList().any { it.first == "/Sessions/Playing" && it.second.contains(SOURCE_1080) } },
             )
+            assertFalse("Start over asked where to start", shown("From the start"))
+            val begun = server.reports.toList().first { it.first == "/Sessions/Playing" }
+            assertTrue("Start over did not play from the start: ${begun.second}", fromTheStart(begun))
             rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
             idle()
         }
@@ -466,13 +482,88 @@ class TitlePagesOnTheEmulatorTest : EmulatorTest() {
     }
 
     @Test
+    fun the_long_presses_play_from_the_start() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val served = File(instrumentation.targetContext.cacheDir, "harbour.mkv")
+        instrumentation.context.assets.open("film-4x3-h264.mkv").use { from -> served.outputStream().use { from.copyTo(it) } }
+        val files = mapOf("/Videos/$HARBOUR/stream" to served, "/Videos/$LOW_WATER_ID/stream" to served)
+        FakeServer(ROUTES + LOW_WATER_PLAYS, files = files, token = TOKEN).use { server ->
+            signIn(server)
+            narrow(Held())
+            // A film in progress, from its poster.
+            rule.onAllNodes(hasText("The Quiet Harbour", substring = true)).onFirst().performTouchInput { longClick() }
+            assertTrue("a long press on a film in progress opened no sheet", waitForTag("actions"))
+            assertTrue("the film's sheet does not offer Resume", shown("Resume"))
+            assertTrue("the film's sheet does not offer Play from the start", waitForTag("action-start-over") && shown("Play from the start"))
+            SystemClock.sleep(800)
+            screenshot("film-long-press")
+            rule.onNodeWithTag("action-start-over").performClick()
+            assertTrue("Play from the start did not play the film", waitUntil(30_000) { begun(server, HARBOUR) != null })
+            assertFalse("Play from the start asked where to start", shown("From the start"))
+            assertTrue("the film did not play from the start", fromTheStart(begun(server, HARBOUR)!!))
+            pressBack()
+
+            // An episode in progress, from its line.
+            narrow(Held())
+            openSeries()
+            runCatching { rule.onNodeWithTag("series").performScrollToNode(hasText("1. Low Water", substring = true)) }
+            rule.onAllNodes(hasText("1. Low Water", substring = true)).onFirst().performTouchInput { longClick() }
+            assertTrue("a long press on an episode in progress opened no sheet", waitForTag("actions"))
+            assertTrue("the episode's sheet does not offer Play from the start", waitForTag("action-start-over") && shown("Play from the start"))
+            SystemClock.sleep(800)
+            screenshot("episode-long-press")
+            rule.onNodeWithTag("action-start-over").performClick()
+            assertTrue("Play from the start did not play the episode", waitUntil(30_000) { begun(server, LOW_WATER_ID) != null })
+            assertTrue("the episode did not play from the start", fromTheStart(begun(server, LOW_WATER_ID)!!))
+            pressBack()
+
+            // An episode not started offers no Play from the start.
+            narrow(Held())
+            openSeries()
+            runCatching { rule.onNodeWithTag("series").performScrollToNode(hasText("2. Bell Tower", substring = true)) }
+            rule.onAllNodes(hasText("2. Bell Tower", substring = true)).onFirst().performTouchInput { longClick() }
+            assertTrue("a long press on an episode opened no sheet", waitForTag("actions"))
+            assertFalse("an episode not started offers Play from the start", tagged("action-start-over"))
+        }
+    }
+
+    /** The first report that [item] plays, once the server got it. */
+    private fun begun(server: FakeServer, item: String): Pair<String, String>? =
+        server.reports.toList().firstOrNull { it.first == "/Sessions/Playing" && it.second.contains(item) }
+
+    @Test
+    fun an_episodes_download_shows_its_mark_at_once_from_the_long_press() {
+        val held = Held()
+        FakeServer(ROUTES + EPISODES_DOWNLOADABLE, token = TOKEN).use { server ->
+            signIn(server)
+            narrow(held)
+            openSeries()
+            runCatching { rule.onNodeWithTag("series").performScrollToNode(hasTestTag("episode-download")) }
+            assertTrue("an episode has no download mark", waitForTag("episode-download"))
+            // Just after the marks read their downloads: the next reading is seconds away.
+            val asked = held.asked.get()
+            assertTrue("the marks never read their downloads", waitUntil { held.asked.get() > asked })
+            rule.onAllNodes(hasText("1. Low Water", substring = true)).onFirst().performTouchInput { longClick() }
+            assertTrue("a long press on an episode opened no sheet", waitForTag("action-download"))
+            rule.onNodeWithTag("action-download").performClick()
+            assertTrue("Download queued nothing", waitUntil { held.calls.contains("episode $LOW_WATER_ID") })
+            assertTrue(
+                "the mark did not show the download at once",
+                waitUntil(1_500) { description("episode-download") == "Queued" },
+            )
+            SystemClock.sleep(600)
+            screenshot("long-press-queued")
+        }
+    }
+
+    @Test
     fun every_target_is_a_thumb_wide() {
         FakeServer(FOUR_ACTIONS + EPISODES_DOWNLOADABLE, token = TOKEN).use { server ->
             signIn(server)
             narrow(Held())
             openFilm()
             val width = px(NARROW)
-            listOf("play", "my-list", "watched", "trailer", "download").forEach { thumbWide(it, width) }
+            listOf("play", "my-list", "watched", "start-over", "trailer", "download").forEach { thumbWide(it, width) }
             runCatching { rule.onNodeWithTag("tracks").performScrollTo() }
             thumbWide("tracks", width)
             rule.onNodeWithTag("back").performClick()
@@ -517,7 +608,10 @@ class TitlePagesOnTheEmulatorTest : EmulatorTest() {
 
         override fun page() = DownloadsPage(rows.toList(), 0, 41_800_000_000)
 
-        override fun status(id: String) = rows.toList().firstOrNull { it.id == id }
+        /** How many times a download was read. */
+        val asked = AtomicInteger()
+
+        override fun status(id: String) = rows.toList().firstOrNull { it.id == id }.also { asked.incrementAndGet() }
 
         override fun downloadFilm(id: String, version: String?) {
             calls += "film $id $version"
@@ -588,6 +682,15 @@ class TitlePagesOnTheEmulatorTest : EmulatorTest() {
             "/Items/$HARBOUR" to HARBOUR_DETAIL.replaceFirst("\"Type\":\"Movie\"", "\"Type\":\"Movie\",\"CanDownload\":true,\"RemoteTrailers\":[{\"Url\":\"$YOUTUBE\"}]"),
             "/Items/$TIDEWATER" to TIDEWATER_DETAIL.replaceFirst("\"People\":[]", "\"People\":[],\"RemoteTrailers\":[{\"Url\":\"$YOUTUBE\"}]"),
         )
+
+        /** Low Water, in progress, plays: its one version. */
+        val LOW_WATER_PLAYS: Map<String, Any> = run {
+            val source = """{"Id":"5a000000000000000000000000000021","Name":"Low Water - 480p","Container":"mkv","MediaStreams":[]}"""
+            mapOf(
+                "/Items/$LOW_WATER_ID" to LOW_WATER.removeSuffix("}") + ""","MediaSources":[$source]}""",
+                "/Items/$LOW_WATER_ID/PlaybackInfo" to """{"MediaSources":[$source],"PlaySessionId":"9c0ffee09c0ffee09c0ffee09c0ffee0"}""",
+            )
+        }
 
         private fun downloadable(episode: String) = episode.replaceFirst("\"Type\":\"Episode\"", "\"Type\":\"Episode\",\"CanDownload\":true")
 
