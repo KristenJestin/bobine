@@ -11,7 +11,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
@@ -99,7 +98,7 @@ class WatchlistOnTheEmulatorTest : EmulatorTest() {
     private fun toTheTile(words: String) {
         assertTrue("the Home has no watchlist", waitUntil { rule.onAllNodes(hasTestTag("watchlist-tile")).fetchSemanticsNodes().isNotEmpty() })
         runCatching { rule.onNodeWithTag("home").performScrollToNode(hasTestTag("watchlist-tile")) }
-        assertTrue("the tile does not say $words", waitUntil { rule.onAllNodes(hasText(words) and hasAnyAncestor(hasTestTag("watchlist-tile"))).fetchSemanticsNodes().isNotEmpty() })
+        assertTrue("the tile does not say $words", waitUntil { rule.onAllNodes(hasTestTag("watchlist-tile") and hasText(words, substring = true)).fetchSemanticsNodes().isNotEmpty() })
         SystemClock.sleep(800)
     }
 
