@@ -127,7 +127,7 @@ class SeerrSettingsModel(
                     then()
                 },
                 { failure ->
-                    said = (failure as? CoreException)?.message ?: "Seerr cannot be reached."
+                    said = (failure as? CoreException)?.message ?: "Seerr cannot be reached. Check the network."
                     failed = true
                 },
             )

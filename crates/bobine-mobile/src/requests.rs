@@ -195,7 +195,7 @@ fn refused(why: &str) -> MobileError {
 
 /// A failure of Seerr, in the desktop's words.
 fn said(error: RequestError) -> MobileError {
-    let why = error_line(&error).to_string();
+    let why = error_line(&error);
     match error {
         RequestError::Unreachable(_) => MobileError::Unreachable { why },
         _ => MobileError::Refused { why },
@@ -215,18 +215,23 @@ fn said_testing(address: &str, error: RequestError) -> MobileError {
 }
 
 /// A failure of the request server, in a line of the page (`src/discover.rs`).
-pub fn error_line(error: &RequestError) -> &'static str {
+pub fn error_line(error: &RequestError) -> String {
     match error {
-        RequestError::InvalidAddress => "The address must start with http:// or https://.",
-        RequestError::NotARequestServer => "No Seerr server answers at this address.",
-        RequestError::Redirected => "Seerr answered with a redirect: check the address.",
-        RequestError::KeyRefused => "Seerr refused the API key.",
-        RequestError::Quota => "Your request quota is reached.",
-        RequestError::Forbidden => "Seerr refused this action for your account.",
-        RequestError::AlreadyRequested => "It was requested already.",
-        RequestError::NotFound => "Seerr does not know this title.",
-        RequestError::Unreachable(_) => "Seerr cannot be reached.",
-        RequestError::Server(_) | RequestError::BadAnswer(_) => "Seerr gave an unexpected answer.",
+        RequestError::InvalidAddress => "The address must start with http:// or https://.".into(),
+        RequestError::NotARequestServer => "No Seerr server answers at this address.".into(),
+        RequestError::Redirected => "Seerr answered with a redirect: check the address.".into(),
+        RequestError::KeyRefused => "Seerr refused the API key.".into(),
+        RequestError::Quota => "Your request quota is reached.".into(),
+        RequestError::Forbidden => "Seerr does not allow your account to do this.".into(),
+        RequestError::AlreadyRequested => "It was requested already.".into(),
+        RequestError::NotFound => "Seerr does not know this title.".into(),
+        RequestError::Unreachable(_) => "Seerr cannot be reached. Check the network.".into(),
+        RequestError::Server(status) => {
+            format!("Seerr had a problem ({status}). Try again in a moment.")
+        }
+        RequestError::BadAnswer(_) => {
+            "Seerr's answer could not be read. Try again in a moment.".into()
+        }
     }
 }
 
@@ -706,7 +711,7 @@ impl Core {
                     None,
                 ),
                 Err(error) => {
-                    let line = error_line(&error).to_string();
+                    let line = error_line(&error);
                     failure = Some(error);
                     (Vec::new(), Some(line))
                 }
