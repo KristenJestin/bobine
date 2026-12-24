@@ -85,11 +85,8 @@ sealed interface Page {
 
     data class Film(val id: String) : Page
 
-    /**
-     * A series' page, on [season] when it names one; [toNext] when it was opened for the episode to
-     * watch (a card of an episode, a notification), which it scrolls to once.
-     */
-    data class Series(val id: String, val season: String? = null, val toNext: Boolean = false) : Page
+    /** A series' page, on [season] when it names one, else on the episode to watch's; at its top. */
+    data class Series(val id: String, val season: String? = null) : Page
 
     data object Search : Page
 
@@ -178,7 +175,7 @@ private fun model(
     is Page.Shelf -> LibraryModel(core, page.library, scope, ask = restored ?: LibraryAsks.opening(page), marks = marks).apply { need(0) }
     is Page.All -> RowModel(core, page.row, scope, marks = marks).apply { load() }
     is Page.Film -> FilmModel(core, page.id, scope, marks = marks, downloads = downloads).apply { load() }
-    is Page.Series -> SeriesModel(core, page.id, scope, marks = marks, opening = page.season, toNext = page.toNext).apply { load() }
+    is Page.Series -> SeriesModel(core, page.id, scope, marks = marks, opening = page.season).apply { load() }
     Page.Search -> SearchModel(core, scope, marks = marks)
     Page.Lists -> ListsModel(core, scope, marks = marks, choice = listsChoice).apply { load() }
     is Page.Playlist -> PlaylistModel(core, page.id, page.name, scope).apply { load() }
@@ -575,8 +572,8 @@ internal fun pagesOf(saved: Bundle?): List<Kept> =
 
 internal fun Card.page(): Page = when (opens) {
     Opens.Film -> Page.Film(id)
-    // A card of an episode (Continue watching, Next up) opens its series on it.
-    Opens.Series -> Page.Series(id, toNext = key != id)
+    // A card of an episode (Continue watching, Next up) opens its series, on the season to watch.
+    Opens.Series -> Page.Series(id)
 }
 
 /** The page a face of a cast opens. */

@@ -129,7 +129,7 @@ internal fun ListsScreen(model: ListsModel, grid: LazyGridState, open: (Page) ->
                     ) {
                         val cards = model.cards(state.value)
                         if (cards.isEmpty()) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) { EmptyPart(model.part.empty(), Icons.HeartOutline, "empty-heart") }
-                        items(cards, key = { it.key }) { card ->
+                        itemsOnce(cards, { it.key }) { card ->
                             PosterCard(card, Modifier.animateItem(), hearts = FAVORITES_HEARTS) { open(card.favoritePage()) }
                         }
                     }
@@ -187,7 +187,7 @@ internal fun PlaylistsScreen(model: PlaylistsModel, grid: LazyGridState, open: (
                     ) {
                         val playlists = model.shown
                         if (playlists.isEmpty()) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) { EmptyPart(PLAYLISTS_EMPTY to PLAYLISTS_HOW, Icons.Plus, "empty-plus") }
-                        items(playlists, key = { it.id }) { playlist ->
+                        itemsOnce(playlists, { it.id }) { playlist ->
                             PlaylistTile(playlist, Modifier.animateItem()) { open(Page.Playlist(playlist.id, playlist.name)) }
                         }
                     }
@@ -315,7 +315,7 @@ internal fun PlaylistScreen(model: PlaylistModel, list: LazyListState, open: (Pa
                     Load.Loading -> LoadingGrid()
                     is Load.Failed -> Failure(state) { model.load() }
                     is Load.Ready -> {
-                        val lines = model.lines
+                        val lines = model.shown
                         LazyColumn(
                             state = list,
                             modifier = Modifier.fillMaxSize().testTag("playlist"),
@@ -335,8 +335,9 @@ internal fun PlaylistScreen(model: PlaylistModel, list: LazyListState, open: (Pa
                                 }
                             }
                             if (lines.isEmpty()) item(key = "empty") { Quiet(PLAYLIST_EMPTY) }
-                            items(lines, key = { it.entry }) { line ->
-                                PlaylistRow(line, Modifier.animateItem(), onOpen = { open(line.page()) }, onTakeOut = { model.takeOut(line) })
+                            // Keyed apart, a title twice (#333): Jellyfin gives both lines the title's own id.
+                            items(lines, key = { (key) -> key }) { (key, line) ->
+                                PlaylistRow(line, Modifier.animateItem(), onOpen = { open(line.page()) }, onTakeOut = { model.takeOut(key, line) })
                             }
                         }
                     }

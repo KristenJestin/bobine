@@ -279,7 +279,7 @@ private fun Libraries(
     onOpen: (Library) -> Unit,
 ) {
     PillRow {
-        items(libraries, key = { it.id }) { library ->
+        itemsOnce(libraries, { it.id }) { library ->
             Pill(library.name, selected = false, Modifier.testTag("library-${library.name}")) { onOpen(library) }
         }
         if (collections) {
@@ -323,7 +323,7 @@ private fun RowFrame(modifier: Modifier, heading: String?, seeAll: (() -> Unit)?
 @Composable
 private fun ShelfRow(row: HomeRow, open: (Page) -> Unit, seeAll: () -> Unit) {
     RowFrame(Modifier.testTag("row-${row.key}"), row.heading, seeAll) {
-        items(row.cards, key = { it.key }) { card ->
+        itemsOnce(row.cards, { it.key }) { card ->
             PosterCard(card, Modifier.width(POSTER_WIDTH).animateItem().testTag("poster-${card.key}"), hearts = row.hearts) { open(row.page(card)) }
         }
     }
@@ -333,7 +333,7 @@ private fun ShelfRow(row: HomeRow, open: (Page) -> Unit, seeAll: () -> Unit) {
 @Composable
 private fun PlaylistsRow(row: HomeRow, open: (Page) -> Unit, seeAll: () -> Unit) {
     RowFrame(Modifier.testTag("row-${row.key}"), row.heading, seeAll) {
-        items(row.playlists, key = { it.id }) { playlist ->
+        itemsOnce(row.playlists, { it.id }) { playlist ->
             PlaylistTile(playlist, Modifier.width(POSTER_WIDTH).animateItem()) { open(Page.Playlist(playlist.id, playlist.name)) }
         }
     }
@@ -380,7 +380,7 @@ private fun RowHeading(heading: String?, seeAll: (() -> Unit)?) {
 @Composable
 private fun WideRow(row: HomeRow, open: (Page) -> Unit, resume: (Card) -> Unit, seeAll: () -> Unit) {
     RowFrame(Modifier.testTag("row-${row.key}"), row.heading, seeAll) {
-        items(row.cards, key = { it.key }) { card ->
+        itemsOnce(row.cards, { it.key }) { card ->
             WideCard(card, Modifier.width(WIDE_WIDTH).animateItem(), onPlay = { resume(card) }) { open(card.page()) }
         }
     }

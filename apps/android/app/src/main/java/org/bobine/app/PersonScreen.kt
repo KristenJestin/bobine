@@ -15,7 +15,6 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -69,7 +68,7 @@ private fun LazyGridScope.shelf(heading: String, cards: List<Card>, open: (Page)
     item(key = "heading-$heading", span = { GridItemSpan(maxLineSpan) }) {
         ShelfHeading(heading)
     }
-    items(cards, key = { "$heading-${it.key}" }) { card -> PosterCard(card) { open(card.page()) } }
+    itemsOnce(cards, { "$heading-${it.key}" }) { card -> PosterCard(card) { open(card.page()) } }
 }
 
 /** The person's photo and name, as the face tapped showed them. */

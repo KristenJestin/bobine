@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -61,7 +60,7 @@ internal fun CollectionsScreen(model: CollectionsModel, grid: LazyGridState, ope
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    items(state.value, key = { it.id }) { card ->
+                    itemsOnce(state.value, { it.id }) { card ->
                         CollectionTile(card, model, Modifier.animateItem()) { open(Page.Collection(card.id, card.name)) }
                     }
                 }
