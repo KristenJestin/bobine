@@ -1262,12 +1262,19 @@ impl MediaServer for Jellyfin {
     /// Without `MediaSources`: an entry's versions and their streams weigh most of the answer, and
     /// the watchlist plays none of them.
     fn playlist_titles(&self, playlist: &ItemId) -> Result<Vec<PlaylistEntry>, ProviderError> {
-        Ok(self.entries(playlist, EPISODE_FIELDS, None)?.0)
+        Ok(self.entries(playlist, "SeriesPrimaryImage", None)?.0)
     }
 
     fn preferences(&self) -> Result<Preferences, ProviderError> {
-        self.display_preferences()?;
-        Ok(Preferences::new())
+        let held = self.display_preferences()?;
+        let custom = held
+            .get("CustomPrefs")
+            .and_then(serde_json::Value::as_object);
+        Ok(custom
+            .into_iter()
+            .flatten()
+            .filter_map(|(key, text)| Some((key.clone(), text.as_str()?.to_string())))
+            .collect())
     }
 
     /// A write replaces the whole of a client's preferences with the ones it sends, and the rest
@@ -1275,15 +1282,32 @@ impl MediaServer for Jellyfin {
     /// with the changes, as Jellyfin's web client does. Two devices writing at once: the last
     /// one wins.
     fn set_preferences(&self, changes: &[(&str, Option<String>)]) -> Result<(), ProviderError> {
-        let custom: serde_json::Map<String, serde_json::Value> = changes
-            .iter()
-            .filter_map(|(key, text)| Some((key.to_string(), json!(text.as_ref()?))))
-            .collect();
+        let mut held = self.display_preferences()?;
+        let mut custom = match held.get("CustomPrefs") {
+            Some(serde_json::Value::Object(custom)) => custom.clone(),
+            _ => serde_json::Map::new(),
+        };
+        for (key, text) in changes {
+            match text {
+                Some(text) => {
+                    custom.insert(key.to_string(), json!(text));
+                }
+                None => {
+                    custom.remove(*key);
+                }
+            }
+        }
+        let Some(record) = held.as_object_mut() else {
+            return Err(ProviderError::BadAnswer(
+                "preferences: not the expected JSON".into(),
+            ));
+        };
+        record.insert("CustomPrefs".into(), serde_json::Value::Object(custom));
         self.http.send(
             "preferences",
             &format!("/DisplayPreferences/{PREFERENCES}"),
             &self.preferences_query(),
-            &json!({ "CustomPrefs": custom }),
+            &held,
         )
     }
 

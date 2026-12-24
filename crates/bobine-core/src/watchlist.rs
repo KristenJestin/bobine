@@ -72,13 +72,18 @@ impl Delay {
             Some(text) => Delay::ALL
                 .into_iter()
                 .find(|delay| delay.text() == text)
-                .unwrap_or_default(),
+                .unwrap_or(Delay::Never),
         }
     }
 
     /// What the setting says of it.
     pub fn label(self) -> &'static str {
-        self.text()
+        match self {
+            Delay::OneDay => "After 1 day",
+            Delay::SevenDays => "After 7 days",
+            Delay::ThirtyDays => "After 30 days",
+            Delay::Never => "Never",
+        }
     }
 }
 
@@ -232,14 +237,14 @@ fn time(seconds: u64) -> SystemTime {
 /// once they are past: never before, nor with a clock set back before that day.
 pub fn sort(entries: &[PlaylistEntry], delay: Delay, memory: &Memory, now: SystemTime) -> Sorted {
     let now = seconds(now);
-    let mut sorted = Sorted {
-        memory: memory.clone(),
-        ..Sorted::default()
-    };
+    let mut sorted = Sorted::default();
     for group in groups(entries) {
         let key = &group.id.0;
         let kept = memory.kept.get(key).copied();
-        let counted = |film: &Film| film.watched || film.resume.is_some();
+        let counted = |film: &Film| {
+            film.watched
+                && kept.is_none_or(|kept| film.last_played.is_some_and(|at| seconds(at) > kept))
+        };
         let mut titles: Vec<&PlaylistEntry> = Vec::new();
         let mut places: Vec<EntryId> = Vec::new();
         for entry in &group.entries {
@@ -249,7 +254,9 @@ pub fn sort(entries: &[PlaylistEntry], delay: Delay, memory: &Memory, now: Syste
             {
                 titles.push(*entry);
             }
-            places.push(entry.id.clone());
+            if !places.contains(&entry.id) {
+                places.push(entry.id.clone());
+            }
         }
         let left: Vec<&PlaylistEntry> = titles
             .iter()
@@ -263,7 +270,7 @@ pub fn sort(entries: &[PlaylistEntry], delay: Delay, memory: &Memory, now: Syste
             title: first.title.clone(),
             poster: group.entries[0].poster.clone(),
             episodes: if series { titles.len() } else { 0 },
-            left: if series { titles.len() } else { 0 },
+            left: if series { left.len() } else { 0 },
             entries: places,
         };
         if !left.is_empty() {
@@ -273,10 +280,12 @@ pub fn sort(entries: &[PlaylistEntry], delay: Delay, memory: &Memory, now: Syste
             sorted.to_watch.push(listed);
             continue;
         }
-        let since = now;
+        let since = memory.watched.get(key).copied().unwrap_or(now);
         sorted.memory.watched.insert(key.clone(), since);
         let leaves = delay.days().map(|days| since.saturating_add(days * DAY));
-        sorted.leaving.push(group.id.clone());
+        if leaves.is_some_and(|leaves| leaves <= now) {
+            sorted.leaving.push(group.id.clone());
+        }
         sorted.watched.push(WatchedTitle {
             listed,
             leaves: leaves.map(time),
@@ -288,7 +297,7 @@ pub fn sort(entries: &[PlaylistEntry], delay: Delay, memory: &Memory, now: Syste
 /// Whether a playlist holds a film, or a series by any of its episodes: what the button on the
 /// title's page shows.
 pub fn holds(entries: &[PlaylistEntry], title: &ItemId) -> bool {
-    entries.iter().any(|entry| entry.title.id() == title)
+    groups(entries).iter().any(|group| &group.id == title)
 }
 
 /// The places of a film, or of a series' episodes, in a playlist, each once.
@@ -353,6 +362,10 @@ impl Watchlist {
     /// `now` on the server's clock when the session knows how far it is: every device then
     /// dates alike.
     fn stamp(&self, now: SystemTime) -> u64 {
+        let now = match self.server.clock_offset() {
+            Some(offset) => offset.server_time(now),
+            None => now,
+        };
         seconds(now)
     }
 
@@ -362,13 +375,15 @@ impl Watchlist {
     /// server would not give the settings or the playlist: the watchlist is off ([`off`] says
     /// why), and nothing leaves.
     pub fn read(&self, now: SystemTime) -> Result<Option<Shown>, ProviderError> {
-        let settings = self.settings().unwrap_or_default();
+        let settings = self.reread()?;
         let Some(choice) = settings.choice.clone() else {
             return Ok(None);
         };
         let entries = match self.server.playlist_titles(&choice.playlist) {
             Ok(entries) => entries,
             Err(ProviderError::NotFound | ProviderError::Forbidden) => {
+                // Not dropped now, it is at the next read.
+                let _ = self.choose(None);
                 return Ok(None);
             }
             Err(error) => return Err(error),
@@ -409,9 +424,6 @@ impl Watchlist {
     /// Chooses the watchlist's playlist and delay, or none. Another playlist starts afresh: what
     /// was remembered of the last one's titles is dropped.
     pub fn choose(&self, choice: Option<Choice>) -> Result<(), ProviderError> {
-        if choice.is_none() {
-            return Ok(());
-        }
         let before = self.settings()?;
         let playlist = |choice: &Option<Choice>| choice.as_ref().map(|c| c.playlist.clone());
         let mut changes = vec![
@@ -437,6 +449,9 @@ impl Watchlist {
     /// after `now`. `NotFound` when no playlist is chosen.
     pub fn keep(&self, title: &ItemId, now: SystemTime) -> Result<(), ProviderError> {
         let mut settings = self.settings()?;
+        if settings.choice.is_none() {
+            return Err(ProviderError::NotFound);
+        }
         settings.memory.watched.remove(&title.0);
         settings
             .memory
