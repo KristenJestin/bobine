@@ -34,6 +34,9 @@ const val FILMS_HOW = "Press Favorite on a film's page, or long-press its poster
 const val SERIES_EMPTY = "No series in Favorites yet."
 const val SERIES_HOW = "Press Favorite on a series' page, or long-press its poster and choose Add to Favorites."
 
+/** The Favorites' page shows no heart on its posters: everything there is one (#327). */
+const val FAVORITES_HEARTS = true
+
 /** What the page of the playlists says when there is none, and how to make one. */
 const val PLAYLISTS_EMPTY = "No playlist yet."
 const val PLAYLISTS_HOW = "Long-press a poster or an episode, choose Add to a playlist, then New playlist."
@@ -46,6 +49,7 @@ enum class ListPart(val label: String) {
     All("All"),
     Films("Films"),
     Series("Series"),
+    Episodes("Episodes"),
 }
 
 /** How a part of the Favorites is sorted: [label] in the sheet, [line] under the parts. */
@@ -66,7 +70,11 @@ fun ListPart.empty(): Pair<String, String> = when (this) {
     ListPart.All -> MY_LIST_EMPTY to MY_LIST_HOW
     ListPart.Films -> FILMS_EMPTY to FILMS_HOW
     ListPart.Series -> SERIES_EMPTY to SERIES_HOW
+    ListPart.Episodes -> MY_LIST_EMPTY to MY_LIST_HOW
 }
+
+/** The page a favourite's card opens (#327). */
+fun Card.favoritePage(): Page = page()
 
 /** Titles as a library sorts them: case and accents aside. */
 private fun byTitle(): Comparator<String> {
@@ -79,6 +87,7 @@ fun arranged(cards: List<Card>, part: ListPart, sort: ListSort): List<Card> {
     val shown = when (part) {
         ListPart.Films -> cards.filter { it.opens == Opens.Film }
         ListPart.Series -> cards.filter { it.opens == Opens.Series }
+        ListPart.Episodes -> emptyList()
         ListPart.All -> cards
     }
     return when (sort) {

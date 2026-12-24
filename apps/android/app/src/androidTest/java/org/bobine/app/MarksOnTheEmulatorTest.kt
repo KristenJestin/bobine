@@ -125,7 +125,7 @@ class MarksOnTheEmulatorTest : EmulatorTest() {
             assertTrue("Continue watching has no Low Water", waitFor(episode))
             longPress(episode)
             assertTrue("a long press on an episode's poster opened no sheet", waitForTag("actions"))
-            assertFalse("an episode's poster offers Favorites, which are its series'", shown("Add to Favorites"))
+            assertTrue("an episode's poster offers no Favorites of its own (#327)", shown("Add to Favorites"))
             SystemClock.sleep(600)
             screenshot("episode-poster-sheet")
             tap("Mark as watched")

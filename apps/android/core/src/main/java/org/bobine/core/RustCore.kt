@@ -188,6 +188,7 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
                 picture = line.picture?.picture(),
                 progress = line.progress,
                 watched = line.watched,
+                favourite = line.favourite,
             )
         }
     }
@@ -301,6 +302,7 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
         sortTitle = sortTitle,
         wide = wide?.picture(),
         left = left,
+        season = season,
     )
 
     private fun FfiLibrary.library() = Library(
@@ -371,6 +373,7 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
         watched = watched,
         downloadable = downloadable,
         versions = versions.map { Version(it.id, it.name, it.audio.tracks(), it.subtitles.tracks()) },
+        favourite = favourite,
     )
 
     private fun <T> refused(call: () -> T): T = try {

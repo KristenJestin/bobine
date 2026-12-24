@@ -199,7 +199,7 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
         asked += "myList"
         signedIn()
         myListGate?.await(10, TimeUnit.SECONDS)
-        val cards = (FILM_CARDS + SERIES_CARDS).associateBy { it.key }
+        val cards = (FILM_CARDS + SERIES_CARDS + LOW_WATER).associateBy { it.key }
         return synchronized(favourites) { favourites.toList() }.reversed().mapNotNull { cards[it]?.copy(favourite = true) }
     }
 
@@ -395,7 +395,7 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
             throw CoreException("the server cannot be reached: timed out")
         }
         return EPISODES[season].orEmpty().map { episode ->
-            watchedNow[episode.id]?.let { episode.copy(watched = it, progress = null) } ?: episode
+            (watchedNow[episode.id]?.let { episode.copy(watched = it, progress = null) } ?: episode).copy(favourite = episode.id in favourites)
         }
     }
 
@@ -677,7 +677,7 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
         val SERIES_CARDS = listOf(series(1, "Tidewater", "2021–2024"), series(2, "Glass Orchard", "2023"), series(3, "Harbour Lights", "2016"))
         val LOW_WATER = Card(
             "e21", Opens.Series, "s1", "Tidewater", "S2 · E1 · Low Water", null, 0.23f, watched = false,
-            wide = Picture("e21", PictureKind.Primary, "still-lw"), left = "S2 · E1 · 40m left",
+            wide = Picture("e21", PictureKind.Primary, "still-lw"), left = "S2 · E1 · 40m left", season = SEASON_2,
         )
 
         /** The Quiet Harbour as Continue watching gives it: started, with its backdrop and the time left. */
