@@ -2,8 +2,6 @@ package org.bobine.app
 
 import android.app.UiAutomation
 import android.graphics.Bitmap
-import android.os.Handler
-import android.os.Looper
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
@@ -158,40 +156,29 @@ class OneEntranceOnTheEmulatorTest : EmulatorTest() {
 
     /**
      * Search tapped again; the moment the field answered it (its session says the words selected),
-     * before the keyboard is there, the keyboard of the test does [then] in the same turn of the
-     * main thread, as the phone's keyboard does when it opens on a session kept from before (#317).
+     * before the keyboard is there, the keyboard of the test does [then], as the phone's keyboard
+     * does when it opens on a session kept from before (#317). The app's effects run on the test's
+     * clock: it moves frame by frame, the session looked at between two frames.
      */
     private fun tapSearchThen(then: (View, InputConnection) -> Unit) {
         val tap = rule.onNodeWithTag("place-search").fetchSemanticsNode().config[SemanticsActions.OnClick].action
             ?: error("Search in the bar cannot be tapped")
-        val main = Handler(Looper.getMainLooper())
-        val answered = CountDownLatch(1)
-        var wrong: String? = null
-        val start = SystemClock.uptimeMillis()
-        val look = object : Runnable {
-            override fun run() {
+        rule.runOnUiThread { tap() }
+        var answered = false
+        var frames = 0
+        while (!answered) {
+            assertTrue("a tap on Search does not select the words typed", frames++ < 120)
+            rule.mainClock.advanceTimeByFrame()
+            rule.runOnUiThread {
                 val connection = connection()
-                when {
-                    connection?.getSelectedText(0)?.toString() == "harb" -> {
-                        val up = ViewCompat.getRootWindowInsets(rule.activity.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true
-                        if (up) wrong = "the keyboard is there before the field answered the tap"
-                        else then(rule.activity.window.decorView.findFocus(), connection)
-                        answered.countDown()
-                    }
-                    SystemClock.uptimeMillis() - start > 5_000 -> {
-                        wrong = "a tap on Search does not select the words typed"
-                        answered.countDown()
-                    }
-                    else -> main.postDelayed(this, 2)
+                if (connection?.getSelectedText(0)?.toString() == "harb") {
+                    val up = ViewCompat.getRootWindowInsets(rule.activity.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+                    assertFalse("the keyboard is there before the field answered the tap", up)
+                    then(rule.activity.window.decorView.findFocus(), connection)
+                    answered = true
                 }
             }
         }
-        rule.runOnUiThread {
-            tap()
-            main.post(look)
-        }
-        assertTrue("the tap on Search was never answered", answered.await(10, TimeUnit.SECONDS))
-        wrong?.let { throw AssertionError(it) }
     }
 
     /** A touch on [view] at ([x], [y]) in its window, on the main thread. */
