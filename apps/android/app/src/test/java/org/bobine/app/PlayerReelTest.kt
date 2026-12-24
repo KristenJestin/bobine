@@ -70,6 +70,17 @@ class PlayerReelTest {
     }
 
     @Test
+    fun a_stream_opening_again_gets_a_new_cover_in_the_same_composition() {
+        val openings = Openings()
+        val first = openings.count(opening = true)
+        assertEquals("the first opening changes its count once it shows", first, openings.count(opening = true))
+        assertEquals(first, openings.count(opening = false))
+        // The film goes on with another mpv: a new cover at once.
+        assertEquals(first + 1, openings.count(opening = true))
+        assertEquals(first + 1, openings.count(opening = true))
+    }
+
+    @Test
     fun a_film_that_opens_fast_shows_no_mark() {
         assertEquals(400L, MARK_AFTER_MS)
     }

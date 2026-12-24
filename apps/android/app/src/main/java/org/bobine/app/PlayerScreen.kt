@@ -759,21 +759,15 @@ private fun Player(source: PlayerSource, onClose: () -> Unit) {
         AnimatedVisibility(hidden == Cover.Black && failure == null, enter = fadeIn(tween(0)), exit = fadeOut(tween(150))) {
             Box(Modifier.fillMaxSize().background(Color.Black))
         }
-        // Each opening of a stream (the first, and the film going on with another mpv) has its own steps.
-        var openings by remember { mutableIntStateOf(0) }
-        LaunchedEffect(hidden == Cover.Opening) { if (hidden == Cover.Opening) openings++ }
         if (failure == null) {
-            key(openings) {
-                OpeningCover(
-                    opened = hidden != Cover.Opening,
-                    // The server gave the playback before this screen opened: the first step is done.
-                    steps = if (state.loaded) 2 else 1,
-                    title = title,
-                    onBack = close,
-                    small = inSmallWindow,
-                    markAtOnce = (source as? PlayerSource.Server)?.markAtOnce == true,
-                )
-            }
+            PlayerCover(
+                opening = hidden == Cover.Opening,
+                loaded = state.loaded,
+                title = title,
+                onBack = close,
+                small = inSmallWindow,
+                markAtOnce = (source as? PlayerSource.Server)?.markAtOnce == true,
+            )
         }
         if (changing && failure == null) QualityMark()
         AnimatedVisibility(failure != null, enter = fadeIn(tween(250)), exit = fadeOut(tween(0))) {

@@ -122,6 +122,26 @@ class PlayerReelOnTheEmulatorTest : EmulatorTest() {
     }
 
     @Test
+    fun a_stream_opening_again_is_covered_from_its_first_frame() {
+        moving()
+        var opening by mutableStateOf(true)
+        show {
+            Picture()
+            PlayerCover(opening = opening, loaded = false, title = "Tidewater", onBack = {}, small = false, markAtOnce = false)
+        }
+        after(600)
+        set { opening = false }
+        val shown = after(1_200, "shown")!!
+        assertEquals("the film does not show", PICTURE, pixel(shown, shown.width / 2, shown.height / 2))
+        // The film goes on with another mpv: its surface is covered from the very first frame.
+        rule.runOnUiThread { opening = true }
+        rule.mainClock.advanceTimeByFrame()
+        SystemClock.sleep(400)
+        val again = (automation.takeScreenshot() ?: error("no screenshot")).also { save(it, "opening-again") }
+        assertEquals("mpv's surface shows bare as the stream opens again", BLACK, pixel(again, again.width / 2, again.height / 2))
+    }
+
+    @Test
     fun a_film_that_opens_fast_shows_no_mark() {
         moving()
         var opened by mutableStateOf(false)

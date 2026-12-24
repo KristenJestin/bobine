@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +65,32 @@ internal fun reelClock(moving: Boolean): MutableFloatState {
 
 /** The mark's size in a [small] window of [width] by [height]: the mark alone, as big as fits. */
 internal fun markSize(small: Boolean, width: Dp, height: Dp): Dp = if (small) min(PLAYER_MARK, min(width, height) * 0.4f) else PLAYER_MARK
+
+/**
+ * The player's opening cover: a new [OpeningCover] for each opening of a stream (the first, and the
+ * film going on with another mpv), made in the very composition it starts, so mpv's surface never
+ * shows bare for a frame (#253). The server gave the playback before the player opened: its first
+ * step is done; the second once the file is [loaded].
+ */
+@Composable
+internal fun PlayerCover(opening: Boolean, loaded: Boolean, title: String?, onBack: () -> Unit, small: Boolean, markAtOnce: Boolean) {
+    val openings = remember { Openings() }
+    key(openings.count(opening)) {
+        OpeningCover(opened = !opening, steps = if (loaded) 2 else 1, title = title, onBack = onBack, small = small, markAtOnce = markAtOnce)
+    }
+}
+
+/** How many times the cover started opening, counted as the screen is composed: each start is a new one. */
+internal class Openings {
+    private var count = 0
+    private var was = false
+
+    fun count(opening: Boolean): Int {
+        if (opening && !was) count++
+        was = opening
+        return count
+    }
+}
 
 /**
  * What hides mpv's surface while a film opens: black, then past [MARK_AFTER_MS] (at once when
