@@ -389,9 +389,22 @@ class OneEntranceOnTheEmulatorTest : EmulatorTest() {
             // keyboard takes the word back as the one being typed: the cursor stays where the
             // viewer put it, the words not selected again.
             val field = bounds("search-field")
-            tapSearchThen { view, keyboard ->
-                touch(view, field.left + field.width * 0.6f, field.center.y)
-                keyboard.setComposingRegion(0, 4)
+            tapSearchThen { view, _ -> touch(view, field.left + field.width * 0.6f, field.center.y) }
+            // The touch's gesture runs on the test's clock too: frame by frame until it moved the cursor.
+            var moved = false
+            var frames = 0
+            while (!moved) {
+                assertTrue("a touch on the field does not move the cursor", frames++ < 60)
+                rule.mainClock.advanceTimeByFrame()
+                rule.runOnUiThread {
+                    val keyboard = connection() ?: error("the field has no input session")
+                    if (keyboard.getSelectedText(0) == null) {
+                        val up = ViewCompat.getRootWindowInsets(rule.activity.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+                        assertFalse("the keyboard is there before the touch was answered", up)
+                        keyboard.setComposingRegion(0, 4)
+                        moved = true
+                    }
+                }
             }
             until("the keyboard does not open") { keyboardShown() }
             SystemClock.sleep(800)
