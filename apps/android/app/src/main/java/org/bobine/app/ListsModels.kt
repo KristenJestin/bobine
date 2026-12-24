@@ -281,13 +281,17 @@ class PlaylistModel(
     var state by mutableStateOf<Load<List<PlaylistLine>>>(Load.Loading)
         private set
 
-    /** The places taken out whose Undo has not passed, or whose answer has not come. */
+    /**
+     * The lines taken out whose Undo has not passed, or whose answer has not come: by their key in
+     * [keyed], as Jellyfin gives a title twice the same place (#333).
+     */
     private val out = mutableStateListOf<String>()
     private val waiting = mutableMapOf<String, Job>()
 
     /** The last title taken out, while Undo can bring it back. */
     var taken by mutableStateOf<PlaylistLine?>(null)
         private set
+    private var takenKey: String? = null
 
     /** Why the last change did not take. */
     var said by mutableStateOf<Said?>(null)
@@ -303,31 +307,55 @@ class PlaylistModel(
         scope.launch { (loaded(io) { core.playlist(id) } as? Load.Ready)?.let { state = it } }
     }
 
+    /** The server's lines, each with its key, a title twice keyed apart ([keyedOnce]). */
+    private val keyed: List<Pair<String, PlaylistLine>>
+        get() = (state as? Load.Ready)?.value.orEmpty().let { all -> keyedOnce(all.map { it.entry }).zip(all) }
+
+    /** The lines shown, by their key: those taken out are gone at once. */
+    val shown: List<Pair<String, PlaylistLine>>
+        get() = keyed.filterNot { (key) -> key in out }
+
     /** The titles shown: those taken out are gone at once. */
     val lines: List<PlaylistLine>
-        get() = (state as? Load.Ready)?.value.orEmpty().filterNot { it.entry in out }
+        get() = shown.map { it.second }
 
     /** Play all: from the first title not finished, then each after it. None when it is empty. */
     fun playAll(): PlayRequest? = lines.takeIf { it.isNotEmpty() }?.let { playThrough(it, firstUnfinished(it)) }
 
-    /** A long press: [line] leaves at once; Undo brings it back until the server is asked. */
+    /**
+     * A long press: [line], one of [lines] (that very one, when a title is there twice), leaves at
+     * once; Undo brings it back until the server is asked.
+     */
     fun takeOut(line: PlaylistLine) {
-        if (line.entry in out) return
-        out += line.entry
+        val shown = shown
+        val at = shown.indexOfFirst { it.second === line }.takeIf { it >= 0 } ?: shown.indexOfFirst { it.second == line }
+        if (at < 0) return
+        takeOut(shown[at].first, line)
+    }
+
+    /** A long press on the line of [key]: it leaves at once; Undo brings it back until the server is asked. */
+    fun takeOut(key: String, line: PlaylistLine) {
+        if (key in out) return
+        out += key
         taken = line
+        takenKey = key
         said = null
-        waiting[line.entry] = scope.launch {
+        waiting[key] = scope.launch {
             delay(undoFor)
-            if (taken == line) taken = null
+            if (takenKey == key) {
+                taken = null
+                takenKey = null
+            }
             val asked = loaded(io) { core.removeFromPlaylist(id, line.entry) }
-            waiting.remove(line.entry)
+            waiting.remove(key)
             when (asked) {
                 is Load.Ready -> {
+                    // Jellyfin takes out every line of the place asked: a title twice goes twice.
                     (state as? Load.Ready)?.let { now -> state = Load.Ready(now.value.filterNot { it.entry == line.entry }) }
-                    out -= line.entry
+                    out -= key
                 }
                 is Load.Failed -> {
-                    out -= line.entry
+                    out -= key
                     if (asked.signedOut) state = asked else said = Said(asked.why, (said?.count ?: 0) + 1)
                 }
                 Load.Loading -> {}
@@ -337,10 +365,11 @@ class PlaylistModel(
 
     /** Undo: the last title taken out comes back where it was, and the server is never asked. */
     fun undo() {
-        val line = taken ?: return
-        waiting.remove(line.entry)?.cancel()
-        out -= line.entry
+        val key = takenKey ?: return
+        waiting.remove(key)?.cancel()
+        out -= key
         taken = null
+        takenKey = null
     }
 
     /** The line was shown long enough. */

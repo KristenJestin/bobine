@@ -113,7 +113,7 @@ private fun PosterGrid(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        items(cards, key = { it.key }) { card ->
+        itemsOnce(cards, { it.key }) { card ->
             PosterCard(card, Modifier.animateItem()) { open(card.page()) }
         }
         item(span = { GridItemSpan(maxLineSpan) }) { footer() }

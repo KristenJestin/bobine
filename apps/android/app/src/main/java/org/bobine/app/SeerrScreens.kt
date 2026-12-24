@@ -155,7 +155,7 @@ internal fun NotOnYourServer(cards: List<SeerrCard>, open: (Page) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(top = 8.dp).testTag("not-on-your-server"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Heading("Not on your server")
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(cards, key = { "${it.kind}-${it.tmdb}" }) { card ->
+            itemsOnce(cards, { "${it.kind}-${it.tmdb}" }) { card ->
                 SeerrPoster(card, Modifier.width(108.dp)) { open(card.page()) }
             }
         }

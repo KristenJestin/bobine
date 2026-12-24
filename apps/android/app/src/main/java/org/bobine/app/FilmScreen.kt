@@ -280,7 +280,7 @@ private fun InCollection(row: CollectionRow, open: (Page) -> Unit) {
             Icon(Icons.Forward, contentDescription = null, tint = Muted, modifier = Modifier.size(16.dp))
         }
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(row.films, key = { it.key }) { card ->
+            itemsOnce(row.films, { it.key }) { card ->
                 PosterCard(card, Modifier.width(118.dp)) { open(card.page()) }
             }
         }

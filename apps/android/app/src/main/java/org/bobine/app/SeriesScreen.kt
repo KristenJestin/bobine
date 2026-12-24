@@ -210,8 +210,9 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
             is Load.Failed -> item(key = "failed") { Failure(episodes) { model.season?.let { model.choose(it) } } }
             is Load.Ready -> {
                 if (episodes.value.isEmpty()) item(key = "none") { Quiet("No episode in this season.") }
-                itemsIndexed(episodes.value, key = { _, row -> row.id }) { at, episode ->
-                    Appearing(episode.id, at, seen, Modifier.animateItem()) {
+                val keys = keyedOnce(episodes.value.map { it.id })
+                itemsIndexed(episodes.value, key = { at, _ -> keys[at] }) { at, episode ->
+                    Appearing(keys[at], at, seen, Modifier.animateItem()) {
                         val watched = marks?.shown(episode.id, Mark.Watched, episode.watched) ?: episode.watched
                         Episode(
                             episode,
