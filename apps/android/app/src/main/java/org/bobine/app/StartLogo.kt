@@ -133,7 +133,7 @@ internal class StartLogoState {
      * Whether the page's mark shows: once the logo is over, or as soon as it fades with no mark to
      * land on, so that a mark that comes after shows with its page.
      */
-    val markShown: Boolean get() = over
+    val markShown: Boolean get() = over || (flying && landing == null)
 }
 
 /** The logo of this start, given to the pages' marks: none when it does not play. */
