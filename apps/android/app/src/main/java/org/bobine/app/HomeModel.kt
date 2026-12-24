@@ -189,8 +189,11 @@ class HomeStart(val kept: KeptHome?, private var home: Deferred<Load<Home>>?) {
 
     companion object {
         /** Asks the Home at once, then reads the one kept: neither waits for the other. */
-        suspend fun asked(core: BobineCore, scope: CoroutineScope, io: CoroutineContext = Dispatchers.IO): HomeStart =
-            HomeStart(null, null)
+        suspend fun asked(core: BobineCore, scope: CoroutineScope, io: CoroutineContext = Dispatchers.IO): HomeStart {
+            val home = scope.async { loaded(io) { core.home() } }
+            val kept = runCatching { withContext(io) { core.keptHome() } }.getOrNull()
+            return HomeStart(kept, home)
+        }
     }
 }
 
@@ -312,6 +315,17 @@ class HomeModel(
                 account = runCatching { withContext(io) { core.accountKey() } }.getOrNull().orEmpty()
                 layout = withContext(io) { layouts.read(account.orEmpty()) }
             }
+            // At a start, the Home kept shows at once, in the viewer's order, and the fresh one
+            // takes its place as a refresh does (#324).
+            val kept = start?.kept
+            if (kept != null) {
+                featuring.show(kept.featured)
+                listed = kept.myList
+                playlists = kept.playlists
+                state = Load.Ready(kept.home)
+                refresh()
+                return@launch
+            }
             val top = if (wanted(Slots.FEATURED)) scope.async { loaded(io) { core.featured() } } else null
             val home = asked()
             val featured = if (home is Load.Ready && top != null) withTimeoutOrNull(featuredWait) { top.await() } else null
@@ -403,7 +417,9 @@ class HomeModel(
         latePlaylists = null
         val list = if (wanted(Slots.MY_LIST)) scope.async { myList() } else null
         val shelf = if (wanted(Slots.PLAYLISTS)) scope.async { homePlaylists() } else null
-        return loaded(io) { core.home() }.also { home ->
+        // The start's, asked beside whether the server answers: taken once.
+        val ahead = start?.take()
+        return (ahead?.await() ?: loaded(io) { core.home() }).also { home ->
             if (home !is Load.Ready) return@also
             with(home.value) { marks?.heardCards(at, continueWatching + nextUp + recentlyAdded.flatMap { it.cards }) }
             withTimeoutOrNull(myListWait) {
