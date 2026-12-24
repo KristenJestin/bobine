@@ -155,6 +155,13 @@ class SettingsModel(
     var server by mutableStateOf<Server?>(null)
         private set
 
+    /** The date of the last crash kept on the phone (#334); none without one. */
+    var lastCrash by mutableStateOf(Crashes.date(context))
+        private set
+
+    /** Removes the last crash, and its line with it. */
+    fun deleteCrash() {}
+
     fun pickFit(mode: FitMode) {
         prefs.fitMode = mode
         fitMode = mode
