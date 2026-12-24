@@ -37,7 +37,7 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     waited 400 ms, longer than its slide; its content then takes their place in a short
     cross-fade over them, nothing growing or sliding (`Arriving`, `Placeholders` in `Pieces`). Each
     tap on Search in the bar focuses the field and opens the keyboard, the words typed selected
-    (`Places.searches`); Back from a title and a turn of the screen leave it closed.
+    (`Places.searches`), whatever the keyboard puts back as it opens, until the viewer acts (#317); Back from a title and a turn of the screen leave it closed.
   - The bottom bar (#238, `PlacesBar`, `Places`): Home, Search and Favorites, each place
     with its own back stack and scroll, kept in the saved state (`PlacesTest`). A second tap on the
     current place goes back to its first page, then to its top; Back from a place's first page goes
