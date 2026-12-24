@@ -16,6 +16,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.AMBER
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.BELL_TOWER
@@ -171,6 +172,40 @@ class TwiceAndSlowOnTheEmulatorTest : EmulatorTest() {
     }
 
     @Test
+    fun a_long_playlist_with_a_title_twice_twelve_lines_apart_is_swiped_to_its_bottom() {
+        // The shape that closed the app on a phone: 37 films, one of them at the 23rd and the 35th line.
+        val lines = LONG.map { (id, name) -> placed(film(id, name, 2001), id) }
+        val routes = ROUTES + mapOf(
+            "/Items?IncludeItemTypes=Playlist" to items("""{"Id":"$TWICE","Name":"Twice","Type":"Playlist","MediaType":"Video"}"""),
+            "/Playlists/$TWICE/Items" to items(*lines.toTypedArray()),
+        )
+        FakeServer(routes, token = TOKEN).use { server ->
+            signIn(server)
+            rule.onNodeWithTag("home").performScrollToNode(hasTestTag("row-${Slots.PLAYLISTS}"))
+            idle()
+            assertTrue("the Home shows no playlist", waitForTag("playlist-Twice"))
+            rule.onNodeWithTag("playlist-Twice").performClick()
+            assertTrue("the playlist never showed", waitForTag("playlist") && waitFor("37 titles"))
+            // Swiped by a finger, as on the phone, never a jump: each swipe lays out the lines it passes.
+            var swipes = 0
+            while (!shown(LONG.last().second) && swipes < 40) {
+                rule.onNodeWithTag("playlist").performTouchInput { swipeUp(durationMillis = 300) }
+                idle()
+                SystemClock.sleep(150)
+                swipes++
+            }
+            repeat(3) {
+                rule.onNodeWithTag("playlist").performTouchInput { swipeUp(durationMillis = 300) }
+                idle()
+            }
+            SystemClock.sleep(800)
+            screenshot("long-playlist-bottom")
+            assertTrue("the playlist's bottom never showed in $swipes swipes", shown(LONG.last().second))
+            assertTrue("the playlist is gone", tagged("playlist"))
+        }
+    }
+
+    @Test
     fun the_same_title_twice_in_a_row_a_grid_and_a_season_closes_nothing() {
         val harbour = film(HARBOUR, "The Quiet Harbour", 1998)
         val amber = film(AMBER, "Amber Fields", 2011)
@@ -231,6 +266,11 @@ class TwiceAndSlowOnTheEmulatorTest : EmulatorTest() {
 
         /** Invented films, enough for the playlist to scroll. */
         val MORE = (1..10).map { n -> "f00000000000000000000000000001${"%02d".format(n)}" to "Reel ${'A' + n - 1}" }
+
+        /** 37 films, The Quiet Harbour at the 23rd and the 35th line, the others once each. */
+        val LONG: List<Pair<String, String>> = (1..37).map { n ->
+            if (n == 23 || n == 35) HARBOUR to "The Quiet Harbour" else "f00000000000000000000000000002${"%02d".format(n)}" to "Long Reel $n"
+        }
 
         /** The Quiet Harbour twice in a row, then once more at the end; Copper Sky twice apart. */
         val PLAYLIST: List<Pair<String, String>> = listOf(HARBOUR to "The Quiet Harbour", HARBOUR to "The Quiet Harbour", COPPER to "Copper Sky") +
