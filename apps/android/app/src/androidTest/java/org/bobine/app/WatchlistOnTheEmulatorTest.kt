@@ -102,7 +102,14 @@ class WatchlistOnTheEmulatorTest : EmulatorTest() {
 
     /** The Home scrolled to the watchlist's tile, which says [words]. */
     private fun toTheTile(words: String) {
-        assertTrue("the Home has no watchlist", waitUntil { rule.onAllNodes(hasTestTag("watchlist-tile")).fetchSemanticsNodes().isNotEmpty() })
+        // Read after the Home's rows showed (a first sign-in, the emulator under load), the
+        // watchlist waits for the next time the Home shows, so that nothing moves: back from the Settings.
+        if (!waitUntil(5_000) { tagged("watchlist-tile") }) {
+            openTheSettings()
+            rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+            idle()
+        }
+        assertTrue("the Home has no watchlist", waitUntil { tagged("watchlist-tile") })
         runCatching { rule.onNodeWithTag("home").performScrollToNode(hasTestTag("watchlist-tile")) }
         assertTrue("the tile does not say $words", waitUntil { rule.onAllNodes(hasTestTag("watchlist-tile") and hasText(words, substring = true)).fetchSemanticsNodes().isNotEmpty() })
         SystemClock.sleep(800)
