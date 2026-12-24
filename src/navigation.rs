@@ -22,6 +22,8 @@ pub enum Screen {
     Favorites,
     /// One playlist, opened from the Lists.
     Playlist,
+    /// The playlist chosen as the watchlist, opened from its tile on the Home (#339).
+    Watchlist,
     /// The viewer's choices, reached from the account menu.
     Settings,
     /// What the viewer watched, reached from the account menu while there is something to show.
@@ -55,6 +57,7 @@ impl Screen {
                 | Screen::CollectionDetail
                 | Screen::Favorites
                 | Screen::Playlist
+                | Screen::Watchlist
                 | Screen::Settings
                 | Screen::Stats
                 | Screen::Request
@@ -92,6 +95,7 @@ impl Screen {
             Screen::MyList => "Lists",
             Screen::Favorites => "Favorites",
             Screen::Playlist => "Playlist",
+            Screen::Watchlist => "Watchlist",
             Screen::Settings => "Settings",
             Screen::Stats => "Stats",
             Screen::Discover => "Discover",

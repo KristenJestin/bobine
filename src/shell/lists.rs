@@ -358,10 +358,20 @@ impl Shell {
         self.load_my_list(cx);
         Loadable::asking(&mut self.lists.playlists);
         let number = self.lists.asked.ask(&mut self.refreshes_asked);
+        let watchlist = self.watchlist.clone();
         self.ask(
             cx,
-            // A card draws its first posters and its count: only those are asked.
-            |server| server.playlists(Some(playlists::MOSAIC)),
+            // A card draws its first posters and its count: only those are asked. The playlist
+            // chosen as the watchlist is not among them: its tile on the Home stands for it.
+            move |server| {
+                let chosen = super::watchlist::chosen_playlist(watchlist.as_deref());
+                let found = server.playlists(Some(playlists::MOSAIC))?;
+                Ok::<_, ProviderError>(
+                    (found.into_iter())
+                        .filter(|playlist| Some(&playlist.id) != chosen.as_ref())
+                        .collect::<Vec<_>>(),
+                )
+            },
             move |shell, found, cx| {
                 let found = match found {
                     Ok(found) => Loadable::Ready(found),

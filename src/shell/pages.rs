@@ -268,6 +268,8 @@ pub enum Arrival {
     Favorites,
     /// Back on a playlist's page from a title: its titles' state is asked again.
     Playlist,
+    /// So is the watchlist's, which may let watched titles leave.
+    Watchlist,
     Collections,
     /// Back on a collection page from a film: its films' marks are asked again.
     Collection,
@@ -287,6 +289,7 @@ pub fn arrival(screen: Screen, films_known: bool, series_known: bool) -> Arrival
         Screen::MyList => Arrival::MyList,
         Screen::Favorites => Arrival::Favorites,
         Screen::Playlist => Arrival::Playlist,
+        Screen::Watchlist => Arrival::Watchlist,
         Screen::Collections => Arrival::Collections,
         Screen::CollectionDetail => Arrival::Collection,
         Screen::Discover => Arrival::Discover,
@@ -307,6 +310,8 @@ pub enum Reload {
     List,
     /// The playlist's page on top.
     Playlist,
+    /// The watchlist's page: read again, the title just watched goes down.
+    Watchlist,
 }
 
 /// What is asked again after a playback, on `screen`, the one back to: the Home or one of its
@@ -316,6 +321,7 @@ pub fn reload_after_playback(screen: Screen, films: usize, series: usize) -> Opt
         Screen::Home => return Some(Reload::Home),
         Screen::HomeList => return Some(Reload::List),
         Screen::Playlist => return Some(Reload::Playlist),
+        Screen::Watchlist => return Some(Reload::Watchlist),
         _ => {}
     }
     if screen == Screen::SeriesDetail {
@@ -357,6 +363,8 @@ pub enum Origin {
     Home,
     /// A download's Play on the Downloads page.
     Downloads,
+    /// "Play all" of the watchlist's page, and the card of its next title.
+    Watchlist,
 }
 
 /// The wheel or the touchpad over a detail page: the page goes up and down, the row under the
@@ -437,6 +445,8 @@ pub struct DetailPage {
     pub playlist_button: Rc<Cell<Option<Bounds<Pixels>>>>,
     /// "My list".
     pub favourite: Toggle,
+    /// "Watchlist": none while no watchlist is chosen, or before it is known.
+    pub watchlist: Option<Toggle>,
     pub scroll: ScrollHandle,
     /// The rows that scroll sideways: the cast, the collection, similar titles, and those of
     /// the request server not in the library.
@@ -474,6 +484,7 @@ impl DetailPage {
             chips: Default::default(),
             playlist_button: Default::default(),
             favourite: Toggle::default(),
+            watchlist: None,
             scroll: ScrollHandle::new(),
             rows: Default::default(),
             gesture: Default::default(),
@@ -556,6 +567,8 @@ impl Shell {
         });
         self.login_focus_due = true;
         self.server = None;
+        self.watchlist = None;
+        self.watchlist_view = Default::default();
         self.offline = None;
         self.sync_timer = None;
         self.episode_checks = None;
@@ -658,6 +671,7 @@ impl Shell {
         self.synced = false;
         self.sync_timer = None;
         self.reset_session(cx);
+        self.start_watchlist();
         self.set_up_seerr(cx);
         self.start_episode_checks(cx);
         self.navigator.switch_root(Screen::Home);
@@ -673,6 +687,7 @@ impl Shell {
         self.settings_page.menus.close();
         // Their keyring entries stay: the next session of the same user finds them again.
         self.settings_page.secrets.clear();
+        self.settings_page.watchlist = None;
         self.seerr = Default::default();
         self.home = HomePage::default();
         self.library = LibraryPage::default();
@@ -976,6 +991,7 @@ impl Shell {
             Arrival::MyList => self.load_lists(cx),
             Arrival::Favorites => self.load_my_list(cx),
             Arrival::Playlist => self.reload_playlist(cx),
+            Arrival::Watchlist => self.load_watchlist(cx),
             Arrival::Collections => self.load_collections(cx),
             Arrival::Collection => self.reload_collection(cx),
             Arrival::Library(kind) => self.load_library(kind, cx),
@@ -1292,9 +1308,10 @@ impl Shell {
     pub fn open_film(&mut self, id: ItemId, cx: &mut Context<Self>) {
         self.forward.clear();
         let generation = self.next_generation();
-        self.details.push(DetailPage::new(id, generation));
+        self.details.push(DetailPage::new(id.clone(), generation));
         self.navigator.open(Screen::FilmDetail);
         self.load_detail(self.details.len() - 1, true, cx);
+        self.read_watchlist_button(generation, id, cx);
         cx.notify();
     }
 
@@ -1705,6 +1722,13 @@ impl Shell {
                 }
                 return;
             }
+            Origin::Watchlist => {
+                self.watchlist_view.busy = false;
+                if let Some(said) = error {
+                    self.show_notice(said, cx);
+                }
+                return;
+            }
             Origin::Home => {
                 self.home.busy = false;
                 if let Some(said) = error {
@@ -2004,6 +2028,16 @@ impl Shell {
                         let _ = reports.join();
                     },
                     |shell, (), cx| shell.reload_playlist(cx),
+                );
+                return;
+            }
+            Some(Reload::Watchlist) => {
+                self.ask(
+                    cx,
+                    move |_| {
+                        let _ = reports.join();
+                    },
+                    |shell, (), cx| shell.load_watchlist(cx),
                 );
                 return;
             }

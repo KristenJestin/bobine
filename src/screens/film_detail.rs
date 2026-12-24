@@ -235,6 +235,9 @@ fn hero(
         })
         .on_click(cx.listener(|shell, _, _, cx| shell.toggle_watched(cx)));
     let in_list = list_button("film-list", favourite, false, window, cx);
+    // Only while a watchlist is chosen.
+    let watchlist = (shell.details.last().and_then(|page| page.watchlist))
+        .map(|toggle| super::watchlist::page_button("film-watchlist", toggle.on(), window, cx));
     let drawn = shell
         .details
         .last()
@@ -244,6 +247,7 @@ fn hero(
         "film-playlist",
         film.id.clone(),
         false,
+        film.watched,
         false,
         window,
         cx,
@@ -272,7 +276,9 @@ fn hero(
         .children(download)
         .children(trailer)
         // Offline, marking needs the server: the buttons go.
-        .when(!shell.is_offline(), |row| row.child(watched).child(in_list))
+        .when(!shell.is_offline(), |row| {
+            row.child(watched).child(in_list).children(watchlist)
+        })
         .child(add);
     let refused = refusal(shell, &film.id);
 

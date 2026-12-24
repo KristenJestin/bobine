@@ -22,6 +22,9 @@ mod series_detail;
 pub mod settings;
 pub mod skip;
 pub mod stats;
+mod watchlist;
+#[cfg(test)]
+pub use watchlist::TILE_HEIGHT as WATCHLIST_TILE_HEIGHT;
 
 pub use card::{Card, Cards, Offer, Open, Play, Quick, open_card, play_card};
 #[cfg(test)]
@@ -77,6 +80,7 @@ pub fn render(
         Screen::MyList => lists::render_lists(shell, window, cx).into_any_element(),
         Screen::Favorites => lists::render_my_list(shell, window, cx).into_any_element(),
         Screen::Playlist => playlist::render(shell, window, cx).into_any_element(),
+        Screen::Watchlist => watchlist::render(shell, window, cx).into_any_element(),
         Screen::Settings => settings::render(shell, window, cx).into_any_element(),
         Screen::Stats => stats::render(shell, window, cx).into_any_element(),
         Screen::Discover => discover::render(shell, window, cx).into_any_element(),

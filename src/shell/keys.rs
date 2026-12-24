@@ -128,6 +128,7 @@ impl Shell {
                 shell.press_ringed(true, window, cx)
             }))
             .on_action(cx.listener(|shell, _: &Help, _, cx| shell.toggle_help(cx)))
+            .on_action(cx.listener(|shell, _: &ToggleWatchlist, _, cx| shell.toggle_watchlist(cx)))
             .on_action(
                 cx.listener(|shell, _: &MenuConfirm, _, cx| shell.playlist_menu_key("enter", cx)),
             )

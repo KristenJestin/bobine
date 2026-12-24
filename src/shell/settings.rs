@@ -8,6 +8,8 @@ use gpui_kit::prelude::*;
 use gpui_kit::{Context, Entity, Pixels, Point};
 
 use super::Shell;
+use super::WatchlistSettings;
+use super::pages::Loadable;
 use crate::chrome::ButtonBounds;
 use crate::config::Quality;
 use crate::menu::Menus;
@@ -15,17 +17,26 @@ use crate::motion::{self, Fade, Presence};
 use crate::navigation::Screen;
 use crate::secret_field::{self, SecretField};
 
-/// The one menu of the screen: the choices of the default quality.
+/// The menus of the screen: the choices of the default quality, of the watchlist's playlist and
+/// of how long a watched title stays in it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct QualityMenu;
+pub enum SettingsMenu {
+    Quality,
+    Watchlist,
+    Delay,
+}
 
 pub struct SettingsPage {
     /// The keys the integrations ask for, one field each. There are none until #63.
     pub secrets: Vec<Entity<SecretField>>,
-    pub menus: Menus<QualityMenu>,
+    pub menus: Menus<SettingsMenu>,
     /// The menu fades in and out; the button it opens from is where this says it was drawn.
-    pub menu_fade: Presence<QualityMenu>,
+    pub menu_fade: Presence<SettingsMenu>,
     pub quality_button: ButtonBounds,
+    pub watchlist_button: ButtonBounds,
+    pub delay_button: ButtonBounds,
+    /// The watchlist's playlists and choice, read from the server as the screen opens.
+    pub watchlist: Option<Loadable<WatchlistSettings>>,
     /// The "New episodes" switch slides from one side to the other.
     pub episodes_switch: Fade,
 }
@@ -38,6 +49,9 @@ impl SettingsPage {
             menus: Menus::default(),
             menu_fade: Presence::new(motion::quick()),
             quality_button: Default::default(),
+            watchlist_button: Default::default(),
+            delay_button: Default::default(),
+            watchlist: None,
             episodes_switch: Fade::starting_at(motion::quick(), notify_new_episodes),
         }
     }
@@ -62,6 +76,7 @@ impl Shell {
         }
         self.forward.clear();
         self.navigator.open(Screen::Settings);
+        self.load_watchlist_settings(cx);
         cx.notify();
     }
 
@@ -94,22 +109,30 @@ impl Shell {
     }
 
     pub fn toggle_quality_menu(&mut self, cx: &mut Context<Self>) {
-        self.settings_page.menus.toggle(QualityMenu);
+        self.toggle_settings_menu(SettingsMenu::Quality, cx);
+    }
+
+    /// The button of `menu` was clicked: it opens, or closes when it was the one open.
+    pub fn toggle_settings_menu(&mut self, menu: SettingsMenu, cx: &mut Context<Self>) {
+        self.settings_page.menus.toggle(menu);
         cx.notify();
     }
 
-    /// The mouse went down outside the open quality menu, maybe on its button.
+    /// The mouse went down outside the open menu, maybe on its button or another's.
     pub fn pressed_outside_quality_menu(
         &mut self,
         position: Point<Pixels>,
         cx: &mut Context<Self>,
     ) {
         let page = &mut self.settings_page;
-        let on = page
-            .quality_button
-            .get()
-            .is_some_and(|bounds| bounds.contains(&position))
-            .then_some(QualityMenu);
+        let on = [
+            (SettingsMenu::Quality, &page.quality_button),
+            (SettingsMenu::Watchlist, &page.watchlist_button),
+            (SettingsMenu::Delay, &page.delay_button),
+        ]
+        .into_iter()
+        .find(|(_, button)| button.get().is_some_and(|at| at.contains(&position)))
+        .map(|(menu, _)| menu);
         page.menus.pressed_outside(on);
         cx.notify();
     }

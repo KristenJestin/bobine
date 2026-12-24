@@ -42,6 +42,10 @@ pub enum Open {
     Row(ItemId),
     /// A title of the request server: its page, in the library or to request.
     Discovered(MediaKind, TmdbId),
+    /// The watchlist's tile of the Home: its page.
+    Watchlist,
+    /// Keep, beside a watched title of the watchlist: back to watch.
+    Keep(ItemId),
 }
 
 impl Open {
@@ -60,9 +64,10 @@ impl Open {
             Open::Film(id)
             | Open::Series(id, _)
             | Open::Row(id)
+            | Open::Keep(id)
             | Open::Pick(Pick::Listed(_, id)) => Some(id),
             Open::Pick(Pick::Row(titles, at)) => titles.get(*at).map(|title| title.id()),
-            Open::Discovered(..) => None,
+            Open::Discovered(..) | Open::Watchlist => None,
         }
     }
 }
@@ -266,6 +271,8 @@ pub fn open_card(shell: &mut Shell, open: Open, cx: &mut Context<Shell>) {
         }
         Open::Row(_) => {}
         Open::Discovered(kind, tmdb) => shell.open_discovered(kind, tmdb, cx),
+        Open::Watchlist => shell.open_watchlist(cx),
+        Open::Keep(id) => shell.keep_watched(id, cx),
     }
 }
 
@@ -448,7 +455,7 @@ impl Card {
             window,
             cx,
         );
-        let add = self.playlist_button(quick.item.clone(), quick.series, unseen, window, cx);
+        let add = self.playlist_button(&quick, unseen, window, cx);
         div()
             .absolute()
             .top(px(8.))
@@ -463,12 +470,12 @@ impl Card {
     /// "Add to playlist": the menu opens under it.
     fn playlist_button(
         &self,
-        item: ItemId,
-        series: bool,
+        quick: &Quick,
         unseen: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let (item, series, watched) = (quick.item.clone(), quick.series, quick.watched.now);
         let bounds: Rc<Cell<Option<Bounds<Pixels>>>> = Rc::default();
         let drawn = bounds.clone();
         let shell = self.shell.clone();
@@ -499,7 +506,7 @@ impl Card {
             let at = bounds.get();
             shell
                 .update(cx, |shell, cx| {
-                    shell.open_playlist_menu(item, series, at, cx)
+                    shell.open_playlist_menu(item, series, watched, at, cx)
                 })
                 .ok();
         });

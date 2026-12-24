@@ -24,6 +24,7 @@ mod settings;
 mod skip;
 mod stats;
 mod trailer;
+mod watchlist;
 
 pub use discover::{OpenSeerr, Seerr};
 pub use downloads::{DownloadsState, offers_downloads};
@@ -36,7 +37,8 @@ pub use playlists::{PlaylistMenu, PlaylistPage};
 pub use request::RequestPage;
 pub use seerr_collection::SeerrCollectionPage;
 pub use series::SeriesPage;
-pub use settings::{QualityMenu, SettingsPage};
+pub use settings::{SettingsMenu, SettingsPage};
+pub use watchlist::{WatchlistSettings, WatchlistView};
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -241,6 +243,11 @@ pub struct Shell {
     pub playlist_pages: Vec<PlaylistPage>,
     /// The "Add to playlist" menu, while it shows.
     pub playlist_menu: Option<PlaylistMenu>,
+    /// The session's watchlist (#339), and what its tile and its page show.
+    pub watchlist: Option<Arc<crate::watchlist::Watchlist>>,
+    pub watchlist_view: WatchlistView,
+    /// The clock the watchlist dates what it sees on: a fixed one in the tests.
+    watch_now: fn() -> std::time::SystemTime,
     /// How many times the menu was opened: each open's reads carry its number.
     playlist_menus: u64,
     /// The search palette, while it shows (it stays fading out after it closed).
@@ -495,6 +502,14 @@ impl Shell {
             playlist_pages: Vec::new(),
             playlist_menu: None,
             playlist_menus: 0,
+            watchlist: None,
+            watchlist_view: Default::default(),
+            #[cfg(not(test))]
+            watch_now: std::time::SystemTime::now,
+            #[cfg(test)]
+            watch_now: || {
+                std::time::UNIX_EPOCH + Duration::from_secs(crate::fake::NOW.unsigned_abs())
+            },
             search: None,
             forward: Vec::new(),
             #[cfg(test)]
@@ -1214,6 +1229,7 @@ impl Render for Shell {
                 + usize::from(self.navigator.current() == Screen::Favorites)
                 + usize::from(screen == Screen::Settings)
                 + usize::from(screen == Screen::Stats)
+                + usize::from(screen == Screen::Watchlist)
                 // Pushed over a film or a series page: one deeper, so it comes in like them.
                 + usize::from(screen == Screen::Downloads && back_label.is_some()),
         );
@@ -1384,7 +1400,10 @@ impl Render for Shell {
                     .into_any_element(),
             })
             .when(
-                matches!(screen, Screen::SeriesDetail | Screen::Playlist),
+                matches!(
+                    screen,
+                    Screen::SeriesDetail | Screen::Playlist | Screen::Watchlist
+                ),
                 |root| root.children(screens::up_next_card(self, window, cx)),
             )
             // The side buttons of the mouse are heard over the whole window, the bar included,
@@ -1428,6 +1447,7 @@ impl Shell {
             Screen::Person => self.people.last().map(|page| &page.scroll),
             Screen::CollectionDetail => self.collection_pages.last().map(|page| &page.scroll),
             Screen::Stats => Some(&self.stats_scrolls[0]),
+            Screen::Watchlist => Some(&self.watchlist_view.scroll),
             Screen::Request => self.seerr.requests.last().map(|page| &page.scroll),
             Screen::SeerrCollection => self.seerr.collections.last().map(|page| &page.scroll),
             _ => None,
