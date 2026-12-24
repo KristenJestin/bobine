@@ -96,9 +96,13 @@ class TitlePagesOnTheEmulatorTest : EmulatorTest() {
 
     private fun px(dp: Int) = with(rule.density) { dp.dp.toPx() }
 
-    /** Where a playback report says the title is, in ticks. */
-    private fun ticks(report: Pair<String, String>): Long =
-        Regex("\"PositionTicks\":\\s*(\\d+)").find(report.second)?.groupValues?.get(1)?.toLong() ?: -1
+    /**
+     * The playback [report] says the title plays from its start: the first one is sent once the
+     * film is loaded, so a few seconds in, inside the 20 seconds of the file served, far from where
+     * the viewer stopped (0:20:00 for the film, 0:12:00 for the episode).
+     */
+    private fun fromTheStart(report: Pair<String, String>): Boolean =
+        (Regex("\"PositionTicks\":\\s*(\\d+)").find(report.second)?.groupValues?.get(1)?.toLong() ?: -1) in 0 until 200_000_000
 
     private fun signIn(server: FakeServer) {
         rule.waitUntil(20_000) { tagged("address") }
@@ -330,7 +334,7 @@ class TitlePagesOnTheEmulatorTest : EmulatorTest() {
             )
             assertFalse("Start over asked where to start", shown("From the start"))
             val begun = server.reports.toList().first { it.first == "/Sessions/Playing" }
-            assertEquals("Start over did not play from the start: ${begun.second}", 0L, ticks(begun))
+            assertTrue("Start over did not play from the start: ${begun.second}", fromTheStart(begun))
             rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
             idle()
         }
@@ -483,7 +487,7 @@ class TitlePagesOnTheEmulatorTest : EmulatorTest() {
         val served = File(instrumentation.targetContext.cacheDir, "harbour.mkv")
         instrumentation.context.assets.open("film-4x3-h264.mkv").use { from -> served.outputStream().use { from.copyTo(it) } }
         val files = mapOf("/Videos/$HARBOUR/stream" to served, "/Videos/$LOW_WATER_ID/stream" to served)
-        FakeServer(ROUTES + FILM_DOWNLOADABLE + LOW_WATER_PLAYS, files = files, token = TOKEN).use { server ->
+        FakeServer(ROUTES + LOW_WATER_PLAYS, files = files, token = TOKEN).use { server ->
             signIn(server)
             narrow(Held())
             // A film in progress, from its poster.
@@ -496,7 +500,7 @@ class TitlePagesOnTheEmulatorTest : EmulatorTest() {
             rule.onNodeWithTag("action-start-over").performClick()
             assertTrue("Play from the start did not play the film", waitUntil(30_000) { begun(server, HARBOUR) != null })
             assertFalse("Play from the start asked where to start", shown("From the start"))
-            assertEquals("the film did not play from the start", 0L, ticks(begun(server, HARBOUR)!!))
+            assertTrue("the film did not play from the start", fromTheStart(begun(server, HARBOUR)!!))
             pressBack()
 
             // An episode in progress, from its line.
@@ -510,7 +514,7 @@ class TitlePagesOnTheEmulatorTest : EmulatorTest() {
             screenshot("episode-long-press")
             rule.onNodeWithTag("action-start-over").performClick()
             assertTrue("Play from the start did not play the episode", waitUntil(30_000) { begun(server, LOW_WATER_ID) != null })
-            assertEquals("the episode did not play from the start", 0L, ticks(begun(server, LOW_WATER_ID)!!))
+            assertTrue("the episode did not play from the start", fromTheStart(begun(server, LOW_WATER_ID)!!))
             pressBack()
 
             // An episode not started offers no Play from the start.

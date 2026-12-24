@@ -106,7 +106,9 @@ class BrowseOnTheEmulatorTest : EmulatorTest() {
             assertTrue("the server was not told the film plays", server.reports.any { it.first == "/Sessions/Playing" })
             assertFalse("Start over asked where to start", shown("From the start"))
             val begun = server.reports.first { it.first == "/Sessions/Playing" }.second
-            assertTrue("Start over did not play from the start: $begun", Regex("\"PositionTicks\":\\s*0[,}]").containsMatchIn(begun))
+            // Sent once the film is loaded, a few seconds in: inside its 20 seconds, far from 0:20:00.
+            val at = Regex("\"PositionTicks\":\\s*(\\d+)").find(begun)?.groupValues?.get(1)?.toLong() ?: -1
+            assertTrue("Start over did not play from the start: $begun", at in 0 until 200_000_000)
             back()
             val again = waitFor("4K HDR10")
             screenshot("film-after-playing")
