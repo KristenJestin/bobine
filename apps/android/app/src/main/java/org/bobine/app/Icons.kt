@@ -47,7 +47,7 @@ object Icons {
     val Bookmark = icon("bookmark", "M6 3h12a1 1 0 0 1 1 1v17l-7-4.6L5 21V4a1 1 0 0 1 1-1z")
 
     /** Not in the watchlist: [Bookmark]'s outline. */
-    val BookmarkOutline = icon("bookmark-outline", "M6 3h12a1 1 0 0 1 1 1v17l-7-4.6L5 21V4a1 1 0 0 1 1-1z", "M7 5v12.3l5-3.3 5 3.3V5z")
+    val BookmarkOutline = icon("bookmark-outline", "M6 3h12a1 1 0 0 1 1 1v17l-7-4.6L5 21V4a1 1 0 0 1 1-1zM7 5v12.3l5-3.3 5 3.3V5z")
 
     /** Trailer (#294): a clapperboard, its stick open over its box. */
     val Clapperboard = icon(

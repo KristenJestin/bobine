@@ -1,7 +1,13 @@
 package org.bobine.app
 
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathNode
+import androidx.compose.ui.graphics.vector.VectorGroup
+import androidx.compose.ui.graphics.vector.VectorPath
 import org.bobine.core.DownloadState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -48,5 +54,59 @@ class IconsTest {
         assertEquals("a title not on the phone does not show the download arrow", Icons.Download, downloadMark(null))
         assertEquals(Icons.Download, downloadMark(DownloadState.Paused("Paused")))
         assertEquals(Icons.Download, downloadMark(DownloadState.Failed("Failed")))
+    }
+
+    @Test
+    fun the_watchlists_bookmark_is_hollow_when_the_title_is_out() {
+        // The middle of the bookmark, and its rim at the left.
+        assertTrue("in the watchlist, the bookmark is not full", filledAt(Icons.Bookmark, 12f, 10f))
+        assertFalse("out of the watchlist, the bookmark is full", filledAt(Icons.BookmarkOutline, 12f, 10f))
+        assertTrue("out of the watchlist, the bookmark has no rim", filledAt(Icons.BookmarkOutline, 5.5f, 10f))
+    }
+
+    /**
+     * Whether [icon] paints the point ([x], [y]): a path paints it when a ray from it to the right
+     * crosses its outlines an odd number of times (each path filled even-odd, as [Icons] draws them;
+     * an arc counted as the line to its end, which is enough for a point away from the corners).
+     */
+    private fun filledAt(icon: ImageVector, x: Float, y: Float): Boolean {
+        fun paths(group: VectorGroup): List<VectorPath> = group.flatMap { node ->
+            when (node) {
+                is VectorPath -> listOf(node)
+                is VectorGroup -> paths(node)
+                else -> emptyList()
+            }
+        }
+        return paths(icon.root).any { path ->
+            assertEquals(PathFillType.EvenOdd, path.pathFillType)
+            var crossings = 0
+            var cx = 0f
+            var cy = 0f
+            var sx = 0f
+            var sy = 0f
+            fun to(nx: Float, ny: Float) {
+                if ((cy > y) != (ny > y) && x < cx + (y - cy) * (nx - cx) / (ny - cy)) crossings++
+                cx = nx
+                cy = ny
+            }
+            for (node in path.pathData) {
+                when (node) {
+                    is PathNode.MoveTo -> { to(sx, sy); cx = node.x; cy = node.y; sx = cx; sy = cy }
+                    is PathNode.RelativeMoveTo -> { to(sx, sy); cx += node.dx; cy += node.dy; sx = cx; sy = cy }
+                    is PathNode.LineTo -> to(node.x, node.y)
+                    is PathNode.RelativeLineTo -> to(cx + node.dx, cy + node.dy)
+                    is PathNode.HorizontalTo -> to(node.x, cy)
+                    is PathNode.RelativeHorizontalTo -> to(cx + node.dx, cy)
+                    is PathNode.VerticalTo -> to(cx, node.y)
+                    is PathNode.RelativeVerticalTo -> to(cx, cy + node.dy)
+                    is PathNode.ArcTo -> to(node.arcStartX, node.arcStartY)
+                    is PathNode.RelativeArcTo -> to(cx + node.arcStartDx, cy + node.arcStartDy)
+                    is PathNode.Close -> to(sx, sy)
+                    else -> error("a node this test does not read: $node")
+                }
+            }
+            to(sx, sy)
+            crossings % 2 == 1
+        }
     }
 }
