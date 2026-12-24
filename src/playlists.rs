@@ -191,7 +191,7 @@ impl Picker {
                 watchlist: false,
             }))
             .collect();
-        lines.sort_by_key(|line| line.watchlist);
+        lines.sort_by_key(|line| !line.watchlist);
         lines
     }
 

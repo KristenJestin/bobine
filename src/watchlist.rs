@@ -29,14 +29,14 @@ const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// `24 to watch`.
 pub fn to_watch(count: usize) -> String {
-    format!("{count}")
+    format!("{count} to watch")
 }
 
 /// The line under a title to watch: a series' episodes left, a film's time left once started,
 /// else its year.
 pub fn caption(listed: &Listed) -> String {
     if matches!(listed.title, Title::Episode(_)) {
-        return plural(listed.episodes, "episode", "episodes");
+        return plural(listed.left, "episode left", "episodes left");
     }
     home_page::time_left(&listed.title)
         .or_else(|| home_page::card_lines(&listed.title).1)
@@ -56,14 +56,21 @@ pub fn leaves(leaves: Option<SystemTime>, now: SystemTime) -> String {
     };
     let left = leaves.duration_since(now).unwrap_or_default();
     let days = left.as_secs().div_ceil(DAY.as_secs());
-    format!("Leaves in {days} days")
+    match days {
+        0 => "Leaves today".into(),
+        1 => "Leaves tomorrow".into(),
+        days => format!("Leaves in {days} days"),
+    }
 }
 
 /// The settings' choices of a watchlist: none, then the playlists by name.
 pub fn choices(playlists: &[Playlist]) -> Vec<(Option<ItemId>, String)> {
-    playlists
-        .iter()
-        .map(|playlist| (Some(playlist.id.clone()), playlist.name.clone()))
+    std::iter::once((None, NONE.to_string()))
+        .chain(
+            playlists
+                .iter()
+                .map(|playlist| (Some(playlist.id.clone()), playlist.name.clone())),
+        )
         .collect()
 }
 
@@ -74,7 +81,7 @@ pub fn fan(shown: &Shown) -> Vec<&bobine::provider::ImageRef> {
         .to_watch
         .iter()
         .filter_map(|listed| listed.poster.as_ref())
-        .skip(3)
+        .take(3)
         .collect()
 }
 
@@ -85,8 +92,8 @@ pub fn kept(shown: &mut Shown, title: &ItemId) -> bool {
         return false;
     };
     let watched = shown.watched.remove(at);
-    shown.watched.insert(at, watched);
-    false
+    shown.to_watch.push(watched.listed);
+    true
 }
 
 #[cfg(test)]

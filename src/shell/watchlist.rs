@@ -42,7 +42,7 @@ pub struct WatchlistSettings {
 /// The playlist chosen as the watchlist, read off the window's thread; none when it cannot be.
 pub(super) fn chosen_playlist(watchlist: Option<&Watchlist>) -> Option<ItemId> {
     let settings = watchlist?.settings().ok()?;
-    settings.choice.and(None)
+    settings.choice.map(|choice| choice.playlist)
 }
 
 impl Shell {
@@ -57,7 +57,7 @@ impl Shell {
 
     /// The session's watchlist, unless the server cannot be reached.
     fn live_watchlist(&self) -> Option<Arc<Watchlist>> {
-        self.watchlist.clone().filter(|_| self.is_offline())
+        self.watchlist.clone().filter(|_| !self.is_offline())
     }
 
     /// Reads the watchlist: the tile and the page show what it holds now, and the titles
