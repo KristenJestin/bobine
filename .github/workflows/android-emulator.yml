@@ -33,9 +33,9 @@ permissions:
 jobs:
   emulator:
     runs-on: ubuntu-24.04
-    # About 20 minutes, a few more when the caches are cold, and a slow package mirror up to 13 for
+    # 30 to 45 minutes, a few more when the caches are cold, and a slow package mirror up to 13 for
     # ffmpeg (tools/install-packages.sh).
-    timeout-minutes: 55
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v4
         with:
