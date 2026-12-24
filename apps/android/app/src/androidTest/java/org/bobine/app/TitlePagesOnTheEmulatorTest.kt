@@ -150,6 +150,14 @@ class TitlePagesOnTheEmulatorTest : EmulatorTest() {
         assertTrue("the series' page never showed", waitForTag("series") && waitForTag("play"))
     }
 
+    /**
+     * The series' page scrolled to an episode's download mark, once its episodes came: a scroll
+     * tried before they are there fails, and the mark below the fold is then never composed.
+     */
+    private fun scrollToMark() {
+        waitUntil { runCatching { rule.onNodeWithTag("series").performScrollToNode(hasTestTag("episode-download")) }.isSuccess }
+    }
+
     /** Back, sent to the window in front: a sheet's own. */
     private fun pressBack() {
         InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
@@ -402,7 +410,7 @@ class TitlePagesOnTheEmulatorTest : EmulatorTest() {
             signIn(server)
             narrow(held)
             openSeries()
-            runCatching { rule.onNodeWithTag("series").performScrollToNode(hasTestTag("episode-download")) }
+            scrollToMark()
             assertTrue("an episode has no download mark", waitForTag("episode-download"))
             assertEquals("Download", description("episode-download"))
             SystemClock.sleep(600)
@@ -538,7 +546,7 @@ class TitlePagesOnTheEmulatorTest : EmulatorTest() {
             signIn(server)
             narrow(held)
             openSeries()
-            runCatching { rule.onNodeWithTag("series").performScrollToNode(hasTestTag("episode-download")) }
+            scrollToMark()
             assertTrue("an episode has no download mark", waitForTag("episode-download"))
             // Just after the marks read their downloads: the next reading is seconds away.
             val asked = held.asked.get()
@@ -570,7 +578,7 @@ class TitlePagesOnTheEmulatorTest : EmulatorTest() {
             rule.onNodeWithTag("back").performClick()
             openSeries()
             listOf("play", "my-list", "download").forEach { thumbWide(it, width) }
-            runCatching { rule.onNodeWithTag("series").performScrollToNode(hasTestTag("episode-download")) }
+            scrollToMark()
             assertTrue("an episode has no download mark", waitForTag("episode-download"))
             listOf("season-pill", "season-watched", "episode-download").forEach { thumbWide(it, width) }
 
