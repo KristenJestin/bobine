@@ -1400,7 +1400,10 @@ impl Render for Shell {
                     .into_any_element(),
             })
             .when(
-                matches!(screen, Screen::SeriesDetail | Screen::Playlist),
+                matches!(
+                    screen,
+                    Screen::SeriesDetail | Screen::Playlist | Screen::Watchlist
+                ),
                 |root| root.children(screens::up_next_card(self, window, cx)),
             )
             // The side buttons of the mouse are heard over the whole window, the bar included,

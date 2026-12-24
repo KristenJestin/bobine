@@ -5,25 +5,34 @@
 //! load, by the page as it shows, after a Keep and after a choice in the settings.
 
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::time::{Instant, SystemTime};
 
-use bobine::provider::{ItemId, Playlist, ProviderError};
-use gpui_kit::{Context, ScrollHandle};
+use bobine::provider::{ItemId, Playlist, PlaylistEntry, ProviderError};
+use gpui_kit::{Context, ScrollHandle, Window};
 
-use super::Shell;
-use super::pages::Loadable;
+use super::pages::{Loadable, Origin};
+use super::{Film as Playing, Shell};
 use crate::favourite::{ListPage, Toggle};
+use crate::home_page::{self, PlayTarget, StartError};
 use crate::navigation::Screen;
 use crate::playlists;
+use crate::series_page::Next;
 use crate::watchlist::{self, Choice, Delay, Shown, Watchlist};
 
 /// What the session last read of its watchlist, which the Home's tile and the page show.
 #[derive(Default)]
 pub struct WatchlistView {
-    /// None while no playlist is chosen, before the first read, and when it failed.
+    /// None while no playlist is chosen, before the first read, and once the server refused
+    /// it. A read that fails for a passing reason keeps what the last one showed.
     pub shown: Option<Shown>,
-    /// Why the last read failed: the watchlist is off.
+    /// Why the last read failed, which the page says.
     pub off: Option<String>,
+    /// When the Home's tile first showed: it comes in eased once, not each time the Home shows.
+    pub came: Option<Instant>,
+    /// A title of "Play all" is being opened for the player: nothing else starts.
+    pub busy: bool,
+    /// What plays came from "Play all": the card at its end offers the next title to watch.
+    pub playing: bool,
     /// A read was answered this session.
     pub read: bool,
     /// A read is on its way: another is not asked meanwhile, it is owed once it lands.
@@ -43,6 +52,25 @@ pub struct WatchlistSettings {
 pub(super) fn chosen_playlist(watchlist: Option<&Watchlist>) -> Option<ItemId> {
     let settings = watchlist?.settings().ok()?;
     settings.choice.map(|choice| choice.playlist)
+}
+
+/// The titles to watch as "Play all" plays them, in order: a film, a series by its next
+/// episode.
+pub(super) fn queue(shown: &Shown) -> Vec<PlaylistEntry> {
+    (shown.to_watch.iter())
+        .filter_map(|listed| {
+            Some(PlaylistEntry {
+                id: listed.entries.first()?.clone(),
+                title: listed.title.clone(),
+                poster: listed.poster.clone(),
+            })
+        })
+        .collect()
+}
+
+/// The page the card of the watchlist's next title belongs to: there is one watchlist page.
+pub(super) fn card_page() -> (usize, ItemId) {
+    (0, ItemId(watchlist::NAME.into()))
 }
 
 impl Shell {
@@ -91,11 +119,19 @@ impl Shell {
                 view.read = true;
                 match read {
                     Ok(shown) => {
+                        if shown.is_none() {
+                            view.came = None;
+                        }
                         view.shown = shown;
                         view.off = None;
                     }
+                    // Refused: the tile goes. Anything else passes: what was read stays, the page
+                    // says why it is not new.
                     Err(error) => {
-                        view.shown = None;
+                        if matches!(error, ProviderError::Forbidden) {
+                            view.shown = None;
+                            view.came = None;
+                        }
                         view.off = Some(watchlist::off(&error));
                     }
                 }
@@ -387,6 +423,93 @@ impl Shell {
                 shell.load_watchlist(cx);
             },
         );
+    }
+
+    /// "Play all" on the page: the first title to watch; at the end of each, the card over the
+    /// page offers the next, as a playlist's page does.
+    pub fn play_watchlist(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let first =
+            (self.watchlist_view.shown.as_ref()).and_then(|shown| queue(shown).first().cloned());
+        if let Some(first) = first {
+            self.play_watchlist_entry(first, true, false, window, cx);
+        }
+    }
+
+    /// Plays `entry` of the titles to watch; the one after it, as the page shows them now, is
+    /// kept for the card at its end. `go_on`: a title with nothing to play gives way to the next.
+    /// `seamless`: it follows the title that just ended, so the player does not open again.
+    pub(super) fn play_watchlist_entry(
+        &mut self,
+        entry: PlaylistEntry,
+        go_on: bool,
+        seamless: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_offline() {
+            self.forget_click();
+            self.show_notice("This needs the server.", cx);
+            return;
+        }
+        if self.watchlist_view.busy {
+            self.forget_click();
+            return;
+        }
+        let Some(server) = self.server.clone() else {
+            return;
+        };
+        let target = PlayTarget::of(&entry.title);
+        let next = (self.watchlist_view.shown.as_ref())
+            .and_then(|shown| playlists::after(&queue(shown), &entry.id));
+        self.watchlist_view.busy = true;
+        self.watchlist_view.playing = true;
+        self.up_next.cancel();
+        self.up_next_ticker = None;
+        let quality = self.settings.default_quality.for_player();
+        let task = cx
+            .background_executor()
+            .spawn(async move { home_page::start(&*server, &target, quality) });
+        cx.spawn_in(window, async move |this, cx| {
+            let started = task.await;
+            this.update_in(cx, |shell, window, cx| {
+                let origin = Origin::Watchlist;
+                match started {
+                    Ok(started) => {
+                        let playing = Playing {
+                            title: started.title,
+                            subtitle: Some(started.subtitle),
+                            list: Some(started.list),
+                            desktop: Some(started.desktop),
+                        };
+                        shell.start_playback(
+                            origin,
+                            started.plan,
+                            started.opened,
+                            playing,
+                            next,
+                            seamless,
+                            window,
+                            cx,
+                        );
+                    }
+                    Err(StartError::Server(error)) => {
+                        let said = shell.failed(error, cx);
+                        shell.tried(&origin, Some(said), cx);
+                    }
+                    Err(StartError::NothingToPlay) => match next {
+                        Some(Next::Entry(next)) if go_on => {
+                            shell.tried(&origin, None, cx);
+                            shell.play_watchlist_entry(next, true, seamless, window, cx);
+                        }
+                        _ => shell.tried(&origin, Some("Nothing to play for this title."), cx),
+                    },
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
     }
 
     /// Now, as the watchlist dates what it sees.
@@ -692,8 +815,8 @@ mod tests {
             .read_with(cx, |shell, _| shell.watchlist_now())
             .unwrap();
         assert_eq!(
-            watchlist::leaves(shown.watched[0].leaves, now),
-            "Leaves in 5 days"
+            watchlist::leaves(shown.watched[0].leaves, now).as_deref(),
+            Some("Leaves in 5 days")
         );
     }
 
@@ -902,5 +1025,175 @@ mod tests {
             .unwrap();
         assert_eq!(choice, None);
         assert_eq!(notice(&window, cx), Some(watchlist::NOT_SAVED));
+    }
+
+    fn on_page(window: &WindowHandle<Shell>, cx: &mut TestAppContext) -> VisualTestContext {
+        window
+            .update(cx, |shell, _, cx| shell.open_watchlist(cx))
+            .unwrap();
+        drawn(window, cx)
+    }
+
+    fn played(server: &FakeServer) -> Vec<ItemId> {
+        let state = server.state.lock().unwrap();
+        (state.record.plays.iter())
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
+    /// The next playback starts on a fake player: what it is told comes through the queue.
+    fn arm_player(
+        window: &WindowHandle<Shell>,
+        cx: &mut TestAppContext,
+    ) -> std::rc::Rc<std::cell::RefCell<Vec<crate::player::PlayerEvent>>> {
+        let player = crate::player::fake::FakePlayer::default();
+        let queued = player.queued.clone();
+        window
+            .update(cx, |shell, _, _| shell.fake_player = Some(player))
+            .unwrap();
+        queued
+    }
+
+    /// The title playing reaches its real end: the player goes, back to the page.
+    fn end_of_title(
+        queued: &std::rc::Rc<std::cell::RefCell<Vec<crate::player::PlayerEvent>>>,
+        cx: &mut TestAppContext,
+    ) {
+        use crate::player::PlayerEvent;
+        queued.borrow_mut().extend([
+            PlayerEvent::Loaded,
+            PlayerEvent::Duration(2820.),
+            PlayerEvent::Position(2820.),
+            PlayerEvent::EndOfFile,
+        ]);
+        cx.executor().advance_clock(super::super::PLAYER_TICK * 2);
+        cx.run_until_parked();
+    }
+
+    #[gpui_kit::test]
+    fn the_pages_title_starts_under_the_back_link(cx: &mut TestAppContext) {
+        let (_server, window) = signed_in(cx, chosen);
+        let mut visual = on_page(&window, cx);
+        let back = visual.debug_bounds("back-link").expect("the back link");
+        let heading = visual.debug_bounds("watchlist-heading").expect("the title");
+        assert!(heading.top() >= back.bottom(), "{heading:?} under {back:?}");
+    }
+
+    #[gpui_kit::test]
+    fn the_tile_is_whole_at_once_when_the_home_shows_again(cx: &mut TestAppContext) {
+        let (_server, window) = signed_in(cx, chosen);
+        let mut visual = drawn(&window, cx);
+        let room = |visual: &mut VisualTestContext| {
+            let room = visual.debug_bounds("watchlist-tile-room");
+            f32::from(room.expect("the tile's room").size.height)
+        };
+        assert_eq!(room(&mut visual), crate::screens::WATCHLIST_TILE_HEIGHT);
+        window
+            .update(cx, |shell, _, cx| shell.select(NavEntry::MyList, cx))
+            .unwrap();
+        drawn(&window, cx);
+        window
+            .update(cx, |shell, _, cx| shell.select(NavEntry::Home, cx))
+            .unwrap();
+        // Measured at once, without waiting for any move to end.
+        let mut visual = VisualTestContext::from_window(window.into(), cx);
+        visual.run_until_parked();
+        assert_eq!(room(&mut visual), crate::screens::WATCHLIST_TILE_HEIGHT);
+    }
+
+    #[gpui_kit::test]
+    fn a_read_that_fails_for_a_passing_reason_keeps_the_tile_and_the_page_says_why(
+        cx: &mut TestAppContext,
+    ) {
+        let (server, window) = signed_in(cx, chosen);
+        server.state.lock().unwrap().down = true;
+        let mut visual = on_page(&window, cx);
+        assert_eq!(to_watch(&window, cx), ["film-1", "series-1", "film-0"]);
+        let off = window
+            .read_with(cx, |shell, _| shell.watchlist_view.off.clone())
+            .unwrap();
+        assert!(off.is_some_and(|off| off.starts_with("The watchlist is off")));
+        assert!(
+            visual.debug_bounds("watchlist-count").is_some(),
+            "the page still shows"
+        );
+
+        // Refused: the tile goes.
+        {
+            let mut state = server.state.lock().unwrap();
+            state.down = false;
+            state.preferences_refusal = Some(ProviderError::Forbidden);
+        }
+        window
+            .update(cx, |shell, _, cx| shell.load_watchlist(cx))
+            .unwrap();
+        cx.run_until_parked();
+        assert_eq!(shown(&window, cx), None);
+    }
+
+    #[gpui_kit::test]
+    fn play_all_plays_the_titles_to_watch_in_order_a_series_by_its_next_episode(
+        cx: &mut TestAppContext,
+    ) {
+        let (server, window) = signed_in(cx, chosen);
+        let mut visual = on_page(&window, cx);
+        assert!(visual.debug_bounds("watchlist-play-all").is_some());
+        let queued = arm_player(&window, cx);
+        window
+            .update(cx, |shell, window, cx| shell.play_watchlist(window, cx))
+            .unwrap();
+        cx.run_until_parked();
+        assert_eq!(played(&server), [ItemId("film-1".into())]);
+        assert_eq!(screen(&window, cx), Screen::Player);
+
+        end_of_title(&queued, cx);
+        assert_eq!(screen(&window, cx), Screen::Watchlist);
+        let offered = window
+            .read_with(cx, |shell, _| shell.up_next.episode().cloned())
+            .unwrap();
+        let Some(Next::Entry(next)) = offered else {
+            panic!("the card offers the next title: {offered:?}");
+        };
+        assert_eq!(next.title.id(), &ItemId("series-1-s1-e2".into()));
+        arm_player(&window, cx);
+        window
+            .update(cx, |shell, window, cx| shell.play_up_next_now(window, cx))
+            .unwrap();
+        cx.run_until_parked();
+        assert_eq!(
+            played(&server).last(),
+            Some(&ItemId("series-1-s1-e2".into()))
+        );
+    }
+
+    #[gpui_kit::test]
+    fn a_poster_to_watch_opens_its_menu_and_takes_it_out_of_the_watchlist(cx: &mut TestAppContext) {
+        let (server, window) = signed_in(cx, chosen);
+        let mut visual = on_page(&window, cx);
+        let id = ElementId::from(("watchlist-poster", 0usize));
+        let card = visual
+            .debug_bounds(Box::leak(format!("card-hover {id}").into_boxed_str()))
+            .expect("the poster");
+        visual.simulate_mouse_move(card.center(), None, Modifiers::none());
+        visual.run_until_parked();
+        let button = visual
+            .debug_bounds(Box::leak(format!("card-playlist {id}").into_boxed_str()))
+            .expect("its Add to playlist button");
+        click_at(&mut visual, button.center());
+        cx.run_until_parked();
+        let first = window
+            .read_with(cx, |shell, _| {
+                let menu = shell.playlist_menu.as_ref().expect("the menu opened");
+                assert_eq!(menu.picker.item, ItemId("film-1".into()));
+                let line = &menu.picker.lines()[0];
+                (line.watchlist, line.checked)
+            })
+            .unwrap();
+        assert_eq!(first, (true, true), "the watchlist first, checked");
+        window
+            .update(cx, |shell, _, cx| shell.toggle_menu_watchlist(cx))
+            .unwrap();
+        cx.run_until_parked();
+        assert!(!held(&server, "film-1"));
     }
 }

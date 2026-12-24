@@ -203,7 +203,7 @@ impl Shell {
                     && (self.seerr.requests.last())
                         .is_some_and(|page| page.generation == *generation)
             }
-            Origin::Home | Origin::Playlist(..) | Origin::Downloads => false,
+            Origin::Home | Origin::Playlist(..) | Origin::Downloads | Origin::Watchlist => false,
         }
     }
 

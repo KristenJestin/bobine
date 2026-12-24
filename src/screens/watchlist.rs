@@ -5,22 +5,25 @@
 
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use bobine::provider::{ImageRef, ItemId, Title};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Animation, AnimationExt, AnyElement, Context, Div, ElementId, FontWeight, IntoElement,
-    RenderImage, SharedString, Stateful, Toggled, Window, div, px,
+    AnyElement, Context, Div, ElementId, FontWeight, IntoElement, RenderImage, SharedString,
+    Stateful, Toggled, Window, div, px,
 };
 
-use super::card::{Offer, Open, Play};
+use super::card::{Offer, Open, Play, Quick};
 use super::film_detail::{EDGE, ROW_POSTER};
+use super::library::GRID_TOP;
 use super::{Corner, Look, card, card_name, note, picture, row_heading};
 use crate::grid::MARGIN;
 use crate::home_page::{self, PlayTarget};
 use crate::icons::{IconName, icon};
 use crate::images;
 use crate::motion;
+use crate::poster_actions::Marks;
 use crate::shell::Shell;
 use crate::theme;
 use crate::watchlist::{self, Listed, WatchedTitle};
@@ -28,7 +31,7 @@ use crate::watchlist::{self, Listed, WatchedTitle};
 /// The tile: wider than a card of Continue watching above it (340), so that it reads as a
 /// place of its own rather than one more card, yet far from the window's width, which would make
 /// it a banner. Its height holds the fan of posters and its margins.
-pub(super) const TILE_HEIGHT: f32 = 120.;
+pub const TILE_HEIGHT: f32 = 120.;
 const TILE_WIDTH: f32 = 420.;
 /// A poster of the fan, and how far each one behind stands to the right.
 const FAN_POSTER: f32 = 60.;
@@ -37,10 +40,16 @@ const FAN_STEP: f32 = 24.;
 const SMALL_POSTER: f32 = 48.;
 
 /// The tile under Continue watching: a fan of the next posters to watch, the bookmark, the name
-/// and how many titles are left. A click, or Enter with the ring on it, opens the page. It opens
-/// its room as it comes, eased: the rows under it slide down rather than jump. `between`: the
-/// room the page keeps between two rows, which the tile takes in as it comes too.
-pub(super) fn tile(shell: &mut Shell, between: f32, cx: &mut Context<Shell>) -> AnyElement {
+/// and how many titles are left. A click, or Enter with the ring on it, opens the page. The first
+/// time it shows in a session, or once a watchlist is chosen, it opens its room eased: the rows
+/// under it slide down rather than jump. Back on the Home it is there whole at once. `between`:
+/// the room the page keeps between two rows, which the tile takes in as it comes too.
+pub(super) fn tile(
+    shell: &mut Shell,
+    between: f32,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
     let (count, posters) = match &shell.watchlist_view.shown {
         Some(shown) => (
             shown.to_watch.len(),
@@ -133,28 +142,30 @@ pub(super) fn tile(shell: &mut Shell, between: f32, cx: &mut Context<Shell>) -> 
         label,
     };
     let tile = card(shell, ElementId::from("watchlist-tile"), offer, cx);
+    let now = Instant::now();
+    let came = *shell.watchlist_view.came.get_or_insert(now);
+    let t = grown(now.duration_since(came), motion::page());
+    if t < 1. {
+        window.request_animation_frame();
+    }
     div()
+        .debug_selector(|| "watchlist-tile-room".into())
         .px(px(EDGE))
         .overflow_hidden()
+        .h(px(TILE_HEIGHT * t))
+        .mt(px(-between * (1. - t)))
+        .opacity(t)
         .child(tile)
-        .with_animation(
-            "watchlist-tile-in",
-            Animation::new(motion::page()).with_easing(motion::ease_out),
-            move |room, t| {
-                room.h(px(TILE_HEIGHT * t))
-                    .mt(px(-between * (1. - t)))
-                    .opacity(t)
-            },
-        )
         .into_any_element()
 }
 
+/// How far the tile has come in, `since` it first showed, eased.
+fn grown(since: Duration, over: Duration) -> f32 {
+    motion::ease_out(since.as_secs_f32() / over.as_secs_f32().max(f32::EPSILON))
+}
+
 /// The page: its name and how many titles are left, their posters, then the titles watched.
-pub fn render(
-    shell: &mut Shell,
-    _window: &mut Window,
-    cx: &mut Context<Shell>,
-) -> impl IntoElement {
+pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> impl IntoElement {
     let now = shell.watchlist_now();
     let view = &shell.watchlist_view;
     let scroll = view.scroll.clone();
@@ -168,7 +179,6 @@ pub fn render(
         (None, None) => {
             Some("No watchlist is chosen. Choose one of your playlists in the settings.".into())
         }
-        (Some(_), None) if to_watch.is_empty() => Some(watchlist::NOTHING.into()),
         (Some(_), None) => None,
     };
     let count = view
@@ -176,6 +186,19 @@ pub fn render(
         .as_ref()
         .map(|shown| watchlist::to_watch(shown.to_watch.len()));
     shell.scrolls.push(scroll.clone());
+    // Each title to watch in its order, a series by its next episode, as a playlist plays.
+    let busy = shell.watchlist_view.busy;
+    let play_all = (!to_watch.is_empty()).then(|| {
+        theme::primary_button(
+            "watchlist-play-all",
+            Some(IconName::Play),
+            "Play all",
+            window,
+            cx,
+        )
+        .when(busy, |button| button.opacity(0.6))
+        .on_click(cx.listener(|shell, _, window, cx| shell.play_watchlist(window, cx)))
+    });
 
     let posters: Vec<AnyElement> = to_watch
         .iter()
@@ -183,7 +206,7 @@ pub fn render(
         .map(|(at, listed)| {
             let image = shell.image(listed.poster.as_ref(), images::POSTER, cx);
             let id = ElementId::from(("watchlist-poster", at));
-            let offer = poster_offer(listed, image, &id, shell.a11y);
+            let offer = poster_offer(&shell.marks, listed, image, &id, shell.a11y);
             card(shell, id, offer, cx).into_any_element()
         })
         .collect();
@@ -218,7 +241,8 @@ pub fn render(
             div()
                 .w_full()
                 .px(px(MARGIN))
-                .pt(px(96.))
+                // Under the back link, as the settings start.
+                .pt(px(GRID_TOP + 24.))
                 .pb(px(64.))
                 .flex()
                 .flex_col()
@@ -226,21 +250,30 @@ pub fn render(
                 .child(
                     div()
                         .flex()
-                        .items_baseline()
+                        .items_center()
+                        .justify_between()
                         .gap(px(14.))
                         .child(
                             div()
-                                .text_size(px(28.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(watchlist::NAME),
+                                .flex()
+                                .items_baseline()
+                                .gap(px(14.))
+                                .child(
+                                    div()
+                                        .debug_selector(|| "watchlist-heading".into())
+                                        .text_size(px(28.))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child(watchlist::NAME),
+                                )
+                                .children(count.map(|count| {
+                                    div()
+                                        .debug_selector(|| "watchlist-count".into())
+                                        .text_size(px(14.))
+                                        .text_color(theme::dim())
+                                        .child(count)
+                                })),
                         )
-                        .children(count.map(|count| {
-                            div()
-                                .debug_selector(|| "watchlist-count".into())
-                                .text_size(px(14.))
-                                .text_color(theme::dim())
-                                .child(count)
-                        })),
+                        .children(play_all),
                 )
                 .children(status.map(note))
                 .child(div().flex().flex_wrap().gap(px(16.)).children(posters))
@@ -250,8 +283,11 @@ pub fn render(
 }
 
 /// A title to watch: its poster, its name, and its episodes left or its year. A click opens its
-/// page, its play button plays it, as a poster of the Home does.
+/// page, its play button plays it, and its corner holds the buttons of every poster: "Add to
+/// playlist" is the way to take it out of the watchlist. A series' episode does not say whether
+/// the series is a favorite: its heart starts off.
 fn poster_offer(
+    marks: &Marks,
     listed: &Listed,
     image: Option<Arc<RenderImage>>,
     name: &ElementId,
@@ -259,9 +295,15 @@ fn poster_offer(
 ) -> Offer {
     let title = watchlist::name(listed);
     let caption = watchlist::caption(listed);
-    let open = match &listed.title {
-        Title::Film(film) => Open::Film(film.id.clone()),
-        Title::Episode(_) | Title::Series(_) => Open::Series(listed.id.clone(), None),
+    let (open, quick) = match &listed.title {
+        Title::Film(film) => (
+            Open::Film(film.id.clone()),
+            Quick::new(marks, &film.id, false, film.favourite, film.watched),
+        ),
+        Title::Episode(_) | Title::Series(_) => (
+            Open::Series(listed.id.clone(), None),
+            Quick::new(marks, &listed.id, true, false, false),
+        ),
     };
     let look = Look {
         name: name.clone(),
@@ -278,7 +320,7 @@ fn poster_offer(
         open,
         image,
         play: Play::Target(PlayTarget::of(&listed.title)),
-        quick: None,
+        quick: Some(quick),
         draw: Rc::new(move |layer| look.draw(Some(layer))),
         label: card_name(a11y, &title, Some(caption.as_str())),
     }
@@ -331,12 +373,12 @@ fn watched_line(
                         .truncate()
                         .child(watchlist::name(&watched.listed)),
                 )
-                .child(
+                .children(watchlist::leaves(watched.leaves, now).map(|leaves| {
                     div()
                         .text_size(px(12.))
                         .text_color(theme::dim())
-                        .child(watchlist::leaves(watched.leaves, now)),
-                ),
+                        .child(leaves)
+                })),
         )
         .child(keep)
 }

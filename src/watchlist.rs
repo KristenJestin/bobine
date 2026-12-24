@@ -1,7 +1,7 @@
 //! The words of the watchlist on the desktop (#339), and what its tile and its page show of what
 //! the core sorted. The rules are the core's (`bobine_core::watchlist`): none are added here.
 
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 use bobine::provider::{ItemId, Playlist, Title};
 
@@ -22,14 +22,12 @@ pub const DELAY: &str = "Remove watched titles";
 pub const NONE: &str = "None";
 /// What the window says when the server did not take a choice of the settings.
 pub const NOT_SAVED: &str = "The watchlist could not be changed.";
-/// What the page says while it holds nothing to watch.
-pub const NOTHING: &str = "Nothing left to watch.";
-
-const DAY: Duration = Duration::from_secs(24 * 60 * 60);
-
-/// `24 to watch`.
+/// `24 to watch`; nothing left, as the phone says it.
 pub fn to_watch(count: usize) -> String {
-    format!("{count} to watch")
+    match count {
+        0 => "Nothing to watch".into(),
+        count => format!("{count} to watch"),
+    }
 }
 
 /// The line under a title to watch: a series' episodes left, a film's time left once started,
@@ -48,19 +46,9 @@ pub fn name(listed: &Listed) -> String {
     home_page::card_lines(&listed.title).0
 }
 
-/// When a watched title leaves the playlist, counted in whole days from `now`, the last one
-/// begun counting as one: `Leaves in 5 days`, `Leaves tomorrow`; `Stays` when it never does.
-pub fn leaves(leaves: Option<SystemTime>, now: SystemTime) -> String {
-    let Some(leaves) = leaves else {
-        return "Stays".into();
-    };
-    let left = leaves.duration_since(now).unwrap_or_default();
-    let days = left.as_secs().div_ceil(DAY.as_secs());
-    match days {
-        0 => "Leaves today".into(),
-        1 => "Leaves tomorrow".into(),
-        days => format!("Leaves in {days} days"),
-    }
+/// When a watched title leaves the playlist, in the core's words; nothing when it never does.
+pub fn leaves(leaves: Option<SystemTime>, now: SystemTime) -> Option<String> {
+    leaves.map(|leaves| bobine_core::watchlist::leaves_said(leaves, now))
 }
 
 /// The settings' choices of a watchlist: none, then the playlists by name.
@@ -101,7 +89,7 @@ mod tests {
     use super::*;
     use crate::fake::{FakeServer, NOW};
     use bobine::provider::MediaServer;
-    use std::time::UNIX_EPOCH;
+    use std::time::{Duration, UNIX_EPOCH};
 
     fn now() -> SystemTime {
         UNIX_EPOCH + Duration::from_secs(NOW as u64)
@@ -127,6 +115,7 @@ mod tests {
     fn the_tile_says_how_many_titles_are_left_to_watch() {
         assert_eq!(to_watch(24), "24 to watch");
         assert_eq!(to_watch(1), "1 to watch");
+        assert_eq!(to_watch(0), "Nothing to watch");
     }
 
     #[test]
@@ -157,17 +146,11 @@ mod tests {
     }
 
     #[test]
-    fn a_watched_title_says_when_it_leaves() {
-        let day = DAY;
-        assert_eq!(leaves(Some(now() + day * 5), now()), "Leaves in 5 days");
-        assert_eq!(
-            leaves(Some(now() + day * 4 + Duration::from_secs(60)), now()),
-            "Leaves in 5 days",
-            "the day begun counts"
-        );
-        assert_eq!(leaves(Some(now() + day), now()), "Leaves tomorrow");
-        assert_eq!(leaves(Some(now()), now()), "Leaves today");
-        assert_eq!(leaves(None, now()), "Stays");
+    fn a_watched_title_says_when_it_leaves_and_nothing_with_never() {
+        let day = Duration::from_secs(24 * 60 * 60);
+        let said = leaves(Some(now() + day * 5), now());
+        assert_eq!(said.as_deref(), Some("Leaves in 5 days"));
+        assert_eq!(leaves(None, now()), None);
     }
 
     #[test]

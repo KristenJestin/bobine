@@ -514,6 +514,8 @@ impl Shell {
         };
         let origin = Origin::Playlist(depth, page.id.clone());
         page.busy = true;
+        // The card at its end is the playlist's, not the watchlist's.
+        self.watchlist_view.playing = false;
         self.up_next.cancel();
         self.up_next_ticker = None;
         let quality = self.settings.default_quality.for_player();

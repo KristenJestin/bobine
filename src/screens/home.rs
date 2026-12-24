@@ -312,7 +312,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     let mut tile = !offline && shell.watchlist_view.shown.is_some();
     for (index, (spec, scroll)) in specs.iter().zip(&scrolls).enumerate() {
         if tile && spec.slot != 0 {
-            shown.push(super::watchlist::tile(shell, BETWEEN_ROWS, cx));
+            shown.push(super::watchlist::tile(shell, BETWEEN_ROWS, window, cx));
             y += super::watchlist::TILE_HEIGHT + BETWEEN_ROWS;
             tile = false;
         }
@@ -330,7 +330,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         y += spec.height() + BETWEEN_ROWS;
     }
     if tile {
-        shown.push(super::watchlist::tile(shell, BETWEEN_ROWS, cx));
+        shown.push(super::watchlist::tile(shell, BETWEEN_ROWS, window, cx));
     }
 
     let loading = (!offline && shell.home.resume.is_none())

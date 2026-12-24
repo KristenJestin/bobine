@@ -595,6 +595,9 @@ impl Shell {
     pub(super) fn play_next(&mut self, next: Next, window: &mut Window, cx: &mut Context<Self>) {
         match next {
             Next::Episode(episode) => self.play_episode_as(episode, true, window, cx),
+            Next::Entry(entry) if self.watchlist_view.playing => {
+                self.play_watchlist_entry(entry, true, true, window, cx)
+            }
             Next::Entry(entry) => self.play_entry_as(entry, true, true, window, cx),
         }
     }
@@ -606,6 +609,7 @@ impl Shell {
                 let page = self.series_pages.last()?;
                 Some((self.series_pages.len() - 1, page.id.clone()))
             }
+            Next::Entry(_) if self.watchlist_view.playing => Some(super::watchlist::card_page()),
             Next::Entry(_) => {
                 let page = self.playlist_pages.last()?;
                 Some((self.playlist_pages.len() - 1, page.id.clone()))
@@ -630,6 +634,13 @@ impl Shell {
                     page.map(|page| (self.playlist_pages.len() - 1, &page.id)),
                     page.is_some_and(|page| page.busy),
                 )
+            }
+            Screen::Watchlist if self.watchlist_view.playing => {
+                let (depth, id) = super::watchlist::card_page();
+                let busy = self.watchlist_view.busy;
+                return self
+                    .up_next
+                    .take(Instant::now(), now_asked, Some((depth, &id)), busy);
             }
             _ => (None, false),
         };

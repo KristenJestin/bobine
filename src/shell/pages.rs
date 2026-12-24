@@ -310,6 +310,8 @@ pub enum Reload {
     List,
     /// The playlist's page on top.
     Playlist,
+    /// The watchlist's page: read again, the title just watched goes down.
+    Watchlist,
 }
 
 /// What is asked again after a playback, on `screen`, the one back to: the Home or one of its
@@ -319,6 +321,7 @@ pub fn reload_after_playback(screen: Screen, films: usize, series: usize) -> Opt
         Screen::Home => return Some(Reload::Home),
         Screen::HomeList => return Some(Reload::List),
         Screen::Playlist => return Some(Reload::Playlist),
+        Screen::Watchlist => return Some(Reload::Watchlist),
         _ => {}
     }
     if screen == Screen::SeriesDetail {
@@ -360,6 +363,8 @@ pub enum Origin {
     Home,
     /// A download's Play on the Downloads page.
     Downloads,
+    /// "Play all" of the watchlist's page, and the card of its next title.
+    Watchlist,
 }
 
 /// The wheel or the touchpad over a detail page: the page goes up and down, the row under the
@@ -1717,6 +1722,13 @@ impl Shell {
                 }
                 return;
             }
+            Origin::Watchlist => {
+                self.watchlist_view.busy = false;
+                if let Some(said) = error {
+                    self.show_notice(said, cx);
+                }
+                return;
+            }
             Origin::Home => {
                 self.home.busy = false;
                 if let Some(said) = error {
@@ -2016,6 +2028,16 @@ impl Shell {
                         let _ = reports.join();
                     },
                     |shell, (), cx| shell.reload_playlist(cx),
+                );
+                return;
+            }
+            Some(Reload::Watchlist) => {
+                self.ask(
+                    cx,
+                    move |_| {
+                        let _ = reports.join();
+                    },
+                    |shell, (), cx| shell.load_watchlist(cx),
                 );
                 return;
             }

@@ -23,6 +23,8 @@ pub mod settings;
 pub mod skip;
 pub mod stats;
 mod watchlist;
+#[cfg(test)]
+pub use watchlist::TILE_HEIGHT as WATCHLIST_TILE_HEIGHT;
 
 pub use card::{Card, Cards, Offer, Open, Play, Quick, open_card, play_card};
 #[cfg(test)]
