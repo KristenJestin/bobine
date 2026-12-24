@@ -1,18 +1,9 @@
 package org.bobine.app
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -78,22 +69,15 @@ suspend fun removeAll(downloads: Downloads, io: CoroutineDispatcher = Dispatcher
 @Composable
 fun SignOutQuestion(model: SignOutModel) {
     val said = model.staying ?: return
-    AlertDialog(
-        onDismissRequest = model::cancel,
-        title = { Text("Sign out?") },
-        text = { Text(said, modifier = Modifier.testTag("downloads-stay")) },
-        // Stacked: three answers do not fit side by side on a narrow phone.
-        confirmButton = {
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                TextButton(onClick = model::keep, modifier = Modifier.testTag("sign-out-keep")) { Text("Sign out", color = Cream) }
-                TextButton(onClick = model::removeThem, modifier = Modifier.testTag("sign-out-remove")) {
-                    Text("Sign out and remove them", color = Danger)
-                }
-                TextButton(onClick = model::cancel) { Text("Cancel", color = Muted) }
-            }
-        },
-        containerColor = Raised,
-        titleContentColor = Cream,
-        textContentColor = Muted,
+    Question(
+        "Sign out?",
+        said,
+        listOf(
+            Answer("Sign out", "sign-out-keep", run = model::keep),
+            Answer("Sign out and remove them", "sign-out-remove", removes = true, run = model::removeThem),
+            Answer("Cancel", run = model::cancel),
+        ),
+        onDismiss = model::cancel,
+        textTag = "downloads-stay",
     )
 }

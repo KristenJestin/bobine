@@ -29,7 +29,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -40,7 +39,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -378,19 +376,14 @@ internal fun SettingsScreen(core: BobineCore, account: Account, scroll: ScrollSt
                         }
                     }
                     model.turningOn?.let { now ->
-                        AlertDialog(
-                            onDismissRequest = { model.cancelTurnOn() },
-                            title = { Text(turnOnQuestion(now)) },
-                            text = { Text(turnOnSays(model.removeAfter)) },
-                            confirmButton = {
-                                TextButton(onClick = { model.confirmTurnOn() }, modifier = Modifier.testTag("remove-by-themselves-confirm")) {
-                                    Text(if (now > 0) "Remove and turn on" else "Turn on", color = if (now > 0) Danger else Cream)
-                                }
-                            },
-                            dismissButton = { TextButton(onClick = { model.cancelTurnOn() }) { Text("Cancel", color = Cream) } },
-                            containerColor = Raised,
-                            titleContentColor = Cream,
-                            textContentColor = Muted,
+                        Question(
+                            turnOnQuestion(now),
+                            turnOnSays(model.removeAfter),
+                            listOf(
+                                Answer("Cancel") { model.cancelTurnOn() },
+                                Answer(if (now > 0) "Remove and turn on" else "Turn on", "remove-by-themselves-confirm", removes = now > 0) { model.confirmTurnOn() },
+                            ),
+                            onDismiss = { model.cancelTurnOn() },
                             modifier = Modifier.testTag("remove-by-themselves-question"),
                         )
                     }
@@ -410,19 +403,17 @@ internal fun SettingsScreen(core: BobineCore, account: Account, scroll: ScrollSt
                         ) { Text("Remove", fontSize = 13.sp, maxLines = 1) }
                     }
                     if (asking) {
-                        AlertDialog(
-                            onDismissRequest = { asking = false },
-                            title = { Text(removeQuestion(watched)) },
-                            text = { Text("Their files are deleted from the phone. They can be downloaded again from their pages.") },
-                            confirmButton = {
-                                TextButton(onClick = { asking = false; model.removeWatched() }, modifier = Modifier.testTag("remove-watched-confirm")) {
-                                    Text("Remove", color = Danger)
-                                }
-                            },
-                            dismissButton = { TextButton(onClick = { asking = false }) { Text("Keep", color = Cream) } },
-                            containerColor = Raised,
-                            titleContentColor = Cream,
-                            textContentColor = Muted,
+                        Question(
+                            removeQuestion(watched),
+                            "Their files are deleted from the phone. They can be downloaded again from their pages.",
+                            listOf(
+                                Answer("Keep") { asking = false },
+                                Answer("Remove", "remove-watched-confirm", removes = true) {
+                                    asking = false
+                                    model.removeWatched()
+                                },
+                            ),
+                            onDismiss = { asking = false },
                         )
                     }
                 }
@@ -561,18 +552,24 @@ private fun SettingLine(label: String, hint: String?, modifier: Modifier = Modif
     }
 }
 
-/** A quality to start at: its name, then Original and each of [qualities], the one [chosen] lit. */
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * A quality to start at, one line that says its choice (#309): its press opens the app's sheet,
+ * Original and each of [qualities], the one [chosen] checked; a choice closes it.
+ */
 @Composable
 private fun QualityLine(label: String, hint: String, tag: String, qualities: List<Long>, chosen: Long?, choose: (Long?) -> Unit) {
-    SettingLine(label, hint, Modifier.testTag(tag))
-    FlowRow(
-        Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        (listOf<Long?>(null) + qualities).forEach { offered ->
-            Pill(qualityLabel(offered), offered == chosen, Modifier.testTag("$tag-${offered ?: 0}")) { choose(offered) }
+    var open by remember { mutableStateOf(false) }
+    SettingLine(label, hint, Modifier.clickable(role = Role.Button) { open = true }.testTag(tag)) {
+        Text(qualityLabel(chosen), color = Cream, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+    }
+    if (open) {
+        Sheet(label, hint, "$tag-sheet", onDismiss = { open = false }) {
+            (listOf<Long?>(null) + qualities).forEach { offered ->
+                SheetLine(qualityLabel(offered), null, "$tag-${offered ?: 0}", chosen = offered == chosen) {
+                    open = false
+                    choose(offered)
+                }
+            }
         }
     }
 }
@@ -585,21 +582,25 @@ private fun SwitchLine(label: String, hint: String, on: Boolean, tag: String, on
     }
 }
 
-/** The licences, as `THIRD-PARTY-NOTICES.md` says them; Back goes back to the Settings. */
+/**
+ * The licences, as `THIRD-PARTY-NOTICES.md` says them, read as a text (#309): headings, paragraphs
+ * that wrap by themselves, links that open. Back goes back to the Settings.
+ */
 @Composable
 private fun Licences(back: () -> Unit) {
     val context = LocalContext.current
-    val text = remember {
-        runCatching { context.assets.open(NOTICES).bufferedReader().use { it.readText() } }.getOrDefault("The licences could not be read.")
+    val blocks = remember {
+        runCatching { notices(context.assets.open(NOTICES).bufferedReader().use { it.readText() }) }
+            .getOrDefault(listOf(NoticeBlock(NoticeKind.Paragraph, "The licences could not be read.")))
     }
     BackHandler(onBack = back)
     Column(Modifier.fillMaxSize().background(Ink)) {
         Bar("Licences", back)
-        Text(
-            text,
+        Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp).testTag("licences-text"),
-            color = Cream,
-            fontSize = 13.sp,
-        )
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            blocks.forEach { Notice(it) }
+        }
     }
 }

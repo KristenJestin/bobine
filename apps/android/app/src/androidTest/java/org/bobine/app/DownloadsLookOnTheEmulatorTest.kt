@@ -140,6 +140,46 @@ class DownloadsLookOnTheEmulatorTest : EmulatorTest() {
     }
 
     @Test
+    fun a_downloaded_titles_page_is_a_films_page() {
+        FakeServer(ROUTES).use { server ->
+            signInTo(server)
+            val shown = Shown(context.cacheDir).apply { fill() }
+            appWith(shown)
+            waitFor("home")
+            openDownloads()
+            waitFor("download:$FILM")
+            rule.onNodeWithTag("download:$FILM").performClick()
+            waitFor("downloaded-title")
+            waitFor("downloaded-play")
+            SystemClock.sleep(800)
+            screenshot("page")
+            // One wide Play, as on a film's page (#309), then its actions under it: Downloaded.
+            val page = rule.onNodeWithTag("downloaded-title").fetchSemanticsNode().boundsInRoot
+            val play = rule.onNodeWithTag("downloaded-play").fetchSemanticsNode().boundsInRoot
+            val margins = with(rule.density) { 32.dp.toPx() }
+            assertTrue("Play is not the page's width: $play in $page", play.width >= page.width - margins - 1f)
+            val actions = runCatching {
+                rule.waitUntil(10_000) { rule.onAllNodes(hasTestTag("download") and hasText("Downloaded", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+            }.isSuccess
+            assertTrue("the page has no Downloaded among its actions", actions)
+            val downloaded = rule.onNodeWithTag("download").fetchSemanticsNode().boundsInRoot
+            assertTrue("Downloaded is not under Play: Play $play, Downloaded $downloaded", play.bottom <= downloaded.top + 0.5f)
+            assertFalse("the page keeps its own Remove", rule.onAllNodes(hasTestTag("downloaded-remove")).fetchSemanticsNodes().isNotEmpty())
+
+            // Its press offers the removal, as on a film's page.
+            rule.onNodeWithTag("download").performClick()
+            waitFor("download-choices")
+            waitFor("download-remove")
+            SystemClock.sleep(800)
+            screenshot("sheet")
+            rule.onNodeWithTag("download-remove").performClick()
+            rule.waitUntil(10_000) { shown.rows.none { it.id == FILM } && rule.onAllNodes(hasTestTag("downloaded-title")).fetchSemanticsNodes().isEmpty() }
+            waitFor("download:$FILM_2")
+            screenshot("removed")
+        }
+    }
+
+    @Test
     fun the_offline_header_fits_a_narrow_phone() {
         val shown = Shown(context.cacheDir).apply { fill() }
         rule.runOnUiThread {

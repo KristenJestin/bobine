@@ -25,15 +25,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -226,27 +222,17 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
     }
 }
 
-/** Which version of [episode] plays: the film page's pills, one per version. */
+/**
+ * Which version of [episode] plays, in the app's sheet (#309): a line per version. It opens only
+ * when none is on the phone, whose download plays in its own version (#295).
+ */
 @Composable
 private fun VersionChoice(episode: EpisodeRow, onChoose: (Version) -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Which version?") },
-        text = {
-            // Landscape leaves the dialog little height: four versions or more scroll.
-            Column(Modifier.verticalScroll(rememberScrollState()).testTag("episode-versions"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(listOf(episode.place(), episode.title).filter { it.isNotEmpty() }.joinToString(" · "), color = Muted, fontSize = 13.sp)
-                episode.versions.forEach { version ->
-                    Pill(version.name, selected = false, Modifier.testTag("episode-version")) { onChoose(version) }
-                }
-            }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = Cream) } },
-        containerColor = Raised,
-        titleContentColor = Cream,
-        textContentColor = Muted,
-    )
+    Sheet("Which version?", listOf(episode.place(), episode.title).filter { it.isNotEmpty() }.joinToString(" · "), "episode-versions", onDismiss) {
+        episode.versions.forEach { version ->
+            SheetLine(version.name, null, "episode-version") { onChoose(version) }
+        }
+    }
 }
 
 /** The season shown, one pill: a tap opens the list of seasons. */

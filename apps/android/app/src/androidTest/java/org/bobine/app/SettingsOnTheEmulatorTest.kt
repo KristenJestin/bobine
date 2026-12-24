@@ -21,6 +21,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -68,17 +69,44 @@ class SettingsOnTheEmulatorTest : EmulatorTest() {
             signIn(server)
             openTheSettings("page")
             assertTrue("the version $version is not on the page", shown(version))
-            // The player's qualities, Original on Wi-Fi and 8 Mb/s over mobile data at first.
-            assertTrue("no quality on Wi-Fi", tagged("quality-wifi-0"))
-            assertTrue("no quality over mobile data", tagged("quality-mobile-data-8000000"))
+            // The player's qualities, each line saying its choice: Original, as the tests start with.
+            assertTrue("no quality on Wi-Fi", says("quality-wifi", "Original"))
+            assertTrue("no quality over mobile data", says("quality-mobile-data", "Original"))
             assertTrue("the page does not say whose languages the subtitles follow", shown("Your languages are those of your Jellyfin account."))
 
             rule.onNodeWithTag("licences").performClick()
             waitFor("the licences did not open", 10_000) { shown("libmpv") }
             SystemClock.sleep(800)
             screenshot("licences")
+            // A text (#309): its headings, its links, no Markdown left.
+            assertTrue("the licences have no heading", shown("Third-party notices"))
+            assertFalse("the licences show their Markdown", shown("# Third-party") || shown("](http") || shown("```"))
         }
     }
+
+    @Test
+    fun each_quality_is_one_line_that_says_its_choice() {
+        FakeServer(ROUTES, token = TOKEN).use { server ->
+            signIn(server)
+            openTheSettings("qualities")
+            rule.onNodeWithTag("settings-page").performScrollToNode(hasTestTag("quality-wifi"))
+            assertTrue("the line does not say its choice", says("quality-wifi", "Original"))
+            assertFalse("the nine qualities take the page", tagged("quality-wifi-0"))
+
+            // Its press opens the app's sheet with the nine; a choice closes it, the line says it.
+            rule.onNodeWithTag("quality-wifi").performClick()
+            waitFor("the line opens no sheet", 5_000) { tagged("quality-wifi-sheet") && tagged("quality-wifi-4000000") }
+            SystemClock.sleep(800)
+            screenshot("quality-sheet")
+            rule.onNodeWithTag("quality-wifi-4000000").performClick()
+            waitFor("the line does not say the quality chosen", 5_000) { !tagged("quality-wifi-sheet") && says("quality-wifi", "4 Mb/s") }
+            SystemClock.sleep(800)
+            screenshot("quality-chosen")
+        }
+    }
+
+    /** Whether the line [tag] says [choice]. */
+    private fun says(tag: String, choice: String) = rule.onAllNodes(hasTestTag(tag) and hasText(choice, substring = true)).fetchSemanticsNodes().isNotEmpty()
 
     @Test
     fun the_page_fits_a_narrow_phone_with_the_largest_font() {

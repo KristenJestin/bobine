@@ -15,11 +15,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -358,17 +356,11 @@ fun DownloadSeries(series: String, seasons: List<SeasonRow>, modifier: Modifier 
         }
     }
     if (onPhone.removing != null) {
-        AlertDialog(
-            onDismissRequest = onPhone::keep,
-            title = { Text(onPhone.question) },
-            text = { Text("Their files are deleted from the phone. They can be downloaded again from here.") },
-            confirmButton = {
-                TextButton(onClick = { onPhone.confirmRemove(playing, says) }, modifier = Modifier.testTag("remove-season-confirm")) { Text("Remove", color = Danger) }
-            },
-            dismissButton = { TextButton(onClick = onPhone::keep) { Text("Keep", color = Cream) } },
-            containerColor = Raised,
-            titleContentColor = Cream,
-            textContentColor = Muted,
+        Question(
+            onPhone.question,
+            "Their files are deleted from the phone. They can be downloaded again from here.",
+            listOf(Answer("Keep", run = onPhone::keep), Answer("Remove", "remove-season-confirm", removes = true) { onPhone.confirmRemove(playing, says) }),
+            onDismiss = onPhone::keep,
         )
     }
 }

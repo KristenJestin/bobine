@@ -17,6 +17,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicInteger
 import org.bobine.core.RustCore
@@ -144,26 +145,7 @@ class SeerrOnTheEmulatorTest : EmulatorTest() {
         val requests = AtomicInteger()
         FakeServer(JELLYFIN, token = TOKEN).use { jellyfin ->
             FakeServer(seerrRoutes(requests, ultraHd = true)).use { seerr ->
-                (rule.activity.core as? RustCore)?.seerrPicturesFrom(seerr.address)
-                signIn(jellyfin)
-                rule.onNodeWithTag("menu").performClick()
-                waitFor("the Home's menu has no Settings", 5_000) { tagged("settings-menu") }
-                rule.onNodeWithTag("settings-menu").performClick()
-                waitFor("the Settings did not open", 10_000) { tagged("settings-page") }
-                rule.onNodeWithTag("settings-page").performScrollToNode(hasTestTag("seerr-test"))
-                rule.onNodeWithTag("seerr-address").performTextInput(seerr.address)
-                rule.onNodeWithTag("seerr-key").performTextInput(KEY)
-                rule.onNodeWithTag("seerr-save").performScrollTo()
-                rule.onNodeWithTag("seerr-save").performClick()
-                waitFor("Seerr is not said connected", 20_000) { shown("Connected to Seerr 2.7.3.") }
-                back()
-
-                waitFor("the Home offers no Discover", 20_000) { tagged("discover") }
-                rule.onNodeWithTag("discover").performClick()
-                waitFor("Discover did not open", 20_000) { tagged("discover-page") && shown("Harbour Nights") }
-                rule.onNodeWithTag("discover-page").performScrollToNode(hasTestTag("seerr-$HARBOUR_NIGHTS"))
-                rule.onAllNodes(hasTestTag("seerr-$HARBOUR_NIGHTS"))[0].performClick()
-                waitFor("the film's page did not open", 20_000) { tagged("request-button") }
+                openHarbourNights(jellyfin, seerr)
 
                 // Standard or 4K, in the app's sheet; 4K asked, its state shows apart at once.
                 rule.onNodeWithTag("request-button").performClick()
@@ -179,6 +161,46 @@ class SeerrOnTheEmulatorTest : EmulatorTest() {
                 screenshot("film-requested-4k")
             }
         }
+    }
+
+    @Test
+    fun request_is_the_pages_one_wide_button() {
+        FakeServer(JELLYFIN, token = TOKEN).use { jellyfin ->
+            FakeServer(seerrRoutes(AtomicInteger())).use { seerr ->
+                openHarbourNights(jellyfin, seerr)
+                SystemClock.sleep(1_500)
+                screenshot("film")
+                // As Play on a film's page (#309): the page's width, but its margins of 16 dp.
+                val page = rule.onNodeWithTag("request-page").fetchSemanticsNode().boundsInRoot
+                val button = rule.onNodeWithTag("request-button").fetchSemanticsNode().boundsInRoot
+                val margins = with(rule.density) { 32.dp.toPx() }
+                assertTrue("Request is not the page's width: $button in $page", button.width >= page.width - margins - 1f)
+            }
+        }
+    }
+
+    /** Seerr set up in the Settings, then the page of Harbour Nights, from Discover. */
+    private fun openHarbourNights(jellyfin: FakeServer, seerr: FakeServer) {
+        (rule.activity.core as? RustCore)?.seerrPicturesFrom(seerr.address)
+        signIn(jellyfin)
+        rule.onNodeWithTag("menu").performClick()
+        waitFor("the Home's menu has no Settings", 5_000) { tagged("settings-menu") }
+        rule.onNodeWithTag("settings-menu").performClick()
+        waitFor("the Settings did not open", 10_000) { tagged("settings-page") }
+        rule.onNodeWithTag("settings-page").performScrollToNode(hasTestTag("seerr-test"))
+        rule.onNodeWithTag("seerr-address").performTextInput(seerr.address)
+        rule.onNodeWithTag("seerr-key").performTextInput(KEY)
+        rule.onNodeWithTag("seerr-save").performScrollTo()
+        rule.onNodeWithTag("seerr-save").performClick()
+        waitFor("Seerr is not said connected", 20_000) { shown("Connected to Seerr 2.7.3.") }
+        back()
+
+        waitFor("the Home offers no Discover", 20_000) { tagged("discover") }
+        rule.onNodeWithTag("discover").performClick()
+        waitFor("Discover did not open", 20_000) { tagged("discover-page") && shown("Harbour Nights") }
+        rule.onNodeWithTag("discover-page").performScrollToNode(hasTestTag("seerr-$HARBOUR_NIGHTS"))
+        rule.onAllNodes(hasTestTag("seerr-$HARBOUR_NIGHTS"))[0].performClick()
+        waitFor("the film's page did not open", 20_000) { tagged("request-button") }
     }
 
     private companion object {
