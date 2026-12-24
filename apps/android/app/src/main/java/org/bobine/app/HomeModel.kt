@@ -19,6 +19,7 @@ import org.bobine.core.BobineCore
 import org.bobine.core.Card
 import org.bobine.core.Featured
 import org.bobine.core.Home
+import org.bobine.core.KeptHome
 import org.bobine.core.Library
 import org.bobine.core.Opens
 import org.bobine.core.PlaylistCard
@@ -177,6 +178,31 @@ class Featuring(private val every: Long = FEATURE_EVERY_MS) {
     }
 }
 
+/**
+ * What a start signed in hands its Home (#324): the Home kept at the last start ([kept]), shown at
+ * once under the logo, and the fresh one, asked at once beside the question whether the server
+ * answers. The Home takes the fresh one once ([take]); a Home made later asks its own.
+ */
+class HomeStart(val kept: KeptHome?, private var home: Deferred<Load<Home>>?) {
+    private var unshown = kept
+
+    @Synchronized
+    fun take(): Deferred<Load<Home>>? = home.also { home = null }
+
+    /** The Home kept, for the first Home only: one made later has a fresher one to show. */
+    @Synchronized
+    fun takeKept(): KeptHome? = unshown.also { unshown = null }
+
+    companion object {
+        /** Asks the Home at once, then reads the one kept: neither waits for the other. */
+        suspend fun asked(core: BobineCore, scope: CoroutineScope, io: CoroutineContext = Dispatchers.IO): HomeStart {
+            val home = scope.async { loaded(io) { core.home() } }
+            val kept = runCatching { withContext(io) { core.keptHome() } }.getOrNull()
+            return HomeStart(kept, home)
+        }
+    }
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeModel(
     private val core: BobineCore,
@@ -190,6 +216,8 @@ class HomeModel(
     private val layouts: HomeLayouts = MemoryHomeLayouts(),
     /** How long the rows wait for the Favorites and the playlists, so that a slow server does not hold the Home back. */
     private val myListWait: Long = MY_LIST_WAIT_MS,
+    /** At a start: the Home kept, shown at once, and the fresh one, already asked (#324). */
+    private val start: HomeStart? = null,
 ) {
     var state by mutableStateOf<Load<Home>>(Load.Loading)
         private set
@@ -293,6 +321,17 @@ class HomeModel(
                 account = runCatching { withContext(io) { core.accountKey() } }.getOrNull().orEmpty()
                 layout = withContext(io) { layouts.read(account.orEmpty()) }
             }
+            // At a start, the Home kept shows at once, in the viewer's order, and the fresh one
+            // takes its place as a refresh does (#324).
+            val kept = start?.takeKept()
+            if (kept != null) {
+                featuring.show(kept.featured)
+                listed = kept.myList
+                playlists = kept.playlists
+                state = Load.Ready(kept.home)
+                refresh()
+                return@launch
+            }
             val top = if (wanted(Slots.FEATURED)) scope.async { loaded(io) { core.featured() } } else null
             val home = asked()
             val featured = if (home is Load.Ready && top != null) withTimeoutOrNull(featuredWait) { top.await() } else null
@@ -384,7 +423,9 @@ class HomeModel(
         latePlaylists = null
         val list = if (wanted(Slots.MY_LIST)) scope.async { myList() } else null
         val shelf = if (wanted(Slots.PLAYLISTS)) scope.async { homePlaylists() } else null
-        return loaded(io) { core.home() }.also { home ->
+        // The start's, asked beside whether the server answers: taken once.
+        val ahead = start?.take()
+        return (ahead?.await() ?: loaded(io) { core.home() }).also { home ->
             if (home !is Load.Ready) return@also
             with(home.value) { marks?.heardCards(at, continueWatching + nextUp + recentlyAdded.flatMap { it.cards }) }
             withTimeoutOrNull(myListWait) {
