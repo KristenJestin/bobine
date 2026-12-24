@@ -153,7 +153,7 @@ class WatchedRemovalTest {
         assertTrue("the switch did not show it waits for the server", waitedVisibly)
         assertFalse(page.checking)
         assertEquals(3, page.turningOn)
-        assertEquals("3 watched downloads go now.", turnOnQuestion(3))
+        assertEquals("3 watched downloads are removed now.", turnOnQuestion(3))
         // Nothing is on, nothing gone, until the viewer says yes.
         assertFalse(page.removeByThemselves)
         assertFalse(WatchedRemoval.on(context))
