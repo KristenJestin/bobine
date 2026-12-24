@@ -22,6 +22,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -68,6 +70,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bobine.core.Card
@@ -90,17 +93,68 @@ internal fun PosterCard(card: Card, modifier: Modifier = Modifier, onOpen: () ->
     }
     // An episode's card is keyed by the episode: the episode goes in, not its series.
     if (adding) AddToPlaylistSheet(card.title, card.key, series = card.opens == Opens.Series && card.key == card.id) { adding = false }
-    Column(
+    PosterShape(
         modifier.clip(RoundedCornerShape(10.dp)).combinedClickable(onLongClick = marks?.let { { acting = true } }, onClick = onOpen),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        lines = {
+            CardTitle(card.title)
+            card.caption?.let { CardCaption(it) }
+        },
     ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp)).border(1.dp, Line, RoundedCornerShape(10.dp))) {
-            ServerImage(card.poster, Images.POSTER, Modifier.fillMaxSize())
-            if (card.poster == null) Initial(card.title)
-            marks.progress(card)?.let { Progress(it, Modifier.align(Alignment.BottomCenter).padding(8.dp)) }
-        }
-        Text(card.title, color = Cream, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        card.caption?.let { Text(it, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        ServerImage(card.poster, Images.POSTER, Modifier.fillMaxSize())
+        if (card.poster == null) Initial(card.title)
+        marks.progress(card)?.let { Progress(it, Modifier.align(Alignment.BottomCenter).padding(8.dp)) }
+    }
+}
+
+/**
+ * A poster's shape: its picture 2:3 ([picture] added to it, [content] in it), then its [lines]. A
+ * poster and its placeholder (#323) are this one shape: nothing moves when one takes the other's place.
+ */
+@Composable
+internal fun PosterShape(
+    modifier: Modifier,
+    picture: Modifier = Modifier,
+    lines: @Composable ColumnScope.() -> Unit,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp)).border(1.dp, Line, RoundedCornerShape(10.dp)).then(picture),
+            content = content,
+        )
+        lines()
+    }
+}
+
+/** A card's title, under its picture; null, its placeholder (#323). */
+@Composable
+internal fun CardTitle(title: String?) {
+    CardLine(title, 13.sp, FontWeight.Medium, Cream, placeholder = 0.8f)
+}
+
+/** The line under a card's title; null, its placeholder (#323). */
+@Composable
+internal fun CardCaption(caption: String?) {
+    CardLine(caption, 12.sp, null, Muted, placeholder = 0.5f)
+}
+
+/**
+ * One line of a card, or with no [text] its placeholder: a bar [placeholder] of the card's width,
+ * of the line's own height whatever the font's size, as a blank line of the same style.
+ */
+@Composable
+private fun CardLine(text: String?, size: TextUnit, weight: FontWeight?, color: Color, placeholder: Float) {
+    if (text != null) {
+        Text(text, color = color, fontSize = size, fontWeight = weight, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    } else {
+        Text(
+            " ",
+            color = Color.Transparent,
+            fontSize = size,
+            fontWeight = weight,
+            maxLines = 1,
+            modifier = Modifier.fillMaxWidth(placeholder).clip(RoundedCornerShape(4.dp)).background(Raised),
+        )
     }
 }
 
@@ -161,12 +215,19 @@ internal fun Quiet(line: String) {
 internal fun Pill(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val ground by animateColorAsState(if (selected) Cream else Raised, tween(200), label = "pill")
     val ink by animateColorAsState(if (selected) Ink else Cream, tween(200), label = "pill-ink")
+    PillShape(label, ink, modifier.clip(CircleShape).background(ground).border(1.dp, Line, CircleShape).clickable(onClick = onClick))
+}
+
+/** A pill on its way (#323): the shape of [label]'s pill, no words. */
+@Composable
+internal fun PillPlaceholder(label: String) {
+    PillShape(label, Color.Transparent, Modifier.clip(CircleShape).background(Raised).border(1.dp, Line, CircleShape))
+}
+
+@Composable
+private fun PillShape(label: String, ink: Color, modifier: Modifier) {
     // Its height was its line's: the tighter lines leave it as it was (#282).
-    Box(
-        modifier.clip(CircleShape).background(ground).border(1.dp, Line, CircleShape).clickable(onClick = onClick)
-            .heightIn(min = 40.dp).padding(horizontal = 14.dp, vertical = 8.dp),
-        contentAlignment = Alignment.Center,
-    ) {
+    Box(modifier.heightIn(min = 40.dp).padding(horizontal = 14.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
         Text(label, color = ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
     }
 }
