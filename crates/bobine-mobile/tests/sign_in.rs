@@ -133,9 +133,11 @@ fn a_wrong_password_is_refused_and_keeps_nothing() {
     let refused = phone
         .core
         .sign_in(phone.fake.url.clone(), USER.into(), "not it".into());
-    assert!(
-        matches!(&refused, Err(MobileError::Refused { why }) if why.contains("wrong")),
-        "{refused:?}"
+    assert_eq!(
+        refused,
+        Err(MobileError::Refused {
+            why: "Wrong username or password.".into()
+        })
     );
     assert!(phone.vault.tokens().is_empty());
 }
@@ -197,4 +199,49 @@ fn a_sign_out_that_cannot_be_saved_says_so() {
     // Still signed in, as the next start will be: the screen does not say otherwise.
     assert_eq!(phone.core.who_am_i(), Ok(zoe()));
     assert_eq!(phone.restart().restore(), Ok(Some(zoe())));
+}
+
+#[test]
+fn a_damaged_account_file_asks_to_sign_in_again() {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(
+        folder.path().join("jellyfin.toml"),
+        "address = \"https://media.invented.example\"\ndevice_id = [ not toml\n",
+    )
+    .unwrap();
+    let refused = Core::new(
+        folder.path().to_string_lossy().into_owned(),
+        "Invented Phone".into(),
+        Arc::new(MemoryVault::default()),
+    );
+    assert_eq!(
+        refused.err(),
+        Some(MobileError::Refused {
+            why: "Your sign-in on this phone could not be read. Sign in again.".into()
+        })
+    );
+}
+
+#[test]
+fn a_page_asked_with_no_one_signed_in_says_to_sign_in() {
+    let phone = Phone::new();
+    assert_eq!(
+        phone.core.who_am_i(),
+        Err(MobileError::SignedOut {
+            why: "No one is signed in. Sign in to go on.".into()
+        })
+    );
+}
+
+#[test]
+fn a_sign_out_not_saved_says_to_try_again() {
+    let phone = Phone::new();
+    phone.sign_in().unwrap();
+    std::fs::create_dir(phone.folder.path().join("jellyfin.toml.tmp")).unwrap();
+    assert_eq!(
+        phone.core.sign_out(),
+        Err(MobileError::Refused {
+            why: "The phone could not save your sign-in. Try again.".into()
+        })
+    );
 }

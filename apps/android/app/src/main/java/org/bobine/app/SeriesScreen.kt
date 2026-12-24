@@ -95,13 +95,16 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
     var choosing by remember { mutableStateOf<EpisodeRow?>(null) }
     // A downloaded one plays its file, in the version kept: nothing to choose (#295).
     val downloads = LocalDownloads.current
-    val start: (EpisodeRow) -> Unit = { episode ->
+    // Play from the start (#308) carries through the choice of a version.
+    var fromStart by remember { mutableStateOf(false) }
+    val start: (EpisodeRow, Boolean) -> Unit = { episode, again ->
         scope.launch {
-            if (asksVersion(episode, downloads)) choosing = episode else play(PlayRequest(episode.id))
+            fromStart = again
+            if (asksVersion(episode, downloads)) choosing = episode else play(PlayRequest(episode.id, fromStart = again))
         }
     }
     choosing?.let { episode ->
-        VersionChoice(episode, onChoose = { version -> choosing = null; play(PlayRequest(episode.id, version.id)) }, onDismiss = { choosing = null })
+        VersionChoice(episode, onChoose = { version -> choosing = null; play(PlayRequest(episode.id, version.id, fromStart = fromStart)) }, onDismiss = { choosing = null })
     }
     // A long press on an episode: its actions.
     var acting by remember { mutableStateOf<EpisodeRow?>(null) }
@@ -112,7 +115,8 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
             episode,
             marks,
             scope,
-            onPlay = { start(episode) },
+            resumes = marks.progress(episode) != null,
+            onPlay = { start(episode, it) },
             onAddToPlaylist = playlists?.let { { adding = episode } },
             onDismiss = { acting = null },
         )
@@ -157,7 +161,7 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
                     val main = series.next ?: series.again
                     main?.let { episode ->
                         PlayButton(seriesPlayLabel(episode), Modifier.fillMaxWidth().testTag("play"), detail = episode.title.ifEmpty { null }) {
-                            start(episode)
+                            start(episode, false)
                         }
                     }
                     // What Download said, under the line.
@@ -213,7 +217,7 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
                 itemsIndexed(episodes.value, key = { _, row -> row.id }) { at, episode ->
                     Appearing(episode.id, at, seen, Modifier.animateItem()) {
                         val watched = marks?.shown(episode.id, Mark.Watched, episode.watched) ?: episode.watched
-                        Episode(episode, next = episode.id == series.next?.id, watched = watched, progress = marks.progress(episode), onLongPress = { acting = episode }) { start(episode) }
+                        Episode(episode, next = episode.id == series.next?.id, watched = watched, progress = marks.progress(episode), onLongPress = { acting = episode }) { start(episode, false) }
                     }
                 }
             }
@@ -281,20 +285,24 @@ private fun SeasonWatched(season: String, episodes: Load<List<EpisodeRow>>, mark
     }
 }
 
-/** An episode's actions: Play, Mark as watched or unwatched, Download when it may be, Add to a playlist. */
+/**
+ * An episode's actions: Play, or Resume and Play from the start when [resumes]; Mark as watched or
+ * unwatched, Download when it may be, Add to a playlist.
+ */
 @Composable
 private fun EpisodeSheet(
     episode: EpisodeRow,
     marks: Marks?,
     scope: CoroutineScope,
-    onPlay: () -> Unit,
+    resumes: Boolean,
+    onPlay: (fromStart: Boolean) -> Unit,
     onAddToPlaylist: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
     val downloads = LocalDownloads.current
     val context = LocalContext.current
     val actions = buildList {
-        add(Action("Play", Icons.Play, "action-play", onPlay))
+        addAll(playActions(resumes, onPlay))
         if (marks != null) {
             val watched = marks.shown(episode.id, Mark.Watched, episode.watched)
             add(
@@ -308,7 +316,11 @@ private fun EpisodeSheet(
                 Action("Download", Icons.Download, "action-download") {
                     scope.launch {
                         runCatching { withContext(Dispatchers.IO) { downloads.downloadEpisode(episode.id, null) } }
-                            .onSuccess { Downloading.start(context) }
+                            .onSuccess {
+                                Downloading.start(context)
+                                // Its line's mark reads its download at once, as after its arrow.
+                                DownloadsChanged.bump()
+                            }
                     }
                 },
             )

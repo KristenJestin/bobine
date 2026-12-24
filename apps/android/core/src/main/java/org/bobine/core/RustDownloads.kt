@@ -20,7 +20,7 @@ class RustDownloads(private val coreOf: () -> RustCore?, private val folder: Fil
 
     @Synchronized
     private fun downloader(): Downloader {
-        val core = coreOf() ?: throw CoreException("no one is signed in", signedOut = true)
+        val core = coreOf() ?: throw CoreException("No one is signed in. Sign in to go on.", signedOut = true)
         val downloader = made ?: Downloader(core.ffi, folder.path).also {
             made = it
             attached = core

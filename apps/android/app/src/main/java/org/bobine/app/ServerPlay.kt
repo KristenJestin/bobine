@@ -10,27 +10,12 @@ import org.bobine.core.Tick
 /** How far before the end a stream chosen in a film's last seconds opens. */
 const val BEFORE_THE_END_S = 5.0
 
-/** Where a film of the server can start: `Resume at 1:12:04`, or from the start. */
-data class StartChoice(val label: String, val at: Double)
-
-/** The choice a film started elsewhere offers; none for a film never started. */
-fun startChoices(resumeAt: Double?): List<StartChoice> = when {
-    resumeAt == null || resumeAt < 1 -> emptyList()
-    else -> listOf(StartChoice("Resume at ${clock(resumeAt)}", resumeAt), StartChoice("From the start", 0.0))
-}
-
 /**
- * Where a title starts without asking: where the viewer stopped when [resume] says so, the start
- * when it was never started; null when the viewer chooses ([startChoices]).
+ * Where a title starts, never asked (#308): where the server says the viewer stopped, [resumeAt]
+ * as the title opens, so one started elsewhere since its page loaded resumes there; the start for
+ * [fromStart] (Start over, Play from the start) and for a title never started.
  */
-fun startWithoutAsking(resumeAt: Double?, resume: Boolean): Double? {
-    val choices = startChoices(resumeAt)
-    return when {
-        choices.isEmpty() -> 0.0
-        resume -> choices.first().at
-        else -> null
-    }
-}
+fun startAt(resumeAt: Double?, fromStart: Boolean): Double = if (fromStart || resumeAt == null || resumeAt < 1) 0.0 else resumeAt
 
 /** A stretch the player offers to skip, and what its button says. */
 data class Skip(val label: String, val to: Double)

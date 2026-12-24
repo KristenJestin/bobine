@@ -893,6 +893,22 @@ fn a_film_whose_extras_failed_still_plays_from_its_file() {
     assert_eq!(playing.url(), film.join("media.mkv").to_string_lossy());
 }
 
+#[test]
+fn a_failed_download_says_why_in_plain_words() {
+    let phone = phone(ROOMY);
+    let tile = format!("/Videos/{FILM}/Trickplay/320/0.jpg");
+    phone.fake.state.lock().unwrap().broken.push((tile, 500));
+    phone.downloader.download_film(FILM.into(), None).unwrap();
+    phone.downloader.run(RunStop::new()).unwrap();
+    let row = phone.downloader.status(FILM.into()).unwrap().unwrap();
+    assert_eq!(
+        row.state,
+        DownloadState::Failed {
+            why: "The server had a problem (500). Try again in a moment.".into()
+        }
+    );
+}
+
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
 #[test]

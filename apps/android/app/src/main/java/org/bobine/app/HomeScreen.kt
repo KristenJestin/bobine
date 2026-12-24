@@ -186,7 +186,7 @@ internal fun HomeScreen(
                     }
                     // Rows hidden by the viewer are not an empty server.
                     if (rows.isEmpty() && model.slots.any { it.shown }) {
-                        item(key = "empty") { Quiet("Nothing here yet: the server's libraries are empty.") }
+                        item(key = "empty") { Quiet("Nothing here yet. Films and series added to the server show here.") }
                     }
                     // Always there, every row hidden or not.
                     item(key = "edit-home") { EditHomeLine { model.editing = true } }

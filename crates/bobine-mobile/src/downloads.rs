@@ -150,8 +150,12 @@ pub struct Downloader {
 }
 
 fn disk(error: std::io::Error) -> MobileError {
+    crate::logged(&format!(
+        "the downloads cannot be written: {}",
+        error.kind()
+    ));
     MobileError::Refused {
-        why: format!("the downloads cannot be written: {}", error.kind()),
+        why: crate::said(&ProviderError::Write(error.kind())),
     }
 }
 
@@ -159,6 +163,7 @@ impl From<DownloadError> for MobileError {
     fn from(error: DownloadError) -> MobileError {
         match error {
             DownloadError::Server(error) => error.into(),
+            DownloadError::Disk(kind) => disk(kind.into()),
             error => MobileError::Refused {
                 why: error.to_string(),
             },
@@ -179,8 +184,56 @@ fn state(state: &State) -> DownloadState {
             .into(),
         },
         State::Done => DownloadState::Done,
-        State::Failed(why) => DownloadState::Failed { why: why.clone() },
+        State::Failed(why) => DownloadState::Failed { why: failure(why) },
     }
+}
+
+/// A download's failure, kept in the desktop's words in its manifest, as the phone says it.
+fn failure(why: &str) -> String {
+    let kinds = [
+        ProviderError::InvalidAddress,
+        ProviderError::NotAMediaServer,
+        ProviderError::WrongCredentials,
+        ProviderError::AccountDisabled,
+        ProviderError::SessionExpired,
+        ProviderError::Forbidden,
+        ProviderError::NotFound,
+        ProviderError::KeyringLocked,
+        ProviderError::Write(std::io::ErrorKind::StorageFull),
+    ];
+    if let Some(kind) = kinds.iter().find(|kind| kind.to_string() == why) {
+        return crate::said(kind);
+    }
+    if let Some(status) = why
+        .strip_prefix("the server answered with HTTP status ")
+        .and_then(|status| status.parse().ok())
+    {
+        return crate::said(&ProviderError::Server(status));
+    }
+    let with_detail = [
+        ProviderError::Unreachable(String::new()),
+        ProviderError::BadAnswer(String::new()),
+        ProviderError::Write(std::io::ErrorKind::Other),
+    ];
+    for kind in &with_detail {
+        let start = kind.to_string();
+        let start = start.split(':').next().unwrap_or_default();
+        if why.starts_with(start) {
+            return crate::said(kind);
+        }
+    }
+    if why.starts_with("the file came with ") {
+        return "The file came incomplete. Download it again.".into();
+    }
+    let mut letters = why.chars();
+    let mut said: String = letters
+        .next()
+        .map(|first| first.to_uppercase().chain(letters).collect())
+        .unwrap_or_default();
+    if !said.ends_with('.') {
+        said.push('.');
+    }
+    said
 }
 
 /// A download as its row shows it, its poster looked for in `folder`, its last offline `play`
@@ -332,7 +385,7 @@ impl Downloader {
         }
         core.restore()?;
         core.session().ok_or(MobileError::SignedOut {
-            why: "no one is signed in".into(),
+            why: crate::NO_ONE.into(),
         })
     }
 
@@ -687,4 +740,49 @@ fn chosen(
         .map(MediaSourceId)
         .or_else(|| first.cloned())
         .ok_or_else(|| ProviderError::NotFound.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bobine_core::provider::ProviderError;
+
+    #[test]
+    fn a_failed_download_says_why_as_the_phone_says_it() {
+        let kept = |error: ProviderError| failure(&error.to_string());
+        assert_eq!(
+            kept(ProviderError::Server(500)),
+            "The server had a problem (500). Try again in a moment."
+        );
+        assert_eq!(
+            kept(ProviderError::NotFound),
+            "This is no longer on the server."
+        );
+        assert_eq!(
+            kept(ProviderError::Unreachable("download: timed out".into())),
+            "The server cannot be reached. Check the network."
+        );
+        assert_eq!(
+            kept(ProviderError::SessionExpired),
+            "Your session has ended. Sign in again."
+        );
+        assert_eq!(
+            kept(ProviderError::Write(std::io::ErrorKind::StorageFull)),
+            "The phone is full. Free some space, then try again."
+        );
+        assert_eq!(
+            failure(
+                "the file came with 10 bytes, not the 20 the server said: resume to download it again"
+            ),
+            "The file came incomplete. Download it again."
+        );
+    }
+
+    #[test]
+    fn a_failure_of_another_kind_starts_with_a_capital() {
+        assert_eq!(
+            failure("something else went wrong"),
+            "Something else went wrong."
+        );
+    }
 }
