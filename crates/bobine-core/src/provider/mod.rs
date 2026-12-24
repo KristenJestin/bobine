@@ -151,6 +151,8 @@ pub trait MediaServer: Send + Sync {
     /// Makes a playlist named `name` that holds `item`: its id, and how many entries it holds.
     /// A series goes in as its episodes.
     fn create_playlist(&self, name: &str, item: &ItemId) -> Result<(ItemId, usize), ProviderError>;
+    /// Makes an empty playlist named `name`: what a watchlist chosen afresh starts from (#338).
+    fn make_playlist(&self, name: &str) -> Result<ItemId, ProviderError>;
     /// Puts a film, an episode or a series at the end of a playlist: how many entries it put
     /// in. A series goes in as its episodes.
     fn add_to_playlist(&self, playlist: &ItemId, item: &ItemId) -> Result<usize, ProviderError>;

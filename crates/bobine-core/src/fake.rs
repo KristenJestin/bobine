@@ -179,6 +179,8 @@ pub struct Record {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PlaylistCall {
     Create(String, ItemId),
+    /// An empty playlist made, by its name.
+    Make(String),
     Add(ItemId, ItemId),
     Remove(ItemId, EntryId),
 }
@@ -1935,6 +1937,20 @@ impl MediaServer for FakeServer {
             entries,
         });
         Ok((id, count))
+    }
+
+    fn make_playlist(&self, name: &str) -> Result<ItemId, ProviderError> {
+        self.knock("make_playlist")?;
+        let mut state = self.state();
+        Self::change_playlist(&mut state, PlaylistCall::Make(name.into()))?;
+        state.playlists_made += 1;
+        let id = ItemId(format!("playlist-new-{}", state.playlists_made));
+        state.playlists.push(KeptPlaylist {
+            id: id.clone(),
+            name: name.into(),
+            entries: Vec::new(),
+        });
+        Ok(id)
     }
 
     fn add_to_playlist(&self, playlist: &ItemId, item: &ItemId) -> Result<usize, ProviderError> {

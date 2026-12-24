@@ -1371,7 +1371,8 @@ impl FakeServer {
                         if seen.method == "POST" && seen.path == "/Playlists" {
                             state.playlist_made = match seen.json()["Ids"][0].as_str() {
                                 Some(SERIES) => SERIES_EPISODES,
-                                _ => 1,
+                                Some(_) => 1,
+                                None => 0,
                             };
                         }
                         stall = if seen.method == "HEAD" && !state.stall_heads.is_zero() {
