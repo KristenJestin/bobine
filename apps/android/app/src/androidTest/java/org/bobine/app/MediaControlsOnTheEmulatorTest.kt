@@ -2,6 +2,7 @@ package org.bobine.app
 
 import android.app.Notification
 import android.app.NotificationManager
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.media.MediaMetadata
@@ -20,6 +21,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
@@ -76,6 +78,20 @@ class MediaControlsOnTheEmulatorTest : EmulatorTest() {
             assertFalse("the system's sessions hold an address ($address)", address in dump)
         }
         screenshot("playing")
+    }
+
+    /**
+     * The film back from the small window to the full screen before the test ends, as a viewer
+     * opening the app again brings it. A test ended with the app in the small window left
+     * Android's own small window holding that task: the next test's film, left the same way,
+     * stayed out of it now and then.
+     */
+    @After
+    fun leaveTheSmallWindow() {
+        if (!inSmallWindow()) return
+        val activity = rule.activity
+        activity.startActivity(Intent(activity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+        waitFor("the film did not come back from the small window", 10_000) { !inSmallWindow() }
     }
 
     /** The player's session, as the notification that carries it gives it to the system. */
@@ -144,18 +160,32 @@ class MediaControlsOnTheEmulatorTest : EmulatorTest() {
 
     /**
      * The small window's picture is the film's, 4:3: not one drawn for the full screen, stretched
-     * by the system into the small window (#253).
+     * by the system into the small window (#253). The window's place and the screenshot are read
+     * one after the other while Android may still move the window: a shot is judged only when the
+     * place is the same before and after it, and the picture has 10 s to show its ratio. One
+     * stretched for good still fails.
      */
     private fun assertTheSmallWindowShowsTheFilmsRatio() {
-        val shot = instrumentation.uiAutomation.takeScreenshot() ?: error("no screenshot of the small window")
-        val area = surfaceArea() ?: error("no SurfaceView in the small window")
-        val picture = Bitmap.createBitmap(shot, area.left, area.top, area.width(), area.height())
-        val ground = filmGround(picture)
-        val ratio = ground?.let { it.width().toDouble() / it.height() }
-        assertTrue(
-            "the small window shows ${filmGroundSays(picture)} in ${area.width()}×${area.height()}, not the film's 1.33: stretched",
-            ratio != null && abs(ratio - 4.0 / 3) <= 4.0 / 3 * 0.08,
-        )
+        val until = SystemClock.uptimeMillis() + 10_000
+        var says = "no screenshot of the small window"
+        while (true) {
+            val before = surfaceArea()
+            val shot = instrumentation.uiAutomation.takeScreenshot()
+            val area = surfaceArea()
+            if (shot != null && area != null && area == before && area.width() > 0 && area.height() > 0 &&
+                area.left >= 0 && area.top >= 0 && area.right <= shot.width && area.bottom <= shot.height
+            ) {
+                val picture = Bitmap.createBitmap(shot, area.left, area.top, area.width(), area.height())
+                val ground = filmGround(picture)
+                val ratio = ground?.let { it.width().toDouble() / it.height() }
+                if (ratio != null && abs(ratio - 4.0 / 3) <= 4.0 / 3 * 0.08) return
+                says = "${filmGroundSays(picture)} in ${area.width()}×${area.height()}"
+            } else if (area == null) {
+                says = "no SurfaceView in the small window"
+            }
+            assertTrue("the small window shows $says, not the film's 1.33: stretched", SystemClock.uptimeMillis() < until)
+            SystemClock.sleep(500)
+        }
     }
 
     /** Where the `SurfaceView` mpv draws into is on the screen. */

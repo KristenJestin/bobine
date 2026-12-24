@@ -286,10 +286,14 @@ class HomePlaceholdersOnTheEmulatorTest : EmulatorTest() {
             idle()
             closeSheet()
             placeholders()
-            screenshot("moved")
             val moved = listOf(FILMS_ROW, Slots.CONTINUE_WATCHING, Slots.MY_LIST, SERIES_ROW, Slots.PLAYLISTS)
-            val shown = placeholderRows()
-            assertTrue("the placeholders are not the rows moved and hidden: $shown", shown.size >= 2 && moved.take(shown.size) == shown)
+            var shown = placeholderRows()
+            val follow = cameTo {
+                shown = placeholderRows()
+                shown.size >= 2 && moved.take(shown.size) == shown
+            }
+            screenshot("moved")
+            assertTrue("the placeholders are not the rows moved and hidden: $shown", follow)
             assertFalse("a row hidden has placeholders", Slots.NEXT_UP in shown)
             assertFalse("the featured picture, hidden, has a placeholder", tagged(FEATURED_PLACEHOLDER))
 
@@ -301,6 +305,7 @@ class HomePlaceholdersOnTheEmulatorTest : EmulatorTest() {
             idle()
             closeSheet()
             placeholders()
+            cameTo { tagged(FEATURED_PLACEHOLDER) && placeholderRows().firstOrNull() == FILMS_ROW }
             screenshot("featured-first")
             assertTrue("the featured picture has no placeholder", tagged(FEATURED_PLACEHOLDER))
             val picture = nodes(hasTestTag(FEATURED_PLACEHOLDER)).single()
@@ -313,6 +318,13 @@ class HomePlaceholdersOnTheEmulatorTest : EmulatorTest() {
             )
         }
     }
+
+    /**
+     * Whether [condition] comes true within 10 s. The order is read after the placeholders first
+     * show, and a row it adds waits its own 400 ms before it shows: the test waits for that, then
+     * asserts what it saw, so a Home that never follows the order still fails.
+     */
+    private fun cameTo(condition: () -> Boolean): Boolean = runCatching { rule.waitUntil(10_000, condition) }.isSuccess
 
     private fun editHome() {
         rule.onNodeWithTag("home").performScrollToNode(hasTestTag("edit-home"))
