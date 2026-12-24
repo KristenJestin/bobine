@@ -320,7 +320,9 @@ internal fun ActionLabel(text: String, ink: Color = Cream) {
 private fun fittedSize(measurer: TextMeasurer, text: String, style: TextStyle, width: Int): TextUnit {
     if (width == Constraints.Infinity) return LABEL
     var size = LABEL.value
-    while (size > 6f && measurer.measure(text, style.copy(fontSize = size.sp), maxLines = 1, softWrap = false).size.width > width) size -= 0.5f
+    // Measured as it is drawn, in its column: a word a fraction of a pixel too wide is cut.
+    val column = Constraints(maxWidth = width)
+    while (size > 6f && measurer.measure(text, style.copy(fontSize = size.sp), maxLines = 1, softWrap = false, constraints = column).hasVisualOverflow) size -= 0.5f
     return size.sp
 }
 
