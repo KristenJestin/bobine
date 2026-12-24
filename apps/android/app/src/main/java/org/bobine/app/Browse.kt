@@ -262,7 +262,7 @@ fun Browser(
     var wasAsking by remember { mutableStateOf(asking) }
     var wasOffline by remember { mutableStateOf(offline) }
     LaunchedEffect(offline, asking) {
-        if (homeOnReturn(asked = wasAsking, offline = offline)) places.backOnline()
+        if (homeOnReturn(asked = wasAsking, showedDownloads = wasOffline, offline = offline)) places.backOnline()
         // The start showed the Home kept while it asked, and the server does not answer.
         if (downloadsOnLoss(wasOffline = wasOffline, offline = offline) && downloads != null) places.openDownloads { make(Page.Downloads, null) }
         wasAsking = asking

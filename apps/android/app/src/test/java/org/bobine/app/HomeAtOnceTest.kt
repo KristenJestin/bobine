@@ -90,6 +90,8 @@ class HomeAtOnceTest {
         gate.countDown()
         waitUntil("the fresh Home never took its place") { (model.state as? Load.Ready)?.value == fresh }
         assertEquals("the Home was asked twice: ${core.asked}", 1, core.asked.count { it == "home" })
+        // A Home made again later in the session (its places rebuilt) shows no older Home over a fresher one.
+        assertEquals("the Home kept is handed out again", null, start.takeKept())
     }
 
     @Test

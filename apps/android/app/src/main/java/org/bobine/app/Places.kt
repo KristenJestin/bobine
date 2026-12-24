@@ -92,7 +92,7 @@ class Places<T>(start: Place = Place.Home, private val pageOf: (T) -> Page, priv
  * Whether the server answering again takes the app to the Home: only when it was [asked] (the start
  * still waited for it, or Try again was pressed). Back by itself, the place shown stays.
  */
-internal fun homeOnReturn(asked: Boolean, offline: Boolean): Boolean = asked && !offline
+internal fun homeOnReturn(asked: Boolean, showedDownloads: Boolean, offline: Boolean): Boolean = asked && !offline
 
 /**
  * Whether the downloads open over the Home: when the start, which showed the Home kept while it

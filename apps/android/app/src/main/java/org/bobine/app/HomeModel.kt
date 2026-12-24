@@ -187,6 +187,10 @@ class HomeStart(val kept: KeptHome?, private var home: Deferred<Load<Home>>?) {
     @Synchronized
     fun take(): Deferred<Load<Home>>? = home.also { home = null }
 
+    /** The Home kept, for the first Home only: one made later has a fresher one to show. */
+    @Synchronized
+    fun takeKept(): KeptHome? = kept
+
     companion object {
         /** Asks the Home at once, then reads the one kept: neither waits for the other. */
         suspend fun asked(core: BobineCore, scope: CoroutineScope, io: CoroutineContext = Dispatchers.IO): HomeStart {
@@ -317,7 +321,7 @@ class HomeModel(
             }
             // At a start, the Home kept shows at once, in the viewer's order, and the fresh one
             // takes its place as a refresh does (#324).
-            val kept = start?.kept
+            val kept = start?.takeKept()
             if (kept != null) {
                 featuring.show(kept.featured)
                 listed = kept.myList
