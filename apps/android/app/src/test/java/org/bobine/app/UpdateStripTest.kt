@@ -71,20 +71,24 @@ class UpdateStripTest {
 
     @Test
     fun the_mark_is_the_progress() {
-        assertEquals("offered, the mark as it is", 250f, reelArc(UpdateState.Offered(release), 0f), 0.001f)
-        assertEquals(0f, reelArc(UpdateState.Downloading(release), 0f), 0.001f)
-        assertEquals(154.8f, reelArc(UpdateState.Downloading(release), 0.43f), 0.001f)
-        assertEquals("waiting, whole", 360f, reelArc(UpdateState.Waiting(release), 1f), 0.001f)
-        assertEquals("installing, whole", 360f, reelArc(UpdateState.Installing(release), 1f), 0.001f)
-        assertEquals("cut, where it stopped", 223.2f, reelArc(UpdateState.Failed(release, DOWNLOAD_CUT), 0.62f), 0.001f)
+        assertEquals("offered, the mark as it is", ReelPose(), stripPose(UpdateState.Offered(release), 0f, 1f))
+        assertEquals(ReelPose(sweep = 0f), stripPose(UpdateState.Downloading(release), 0f, null))
+        assertEquals(154.8f, stripPose(UpdateState.Downloading(release), 0.43f, null).sweep, 0.001f)
+        assertEquals("downloading, the holes notch", progressPose(2f, 0.43f), stripPose(UpdateState.Downloading(release), 0.43f, 2f))
+        assertEquals("waiting for the film, whole and still", ReelPose(sweep = 360f), stripPose(UpdateState.Waiting(release), 1f, 2f))
+        assertEquals("installing, the arc winds", waitingPose(2f), stripPose(UpdateState.Installing(release), 1f, 2f))
+        assertEquals("cut, where it stopped", 223.2f, stripPose(UpdateState.Failed(release, DOWNLOAD_CUT), 0.62f, 2f).sweep, 0.001f)
     }
 
     @Test
-    fun installing_turns_the_holes_unless_the_animations_are_off() {
-        assertTrue(turns(UpdateState.Installing(release), animations = true))
-        assertFalse("animations off", turns(UpdateState.Installing(release), animations = false))
-        assertFalse("downloading", turns(UpdateState.Downloading(release), animations = true))
-        assertFalse("waiting", turns(UpdateState.Waiting(release), animations = true))
+    fun the_mark_moves_while_it_downloads_and_installs_unless_the_animations_are_off() {
+        assertTrue(moves(UpdateState.Installing(release), animations = true))
+        assertTrue(moves(UpdateState.Downloading(release), animations = true))
+        assertFalse("animations off", moves(UpdateState.Installing(release), animations = false))
+        assertFalse("animations off", moves(UpdateState.Downloading(release), animations = false))
+        assertFalse("waiting", moves(UpdateState.Waiting(release), animations = true))
+        assertFalse("offered", moves(UpdateState.Offered(release), animations = true))
+        assertEquals("installing with the animations off: the plain mark", ReelPose(), stripPose(UpdateState.Installing(release), 1f, null))
     }
 
     @Test

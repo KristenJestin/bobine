@@ -341,11 +341,14 @@ fun Browser(
                     // not. On a side, in landscape, the pages still keep clear of it themselves.
                     .then(if (typing) Modifier else Modifier.consumeWindowInsets(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))),
             ) {
-                // With no server, only the downloads show; the other pages say why, and lead there.
-                if (shown == null) {
-                    Unreachable(asking, retry, onDownloads = { open(Page.Downloads) }.takeIf { downloads != null })
-                } else {
-                    Pages(Shown(place, shown), places, account, core, open, onOpenFile, onSignOut, offline, asking, retry, onPlay)
+                // A new version floats over the Home, above the bar (#343).
+                UnderUpdate(home = shown?.lastOrNull()?.page == Page.Home) {
+                    // With no server, only the downloads show; the other pages say why, and lead there.
+                    if (shown == null) {
+                        Unreachable(asking, retry, onDownloads = { open(Page.Downloads) }.takeIf { downloads != null })
+                    } else {
+                        Pages(Shown(place, shown), places, account, core, open, onOpenFile, onSignOut, offline, asking, retry, onPlay)
+                    }
                 }
                 MarkFailure(marks, Modifier.align(Alignment.BottomCenter))
             }

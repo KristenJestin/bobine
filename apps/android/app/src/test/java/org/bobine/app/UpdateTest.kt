@@ -236,7 +236,7 @@ class UpdateTest {
         model.update()
         assertTrue("cut, it stays", onHome(model.state))
         assertEquals(0.5f, model.progress, 0.01f)
-        assertEquals("the arc stays where it stopped", 180f, reelArc(model.state, model.progress), 2f)
+        assertEquals("the arc stays where it stopped", 180f, stripPose(model.state, model.progress, null).sweep, 2f)
         github.apk = { ByteArrayInputStream(APK) }
         model.update()
         assertTrue("Try again, it stays", onHome(model.state))

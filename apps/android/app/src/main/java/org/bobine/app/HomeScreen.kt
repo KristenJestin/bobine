@@ -139,7 +139,6 @@ internal fun HomeScreen(
         // No featured picture on top: the rows start at the top, under the mark, as before (#238).
         if (!featuredTop) {
             TopRow(title = true, menu)
-            UpdateOnHome(PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp))
         }
         // The Home enters as the other pages do (#300).
         Arriving(state) { shown ->
@@ -156,22 +155,19 @@ internal fun HomeScreen(
                     LazyColumn(
                         state = list,
                         modifier = Modifier.fillMaxSize().testTag("home"),
-                        contentPadding = PaddingValues(bottom = 24.dp),
+                        // Room for the update's strip while it floats over the Home (#343).
+                        contentPadding = PaddingValues(bottom = 24.dp + LocalUpdateRoom.current),
                         verticalArrangement = Arrangement.spacedBy(24.dp),
                     ) {
                         if (featuredTop) {
                             item(key = Slots.FEATURED) {
-                                Column {
-                                    FeaturedTop(
-                                        featuring,
-                                        top,
-                                        compact = landscape,
-                                        onPlay = { title -> model.play(title, play, open) },
-                                        onMore = { title -> open(title.page()) },
-                                    ) { TopRow(title = false, menu) }
-                                    // A new version of the app (#242): under the picture, above the rows.
-                                    UpdateOnHome(PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp))
-                                }
+                                FeaturedTop(
+                                    featuring,
+                                    top,
+                                    compact = landscape,
+                                    onPlay = { title -> model.play(title, play, open) },
+                                    onMore = { title -> open(title.page()) },
+                                ) { TopRow(title = false, menu) }
                             }
                         }
                         item(key = "libraries") {
@@ -558,12 +554,9 @@ private fun LoadingRows(rows: List<String>, featuredTop: Boolean, top: Dp, over:
     ) {
         if (featuredTop) {
             item(key = Slots.FEATURED) {
-                Column {
-                    Box(Modifier.fillMaxWidth().height(top).testTag("featured-placeholder")) {
-                        Placeholders(Modifier.matchParentSize()) { Box(Modifier.fillMaxSize().background(Raised)) }
-                        over()
-                    }
-                    UpdateOnHome(PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp))
+                Box(Modifier.fillMaxWidth().height(top).testTag("featured-placeholder")) {
+                    Placeholders(Modifier.matchParentSize()) { Box(Modifier.fillMaxSize().background(Raised)) }
+                    over()
                 }
             }
         }

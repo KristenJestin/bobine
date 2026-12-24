@@ -337,7 +337,7 @@ class UpdateOnTheEmulatorTest : EmulatorTest() {
             web.apk = { ByteArrayInputStream(APK) }
             rule.onNodeWithTag("update-action").performClick()
 
-            // 6. Installing: the holes would turn, but not with the animations off.
+            // 6. Installing: the arc would wind, but not with the animations off.
             waitFor("update-title", "Installing")
             assertTrue("the strip left as the download started over", tagged("update-strip"))
             assertEquals(CLOSES_TO_UPDATE, text("update-line"))
