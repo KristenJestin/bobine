@@ -368,39 +368,38 @@ impl Core {
     /// The Home: Continue watching, Next up, what each library gained, and the libraries.
     pub fn home(&self) -> Result<Home, MobileError> {
         let session = self.signed_in()?;
-        // Whether the server has collections is asked beside the rows, never after them: the
-        // Home is not one request slower for its Collections pill.
+        let session = session.as_ref();
+        // Its requests go together (#324): in line, each waiting for the one before, they cost a
+        // second or more on mobile data. What each library gained is asked as soon as the
+        // libraries are known, all at once. The answers are read in the order they were asked
+        // before, so a failure is said as it was.
         std::thread::scope(|scope| -> Result<Home, MobileError> {
-            let asked = scope.spawn(|| session.collections().is_ok_and(|found| !found.is_empty()));
-            let continue_watching: Vec<Card> = session
-                .continue_watching()?
-                .iter()
-                .map(card_of_title)
-                .collect();
-            let next_up = next_cards(session.as_ref(), &continue_watching, HOME_ROW)?;
-            let libraries: Vec<MediaLibrary> = session
-                .libraries()?
-                .into_iter()
-                .filter_map(|library| {
-                    let kind = match library.kind {
-                        provider::LibraryKind::Films => LibraryKind::Films,
-                        provider::LibraryKind::Series => LibraryKind::Series,
-                        provider::LibraryKind::Other => return None,
-                    };
-                    Some(MediaLibrary {
-                        id: library.id.0,
-                        name: library.name,
-                        kind,
-                    })
-                })
-                .collect();
+            let collections =
+                scope.spawn(|| session.collections().is_ok_and(|found| !found.is_empty()));
+            let watching = scope.spawn(|| session.continue_watching());
+            let next = scope.spawn(|| session.next_episodes(HOME_ROW));
+            let shelves = scope.spawn(|| {
+                let libraries = media_libraries(session.libraries()?);
+                let gained: Vec<_> = std::thread::scope(|inner| {
+                    let asked: Vec<_> = libraries
+                        .iter()
+                        .map(|library| {
+                            inner.spawn(move || {
+                                session.latest(&ItemId(library.id.clone()), HOME_ROW)
+                            })
+                        })
+                        .collect();
+                    asked.into_iter().map(joined).collect()
+                });
+                Ok::<_, provider::ProviderError>((libraries, gained))
+            });
+            let continue_watching: Vec<Card> =
+                joined(watching)?.iter().map(card_of_title).collect();
+            let next_up = next_cards(&joined(next)?, &continue_watching);
+            let (libraries, gained) = joined(shelves)?;
             let mut recently_added = Vec::new();
-            for library in &libraries {
-                let cards: Vec<Card> = session
-                    .latest(&ItemId(library.id.clone()), HOME_ROW)?
-                    .iter()
-                    .map(card_of_title)
-                    .collect();
+            for (library, latest) in libraries.iter().zip(gained) {
+                let cards: Vec<Card> = latest?.iter().map(card_of_title).collect();
                 if !cards.is_empty() {
                     recently_added.push(Shelf {
                         library: library.clone(),
@@ -413,7 +412,7 @@ impl Core {
                 next_up,
                 recently_added,
                 libraries,
-                collections: asked.join().unwrap_or(false),
+                collections: joined(collections),
             })
         })
     }
@@ -440,7 +439,7 @@ impl Core {
             .iter()
             .map(card_of_title)
             .collect();
-        Ok(next_cards(session.as_ref(), &watching, NEXT_UP_ALL)?)
+        Ok(next_cards(&session.next_episodes(NEXT_UP_ALL)?, &watching))
     }
 
     /// `limit` posters of a library, in the order and under the filters asked, from `start`,
@@ -614,19 +613,40 @@ const HOME_ROW: u32 = 20;
 /// practice all of them.
 const NEXT_UP_ALL: u32 = 200;
 
-/// The next episode of each series in progress, `limit` of them at most, those in `watching`
-/// (Continue watching) left out.
-fn next_cards(
-    session: &dyn MediaServer,
-    watching: &[Card],
-    limit: u32,
-) -> Result<Vec<Card>, provider::ProviderError> {
-    Ok(session
-        .next_episodes(limit)?
+/// The next episode of each series in progress, those in `watching` (Continue watching) left
+/// out.
+fn next_cards(episodes: &[Episode], watching: &[Card]) -> Vec<Card> {
+    episodes
         .iter()
         .filter(|episode| !watching.iter().any(|card| card.key == episode.item.id.0))
         .map(card_of_episode)
-        .collect())
+        .collect()
+}
+
+/// What a thread of the Home answered; its panic goes on up, as if it had run here.
+fn joined<T>(asked: std::thread::ScopedJoinHandle<'_, T>) -> T {
+    asked
+        .join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+
+/// The libraries of films and of series: the others are not browsed here.
+fn media_libraries(libraries: Vec<provider::Library>) -> Vec<MediaLibrary> {
+    libraries
+        .into_iter()
+        .filter_map(|library| {
+            let kind = match library.kind {
+                provider::LibraryKind::Films => LibraryKind::Films,
+                provider::LibraryKind::Series => LibraryKind::Series,
+                provider::LibraryKind::Other => return None,
+            };
+            Some(MediaLibrary {
+                id: library.id.0,
+                name: library.name,
+                kind,
+            })
+        })
+        .collect()
 }
 /// How many films, and how many series, the search shows at most.
 const SEARCH_GROUP: u32 = 30;
