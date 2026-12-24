@@ -41,9 +41,43 @@ class MediaControlsOnTheEmulatorTest : EmulatorTest() {
     fun leaving_the_app_while_a_film_plays_keeps_it_in_the_small_window() {
         openFilm(FILM_4X3)
         waitForSubtitle(SubtitleInk.Yellow, "playing")
-        // Back ten seconds: the twenty-second film still plays as the small window takes its size,
-        // which may come seconds after the app is left. A picture that no longer moves is drawn once
-        // at the new size, and on the emulator that once went into the full-screen buffer (#349).
+        leaveWithTimeToPlay()
+        // It plays on there: the session says so, before the twenty-second film ends.
+        waitFor("the film does not play on in the small window", 5_000) { session().playbackState?.state == PlaybackState.STATE_PLAYING }
+        settle()
+        waitFor("the controls stay drawn in the small window", 5_000) { !drawn("player-back") && !drawn("play-pause") }
+        assertSubtitleInsideTheSmallWindow()
+        assertThePictureShowsTheFilmsRatio("small window")
+        screenshot("small-window")
+    }
+
+    /**
+     * A film paused in the small window, then brought back full screen: its still picture, drawn
+     * once by mpv as the size changed and into the small window's buffer, was left shrunk in a
+     * corner of the screen until the film played again (#349).
+     */
+    @Test
+    fun a_film_paused_in_the_small_window_comes_back_full_screen_at_its_ratio() {
+        openFilm(FILM_4X3)
+        waitForSubtitle(SubtitleInk.Yellow, "playing")
+        leaveWithTimeToPlay()
+        session().transportControls.pause()
+        waitFor("the film did not pause in the small window", 5_000) { session().playbackState?.state == PlaybackState.STATE_PAUSED }
+        settle()
+        val activity = rule.activity
+        activity.startActivity(Intent(activity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+        waitFor("the film did not come back from the small window", 10_000) { !inSmallWindow() }
+        settle()
+        assertThePictureShowsTheFilmsRatio("full screen")
+        screenshot("paused-full-screen")
+    }
+
+    /**
+     * The app left with Home, the film going into the small window. Back ten seconds first: the
+     * twenty-second film still plays as the small window takes its size, which may come seconds
+     * after the app is left.
+     */
+    private fun leaveWithTimeToPlay() {
         showControls()
         val at = elapsed()
         if (at > 10) {
@@ -52,13 +86,6 @@ class MediaControlsOnTheEmulatorTest : EmulatorTest() {
         }
         home()
         waitFor("the film did not go into the small window when the app was left", 15_000) { inSmallWindow() }
-        // It plays on there: the session says so, before the twenty-second film ends.
-        waitFor("the film does not play on in the small window", 5_000) { session().playbackState?.state == PlaybackState.STATE_PLAYING }
-        settle()
-        waitFor("the controls stay drawn in the small window", 5_000) { !drawn("player-back") && !drawn("play-pause") }
-        assertSubtitleInsideTheSmallWindow()
-        assertTheSmallWindowShowsTheFilmsRatio()
-        screenshot("small-window")
     }
 
     @Test
@@ -170,16 +197,16 @@ class MediaControlsOnTheEmulatorTest : EmulatorTest() {
     }
 
     /**
-     * The small window's picture is the film's, 4:3: not one drawn for the full screen, stretched
-     * by the system into the small window (#253). The window's place and the screenshot are read
-     * one after the other while Android may still move the window: a shot is judged only when the
-     * place is the same before and after it, and the picture has 10 s to show its ratio. One
-     * stretched for good still fails, with the whole screen kept; a film that ended before the
-     * window took its size says so apart (#349).
+     * The picture in the [where] is the film's, 4:3: not one drawn for another size and stretched
+     * by the system (#253), nor a still picture drawn once into a buffer of the size before (#349).
+     * The window's place and the screenshot are read one after the other while Android may still
+     * move the window: a shot is judged only when the place is the same before and after it, and
+     * the picture has 10 s to show its ratio. A wrong one still fails, with the whole screen kept,
+     * and says whether the film was playing.
      */
-    private fun assertTheSmallWindowShowsTheFilmsRatio() {
+    private fun assertThePictureShowsTheFilmsRatio(where: String) {
         val until = SystemClock.uptimeMillis() + 10_000
-        var says = "no screenshot of the small window"
+        var says = "no screenshot of the $where"
         while (true) {
             val before = surfaceArea()
             val shot = instrumentation.uiAutomation.takeScreenshot()
@@ -191,15 +218,16 @@ class MediaControlsOnTheEmulatorTest : EmulatorTest() {
                 val ground = filmGround(picture)
                 val ratio = ground?.let { it.width().toDouble() / it.height() }
                 if (ratio != null && abs(ratio - 4.0 / 3) <= 4.0 / 3 * 0.08) return
-                says = "${filmGroundSays(picture)} in the window at $area"
+                says = "${filmGroundSays(picture)} in the picture at $area"
             } else if (area == null) {
-                says = "no SurfaceView in the small window"
+                says = "no SurfaceView in the $where"
             }
             if (SystemClock.uptimeMillis() >= until) {
-                instrumentation.uiAutomation.takeScreenshot()?.let { save(it, "small-window-failed") }
-                val ended = session().playbackState?.state != PlaybackState.STATE_PLAYING
-                if (ended) fail("the film no longer plays and the small window shows $says: its last picture was not drawn again at the window's size")
-                fail("the small window shows $says, not the film's 1.33: stretched")
+                instrumentation.uiAutomation.takeScreenshot()?.let { save(it, "${where.replace(' ', '-')}-failed") }
+                if (session().playbackState?.state != PlaybackState.STATE_PLAYING) {
+                    fail("the film does not play and the $where shows $says, not the film's 1.33: its still picture was not drawn again at the new size")
+                }
+                fail("the $where shows $says, not the film's 1.33: stretched")
             }
             SystemClock.sleep(500)
         }
