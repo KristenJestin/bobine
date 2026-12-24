@@ -16,6 +16,7 @@ import java.net.URL
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -222,6 +223,30 @@ class UpdateTest {
         assertEquals(UpdateState.Refused(model.release(), NOT_NEWER), model.state)
         assertTrue(installs.isEmpty())
         assertTrue("the file is kept", folder.listFiles().isNullOrEmpty())
+    }
+
+    @Test
+    fun the_strip_hides_while_a_film_is_open_and_never_leaves_as_it_starts_again() {
+        github.apk = { Cutting(APK, at = APK.size / 2) }
+        val model = offering()
+        model.watching(true)
+        assertTrue("a film open, the strip hides", model.filmOpen)
+        model.watching(false)
+        assertFalse(model.filmOpen)
+        model.update()
+        assertTrue("cut, it stays", onHome(model.state))
+        assertEquals(0.5f, model.progress, 0.01f)
+        assertEquals("the arc stays where it stopped", 180f, stripPose(model.state, model.progress, null).sweep, 2f)
+        github.apk = { ByteArrayInputStream(APK) }
+        model.update()
+        assertTrue("Try again, it stays", onHome(model.state))
+
+        // The cross: this version is not offered again on the Home.
+        val hidden = offering()
+        hidden.dismiss()
+        assertFalse(onHome(hidden.state))
+        hidden.start()
+        assertFalse("offered again", onHome(hidden.state))
     }
 
     @Test

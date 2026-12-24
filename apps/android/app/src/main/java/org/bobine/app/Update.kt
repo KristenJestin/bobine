@@ -17,46 +17,64 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationCompat
@@ -357,8 +375,8 @@ interface Packages {
 }
 
 const val BOBINE = "org.bobine.app"
-const val NOT_BOBINE = "This file is not Bobine's: nothing was installed."
-const val NOT_NEWER = "This file is not newer than Bobine: nothing was installed."
+const val NOT_BOBINE = "This file is not Bobine's"
+const val NOT_NEWER = "This file is not newer than Bobine"
 
 /**
  * Why [apk] must not be installed over [installed], or null when it may: it is `org.bobine.app`,
@@ -595,14 +613,15 @@ val UpdateState.release: Release?
         else -> null
     }
 
-const val DOWNLOAD_CUT = "The download was cut before its end."
-const val ASKS_TO_CONFIRM = "Android asks you to confirm."
-const val CLOSES_TO_UPDATE = "Bobine closes to update."
-const val WAITS_FOR_THE_FILM = "Bobine updates once the film is closed."
-const val GITHUB_UNREACHABLE = "GitHub could not be reached."
-const val NOT_INSTALLED = "Android did not install it."
-const val GONE = "This version is no longer there."
-const val WINDOW_UNOPENED = "Android's window could not open."
+// The strip's lines: why, in a few words (#343).
+const val DOWNLOAD_CUT = "It stopped before its end"
+const val ASKS_TO_CONFIRM = "Android asks you to confirm"
+const val CLOSES_TO_UPDATE = "Bobine closes to update"
+const val WAITS_FOR_THE_FILM = "Once the film is closed"
+const val GITHUB_UNREACHABLE = "GitHub could not be reached"
+const val NOT_INSTALLED = "Android did not install it"
+const val GONE = "This version is no longer there"
+const val WINDOW_UNOPENED = "Android's window could not open"
 
 /**
  * The update of a build of [installed]: a look at a start (at most once in [CHECK_EVERY_MS]) or
@@ -773,8 +792,9 @@ class UpdateModel(
         words.forEach { it.second() }
     }
 
-    /** Whether a film is open: the update downloaded meanwhile waits for it to be closed. */
-    private var filmOpen = false
+    /** Whether a film is open: the update downloaded meanwhile waits for it to be closed, and the Home's strip hides. */
+    var filmOpen by mutableStateOf(false)
+        private set
 
     /** A film opened ([open]) or closed; closed, the update that waited for it goes to the installer. */
     fun watching(open: Boolean) {
@@ -920,6 +940,12 @@ object Updates {
         }
     }
 
+    /** The emulator's tests' own [model]: their builds never look. */
+    @Synchronized
+    internal fun given(model: UpdateModel?) {
+        this.model = model
+    }
+
     /** A film opened ([open]) or closed in the app: an update waits for it to be closed. */
     @Synchronized
     fun watching(open: Boolean) {
@@ -1023,21 +1049,61 @@ object UpdatedNotice {
         context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 }
 
-// The card.
+// The strip (#343).
 
-/** The card at the top of the Home, when this build looks for its next version. */
+/** The room the Home's list leaves at its bottom for the strip floating over it: none while it is hidden. */
+internal val LocalUpdateRoom = compositionLocalOf { 0.dp }
+
+/** The states the Home's strip shows: an update to have, on its way. Looking, and what it found, are the Settings'. */
+internal fun onHome(state: UpdateState): Boolean =
+    state.release != null
+
+/** The room under the Home's list for the strip of [height] when it is [shown]: its height and its gap above the bar. */
+internal fun updateRoom(shown: Boolean, height: Dp): Dp = if (shown) height + STRIP_GAP else 0.dp
+
+/**
+ * The pages, the strip floating over them above the bottom bar while the Home is the page shown
+ * ([home]) and no film is open; the Home's list is given its room ([LocalUpdateRoom]) meanwhile.
+ * Nothing when this build never looks for its next version.
+ */
 @Composable
-fun UpdateOnHome(padding: PaddingValues) {
+internal fun BoxScope.UnderUpdate(home: Boolean, pages: @Composable () -> Unit) {
     val context = LocalContext.current
-    val model = remember { Updates.model(context) } ?: return
-    UpdateCard(model, padding = padding)
+    val model = remember { Updates.model(context) }
+    val shown = model != null && home && !model.filmOpen && onHome(model.state)
+    var height by remember { mutableStateOf(0.dp) }
+    CompositionLocalProvider(LocalUpdateRoom provides updateRoom(shown, height)) { pages() }
+    if (model == null) return
+    val density = LocalDensity.current
+    // What the strip showed last, while it slides away.
+    val last = remember { arrayOf<UpdateState>(UpdateState.Hidden) }
+    if (shown) last[0] = model.state
+    AnimatedVisibility(
+        shown,
+        modifier = Modifier.align(Alignment.BottomCenter)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+            .padding(STRIP_GAP)
+            .widthIn(max = 420.dp)
+            .fillMaxWidth(),
+        enter = slideInVertically(tween(300, easing = LinearOutSlowInEasing)) { it * 2 } + fadeIn(tween(200)),
+        exit = slideOutVertically(tween(300, easing = LinearOutSlowInEasing)) { it * 2 } + fadeOut(tween(200)),
+    ) {
+        UpdateRow(
+            last[0],
+            model,
+            Modifier.shadow(12.dp, strip, ambientColor = Color.Black, spotColor = Color.Black)
+                .clip(strip).background(StripGround)
+                .onSizeChanged { height = with(density) { it.height.toDp() } }
+                .testTag("update-strip"),
+        )
+    }
 }
 
+/** The update's row in the Settings, in the page: it opens and closes in place. */
 @Composable
 fun UpdateCard(model: UpdateModel, modifier: Modifier = Modifier, padding: PaddingValues = PaddingValues(0.dp)) {
-    val context = LocalContext.current
     val state = model.state
-    // What the card showed last, while it folds away.
+    // What the row showed last, while it folds away.
     val last = remember { arrayOf<UpdateState>(UpdateState.Hidden) }
     if (state !is UpdateState.Hidden) last[0] = state
     AnimatedVisibility(
@@ -1046,90 +1112,123 @@ fun UpdateCard(model: UpdateModel, modifier: Modifier = Modifier, padding: Paddi
         exit = shrinkVertically() + fadeOut(),
         modifier = modifier,
     ) {
-        val shown = last[0]
-        // Inside: hidden, the card takes no room.
-        UpdateBox(
-            shown,
-            padding,
-            model.progress,
-            onAction = {
-                when (shown) {
-                    is UpdateState.Permission -> runCatching {
-                        context.startActivity(
-                            Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")),
-                        )
-                    }
-                    is UpdateState.CheckFailed -> model.check()
-                    is UpdateState.Installing -> model.proceed()
-                    else -> model.update()
+        // Inside: hidden, the row takes no room.
+        UpdateRow(last[0], model, Modifier.padding(padding).fillMaxWidth().clip(strip).background(StripGround))
+    }
+}
+
+/**
+ * One line: the mark, which is the progress; the title and its line; the button; the cross. At the
+ * largest font sizes the button goes under the text rather than squeezing it.
+ */
+@Composable
+private fun UpdateRow(state: UpdateState, model: UpdateModel, modifier: Modifier) {
+    val context = LocalContext.current
+    val onAction = {
+        when (state) {
+            is UpdateState.Permission -> runCatching {
+                context.startActivity(
+                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")),
+                )
+            }
+            is UpdateState.CheckFailed -> model.check()
+            is UpdateState.Installing -> model.proceed()
+            else -> model.update()
+        }
+        Unit
+    }
+    val action = updateAction(state)
+    val cross = dismissable(state)
+    val stacked = LocalDensity.current.fontScale >= STACKED_FONT
+    // The mark moves while it downloads and installs, its time read in the drawing only; never
+    // with the animations off.
+    val moving = moves(state, StartLogo.animations())
+    val clock = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(moving) {
+        clock.floatValue = 0f
+        if (moving) {
+            val first = withFrameNanos { it }
+            while (true) withFrameNanos { clock.floatValue = (it - first) / 1e9f }
+        }
+    }
+    Column(modifier.padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = if (cross) 4.dp else 14.dp).testTag("update")) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Reel({ stripPose(state, model.progress, clock.floatValue.takeIf { moving }) }, 34.dp, Modifier.testTag("update-mark"))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    updateTitle(state),
+                    color = Cream,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    // Said once as each state comes: never at each percent.
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("update-title"),
+                )
+                UpdateLine(state) { model.progress }
+            }
+            if (action != null && !stacked) {
+                Spacer(Modifier.width(12.dp))
+                UpdateButton(action, onAction)
+            }
+            if (cross) {
+                IconButton(onClick = model::dismiss, modifier = Modifier.size(width = 36.dp, height = 40.dp).testTag("update-dismiss")) {
+                    Icon(Cross, contentDescription = "Hide", tint = Muted, modifier = Modifier.size(14.dp))
                 }
-            },
-            onDismiss = model::dismiss,
+            }
+        }
+        if (action != null && stacked) {
+            UpdateButton(action, onAction, Modifier.padding(start = 46.dp, top = 8.dp))
+        }
+    }
+}
+
+/** The title's line: the percent read here alone, so that it recomposes this line and nothing else. */
+@Composable
+private fun UpdateLine(state: UpdateState, progress: () -> Float) {
+    updateLine(state, progress())?.let { (text, danger) ->
+        Text(
+            text,
+            color = if (danger) Danger else Muted,
+            fontSize = 12.sp,
+            modifier = Modifier.padding(top = 2.dp).testTag("update-line"),
         )
     }
 }
 
-private val shape = RoundedCornerShape(16.dp)
-
 @Composable
-private fun UpdateBox(state: UpdateState, padding: PaddingValues, progress: Float, onAction: () -> Unit, onDismiss: () -> Unit) {
-    Row(
-        Modifier.padding(padding).fillMaxWidth().clip(shape).background(Raised).border(1.dp, Line, shape)
-            .padding(start = 16.dp, top = 14.dp, bottom = 14.dp, end = 4.dp).testTag("update"),
-        verticalAlignment = Alignment.Top,
+private fun UpdateButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Button(
+        onClick = onClick,
+        modifier = modifier.height(36.dp).testTag("update-action"),
+        colors = ButtonDefaults.buttonColors(containerColor = Cream, contentColor = Ink),
+        contentPadding = PaddingValues(horizontal = 15.dp),
     ) {
-        Icon(Icons.Update, contentDescription = null, tint = Cream, modifier = Modifier.padding(top = 1.dp).size(20.dp))
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f).padding(top = 1.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(updateTitle(state), color = Cream, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("update-title"))
-            updateLine(state, progress)?.let { (text, danger) ->
-                Text(text, color = if (danger) Danger else Muted, fontSize = 13.sp, modifier = Modifier.testTag("update-line"))
-            }
-            if (state is UpdateState.Downloading) {
-                LinearProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).testTag("update-progress"),
-                    color = Cream,
-                    trackColor = Line,
-                    gapSize = 0.dp,
-                    drawStopIndicator = {},
-                )
-            }
-            updateAction(state)?.let { label ->
-                Button(
-                    onClick = onAction,
-                    modifier = Modifier.padding(top = 2.dp).height(36.dp).testTag("update-action"),
-                    colors = ButtonDefaults.buttonColors(containerColor = Cream, contentColor = Ink),
-                    contentPadding = PaddingValues(horizontal = 18.dp),
-                ) {
-                    Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                }
-            }
-        }
-        IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp).testTag("update-dismiss")) {
-            Icon(Cross, contentDescription = "Hide", tint = Muted, modifier = Modifier.size(16.dp))
-        }
+        Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
-private fun updateTitle(state: UpdateState): String = when (state) {
-    UpdateState.Hidden, UpdateState.Checking -> "Looking for a new version…"
+/** A version as the viewer reads it: `0.3.0-beta.96` is `0.3.0 beta 96`. */
+internal fun shown(version: AppVersion): String =
+    listOf("${version.major}.${version.minor}.${version.patch}").plus(version.pre).joinToString(" ")
+
+internal fun updateTitle(state: UpdateState): String = when (state) {
+    UpdateState.Hidden, UpdateState.Checking -> "Looking for a new version"
     is UpdateState.UpToDate -> "Bobine is up to date"
     is UpdateState.CheckFailed -> "Could not look for a new version"
-    is UpdateState.Downloading -> "Downloading Bobine ${state.release.version}…"
-    is UpdateState.Waiting -> "Bobine ${state.release.version} is ready"
-    is UpdateState.Installing -> "Installing Bobine ${state.release.version}"
-    is UpdateState.Offered -> "Bobine ${state.release.version} is out"
-    is UpdateState.Permission -> "Bobine ${state.release.version} is out"
-    is UpdateState.Failed -> "Bobine ${state.release.version} is out"
-    is UpdateState.Refused -> "Bobine ${state.release.version} is out"
+    is UpdateState.Offered, is UpdateState.Permission -> "New version"
+    is UpdateState.Downloading -> "Downloading"
+    is UpdateState.Waiting -> "Ready to install"
+    is UpdateState.Installing -> "Installing"
+    is UpdateState.Failed -> if (state.why == DOWNLOAD_CUT) "Download cut" else "Not installed"
+    is UpdateState.Refused -> "Not installed"
 }
 
-/** The card's second line, and whether it says something went wrong. */
+/** The title's line, and whether it says something went wrong. */
 internal fun updateLine(state: UpdateState, progress: Float): Pair<String, Boolean>? = when (state) {
-    is UpdateState.UpToDate -> "${state.installed} is the newest version." to false
+    is UpdateState.UpToDate -> shown(state.installed) to false
     is UpdateState.CheckFailed -> state.why to true
-    is UpdateState.Permission -> "Android asks once to allow Bobine to install apps." to false
+    is UpdateState.Offered -> shown(state.release.version) to false
+    is UpdateState.Permission -> "Android asks once to allow it" to false
     is UpdateState.Downloading -> "${(progress * 100).toInt()}%" to false
     is UpdateState.Waiting -> WAITS_FOR_THE_FILM to false
     is UpdateState.Installing -> state.why?.let { it to true } ?: ((if (state.quiet && !state.asks) CLOSES_TO_UPDATE else ASKS_TO_CONFIRM) to false)
@@ -1146,7 +1245,44 @@ internal fun updateAction(state: UpdateState): String? = when (state) {
     else -> null
 }
 
-/** The cross that hides the card. */
+/** Whether the cross shows: never while the update is on its way, nor while it looks. */
+internal fun dismissable(state: UpdateState): Boolean = when (state) {
+    UpdateState.Hidden, UpdateState.Checking, is UpdateState.Downloading, is UpdateState.Waiting, is UpdateState.Installing -> false
+    else -> true
+}
+
+/**
+ * The mark at [seconds] of its movement (none: still, the phone's animations off): as it is when
+ * offered; the real progress while it downloads, the holes going round notch by notch; winding
+ * while it installs; whole, still, while it waits for the film; where it stopped when cut.
+ */
+internal fun stripPose(state: UpdateState, progress: Float, seconds: Float?): ReelPose {
+    val done = progress.coerceIn(0f, 1f)
+    return when (state) {
+        is UpdateState.Downloading -> seconds?.let { progressPose(it, done) } ?: ReelPose(sweep = 360f * done)
+        is UpdateState.Installing -> seconds?.let { waitingPose(it) } ?: ReelPose()
+        is UpdateState.Waiting -> ReelPose(sweep = 360f)
+        is UpdateState.Failed -> ReelPose(sweep = 360f * done)
+        else -> ReelPose()
+    }
+}
+
+/** Whether the mark moves: while it downloads or installs, and only with the phone's [animations] on. */
+internal fun moves(state: UpdateState, animations: Boolean): Boolean =
+    animations && (state is UpdateState.Downloading || state is UpdateState.Installing)
+
+/** The strip's gap to the sides and to the bottom bar. */
+private val STRIP_GAP = 10.dp
+
+/** From this font scale on, the button goes under the text. */
+private const val STACKED_FONT = 1.5f
+
+private val strip = RoundedCornerShape(16.dp)
+
+/** A little lighter than `Raised`. */
+private val StripGround = Color(0xFF2B2721)
+
+/** The cross that hides the strip. */
 private val Cross: ImageVector = ImageVector.Builder("cross", 24.dp, 24.dp, 24f, 24f).apply {
     addPath(
         pathData = addPathNodes("M5.6 4.2L12 10.6l6.4-6.4 1.4 1.4-6.4 6.4 6.4 6.4-1.4 1.4-6.4-6.4-6.4 6.4-1.4-1.4 6.4-6.4-6.4-6.4z"),

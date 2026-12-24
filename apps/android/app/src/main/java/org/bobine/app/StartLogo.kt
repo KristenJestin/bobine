@@ -15,21 +15,14 @@ import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
-import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.pow
-import kotlin.math.sin
 
 // The logo drawing itself at a start from the icon, then taking its place on the page (#313).
 // The timeline is version B of the prototype the maintainer chose, in milliseconds.
@@ -203,34 +196,17 @@ internal fun StartLogoOver(logo: StartLogoState) {
 
 private fun DrawScope.drawLogo(frame: LogoFrame) {
     val place = frame.place
-    withTransform({
-        translate(place.x, place.y)
-        scale(place.unit, place.unit, pivot = Offset.Zero)
-        rotate(frame.turn, pivot = Offset.Zero)
-        translate(-100f, -100f)
-    }) {
-        val middle = Offset(100f, 100f)
-        drawCircle(Brown, radius = 72f, center = middle, alpha = frame.ring * frame.alpha, style = Stroke(28f))
-        if (frame.sweep > 1f) {
-            drawArc(
-                Red,
-                startAngle = -90f,
-                sweepAngle = frame.sweep,
-                useCenter = false,
-                topLeft = Offset(28f, 28f),
-                size = Size(144f, 144f),
-                alpha = frame.alpha,
-                style = Stroke(28f, cap = StrokeCap.Round),
-            )
-        }
-        // The ball at the arc's tip.
-        val tip = Math.toRadians((frame.sweep - 90f).toDouble())
-        val ball = Offset(100f + 72f * cos(tip).toFloat(), 100f + 72f * sin(tip).toFloat())
-        drawCircle(Cream, radius = 22f * frame.ball.coerceAtLeast(0f), center = ball, alpha = frame.alpha)
-        HOLES.forEachIndexed { i, hole ->
-            drawCircle(Cream, radius = 14f * frame.holes[i].coerceAtLeast(0f), center = hole, alpha = frame.alpha)
-        }
-    }
+    // The whole mark turned is its arc, its ball and its holes turned: the ring is round.
+    val pose = ReelPose(
+        start = -90f + frame.turn,
+        sweep = frame.sweep,
+        ballSize = frame.ball,
+        holesTurn = frame.turn,
+        holes = frame.holes,
+        ring = frame.ring,
+        alpha = frame.alpha,
+    )
+    drawReel(pose, Offset(place.x, place.y), place.unit)
 }
 
 /** When the logo ends: the page's mark shows, the logo is gone. */
@@ -239,8 +215,8 @@ internal const val LOGO_ENDS = 1300f
 /** When it starts to fly to the page's mark, the landing chosen then. */
 private const val FLIGHT_STARTS = 760f
 
-/** The arc's whole sweep, in degrees. */
-private const val ARC = 250f
+/** The arc's whole sweep, in degrees: the mark's. */
+private const val ARC = MARK_ARC
 
 /** The ring's outer width in units of the drawing (72 + 14 on each side), 45 % of the screen's narrow side at the middle. */
 private const val RING_WIDTH = 172f
@@ -255,9 +231,6 @@ private const val MARK_SCALE = 0.8434f
 private const val MARK_MIDDLE_X = 100f * MARK_SCALE + 23.1f - 20f
 private const val MARK_MIDDLE_Y = 100f * MARK_SCALE + 15.7f - 20f
 
-private val Brown = Color(0xFF502F16)
-private val Red = Color(0xFFF45246)
-private val HOLES = listOf(Offset(100f, 74f), Offset(122.5f, 113f), Offset(77.5f, 113f))
 
 private fun part(t: Float, from: Float, to: Float): Float = ((t - from) / (to - from)).coerceIn(0f, 1f)
 
