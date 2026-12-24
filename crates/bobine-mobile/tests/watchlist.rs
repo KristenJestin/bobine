@@ -460,3 +460,25 @@ fn a_titles_page_says_at_once_what_the_last_read_held() {
     next.choose_watchlist(None, WatchDelay::SevenDays).unwrap();
     assert_eq!(next.in_watchlist_known(NORTHBOUND.into()), None);
 }
+
+#[test]
+fn the_watchlist_of_an_account_signed_out_is_not_the_next_ones() {
+    let phone = signed_in();
+    phone
+        .core
+        .choose_watchlist(Some(PLAYLIST.into()), WatchDelay::SevenDays)
+        .unwrap();
+    phone.core.watchlist().unwrap();
+    assert_eq!(phone.core.in_watchlist(FILM.into()).unwrap(), Some(true));
+
+    // Another server, where no watchlist is chosen.
+    phone.core.sign_out().unwrap();
+    let other = FakeServer::start();
+    phone
+        .core
+        .sign_in(other.url.clone(), USER.into(), PASSWORD.into())
+        .unwrap();
+    assert_eq!(phone.core.in_watchlist_known(FILM.into()), None);
+    assert_eq!(phone.core.in_watchlist(FILM.into()).unwrap(), None);
+    assert_eq!(phone.core.watchlist().unwrap(), None);
+}

@@ -114,12 +114,17 @@ fn card(listed: &Listed) -> Card {
 impl Core {
     /// The watchlist's rules over the session signed in: one per session, which holds its
     /// settings once read.
+    ///
+    /// The lock is taken before the session is read: a sign-out and a sign-in in between clear it
+    /// (`set_session`) after this, never before, so the last account's rules never stay for the next.
     pub(crate) fn rules(&self) -> Result<Arc<Watchlist>, MobileError> {
-        let session = self.signed_in()?;
         let mut held = requests::lock(&self.watchlist);
-        Ok(held
-            .get_or_insert_with(|| Arc::new(Watchlist::new(session)))
-            .clone())
+        if let Some(rules) = held.as_ref() {
+            return Ok(rules.clone());
+        }
+        let rules = Arc::new(Watchlist::new(self.signed_in()?));
+        *held = Some(rules.clone());
+        Ok(rules)
     }
 
     /// The playlist chosen as the watchlist, as last read: none when none is, or the server would
