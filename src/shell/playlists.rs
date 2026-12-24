@@ -106,11 +106,13 @@ impl Shell {
     }
 
     /// "Add to playlist" for `item`, from the button drawn at `anchor`: the menu opens under it
-    /// and the playlists are asked; pressed again, it closes.
+    /// and the playlists are asked; pressed again, it closes. `watched`: put in the watchlist,
+    /// the title is there to be watched again.
     pub fn open_playlist_menu(
         &mut self,
         item: ItemId,
         series: bool,
+        watched: bool,
         anchor: Option<Bounds<Pixels>>,
         cx: &mut Context<Self>,
     ) {
@@ -124,8 +126,10 @@ impl Shell {
         }
         let mut fade = Fade::new(motion::quick());
         fade.set(true, Instant::now());
+        let mut picker = Picker::new(item.clone(), series);
+        picker.watched = watched;
         self.playlist_menu = Some(PlaylistMenu {
-            picker: Picker::new(item.clone(), series),
+            picker,
             anchor,
             screen: self.navigator.current(),
             open: true,
@@ -149,15 +153,22 @@ impl Shell {
             return;
         };
         let generation = menu.generation;
+        let watchlist = self.watchlist.clone();
         menu.fetch = Some(cx.spawn(async move |this, cx| {
             let listing = server.clone();
-            let listed = cx
+            let (chosen, listed) = cx
                 .background_executor()
-                .spawn(async move { listing.playlists(Some(0)) })
+                .spawn(async move {
+                    let chosen = super::watchlist::chosen_playlist(watchlist.as_deref());
+                    (chosen, listing.playlists(Some(0)))
+                })
                 .await;
             let mut next = this
                 .update(cx, |shell, cx| {
                     cx.notify();
+                    if let Some(menu) = shell.menu_of(generation) {
+                        menu.picker.watchlist = chosen;
+                    }
                     shell.menu_listed(generation, listed, cx)
                 })
                 .ok()
@@ -1299,10 +1310,10 @@ mod tests {
             .update(cx, |shell, _, cx| {
                 shell.close_playlist_menu(cx);
                 server.state.lock().unwrap().record = Default::default();
-                shell.open_playlist_menu(film.clone(), false, None, cx);
+                shell.open_playlist_menu(film.clone(), false, false, None, cx);
                 let first = shell.playlist_menu.as_ref().unwrap().generation;
                 shell.close_playlist_menu(cx);
-                shell.open_playlist_menu(film.clone(), false, None, cx);
+                shell.open_playlist_menu(film.clone(), false, false, None, cx);
                 (first, shell.playlist_menu.as_ref().unwrap().generation)
             })
             .unwrap();

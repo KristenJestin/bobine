@@ -50,6 +50,7 @@ actions!(
         PaletteDown,
         PaletteOpen,
         MenuConfirm,
+        ToggleWatchlist,
     ]
 );
 
@@ -145,6 +146,13 @@ pub const KEYS: &[Key] = &[
     key!(&["down"], BROWSE, Browse, "Row below", FocusDown),
     key!(&["enter"], BROWSE, Browse, "Open the title", OpenFocused),
     key!(&["p"], BROWSE, Browse, "Play the title", PlayFocused),
+    key!(
+        &["w"],
+        BROWSE,
+        Browse,
+        "Watchlist, on a title's page",
+        ToggleWatchlist
+    ),
     key!(&["ctrl-k"], BROWSE, Browse, "Search", Search),
     key!(&["alt-left", "backspace"], BROWSE, Browse, "Back", Back),
     key!(&["alt-1"], BROWSE, Browse, "Home", Pill1),

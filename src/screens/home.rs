@@ -308,7 +308,14 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     let scrolled = -f32::from(shell.home.scroll.offset().y);
     let mut y = top + 12.;
     let mut shown: Vec<AnyElement> = Vec::new();
+    // The watchlist's tile, under Continue watching, or first without it (#339).
+    let mut tile = !offline && shell.watchlist_view.shown.is_some();
     for (index, (spec, scroll)) in specs.iter().zip(&scrolls).enumerate() {
+        if tile && spec.slot != 0 {
+            shown.push(super::watchlist::tile(shell, BETWEEN_ROWS, cx));
+            y += super::watchlist::TILE_HEIGHT + BETWEEN_ROWS;
+            tile = false;
+        }
         let near = home_page::row_in_view(y, spec.height(), scrolled, window_height);
         // A row comes in with a fade when its titles are here, instead of appearing at once.
         shown.push(
@@ -321,6 +328,9 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                 .into_any_element(),
         );
         y += spec.height() + BETWEEN_ROWS;
+    }
+    if tile {
+        shown.push(super::watchlist::tile(shell, BETWEEN_ROWS, cx));
     }
 
     let loading = (!offline && shell.home.resume.is_none())

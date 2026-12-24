@@ -448,6 +448,9 @@ fn page_of(screen: &str) -> Option<Screen> {
         "settings-seerr" | "settings-seerr-long" => Screen::Settings,
         "stats" | "stats-played" => Screen::Stats,
         "downloads" => Screen::Downloads,
+        "watchlist-home" => Screen::Home,
+        "watchlist" => Screen::Watchlist,
+        "settings-watchlist" => Screen::Settings,
         _ => return None,
     })
 }
@@ -531,6 +534,26 @@ fn show_screen(
     let (series_rows, up_next) = (wants(&["series-rows"]), wants(&["up-next"]));
     let home_rows = wants(&["home-rows"]);
     let to_stats = wants(&["stats", "stats-played"]);
+    // The watchlist's screens (#339): the playlist "Watchlist" chosen, one of its titles watched
+    // two days ago, so that it leaves in five.
+    let to_watchlist = wants(&["watchlist"]);
+    let to_settings = wants(&["settings-watchlist"]);
+    if wants(&["watchlist-home", "watchlist", "settings-watchlist"]) {
+        let two_days_ago = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_secs())
+            .saturating_sub(2 * 24 * 60 * 60);
+        let mut state = fake.state.lock().unwrap();
+        let preferences = &mut state.preferences;
+        preferences.insert(
+            bobine_core::watchlist::PLAYLIST_KEY.into(),
+            "playlist-watchlist".into(),
+        );
+        preferences.insert(
+            bobine_core::watchlist::WATCHED_KEY.into(),
+            format!("{{\"series-2\":{two_days_ago}}}"),
+        );
+    }
     let to_downloads = wants(&["downloads"]);
     // The Home with no server: what is downloaded, the Offline pill, the bar's entries dimmed.
     let offline = wants(&["home-offline"]);
@@ -569,6 +592,8 @@ fn show_screen(
         || to_collection
         || to_playlist
         || to_stats
+        || to_watchlist
+        || to_settings
     {
         3
     } else {
@@ -658,6 +683,12 @@ fn show_screen(
                                 }
                                 if to_stats {
                                     shell.open_stats(cx);
+                                }
+                                if to_watchlist {
+                                    shell.open_watchlist(cx);
+                                }
+                                if to_settings {
+                                    shell.open_settings(cx);
                                 }
                                 true
                             }
