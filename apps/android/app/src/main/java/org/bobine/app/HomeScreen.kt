@@ -146,6 +146,7 @@ internal fun HomeScreen(
                 is Load.Failed -> Failure(shown) { model.load() }
                 is Load.Ready -> HomePull(
                     pulled = model.pulled,
+                    underBars = featuredTop,
                     onRefresh = { model.refresh(pull = true) },
                     modifier = Modifier.fillMaxSize(),
                 ) {
