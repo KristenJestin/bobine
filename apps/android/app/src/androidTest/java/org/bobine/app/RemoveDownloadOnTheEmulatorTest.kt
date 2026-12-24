@@ -9,8 +9,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -19,8 +21,11 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import java.util.Collections
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.BELL_TOWER
@@ -45,6 +50,7 @@ import org.bobine.core.DownloadsPage
 import org.bobine.core.RunEnd
 import org.bobine.core.ServerPlayback
 import org.bobine.core.Stop
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -178,6 +184,11 @@ class RemoveDownloadOnTheEmulatorTest : EmulatorTest() {
             rule.onNodeWithTag("remove-season").performClick()
             assertTrue("the removal asks nothing", waitForTag("remove-season-confirm") && shown("Remove 2 episodes of Season 2?") && shown("They take 2.8 GB."))
             assertTrue("removed before the confirmation", kept.calls.none { it.startsWith("remove") })
+            // Every question of the app looks the same (#309): its title 18 sp, its text 14 sp, Remove red.
+            val title = style(hasText("Remove 2 episodes of Season 2?", substring = true))
+            assertEquals("the question's title is not 18 sp", 18f, title.fontSize.value, 0.01f)
+            assertEquals("the question's text is not 14 sp", 14f, style(hasText("Their files are deleted", substring = true)).fontSize.value, 0.01f)
+            assertEquals("Remove is not red", Danger, style(hasText("Remove") and hasAnyAncestor(hasTestTag("remove-season-confirm"))).color)
             SystemClock.sleep(600)
             screenshot("season-confirm")
             rule.onNodeWithTag("remove-season-confirm").performClick()
@@ -188,6 +199,13 @@ class RemoveDownloadOnTheEmulatorTest : EmulatorTest() {
             SystemClock.sleep(600)
             screenshot("season-removed")
         }
+    }
+
+    /** How the words [words] are drawn, as the screen lays them out. */
+    private fun style(words: SemanticsMatcher): TextStyle {
+        val laid = mutableListOf<TextLayoutResult>()
+        rule.onAllNodes(words, useUnmergedTree = true).onFirst().performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(laid) }
+        return laid.first().layoutInput.style
     }
 
     /** Downloads held in memory, each removal written down. */

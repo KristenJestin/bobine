@@ -208,6 +208,23 @@ class RealPhoneOnTheEmulatorTest : EmulatorTest() {
     }
 
     @Test
+    fun the_cast_is_aligned_with_the_page() {
+        FakeServer(ROUTES, token = TOKEN).use { server ->
+            signIn(server)
+            openFromTheLibrary("Films", "The Quiet Harbour")
+            assertTrue("the film's page never showed", waitFor("4K HDR10"))
+            rule.onNodeWithTag("cast").performScrollTo()
+            SystemClock.sleep(600)
+            screenshot("cast")
+            // The first face starts where the page's words do, 16 dp in (#309).
+            val edge = with(rule.density) { 16.dp.toPx() }
+            val face = rule.onAllNodes(hasTestTag("cast-face"), useUnmergedTree = true).onFirst().fetchSemanticsNode().boundsInRoot
+            assertTrue("the first face starts at ${face.left} px, the page at $edge px", abs(face.left - edge) <= 1f)
+            assertTrue("the faces start further right than their heading: $face, ${bounds("Cast")}", abs(face.left - bounds("Cast").left) <= 1f)
+        }
+    }
+
+    @Test
     fun a_caption_sits_under_its_title() {
         FakeServer(ROUTES, token = TOKEN).use { server ->
             signIn(server)

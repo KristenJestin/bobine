@@ -333,7 +333,7 @@ internal fun Cast(cast: List<Person>, open: (Page) -> Unit) {
 @Composable
 internal fun CastFace(name: String, role: String?, modifier: Modifier = Modifier, photo: @Composable () -> Unit) {
     Column(modifier.width(CAST_WIDTH), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.size(72.dp).clip(CircleShape).border(1.dp, Line, CircleShape)) { photo() }
+        Box(Modifier.size(FACE).clip(CircleShape).border(1.dp, Line, CircleShape).testTag("cast-face")) { photo() }
         Text(name, color = Cream, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         role?.let { Text(it, color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) }
     }
@@ -341,3 +341,6 @@ internal fun CastFace(name: String, role: String?, modifier: Modifier = Modifier
 
 /** A face's width: room on one line for most names. */
 private val CAST_WIDTH = 92.dp
+
+/** A face's photo. */
+private val FACE = 72.dp

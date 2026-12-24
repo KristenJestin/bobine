@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -174,7 +175,7 @@ class BrowseOnTheEmulatorTest : EmulatorTest() {
     }
 
     @Test
-    fun an_episode_with_two_versions_offers_the_choice() {
+    fun a_version_is_chosen_in_the_apps_sheet() {
         val bell = "e0000000000000000000000000000022"
         val sources = ""","MediaSources":[""" +
             """{"Id":"$BELL_4K","Name":"Bell Tower - 2160p","Container":"mkv","MediaStreams":[{"Type":"Video","Index":0,"Codec":"hevc","Width":3840,"Height":2160}]},""" +
@@ -201,6 +202,12 @@ class BrowseOnTheEmulatorTest : EmulatorTest() {
             screenshot("episode-versions")
             assertTrue("an episode with two versions plays without offering the choice", offered)
             assertTrue("the choice does not name both versions", shown("4K") && shown("1080p"))
+            // The app's sheet (#309): a line per version, the sheet's width and a thumb high.
+            val sheet = rule.onNodeWithTag("episode-versions").fetchSemanticsNode().boundsInRoot
+            val lines = rule.onAllNodes(hasTestTag("episode-version")).fetchSemanticsNodes().map { it.boundsInRoot }
+            val thumb = with(rule.density) { 48.dp.toPx() }
+            assertTrue("not a line per version: $lines", lines.size == 2)
+            assertTrue("the versions are not the sheet's lines: $lines in $sheet", lines.all { it.width >= sheet.width - 1f && it.height >= thumb - 0.5f })
             assertTrue(
                 "the versions do not scroll, the last ones cut in landscape",
                 rule.onAllNodes(hasTestTag("episode-versions") and hasScrollAction()).fetchSemanticsNodes().isNotEmpty(),
