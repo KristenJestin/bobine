@@ -1234,6 +1234,21 @@ impl MediaServer for Jellyfin {
         Ok((id, count))
     }
 
+    fn make_playlist(&self, name: &str) -> Result<ItemId, ProviderError> {
+        let made: dto::PlaylistCreated = self.http.post(
+            "new playlist",
+            "/Playlists",
+            &[],
+            &json!({
+                "Name": name,
+                "Ids": [],
+                "UserId": self.login.user_id,
+                "MediaType": "Video",
+            }),
+        )?;
+        Ok(ItemId(made.id))
+    }
+
     /// The server answers nothing of what it put in: its count, before and after, says it.
     fn add_to_playlist(&self, playlist: &ItemId, item: &ItemId) -> Result<usize, ProviderError> {
         let (_, before) = self.entries(playlist, "", Some(0))?;

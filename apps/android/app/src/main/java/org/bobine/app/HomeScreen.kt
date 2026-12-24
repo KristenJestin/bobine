@@ -111,10 +111,10 @@ internal fun HomeScreen(
     // leaves Continue watching at once (#286).
     val marks = LocalMarks.current
     val rows = (state as? Load.Ready)?.value?.let { home ->
-        homeRows(home, marks, model.slots, model.myList, featured = featuring.shown != null, playlists = model.playlists)
+        homeRows(home, marks, model.slots, model.myList, featured = featuring.shown != null, playlists = model.playlists, watchlist = model.watchlist)
     }.orEmpty()
     // While the Home comes, the rows the viewer's order says it shows (#323).
-    val waited = waitedRows(model.layout)
+    val waited = waitedRows(model.layout, model.hasWatchlist)
     // The featured picture first: under the status bar, the mark and the menu over it, as before
     // (#238); lower, a card among the rows.
     val featuredTop = if (state == Load.Loading) waited.firstOrNull() == Slots.FEATURED else rows.firstOrNull()?.featured == true
@@ -181,6 +181,7 @@ internal fun HomeScreen(
                                 when {
                                     row.featured -> FeaturedCard(row.heading, featuring) { title -> open(title.page()) }
                                     row.key == Slots.PLAYLISTS -> PlaylistsRow(row, open) { open(row.seeAll) }
+                                    row.key == Slots.WATCHLIST -> WatchlistTile(row.watchlist) { open(Page.Watchlist) }
                                     row.wide -> WideRow(row, open, { card -> model.resume(card, play, open) }) { open(row.seeAll) }
                                     else -> ShelfRow(row, open) { open(row.seeAll) }
                                 }
@@ -519,12 +520,13 @@ private fun EditHomeLine(onEdit: () -> Unit) {
 /**
  * The rows the Home shows while it comes (#323), as far as the phone knows them before the server
  * answers: the viewer's order and what they hid ([layout]), the libraries it names (by their id
- * alone: their names come with the server); never ordered, the Home's own rows, no library yet.
+ * alone: their names come with the server); never ordered, the Home's own rows, no library yet;
+ * the [watchlist]'s tile when the Home has one (#338).
  */
-internal fun waitedRows(layout: HomeLayout?): List<String> {
+internal fun waitedRows(layout: HomeLayout?, watchlist: Boolean = false): List<String> {
     val library = Slots.library("")
     val libraries = layout?.order.orEmpty().filter { it.startsWith(library) }.map { Library(it.removePrefix(library), "", LibraryKind.Films) }
-    return homeSlots(layout, libraries).filter { it.shown }.map { it.key }
+    return homeSlots(layout, libraries, watchlist).filter { it.shown }.map { it.key }
 }
 
 private val POSTER_WIDTH = 118.dp
@@ -573,6 +575,11 @@ private fun LoadingRows(rows: List<String>, featuredTop: Boolean, top: Dp, over:
 @Composable
 private fun RowPlaceholder(key: String) {
     val tag = Modifier.testTag("placeholder-row-$key")
+    // The watchlist's tile (#338): its own placeholder, already breathing with the rows'.
+    if (key == Slots.WATCHLIST) {
+        Box(tag) { WatchlistTilePlaceholder() }
+        return
+    }
     if (key == Slots.FEATURED) {
         Column(tag, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             RowHeading(null, seeAll = null)

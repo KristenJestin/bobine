@@ -24,6 +24,8 @@ import org.bobine.core.ffi.SeerrCheck as FfiSeerrCheck
 import org.bobine.core.ffi.SeerrKind as FfiSeerrKind
 import org.bobine.core.ffi.SeerrTitle as FfiSeerrTitle
 import org.bobine.core.ffi.Trailer as FfiTrailer
+import org.bobine.core.ffi.WatchDelay as FfiWatchDelay
+import org.bobine.core.ffi.WatchlistPage as FfiWatchlistPage
 
 /**
  * The core, over the generated bindings: the app's private folder keeps the account file (nothing
@@ -50,8 +52,44 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
     override fun home() = refused { core.home().home() }
 
     override fun keptHome(): KeptHome? = runCatching { core.keptHome() }.getOrNull()?.let { kept ->
-        KeptHome(kept.home.home(), kept.featured.map { it.featured() }, kept.myList.map { it.card() }, kept.playlists.map { it.card() })
+        KeptHome(kept.home.home(), kept.featured.map { it.featured() }, kept.myList.map { it.card() }, kept.playlists.map { it.card() }, kept.watchlist?.page())
     }
+
+    private fun FfiWatchlistPage.page() = WatchlistPage(toWatch.map { it.card() }, watched.map { it.card() })
+
+    private fun FfiWatchDelay.delay() = when (this) {
+        FfiWatchDelay.ONE_DAY -> WatchDelay.OneDay
+        FfiWatchDelay.SEVEN_DAYS -> WatchDelay.SevenDays
+        FfiWatchDelay.THIRTY_DAYS -> WatchDelay.ThirtyDays
+        FfiWatchDelay.NEVER -> WatchDelay.Never
+    }
+
+    private fun WatchDelay.ffi() = when (this) {
+        WatchDelay.OneDay -> FfiWatchDelay.ONE_DAY
+        WatchDelay.SevenDays -> FfiWatchDelay.SEVEN_DAYS
+        WatchDelay.ThirtyDays -> FfiWatchDelay.THIRTY_DAYS
+        WatchDelay.Never -> FfiWatchDelay.NEVER
+    }
+
+    override fun watchlist() = refused { core.watchlist()?.page() }
+
+    override fun watchlistChoices() = refused {
+        core.watchlistChoices().let { choices ->
+            WatchlistChoices(choices.chosen, choices.delay.delay(), choices.playlists.map { PlaylistChoice(it.id, it.name, it.holds) })
+        }
+    }
+
+    override fun chooseWatchlist(playlist: String?, delay: WatchDelay) = refused { core.chooseWatchlist(playlist, delay.ffi()) }
+
+    override fun makeWatchlist(name: String, delay: WatchDelay) = refused { core.makeWatchlist(name, delay.ffi()) }
+
+    override fun inWatchlist(item: String) = refused { core.inWatchlist(item) }
+
+    override fun inWatchlistKnown(item: String) = core.inWatchlistKnown(item)
+
+    override fun setInWatchlist(item: String, on: Boolean, watched: Boolean) = refused { core.setInWatchlist(item, on, watched) }
+
+    override fun keepInWatchlist(item: String) = refused { core.keepInWatchlist(item) }
 
     private fun FfiHome.home() = Home(
         continueWatching = continueWatching.map { it.card() },
@@ -501,6 +539,22 @@ class RefusedCore(private val why: String, private val afresh: () -> BobineCore)
     override fun createPlaylist(name: String, item: String, series: Boolean) = signedIn().createPlaylist(name, item, series)
 
     override fun removeFromPlaylist(playlist: String, entry: String) = signedIn().removeFromPlaylist(playlist, entry)
+
+    override fun watchlist() = signedIn().watchlist()
+
+    override fun watchlistChoices() = signedIn().watchlistChoices()
+
+    override fun chooseWatchlist(playlist: String?, delay: WatchDelay) = signedIn().chooseWatchlist(playlist, delay)
+
+    override fun makeWatchlist(name: String, delay: WatchDelay) = signedIn().makeWatchlist(name, delay)
+
+    override fun inWatchlist(item: String) = signedIn().inWatchlist(item)
+
+    override fun inWatchlistKnown(item: String) = core?.inWatchlistKnown(item)
+
+    override fun setInWatchlist(item: String, on: Boolean, watched: Boolean) = signedIn().setInWatchlist(item, on, watched)
+
+    override fun keepInWatchlist(item: String) = signedIn().keepInWatchlist(item)
 
     override fun image(picture: Picture, width: Int) = signedIn().image(picture, width)
 

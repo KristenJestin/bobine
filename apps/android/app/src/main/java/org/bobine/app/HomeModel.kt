@@ -23,6 +23,7 @@ import org.bobine.core.KeptHome
 import org.bobine.core.Library
 import org.bobine.core.Opens
 import org.bobine.core.PlaylistCard
+import org.bobine.core.WatchlistPage
 
 /** A list of the Home that is not a library: its See all shows it whole. */
 enum class Row(val heading: String) {
@@ -42,6 +43,8 @@ data class HomeRow(
     val row: Row? = null,
     /** The playlists' row (#294): its cards. */
     val playlists: List<PlaylistCard> = emptyList(),
+    /** The watchlist's tile (#338): its page as last read; none while its first read comes. */
+    val watchlist: WatchlistPage? = null,
     val key: String = library?.let { Slots.library(it.id) } ?: when (row) {
         Row.ContinueWatching -> Slots.CONTINUE_WATCHING
         Row.NextUp -> Slots.NEXT_UP
@@ -80,6 +83,8 @@ fun homeRows(
     myList: List<Card> = emptyList(),
     featured: Boolean = false,
     playlists: List<PlaylistCard> = emptyList(),
+    /** The watchlist as last read (#338); its tile shows whenever [slots] has it, empty or coming. */
+    watchlist: WatchlistPage? = null,
 ): List<HomeRow> {
     val shelves = home.recentlyAdded.associateBy { Slots.library(it.library.id) }
     return slots.filter { it.shown }.mapNotNull { slot ->
@@ -89,8 +94,9 @@ fun homeRows(
             Slots.NEXT_UP -> HomeRow(Row.NextUp.heading, home.nextUp.filterNot { marks?.left(it) == true }, row = Row.NextUp)
             Slots.MY_LIST -> HomeRow(slot.label, myList, key = Slots.MY_LIST)
             Slots.PLAYLISTS -> HomeRow(slot.label, emptyList(), playlists = playlists, key = Slots.PLAYLISTS)
+            Slots.WATCHLIST -> HomeRow(slot.label, emptyList(), watchlist = watchlist, key = Slots.WATCHLIST)
             else -> shelves[slot.key]?.let { HomeRow(slot.label, it.cards, it.library) }
-        }?.takeIf { it.featured || it.cards.isNotEmpty() || it.playlists.isNotEmpty() }
+        }?.takeIf { it.featured || it.key == Slots.WATCHLIST || it.cards.isNotEmpty() || it.playlists.isNotEmpty() }
     }
 }
 
@@ -236,11 +242,30 @@ class HomeModel(
         private set
 
     /** Whether the row [key], never a library's, is shown: what is hidden is not asked. */
-    private fun wanted(key: String) = homeSlots(layout, emptyList()).any { it.key == key && it.shown }
+    private fun wanted(key: String) = homeSlots(layout, emptyList(), watchlist = true).any { it.key == key && it.shown }
 
     /** The rows Edit Home lists, in the Home's order: none before the Home has its libraries. */
     val slots: List<Slot>
-        get() = (state as? Load.Ready)?.value?.let { homeSlots(layout, it.libraries) }.orEmpty()
+        get() = (state as? Load.Ready)?.value?.let { homeSlots(layout, it.libraries, hasWatchlist) }.orEmpty()
+
+    /**
+     * The watchlist's tile (#338): its page as last read, from the server or kept from the last
+     * start; null while none is chosen, or none was read yet.
+     */
+    var watchlist by mutableStateOf<WatchlistPage?>(null)
+        private set
+
+    /** A watchlist was just chosen and its first read has not come: its tile shows its placeholder. */
+    var watchlistComing by mutableStateOf(false)
+        private set
+
+    /** Whether the Home has the watchlist's tile: it has one, or one is coming. */
+    val hasWatchlist: Boolean get() = watchlist != null || watchlistComing
+
+    /** The watchlist, read too late to show without pushing the rows: shown the next time the Home shows. */
+    @Volatile
+    private var lateWatchlist: WatchlistPage? = null
+    private var readingWatchlist: Job? = null
 
     /** The favourites, the last added first: shown as a row of the Home (#284). */
     private var listed by mutableStateOf<List<Card>>(emptyList())
@@ -279,8 +304,57 @@ class HomeModel(
             Slots.FEATURED -> scope.launch { (loaded(io) { core.featured() } as? Load.Ready)?.let { featuring.show(it.value) } }
             Slots.MY_LIST -> scope.launch { myList()?.let { heardList(marks?.stamp() ?: 0L, it) } }
             Slots.PLAYLISTS -> scope.launch { homePlaylists()?.let { playlists = it } }
+            Slots.WATCHLIST -> readWatchlist()
         }
     }
+
+    /**
+     * The watchlist chosen in the Settings (#338), or none: its tile shows its placeholder at once
+     * and the watchlist is read; with none, the tile leaves.
+     */
+    fun watchlistChosen(chosen: Boolean) {
+        watchlist = null
+        lateWatchlist = null
+        watchlistComing = chosen
+        if (chosen) readWatchlist(again = true)
+    }
+
+    /**
+     * Reads the watchlist (#338), which takes out what is past its day: when the Home shows, never
+     * in a loop, and not while its tile is hidden and known. Nothing waits for it: it takes the tile's place
+     * when the tile is shown or coming, or the Home is not shown yet; else it shows the next time,
+     * so that no row moves under the finger. A failure keeps what is shown (the tile of the last
+     * start, with no server).
+     */
+    private fun readWatchlist(again: Boolean = false) {
+        // Hidden, it is read only to know whether there is one: Edit Home offers it then.
+        if (!wanted(Slots.WATCHLIST) && hasWatchlist) return
+        if (readingWatchlist?.isActive == true) {
+            if (!again) return
+            readingWatchlist?.cancel()
+        }
+        readingWatchlist = scope.launch {
+            when (val read = loaded(io) { core.watchlist() }) {
+                is Load.Ready -> {
+                    val page = read.value
+                    when {
+                        page == null -> {
+                            watchlist = null
+                            watchlistComing = false
+                        }
+                        hasWatchlist || state !is Load.Ready -> {
+                            watchlist = page
+                            watchlistComing = false
+                        }
+                        else -> lateWatchlist = page
+                    }
+                }
+                is Load.Failed -> watchlistComing = false
+                Load.Loading -> {}
+            }
+        }
+    }
+
 
     // SharedPreferences' apply() writes to disk off the main thread already: called here, in
     // order, two quick changes are never kept the wrong way round.
@@ -335,11 +409,13 @@ class HomeModel(
                 featuring.show(kept.featured)
                 listed = kept.myList
                 playlists = kept.playlists
+                watchlist = kept.watchlist
                 state = Load.Ready(kept.home)
                 refresh()
                 return@launch
             }
             val top = if (wanted(Slots.FEATURED)) scope.async { loaded(io) { core.featured() } } else null
+            readWatchlist()
             val home = asked()
             val featured = if (home is Load.Ready && top != null) withTimeoutOrNull(featuredWait) { top.await() } else null
             when {
@@ -364,6 +440,9 @@ class HomeModel(
         refreshing = scope.launch {
             late?.let { featuring.show(it) }
             late = null
+            lateWatchlist?.let { watchlist = it }
+            lateWatchlist = null
+            readWatchlist()
             // What shows stays: titles where there were none wait for the next time.
             if (wanted(Slots.FEATURED)) scope.launch {
                 (loaded(io) { core.featured() } as? Load.Ready)?.let { if (featuring.shown != null) featuring.show(it.value) else late = it.value }

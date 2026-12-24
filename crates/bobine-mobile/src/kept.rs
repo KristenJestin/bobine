@@ -11,19 +11,23 @@ use serde::{Deserialize, Serialize};
 use crate::browse::{Card, Featured, Home};
 use crate::episodes::account_key;
 use crate::lists::PlaylistCard;
+use crate::watchlist::WatchlistPage;
 use crate::{Core, requests};
 
 /// The file, in the app's private folder.
 const HOME_FILE: &str = "home.json";
 
 /// The Home as the server last gave it, with the rows asked beside it, so that no row comes late
-/// and pushes the others: the featured titles, the favourites, the playlists.
+/// and pushes the others: the featured titles, the favourites, the playlists, the watchlist (#338).
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct KeptHome {
     pub home: Home,
     pub featured: Vec<Featured>,
     pub my_list: Vec<Card>,
     pub playlists: Vec<PlaylistCard>,
+    /// The watchlist as last read: its tile, and its page with no server. None when none is
+    /// chosen.
+    pub watchlist: Option<WatchlistPage>,
 }
 
 /// What the file holds: whose Home it is (`<server id>/<user id>`), and each call's last answer.
@@ -37,6 +41,8 @@ pub(crate) struct Kept {
     pub(crate) my_list: Vec<Card>,
     #[serde(default)]
     pub(crate) playlists: Vec<PlaylistCard>,
+    #[serde(default)]
+    pub(crate) watchlist: Option<WatchlistPage>,
 }
 
 impl Core {
@@ -83,11 +89,16 @@ impl Core {
     pub fn kept_home(&self) -> Option<KeptHome> {
         let account = account_key(self.session()?.as_ref());
         let kept = read(&self.kept_file()).filter(|kept| kept.account == account)?;
+        // What the watchlist held at the last start, until it is read again.
+        if let Some(page) = &kept.watchlist {
+            self.hold_if_unknown(page);
+        }
         Some(KeptHome {
             home: kept.home?,
             featured: kept.featured,
             my_list: kept.my_list,
             playlists: kept.playlists,
+            watchlist: kept.watchlist,
         })
     }
 }

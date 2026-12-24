@@ -91,13 +91,20 @@ import org.bobine.core.Opens
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun PosterCard(card: Card, modifier: Modifier = Modifier, hearts: Boolean = true, onOpen: () -> Unit) {
+internal fun PosterCard(
+    card: Card,
+    modifier: Modifier = Modifier,
+    hearts: Boolean = true,
+    /** The watchlist's page (#338): its long press takes the title out of it. */
+    onRemoveFromWatchlist: (() -> Unit)? = null,
+    onOpen: () -> Unit,
+) {
     val marks = LocalMarks.current
     var acting by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     val playlists = LocalPlaylists.current
     if (acting && marks != null) {
-        PosterSheet(card, marks, onOpen, onAddToPlaylist = playlists?.let { { adding = true } }) { acting = false }
+        PosterSheet(card, marks, onOpen, onAddToPlaylist = playlists?.let { { adding = true } }, onRemoveFromWatchlist = onRemoveFromWatchlist) { acting = false }
     }
     // An episode's card is keyed by the episode: the episode goes in, not its series.
     if (adding) AddToPlaylistSheet(card.title, card.key, series = card.opens == Opens.Series && card.key == card.id) { adding = false }

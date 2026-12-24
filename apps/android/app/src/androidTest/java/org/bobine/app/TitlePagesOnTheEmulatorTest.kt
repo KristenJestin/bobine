@@ -185,7 +185,12 @@ class TitlePagesOnTheEmulatorTest : EmulatorTest() {
         val layout = mutableListOf<TextLayoutResult>()
         rule.onAllNodes(hasText(label) and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true).onFirst()
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
-        assertFalse("$label is cut in $tag", layout.first().hasVisualOverflow)
+        // The layout given to the test is laid out again at the column's width: a name drawn
+        // narrower than its column, at its line's size, reads there as overflowing. Cut is a word
+        // broken onto a second line, or a line wider than the text drawn.
+        val laid = layout.first()
+        val drawn = laid.getLineRight(0) - laid.getLineLeft(0)
+        assertFalse("$label is cut in $tag: ${laid.lineCount} lines, $drawn wide in $text", laid.multiParagraph.didExceedMaxLines || drawn > text.width + 0.5f)
     }
 
     @Test

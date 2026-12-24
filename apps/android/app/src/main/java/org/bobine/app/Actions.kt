@@ -10,9 +10,11 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -33,10 +35,17 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,10 +53,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -65,7 +78,9 @@ data class Action(val label: String, val icon: ImageVector, val tag: String, val
 @Composable
 internal fun ActionSheet(title: String, caption: String?, actions: List<Action>, onDismiss: () -> Unit) {
     Sheet(title, caption, "actions", onDismiss) {
-        actions.forEach { action ->
+        // Each line keyed by its action, each key once (#333): a line that comes late (Watchlist,
+        // #338) takes its own place and leaves the others as they are.
+        keyedOnce(actions.map { it.tag }).zip(actions).forEach { (line, action) -> key(line) {
             Row(
                 Modifier.fillMaxWidth().testTag(action.tag)
                     .clickable(role = Role.Button) {
@@ -79,7 +94,7 @@ internal fun ActionSheet(title: String, caption: String?, actions: List<Action>,
                 Icon(action.icon, contentDescription = null, tint = Cream, modifier = Modifier.size(22.dp))
                 Text(action.label, color = Cream, fontSize = 15.sp)
             }
-        }
+        } }
     }
 }
 
@@ -141,12 +156,22 @@ internal fun SheetLine(start: String, end: String?, tag: String, chosen: Boolean
  * film, the series or the episode (#237).
  */
 @Composable
-internal fun PosterSheet(card: Card, marks: Marks, onOpen: () -> Unit, onAddToPlaylist: (() -> Unit)? = null, onDismiss: () -> Unit) {
+internal fun PosterSheet(
+    card: Card,
+    marks: Marks,
+    onOpen: () -> Unit,
+    onAddToPlaylist: (() -> Unit)? = null,
+    /** On the watchlist's page (#338): Remove from Watchlist, with Undo there, in place of its button's line. */
+    onRemoveFromWatchlist: (() -> Unit)? = null,
+    onDismiss: () -> Unit,
+) {
     val play = LocalPlay.current
     val watched = card.watched?.let { marks.shown(card.key, Mark.Watched, it) }
     val inList = card.favourite?.let { marks.shown(card.key, Mark.MyList, it) }
     // A film's card plays the film, an episode's (keyed by the episode, opening its series) the episode.
     val playable = card.opens == Opens.Film || card.key != card.id
+    val watchlist = onRemoveFromWatchlist?.let { Action("Remove from Watchlist", Icons.BookmarkOutline, "action-watchlist-remove", it) }
+        ?: watchlistLine(card, marks)
     val actions = buildList {
         add(Action("Open", Icons.Forward, "action-open", onOpen))
         if (playable) addAll(playActions(resumes = marks.progress(card) != null) { play(PlayRequest(card.key, fromStart = it)) })
@@ -165,8 +190,27 @@ internal fun PosterSheet(card: Card, marks: Marks, onOpen: () -> Unit, onAddToPl
             )
         }
         onAddToPlaylist?.let { add(Action("Add to a playlist", Icons.Playlist, "action-playlist", it)) }
+        // Last: it comes once the server said whether the watchlist holds the title, and moves no line.
+        watchlist?.let(::add)
     }
     ActionSheet(card.title, card.caption, actions, onDismiss)
+}
+
+/**
+ * The long press's Add to Watchlist or Remove from Watchlist (#338): the film or the series of
+ * [card], once the server said whether the watchlist holds it; none with no watchlist chosen.
+ */
+@Composable
+internal fun watchlistLine(card: Card, marks: Marks): Action? {
+    val ask = LocalWatchlist.current ?: return null
+    // There as the sheet opens, as last known; the server's word when it comes.
+    val known = remember(card.id) { ask.known(card.id) }
+    val held by produceState(known, card.id) { (ask.asked(card.id) as? Load.Ready)?.let { value = it.value } }
+    val listed = held ?: return null
+    val now = marks.shown(card.id, Mark.Watchlist, listed)
+    // An episode's card stands for its series, whose watched mark it does not say.
+    val watched = card.key == card.id && card.watched == true
+    return Action(watchlistAction(now), watchlistIcon(now), "action-watchlist") { marks.toggleWatchlist(card.id, listed, watched) }
 }
 
 /**
@@ -183,6 +227,12 @@ internal fun favoriteAction(now: Boolean): String = if (now) "Remove from Favori
 
 /** The mark of Favorite on a title's page: on, or not. */
 internal fun favoriteIcon(on: Boolean): ImageVector = if (on) Icons.Heart else Icons.HeartOutline
+
+/** The mark of Watchlist (#338): a bookmark, full when the title is in it. */
+internal fun watchlistIcon(on: Boolean): ImageVector = if (on) Icons.Bookmark else Icons.BookmarkOutline
+
+/** What the long press offers for the watchlist, the title [now] in it or not. */
+internal fun watchlistAction(now: Boolean): String = if (now) "Remove from Watchlist" else "Add to Watchlist"
 
 /** The mark of Watched: on, or not, as Favorite's heart, on a page and in a sheet. */
 internal fun watchedIcon(on: Boolean): ImageVector = if (on) Icons.Check else Icons.CheckRing
@@ -216,6 +266,17 @@ internal fun IconAction(label: String, icon: ImageVector, on: Boolean?, tag: Str
 }
 
 /**
+ * Watchlist on a title's page (#338), before Favorite: a bookmark, full when the film or the
+ * series [id] is in it ([listed], as the server said with the page); a press puts it in or takes
+ * it out at once, and it comes back when the server refuses.
+ */
+@Composable
+internal fun WatchlistAction(id: String, listed: Boolean, watched: Boolean, marks: Marks, modifier: Modifier) {
+    val on = marks.shown(id, Mark.Watchlist, listed)
+    IconAction("Watchlist", watchlistIcon(on), on, "watchlist-button", modifier) { marks.toggleWatchlist(id, listed, watched) }
+}
+
+/**
  * How an action under Play looks (#283): [mark] over [label], [press] on the whole, a thumb's
  * size at least; the Download button wears it too. No ground and no ring: Play is the page's one
  * filled button. The caller gives it its column of the line.
@@ -234,16 +295,62 @@ internal fun StackedAction(modifier: Modifier, press: Modifier, mark: @Composabl
 
 /**
  * An action's name, on one line: with a large font it is drawn smaller rather than broken in a
- * word or cut, its column being a quarter of the phone.
+ * word or cut, its column being a quarter of the phone. In an [ActionLine], at the line's size.
  */
 @Composable
 internal fun ActionLabel(text: String, ink: Color = Cream) {
-    BasicText(
-        text,
-        style = TextStyle(color = ink, fontSize = 12.sp, lineHeight = LINE_HEIGHT, textAlign = TextAlign.Center),
-        maxLines = 1,
-        autoSize = TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = 12.sp, stepSize = 0.5.sp),
-    )
+    val style = TextStyle(color = ink, fontSize = LABEL, lineHeight = LINE_HEIGHT, textAlign = TextAlign.Center)
+    val line = LocalActionLabels.current
+    if (line == null) {
+        BasicText(text, style = style, maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = LABEL, stepSize = 0.5.sp))
+        return
+    }
+    // In a line: the size this name needs, told to the line, and the line's size drawn.
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(contentAlignment = Alignment.Center) {
+        val width = constraints.maxWidth
+        val own = remember(text, width, measurer) { fittedSize(measurer, text, style, width) }
+        SideEffect { line.fitted(own) }
+        val size = if (own < line.size) own else line.size
+        BasicText(text, style = style.copy(fontSize = size), maxLines = 1, softWrap = false)
+    }
+}
+
+/** The largest size, from [LABEL] down by half points to 6 sp, at which [text] holds in [width] pixels. */
+private fun fittedSize(measurer: TextMeasurer, text: String, style: TextStyle, width: Int): TextUnit {
+    if (width == Constraints.Infinity) return LABEL
+    var size = LABEL.value
+    // Measured as it is drawn, in its column: a word a fraction of a pixel too wide is cut.
+    val column = Constraints(maxWidth = width)
+    while (size > 6f && measurer.measure(text, style.copy(fontSize = size.sp), maxLines = 1, softWrap = false, constraints = column).hasVisualOverflow) size -= 0.5f
+    return size.sp
+}
+
+/** An action's name at its largest. */
+private val LABEL = 12.sp
+
+/**
+ * The names of one line of actions (#338): one size for all, the smallest any of them needs to
+ * fit, so that no name stands out larger than the one beside it.
+ */
+@Stable
+internal class ActionLabels {
+    var size by mutableStateOf(LABEL)
+        private set
+
+    /** A name fits at [size]: the line takes it if it is smaller. */
+    fun fitted(size: TextUnit) {
+        if (size.isSp && size < this.size) this.size = size
+    }
+}
+
+internal val LocalActionLabels = compositionLocalOf<ActionLabels?> { null }
+
+/** A title's line of actions: its names at one size ([ActionLabels]). */
+@Composable
+internal fun ActionLine(modifier: Modifier, content: @Composable RowScope.() -> Unit) {
+    val labels = remember { ActionLabels() }
+    CompositionLocalProvider(LocalActionLabels provides labels) { Row(modifier, content = content) }
 }
 
 /** What the browser says at its bottom, a few seconds, when the server did not take a mark. */

@@ -299,6 +299,8 @@ internal fun SettingsScreen(core: BobineCore, account: Account, scroll: ScrollSt
     }
     // Seerr's card (#246): what the core keeps, never the key itself.
     val seerr = remember { SeerrSettingsModel(core, scope).apply { load() } }
+    // The watchlist (#338), with the Home: none chosen, its lines say None.
+    val watchlist = remember { WatchlistSettingsModel(core, scope, home).apply { load() } }
     var licences by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
     var crashOpen by remember { mutableStateOf(false) }
@@ -317,9 +319,13 @@ internal fun SettingsScreen(core: BobineCore, account: Account, scroll: ScrollSt
                 .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            if (home != null && home.slots.isNotEmpty()) {
+            val watchlistShown = watchlist.choices is Load.Ready
+            if ((home != null && home.slots.isNotEmpty()) || watchlistShown) {
                 SettingsCard("Home") {
-                    SettingLine("Edit Home", "Move or hide the Home's rows.", Modifier.clickable { editingHome = true }.testTag("settings-edit-home"))
+                    if (home != null && home.slots.isNotEmpty()) {
+                        SettingLine("Edit Home", "Move or hide the Home's rows.", Modifier.clickable { editingHome = true }.testTag("settings-edit-home"))
+                    }
+                    WatchlistSettings(watchlist) { label, hint, modifier, control -> SettingLine(label, hint, modifier, control) }
                 }
             }
             SettingsCard("Playback") {

@@ -17,8 +17,8 @@ import org.bobine.core.EpisodeRow
 import org.bobine.core.FilmPage
 import org.bobine.core.PlaylistLine
 
-/** What a title can be marked: a favourite of the server, or watched. */
-enum class Mark { MyList, Watched }
+/** What a title can be marked: a favourite of the server, watched, or in the watchlist (#338). */
+enum class Mark { MyList, Watched, Watchlist }
 
 /** The line said at the bottom when the server did not take a change; [count] tells two apart. */
 data class Said(val line: String, val count: Int)
@@ -84,6 +84,15 @@ class Marks(
     fun toggleListed(id: String, listed: Boolean): Boolean =
         toggle(Mark.MyList, listOf(id to shown(id, Mark.MyList, listed)), !shown(id, Mark.MyList, listed)) {
             core.setFavourite(id, it)
+        }
+
+    /**
+     * A press on Watchlist of the film or the series [id], [listed] in it or not: it goes in or
+     * out at once; one [watched] goes in to be watched again. False when one is on its way.
+     */
+    fun toggleWatchlist(id: String, listed: Boolean, watched: Boolean): Boolean =
+        toggle(Mark.Watchlist, listOf(id to shown(id, Mark.Watchlist, listed)), !shown(id, Mark.Watchlist, listed)) {
+            core.setInWatchlist(id, it, watched)
         }
 
     /** Whether every one of [episodes] shows watched: Mark season as unwatched, then. */

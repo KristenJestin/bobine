@@ -3558,6 +3558,18 @@ fn a_new_playlist_is_made_with_the_title_in_it() {
 }
 
 #[test]
+fn an_empty_playlist_is_made_for_a_watchlist_chosen_afresh() {
+    let s = Setup::new();
+    let made = s.signed_in().make_playlist("To watch").unwrap();
+    assert_eq!(made, ItemId(NEW_PLAYLIST.into()));
+    let body = s.fake.last("POST", "/Playlists").json();
+    assert_eq!(body["Name"], "To watch");
+    assert_eq!(body["Ids"], serde_json::json!([]));
+    assert_eq!(body["UserId"], USER_ID);
+    assert_eq!(body["MediaType"], "Video");
+}
+
+#[test]
 fn a_new_playlist_made_from_a_series_holds_its_episodes() {
     let s = Setup::new();
     let made = s

@@ -58,6 +58,7 @@ impl Phone {
             featured: self.core.featured().unwrap(),
             my_list: self.core.my_list().unwrap(),
             playlists: self.core.home_playlists().unwrap(),
+            watchlist: self.core.watchlist().unwrap(),
         }
     }
 }

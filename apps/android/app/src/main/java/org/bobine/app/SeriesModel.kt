@@ -70,8 +70,16 @@ class SeriesModel(
         }
     }
 
+    /**
+     * Whether the watchlist holds the series (#338), asked with the page: its button shows with it;
+     * null with no watchlist chosen, or when it cannot be had.
+     */
+    var inWatchlist by mutableStateOf<Boolean?>(null)
+        private set
+
     private suspend fun page(): Load<SeriesPage> {
         val at = marks?.stamp() ?: 0L
+        scope.askInWatchlist(core, id, io, inWatchlist) { inWatchlist = it }
         return loaded(io) { core.series(id) }.also { if (it is Load.Ready) marks?.heard(at, listOf(id)) }
     }
 

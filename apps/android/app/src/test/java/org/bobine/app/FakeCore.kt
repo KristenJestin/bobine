@@ -39,6 +39,9 @@ import org.bobine.core.SeriesPage
 import org.bobine.core.Shelf
 import org.bobine.core.Track
 import org.bobine.core.Version
+import org.bobine.core.WatchDelay
+import org.bobine.core.WatchlistChoices
+import org.bobine.core.WatchlistPage
 import org.bobine.core.SeerrCard
 import org.bobine.core.SeerrCheck
 import org.bobine.core.SeerrKind
@@ -243,6 +246,96 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
         changedPlaylists += "remove $playlist $entry"
         changing(playlist)
         playlists.getValue(playlist).second.removeAll { it.entry == entry }
+    }
+
+    // The watchlist (#338): none chosen unless a test chooses one.
+
+    /** The playlist chosen as the watchlist, and how long its watched titles stay. */
+    @Volatile
+    var watchlistChosen: String? = null
+
+    @Volatile
+    var watchlistDelay = WatchDelay.SevenDays
+
+    /** What the watchlist holds, as its page shows it once chosen. */
+    @Volatile
+    var watchlistPage: WatchlistPage = WATCHLIST_PAGE
+
+    /** The films and series in it, as its button says. */
+    val watchlistHeld: MutableSet<String> = Collections.synchronizedSet(mutableSetOf("f2", "f3", "s1", "f1"))
+
+    /** The server cannot be reached: the watchlist is neither read nor changed. */
+    @Volatile
+    var watchlistFails = false
+
+    /** Held, the watchlist answers only once it is let go: a slow server. */
+    @Volatile
+    var watchlistGate: CountDownLatch? = null
+
+    private fun watchlistAnswers() {
+        signedIn()
+        if (watchlistFails) throw CoreException("The server cannot be reached. Check the network.", unreachable = true)
+    }
+
+    override fun watchlist(): WatchlistPage? {
+        asked += "watchlist"
+        watchlistGate?.await(10, TimeUnit.SECONDS)
+        watchlistAnswers()
+        return watchlistPage.takeIf { watchlistChosen != null }
+    }
+
+    override fun watchlistChoices(): WatchlistChoices {
+        asked += "watchlist choices"
+        watchlistAnswers()
+        val playlists = synchronized(playlists) { playlists.toList() }.map { (id, playlist) -> PlaylistChoice(id, playlist.first, id == watchlistChosen) }
+        return WatchlistChoices(watchlistChosen, watchlistDelay, playlists)
+    }
+
+    override fun chooseWatchlist(playlist: String?, delay: WatchDelay) {
+        asked += "choose watchlist $playlist $delay"
+        watchlistAnswers()
+        watchlistChosen = playlist
+        watchlistDelay = delay
+    }
+
+    override fun makeWatchlist(name: String, delay: WatchDelay): String {
+        asked += "make watchlist $name"
+        watchlistAnswers()
+        val id = "new-${++made}"
+        playlists[id] = name to mutableListOf()
+        watchlistChosen = id
+        watchlistDelay = delay
+        return id
+    }
+
+    /** Held, the server says whether the watchlist holds a title only once it is let go. */
+    @Volatile
+    var inWatchlistGate: CountDownLatch? = null
+
+    /** What the last read of the watchlist held, as the core keeps it: none known unless a test says. */
+    @Volatile
+    var watchlistKnown: Set<String>? = null
+
+    override fun inWatchlist(item: String): Boolean? {
+        asked += "in watchlist $item"
+        inWatchlistGate?.await(10, TimeUnit.SECONDS)
+        watchlistAnswers()
+        return if (watchlistChosen == null) null else item in watchlistHeld
+    }
+
+    override fun inWatchlistKnown(item: String): Boolean? = watchlistKnown?.let { item in it }
+
+    override fun setInWatchlist(item: String, on: Boolean, watched: Boolean) {
+        markGate?.await(5, TimeUnit.SECONDS)
+        marked += "watchlist $item $on"
+        watchlistAnswers()
+        if (marksFail) throw CoreException("the server cannot be reached: timed out", unreachable = true)
+        if (on) watchlistHeld += item else watchlistHeld -= item
+    }
+
+    override fun keepInWatchlist(item: String) {
+        marked += "keep $item"
+        watchlistAnswers()
     }
 
     /** The account signed in, whose Home's order is kept apart (#284): none, unless a test names one. */
@@ -705,6 +798,19 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
 
         const val RAINY_SUNDAYS = "p1"
         const val WATCHLIST = "p2"
+
+        /**
+         * The watchlist (#338): two films and a series to watch (the series by its next episode),
+         * and a film watched, leaving in 5 days.
+         */
+        val WATCHLIST_PAGE = WatchlistPage(
+            toWatch = listOf(
+                FILM_CARDS[1],
+                FILM_CARDS[2],
+                LOW_WATER.copy(caption = "8 episodes left", poster = Picture("s1", PictureKind.Primary, "poster-s1")),
+            ),
+            watched = listOf(QUIET_HARBOUR.copy(caption = "Leaves in 5 days", watched = true)),
+        )
 
         /** A title of a playlist, at the place `x<id>`. */
         fun line(id: String, watched: Boolean = false, progress: Float? = null): PlaylistLine {
