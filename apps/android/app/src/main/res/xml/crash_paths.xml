@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the provider `<package>.crashes` may hand to another app: the last crash's folder, nothing else (#334). -->
+<paths>
+    <files-path name="crash" path="crash/" />
+</paths>

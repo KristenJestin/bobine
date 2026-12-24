@@ -264,7 +264,7 @@ private fun sessionEnded(core: BobineCore, context: Context, scope: CoroutineSco
     EpisodeChecks.stop(context)
     scope.launch {
         runCatching { withContext(Dispatchers.IO) { core.signOut() } }
-        withContext(Dispatchers.IO) { Images.forget(context.cacheDir) }
+        withContext(Dispatchers.IO) { afterSignOut(context) }
         onGate(Gate.SignIn(why))
     }
 }
@@ -327,7 +327,7 @@ private fun Gates(
                             if (remove && downloads != null) removeAll(downloads)
                             val failure = runCatching { withContext(Dispatchers.IO) { core.signOut() } }.exceptionOrNull()
                             if (failure == null) {
-                                withContext(Dispatchers.IO) { Images.forget(context.cacheDir) }
+                                withContext(Dispatchers.IO) { afterSignOut(context) }
                                 onGate(Gate.SignIn())
                             } else {
                                 // Not saved, the next start would sign back in: still signed in, and why.
