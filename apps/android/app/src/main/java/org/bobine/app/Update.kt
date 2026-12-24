@@ -1,5 +1,6 @@
 package org.bobine.app
 
+import android.app.Activity
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -544,7 +545,7 @@ sealed interface UpdateState {
     data class Refused(val release: Release, val why: String) : UpdateState
 
     /** Android's installer has it; [asks]: its page asks the viewer, Continue opens it again. */
-    data class Installing(val release: Release, val asks: Boolean = false) : UpdateState
+    data class Installing(val release: Release, val asks: Boolean = false, val why: String? = null) : UpdateState
 }
 
 val UpdateState.release: Release?
@@ -562,6 +563,7 @@ const val DOWNLOAD_CUT = "The download was cut before its end."
 const val GITHUB_UNREACHABLE = "GitHub could not be reached."
 const val NOT_INSTALLED = "Android did not install it."
 const val GONE = "This version is no longer there."
+const val WINDOW_UNOPENED = "Android's window could not open."
 
 /**
  * The update of a build of [installed]: a look at a start (at most once in [CHECK_EVERY_MS]) or
@@ -736,6 +738,9 @@ class UpdateModel(
         }
     }
 
+    /** The app left the front. */
+    fun paused() {}
+
     /** What Android's installer said of the session [id]; another session's word is not ours. */
     fun outcome(id: Int, outcome: InstallOutcome) {
         val release = (state as? UpdateState.Installing)?.release ?: return
@@ -808,6 +813,11 @@ object Updates {
 
     /** The folder of the app's cache that holds the APK. */
     const val FOLDER = "update"
+}
+
+/** Opens the installer's [page] from [activity]. */
+internal fun openFrom(activity: Activity?, page: Intent) {
+    activity?.applicationContext?.startActivity(Intent(page).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }
 
 /** The version of this build when it looks for its next one: a release or a beta, signed for release, on a phone. */

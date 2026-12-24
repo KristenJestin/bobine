@@ -1,6 +1,8 @@
 package org.bobine.app
 
+import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
@@ -9,14 +11,17 @@ import java.net.URL
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
@@ -55,7 +60,10 @@ class UpdateTest {
         scope,
         Dispatchers.Unconfined,
         reopenAfterMs = 0,
-    ) { now }
+    ) { now }.apply {
+        // In front, as the app is when its card is used.
+        resumed()
+    }
 
     private fun v(text: String) = AppVersion.parse(text) ?: error("$text is no version")
 
@@ -336,23 +344,187 @@ class UpdateTest {
         val model = offering()
         model.update()
         var opened = 0
-        // Android blocked it in the background: nothing showed.
+        // Asked while the app is in the background: Android would block it.
+        model.paused()
         model.asks(installer.session) { opened++ }
         assertEquals(UpdateState.Installing(model.release(), asks = true), model.state)
-        assertEquals(1, opened)
+        assertEquals("not opened in the background", 0, opened)
         model.resumed()
-        assertEquals("back in the app, it opens again", 2, opened)
+        assertEquals("back in the app, it opens", 1, opened)
         model.proceed()
-        assertEquals("Continue opens it", 3, opened)
+        assertEquals("Continue opens it", 2, opened)
         model.asks(installer.session + 1) { opened += 10 }
-        assertEquals("another session's page is not ours", 3, opened)
+        assertEquals("another session's page is not ours", 2, opened)
 
         model.check()
         assertEquals("Check for updates works from there", v("0.3.0-beta.44"), offered(model))
         assertEquals("its session is given up", listOf(installer.session), installer.abandoned)
         assertTrue("its APK is removed", folder.listFiles().isNullOrEmpty())
         model.resumed()
-        assertEquals("a session given up never opens again", 3, opened)
+        assertEquals("a session given up never opens again", 2, opened)
+    }
+
+    @Test
+    fun the_installers_window_accepted_never_opens_again() {
+        val model = offering()
+        model.update()
+        var opened = 0
+        model.asks(installer.session) { opened++ }
+        assertEquals(1, opened)
+        // Update pressed in the window: the app comes back, and Android installs without a word yet.
+        model.paused()
+        model.resumed()
+        assertEquals("opened once", 1, opened)
+        assertTrue("the card says it installs", model.state is UpdateState.Installing)
+        model.outcome(installer.session, InstallOutcome.Installed)
+        assertEquals(1, opened)
+    }
+
+    @Test
+    fun the_installers_window_blocked_in_the_background_opens_once_back_in_the_app() {
+        val model = offering()
+        model.update()
+        var opened = 0
+        model.paused()
+        model.asks(installer.session) { opened++ }
+        // Told twice it is back (two cards, or two screens): the window opens once.
+        model.resumed()
+        model.resumed()
+        assertEquals(1, opened)
+        model.paused()
+        model.resumed()
+        assertEquals("shown, it is not opened again", 1, opened)
+    }
+
+    @Test
+    fun a_window_left_opens_again_on_continue_only() {
+        val model = offering()
+        model.update()
+        var opened = 0
+        model.asks(installer.session) { opened++ }
+        // Left without an answer: Home, or a tap beside it.
+        model.paused()
+        model.resumed()
+        assertEquals("not opened again by itself", 1, opened)
+        assertEquals("the card offers Continue", UpdateState.Installing(model.release(), asks = true), model.state)
+        model.proceed()
+        assertEquals("Continue opens it", 2, opened)
+        model.paused()
+        model.resumed()
+        assertEquals(2, opened)
+    }
+
+    @Test
+    fun cancelled_the_update_is_offered_again() {
+        val model = offering()
+        model.update()
+        var opened = 0
+        model.asks(installer.session) { opened++ }
+        model.paused()
+        model.resumed()
+        model.outcome(installer.session, InstallOutcome.Cancelled)
+        assertEquals(UpdateState.Offered(model.release()), model.state)
+        assertEquals("Cancel never opens it again", 1, opened)
+    }
+
+    @Test
+    fun a_second_update_after_a_window_left_opens_one_again() {
+        val model = offering()
+        var opened = 0
+        model.update()
+        model.asks(installer.session) { opened++ }
+        model.paused()
+        model.resumed()
+        // Left, then given up by Android: Update again opens a new window.
+        model.outcome(installer.session, InstallOutcome.Cancelled)
+        model.update()
+        model.asks(installer.session) { opened++ }
+        assertEquals(2, opened)
+        model.paused()
+        model.resumed()
+        // Left again, then given up by a look: Update once more opens one.
+        model.check()
+        model.update()
+        model.asks(installer.session) { opened++ }
+        assertEquals(3, opened)
+        assertEquals(UpdateState.Installing(model.release(), asks = true), model.state)
+    }
+
+    @Test
+    fun back_from_the_permission_the_update_goes_on_once() {
+        packages.allowed = false
+        val model = offering()
+        model.update()
+        assertEquals(UpdateState.Permission(model.release()), model.state)
+        model.paused()
+        packages.allowed = true
+        // Told twice it is back (two cards, or two screens): one download, one installation.
+        model.resumed()
+        model.resumed()
+        assertEquals(UpdateState.Installing(model.release()), model.state)
+        assertEquals(1, installs.size)
+    }
+
+    @Test
+    fun an_earlier_sessions_word_never_stops_this_installation() {
+        val model = offering()
+        var opened = 0
+        // Both come before the installer has given this session's number.
+        installer.during = { id ->
+            model.outcome(id - 1, InstallOutcome.Cancelled)
+            model.asks(id) { opened++ }
+        }
+        model.update()
+        assertEquals(UpdateState.Installing(model.release(), asks = true), model.state)
+        assertEquals("this session's window opens", 1, opened)
+        model.outcome(installer.session - 1, InstallOutcome.Failed)
+        assertEquals("an earlier session's word later neither", UpdateState.Installing(model.release(), asks = true), model.state)
+        model.outcome(installer.session, InstallOutcome.Cancelled)
+        assertEquals(UpdateState.Offered(model.release()), model.state)
+    }
+
+    @Test
+    fun an_old_beta_deleted_goes_on_with_the_newest() {
+        val model = offering()
+        github.assetGone = true
+        github.listing = listing(release("v0.3.0-beta.45"), release("v0.3.0-beta.44"))
+        model.update()
+        assertEquals("one press installs the newest", UpdateState.Installing(model.release()), model.state)
+        assertEquals(v("0.3.0-beta.45"), model.release().version)
+        assertEquals(1, installs.size)
+    }
+
+    @Test
+    fun a_window_that_cannot_open_is_said_and_continue_opens_it() {
+        val model = offering()
+        model.update()
+        var opened = 0
+        var opens = false
+        model.asks(installer.session) {
+            if (!opens) throw IllegalStateException("no activity in front")
+            opened++
+        }
+        assertEquals(UpdateState.Installing(model.release(), asks = true, why = WINDOW_UNOPENED), model.state)
+        opens = true
+        model.proceed()
+        assertEquals(1, opened)
+        assertEquals(UpdateState.Installing(model.release(), asks = true), model.state)
+    }
+
+    @Test
+    fun the_installers_window_opens_from_the_activity_in_its_task() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val page = Intent("android.content.pm.action.CONFIRM_INSTALL")
+        openFrom(activity, page)
+        val started = shadowOf(activity).nextStartedActivity
+        assertNotNull("started from the activity", started)
+        assertEquals(page.action, started.action)
+        assertEquals("no task of its own", 0, started.flags and Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            openFrom(null, page)
+            fail("no activity in front, and nothing said")
+        } catch (expected: IllegalStateException) {
+        }
     }
 
     @Test
@@ -394,16 +566,12 @@ class UpdateTest {
 
     @Test
     fun a_version_no_longer_there_says_so_and_looks_again() {
-        val model = offering()
-        github.assetGone = true
-        github.listing = listing(release("v0.3.0-beta.45"))
-        model.update()
-        assertEquals("the newest one is offered", v("0.3.0-beta.45"), offered(model))
-
-        github.listing = listing(release("v0.3.0-beta.44"))
         val alone = offering()
+        github.assetGone = true
+        val looks = github.listings
         alone.update()
         assertEquals(UpdateState.Refused(alone.release(), GONE), alone.state)
+        assertEquals("it looked again", looks + 1, github.listings)
     }
 
     @Test
@@ -449,6 +617,8 @@ class UpdateTest {
             return when (url.toString()) {
                 RELEASES_URL -> listing?.let { Reply(200, null, ByteArrayInputStream(it.toByteArray())) } ?: Reply(500, null, empty())
                 DOWNLOAD_URL -> Reply(302, redirect, empty())
+                DOWNLOAD_45_URL -> Reply(302, ASSET_45_URL, empty())
+                ASSET_45_URL -> Reply(200, null, apk())
                 ASSET_URL -> if (assetGone) Reply(404, null, empty()) else Reply(200, null, apk())
                 else -> Reply(404, null, empty())
             }
@@ -464,10 +634,15 @@ class UpdateTest {
         var abandonedAll = 0
         var session = 0
 
+        /** What happens while the installer has the APK, before it gives the session's number. */
+        var during: (Int) -> Unit = {}
+
         override fun install(apk: File): Int {
             installs += apk.readBytes()
-            session = 40 + installs.size
-            return session
+            val id = 40 + installs.size
+            during(id)
+            session = id
+            return id
         }
 
         override fun abandon(id: Int) {
@@ -514,6 +689,8 @@ class UpdateTest {
         const val RELEASES_URL = GitHub.RELEASES
         const val DOWNLOAD_URL = "https://github.com/KristenJestin/bobine/releases/download/v0.3.0-beta.44/bobine-0.3.0-beta.44.apk"
         const val ASSET_URL = "https://release-assets.githubusercontent.com/apk/44"
+        const val DOWNLOAD_45_URL = "https://github.com/KristenJestin/bobine/releases/download/v0.3.0-beta.45/bobine-0.3.0-beta.45.apk"
+        const val ASSET_45_URL = "https://release-assets.githubusercontent.com/apk/45"
 
         fun bobine(code: Long, signers: Set<String> = setOf(OUR_KEY)) = Identity(BOBINE, code, signers)
 
