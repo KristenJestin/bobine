@@ -1,8 +1,13 @@
 package org.bobine.app
 
+import android.Manifest
 import android.app.Activity
+import android.app.Application
+import android.app.Notification
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.os.Looper
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
@@ -584,6 +589,185 @@ class UpdateTest {
         assertEquals("8 MB is still read", UpdateState.UpToDate(v(BETA_43)), model.state)
     }
 
+    // #328: the update installs without Android's window where it can.
+
+    @Test
+    fun android_asks_all_the_same() {
+        installer.quiet = true
+        val model = offering()
+        model.update()
+        assertEquals(UpdateState.Installing(model.release(), quiet = true), model.state)
+        var opened = 0
+        model.asks(installer.session) { opened++ }
+        assertEquals("its window opens", 1, opened)
+        assertEquals(UpdateState.Installing(model.release(), asks = true, quiet = true), model.state)
+        assertEquals("Continue", updateAction(model.state))
+        model.paused()
+        model.resumed()
+        assertEquals("once", 1, opened)
+        model.proceed()
+        assertEquals("Continue opens it again", 2, opened)
+    }
+
+    @Test
+    fun nothing_is_installed_without_the_press() {
+        installer.quiet = true
+        github.listing = listing(release("v0.3.0-beta.44"))
+        val model = model()
+        model.start()
+        model.watching(true)
+        model.watching(false)
+        model.paused()
+        model.resumed()
+        assertEquals("only offered", v("0.3.0-beta.44"), offered(model))
+        assertEquals("nothing downloaded", listOf(RELEASES_URL), github.asked)
+        assertTrue("nothing installed", installs.isEmpty())
+        assertNull("nothing marked", memory.replacing)
+    }
+
+    @Test
+    fun a_film_is_never_cut() {
+        installer.quiet = true
+        val model = offering()
+        model.watching(true)
+        model.update()
+        assertEquals("the download ended while the film plays", UpdateState.Waiting(model.release()), model.state)
+        assertTrue("nothing installed while it plays", installs.isEmpty())
+        assertEquals(WAITS_FOR_THE_FILM, updateLine(model.state, 1f)?.first)
+        assertNull("nothing to press", updateAction(model.state))
+        model.update()
+        model.watching(true)
+        assertTrue("still nothing", installs.isEmpty())
+        model.watching(false)
+        assertEquals("the film closed, it installs", UpdateState.Installing(model.release(), quiet = true), model.state)
+        assertEquals(1, installs.size)
+        assertTrue("the APK downloaded", installs[0].contentEquals(APK))
+        model.outcome(installer.session, InstallOutcome.Cancelled)
+
+        // The cross while it waits: nothing is installed once the film is closed.
+        val hidden = offering()
+        hidden.watching(true)
+        hidden.update()
+        hidden.dismiss()
+        hidden.watching(false)
+        assertEquals(UpdateState.Hidden, hidden.state)
+        assertEquals(1, installs.size)
+        assertTrue("its APK is removed", folder.listFiles().isNullOrEmpty())
+    }
+
+    @Test
+    fun the_card_tells_the_truth() {
+        installer.quiet = true
+        val model = offering()
+        model.update()
+        assertEquals("Android asked nothing", CLOSES_TO_UPDATE to false, updateLine(model.state, 1f))
+        model.asks(installer.session) {}
+        assertEquals("Android asks", ASKS_TO_CONFIRM to false, updateLine(model.state, 1f))
+        model.outcome(installer.session, InstallOutcome.Cancelled)
+
+        // Android 10 and 11 always ask: the card never says it closes.
+        installer.quiet = false
+        model.update()
+        assertEquals(ASKS_TO_CONFIRM to false, updateLine(model.state, 1f))
+    }
+
+    @Test
+    fun the_way_back_is_marked_before_the_commit() {
+        installer.quiet = true
+        val model = offering()
+        var marked: AppVersion? = null
+        installer.during = { marked = UpdateMemory(preferences).replacing }
+        model.update()
+        assertEquals("kept before Android has it", v("0.3.0-beta.44"), marked)
+        assertEquals("kept for the next version", v("0.3.0-beta.44"), UpdateMemory(preferences).replacing)
+    }
+
+    @Test
+    fun a_failure_is_said_and_drops_the_mark() {
+        installer.quiet = true
+        val model = offering()
+        model.update()
+        assertEquals("marked", v("0.3.0-beta.44"), memory.replacing)
+        model.outcome(installer.session, InstallOutcome.Failed)
+        assertEquals(UpdateState.Failed(model.release(), NOT_INSTALLED), model.state)
+        assertEquals("Try again", updateAction(model.state))
+        assertNull("no mark left", memory.replacing)
+
+        model.update()
+        model.outcome(installer.session, InstallOutcome.Cancelled)
+        assertNull("cancelled, no mark left", memory.replacing)
+
+        installer.fails = true
+        model.update()
+        assertEquals(UpdateState.Failed(model.release(), NOT_INSTALLED), model.state)
+        assertNull("the session not written, no mark left", memory.replacing)
+
+        installer.fails = false
+        model.update()
+        model.dismiss()
+        assertNull("the cross, no mark left", memory.replacing)
+    }
+
+    @Test
+    fun killed_during_the_installation_the_next_start_is_right() {
+        // Android did not install it, and the old version starts again.
+        memory.replacing = v("0.3.0-beta.44")
+        model().start()
+        assertNull(memory.replacing)
+        // The new version starts before Android told it it was replaced: the mark is its own.
+        memory.replacing = v("0.3.0-beta.44")
+        model("0.3.0-beta.44").start()
+        assertEquals(v("0.3.0-beta.44"), memory.replacing)
+    }
+
+    @Test
+    fun the_way_back_says_bobine_is_up_to_date() {
+        shadowOf(context as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        memory.replacing = v("0.3.0-beta.44")
+        UpdatedNotice.replaced(context, "0.3.0-beta.44")
+        assertEquals("one notification", 1, notifications.size)
+        val shown = notifications.single()
+        assertEquals(UpdatedNotice.TITLE, shown.extras.getString(Notification.EXTRA_TITLE))
+        assertTrue("with its version", shown.extras.getCharSequence(Notification.EXTRA_TEXT).toString().contains("0.3.0-beta.44"))
+        val channel = context.getSystemService(NotificationManager::class.java).getNotificationChannel(shown.channelId)
+        assertEquals("quiet", NotificationManager.IMPORTANCE_LOW, channel.importance)
+        val tap = shadowOf(shown.contentIntent).savedIntent
+        assertEquals("a tap opens the app", MainActivity::class.java.name, tap.component?.className)
+        assertNull("the mark is used once", memory.replacing)
+        UpdatedNotice.replaced(context, "0.3.0-beta.44")
+        assertEquals(1, notifications.size)
+    }
+
+    @Test
+    fun android_tells_the_new_version_it_was_replaced() {
+        shadowOf(context as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        val name = context.packageManager.getPackageInfo(context.packageName, 0).versionName!!
+        memory.replacing = v(name)
+        context.sendBroadcast(Intent(Intent.ACTION_MY_PACKAGE_REPLACED).setPackage(context.packageName))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("one notification", 1, notifications.size)
+        assertEquals(UpdatedNotice.TITLE, notifications.single().extras.getString(Notification.EXTRA_TITLE))
+    }
+
+    @Test
+    fun no_notification_when_they_are_not_allowed_nor_updated_otherwise() {
+        shadowOf(context as Application).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        memory.replacing = v("0.3.0-beta.44")
+        UpdatedNotice.replaced(context, "0.3.0-beta.44")
+        assertTrue("not allowed", notifications.isEmpty())
+        assertNull(memory.replacing)
+
+        shadowOf(context as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        UpdatedNotice.replaced(context, "0.3.0-beta.44")
+        assertTrue("not by its card", notifications.isEmpty())
+        memory.replacing = v("0.3.0-beta.44")
+        UpdatedNotice.replaced(context, "0.3.0-beta.45")
+        assertTrue("another version than the card's", notifications.isEmpty())
+        assertNull(memory.replacing)
+    }
+
+    private val notifications get() = shadowOf(context.getSystemService(NotificationManager::class.java)).allNotifications
+
     /** A model that offers beta 44, its APK whole, Bobine's and newer, and allowed to install. */
     private fun offering(): UpdateModel {
         if (github.listing == null) github.listing = listing(release("v0.3.0-beta.44"))
@@ -633,10 +817,17 @@ class UpdateTest {
         var abandonedAll = 0
         var session = 0
 
+        /** Android 12 and later: the session asks for no window. */
+        override var quiet = false
+
+        /** The session cannot be written: nothing is handed to Android. */
+        var fails = false
+
         /** What happens while the installer has the APK, before it gives the session's number. */
         var during: (Int) -> Unit = {}
 
         override fun install(apk: File): Int {
+            if (fails) throw IOException("the session could not be written")
             installs += apk.readBytes()
             val id = 40 + installs.size
             during(id)

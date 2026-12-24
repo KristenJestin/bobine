@@ -189,6 +189,10 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     server's client, redirects followed by hand to GitHub's hosts only). Its card on the Home
     downloads the APK into the cache, checks its package, its version code and its signers against
     the installed app's (`PackageManager`, SHA-256), then hands it to `PackageInstaller`, which asks.
+    From Android 12 the session asks for no window (#328, `UPDATE_PACKAGES_WITHOUT_USER_ACTION`),
+    Android closing the app; a film open waits to be closed first. The version handed over is
+    marked before the commit, and the new one, told it was replaced (`Replaced`), posts "Bobine is
+    up to date" once, when notifications are allowed (`UpdatedNotice`, channel Updates).
   - The phone around the film (#235): `MediaControls` is what a focus change, unplugged headphones
     or a key do to the player (tested over the fake mpv); `PlayerMedia` takes the audio focus as a
     film's, hears the headphones go, and keeps Android's own `MediaSession` (title, line, the

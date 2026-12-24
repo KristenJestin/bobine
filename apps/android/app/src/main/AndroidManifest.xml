@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- The app installs its next version, the viewer confirming it (#242, Update.kt). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- From Android 12, its own update asks for no window (#328): a normal permission, asked of no one. -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
     <application
         android:allowBackup="false"
@@ -40,6 +42,14 @@
         <receiver
             android:name=".InstallStatus"
             android:exported="false" />
+        <!-- Android put a new version in place (#328): only the system sends it. -->
+        <receiver
+            android:name=".Replaced"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <!-- WorkManager's foreground service, as a data sync: what a download is. -->
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"

@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -202,6 +203,12 @@ fun App(
             else -> landing(account, downloads, start = HomeStart.asked(core, scope)) { if (starting()) gate = it }
         }
         if (starting()) gate = next
+    }
+    // An update waits for the film to be closed: installing closes the app (#328).
+    val watching = playing != null || fromServer != null
+    DisposableEffect(watching) {
+        Updates.watching(watching)
+        onDispose { Updates.watching(false) }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) playing = uri

@@ -60,13 +60,14 @@ android {
 }
 
 // Robolectric runs a real Android's classes from an `android-all` jar per SDK: the tests'
-// (`@Config(sdk = [34])`) and the app's `targetSdk` (35), which it asks for too. Left alone it
+// (`@Config(sdk = [34])`, and 30 for the installer's session before Android 12) and the app's
+// `targetSdk` (35), which it asks for too. Left alone it
 // fetches them from Maven while the tests run, and a network hiccup fails the build. They are
 // resolved here as Gradle dependencies (cached, checked), copied to a folder every test task waits
 // for, and Robolectric is told to read that folder and fetch nothing. The versions are the ones
 // Robolectric 4.14.1 names for these SDKs; one configuration per jar, or Gradle keeps only the
 // newest of one module in two versions.
-val robolectricJarVersions = listOf("14-robolectric-10818077-i7", "15-robolectric-12650502-i7")
+val robolectricJarVersions = listOf("11-robolectric-6757853-i7", "14-robolectric-10818077-i7", "15-robolectric-12650502-i7")
 val robolectricJarsDir: Provider<Directory> = layout.buildDirectory.dir("robolectric-jars")
 val fetchRobolectricJars by tasks.registering(Sync::class) {
     robolectricJarVersions.forEach { version ->
