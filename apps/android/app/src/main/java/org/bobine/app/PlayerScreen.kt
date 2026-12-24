@@ -712,6 +712,8 @@ private fun Player(source: PlayerSource, onClose: () -> Unit) {
             Gauge(if (gaugeBrightness) Icons.Brightness else Icons.Volume, gaugeLevel, Modifier.windowInsetsPadding(safe).padding(horizontal = 40.dp))
         }
 
+        // Under the panels: the settings sheet that chose the quality slides away over it.
+        if (changing && failure == null) QualityMark()
         // Panels: a touch beside one closes it.
         if (panel != Panel.None) {
             Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { panel = Panel.None } })
@@ -769,7 +771,6 @@ private fun Player(source: PlayerSource, onClose: () -> Unit) {
                 markAtOnce = (source as? PlayerSource.Server)?.markAtOnce == true,
             )
         }
-        if (changing && failure == null) QualityMark()
         AnimatedVisibility(failure != null, enter = fadeIn(tween(250)), exit = fadeOut(tween(0))) {
             val remove = (source as? PlayerSource.Server)?.onRemove?.takeIf { failure == CANNOT_PLAY_DOWNLOAD }
             val retry = (source as? PlayerSource.Server)?.onRetry?.takeIf { failure == UNREACHABLE }
