@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
@@ -111,9 +112,12 @@ class HeartsOnTheEmulatorTest : EmulatorTest() {
             // The Home: the episode in progress wears its own heart, a film of Recently added its.
             assertTrue("the Home shows no heart", waitUntil { hearts() >= 1 })
             assertTrue("the episode's wide card does not say Favorite", saidFavorite("Tidewater"))
+            // The episode's card whole on the screen, its heart with it.
+            runCatching { rule.onNodeWithTag("wide-picture-$LOW_WATER_ID").performScrollTo() }
             SystemClock.sleep(800)
             screenshot("hearts-home")
-            runCatching { rule.onNodeWithTag("home").performScrollToNode(hasText("Amber Fields")) }
+            // Below the Favorites' row, whose Amber Fields wears none: the films' row of Recently added.
+            runCatching { rule.onNodeWithTag("home").performScrollToNode(hasTestTag("row-${Slots.library(FILMS)}")) }
             assertTrue("Amber Fields is not said a Favorite", waitUntil(5_000) { saidFavorite("Amber Fields") })
             assertTrue("Copper Sky is said a Favorite", !saidFavorite("Copper Sky"))
             SystemClock.sleep(600)
@@ -136,6 +140,8 @@ class HeartsOnTheEmulatorTest : EmulatorTest() {
             back()
 
             // A series' page: its favourite episode wears its heart, the other none.
+            assertTrue(waitForTag("home"))
+            runCatching { rule.onNodeWithTag("home").performScrollToNode(hasTestTag("row-${Slots.CONTINUE_WATCHING}")) }
             assertTrue(waitFor("Continue watching"))
             tap("Tidewater")
             assertTrue("the series' page never showed", waitFor("Season 2"))
@@ -188,6 +194,7 @@ class HeartsOnTheEmulatorTest : EmulatorTest() {
 
     private companion object {
         const val BELL_TOWER_ID = "e0000000000000000000000000000022"
+        const val LOW_WATER_ID = "e0000000000000000000000000000021"
 
         /** [json] of an item, marked a favourite of the user. */
         fun favourite(json: String) = if ("\"UserData\":{" in json) {
