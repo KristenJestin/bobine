@@ -140,6 +140,13 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     half skips 10 s, a drag up or down on the left half changes the brightness (the phone's comes
     back when the player closes), on the right half the volume. Until the first picture it shows
     the title over black, so nothing mpv draws while the phone turns is seen.
+  - The player's mark (#345, `PlayerReel` for its poses, `PlayerMarks` for the screens, both over
+    `Reel` and `ReelPoses`): a film opening past 400 ms shows the mark over black, a hole lit at
+    each real step (the server's answer, the file loaded, the first picture), then a circle opens
+    over the playing film; mpv waiting for its cache past 400 ms darkens the picture under the mark,
+    its arc the cache's filling (in the middle button while the controls show); a change of quality
+    shows it waiting; the server lost, its ball falling; the next episode's countdown, emptying.
+    With the phone's animations off nothing turns, and each state still reads.
   - Downloads (#149): the desktop's engine through the core (`Downloads`, `RustDownloads` over
     `crates/bobine-mobile/src/downloads.rs`), one queue per process (`Phone`), in the app's own
     storage (`getExternalFilesDir`, data the system never clears). `Workers`: WorkManager runs the

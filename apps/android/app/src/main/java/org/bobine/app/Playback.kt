@@ -39,6 +39,8 @@ data class PlayerState(
     val positionKnown: Boolean = false,
     /** mpv waits for the network (`paused-for-cache`). */
     val buffering: Boolean = false,
+    /** How full mpv's cache is for it to go on, 0 to 100 (`cache-buffering-state`). */
+    val cacheFilling: Long = 0,
     /** The film reached its end (`eof-reached`). */
     val ended: Boolean = false,
     /** The file ended before it loaded: it does not play. */
@@ -71,7 +73,7 @@ data class PlayerState(
 
 /** What hides mpv's surface. */
 enum class Cover {
-    /** The title and the turning mark over black: the film is opening. */
+    /** The title and the mark over black, its steps lit as the film opens. */
     Opening,
 
     /** Black, for the moment mpv takes to draw at the surface's new size. */
@@ -119,7 +121,7 @@ sealed interface Watch {
 val observedProperties = listOf(
     "pause", "time-pos", "duration", "track-list", "hwdec-current", "video-format",
     "video-params/w", "video-params/h", "frame-drop-count", "decoder-frame-drop-count", "eof-reached",
-    "osd-width", "osd-height", "paused-for-cache",
+    "osd-width", "osd-height", "paused-for-cache", "cache-buffering-state",
 )
 
 /**
@@ -475,6 +477,7 @@ class Playback(
             }
             "eof-reached" -> current.update { it.copy(ended = value as? Boolean ?: it.ended) }
             "paused-for-cache" -> current.update { it.copy(buffering = value as? Boolean ?: it.buffering) }
+            "cache-buffering-state" -> current.update { it.copy(cacheFilling = value as? Long ?: it.cacheFilling) }
             "duration" -> current.update { it.copy(duration = (value as? Double) ?: it.duration) }
             "hwdec-current" -> current.update { it.copy(decoder = value as? String ?: "") }
             "video-format" -> current.update { it.copy(videoFormat = value as? String ?: "") }

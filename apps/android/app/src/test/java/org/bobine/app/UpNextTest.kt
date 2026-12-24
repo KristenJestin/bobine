@@ -25,6 +25,20 @@ class UpNextTest {
     }
 
     @Test
+    fun the_mark_empties_over_the_count() {
+        upNext.offer(following, byItself = true)
+        assertEquals(1f, upNext.share()!!, 0.001f)
+        clock += 2_500
+        assertEquals(0.75f, upNext.share()!!, 0.001f)
+        clock += 9_000
+        assertEquals(0f, upNext.share()!!, 0.001f)
+        upNext.cancel()
+        assertNull("the cross leaves a mark", upNext.share())
+        upNext.offer(following, byItself = false)
+        assertNull("no countdown, no mark", upNext.share())
+    }
+
+    @Test
     fun in_a_playlist_the_countdown_follows_it_and_is_off_after_the_last_title() = runBlocking {
         val after = NextEpisode("f2", "Amber Fields")
         val offered = offeredAtTheEnd(inPlaylist = true, after = after) { following }

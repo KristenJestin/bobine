@@ -43,6 +43,15 @@ class PlaybackTest {
     }
 
     @Test
+    fun mpv_waiting_for_the_network_says_how_full_its_cache_is() {
+        assertTrue("the cache's filling is not followed", "cache-buffering-state" in observedProperties)
+        playback.onProperty("paused-for-cache", true)
+        playback.onProperty("cache-buffering-state", 42L)
+        assertTrue(playback.state.value.buffering)
+        assertEquals(42L, playback.state.value.cacheFilling)
+    }
+
+    @Test
     fun subtitles_rise_above_the_controls_while_they_show() {
         // mpv's `sub-pos` is a whole percent of the screen's height, 100 at the bottom.
         playback.raiseSubtitles(0.25f)
