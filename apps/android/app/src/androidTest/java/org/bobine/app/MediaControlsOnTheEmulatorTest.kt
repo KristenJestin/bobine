@@ -18,11 +18,14 @@ import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.performClick
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.After
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import kotlin.math.abs
 
@@ -38,7 +41,15 @@ class MediaControlsOnTheEmulatorTest : EmulatorTest() {
     fun leaving_the_app_while_a_film_plays_keeps_it_in_the_small_window() {
         openFilm(FILM_4X3)
         waitForSubtitle(SubtitleInk.Yellow, "playing")
+        // Back ten seconds: the twenty-second film still plays as the small window takes its size,
+        // which may come seconds after the app is left. A picture that no longer moves is drawn once
+        // at the new size, and on the emulator that once went into the full-screen buffer (#349).
         showControls()
+        val at = elapsed()
+        if (at > 10) {
+            rule.onNode(hasContentDescription("Back 10 seconds")).performClick()
+            waitFor("Back 10 seconds did not move back from $at s", 10_000) { elapsed() < at }
+        }
         home()
         waitFor("the film did not go into the small window when the app was left", 15_000) { inSmallWindow() }
         // It plays on there: the session says so, before the twenty-second film ends.
@@ -163,7 +174,8 @@ class MediaControlsOnTheEmulatorTest : EmulatorTest() {
      * by the system into the small window (#253). The window's place and the screenshot are read
      * one after the other while Android may still move the window: a shot is judged only when the
      * place is the same before and after it, and the picture has 10 s to show its ratio. One
-     * stretched for good still fails.
+     * stretched for good still fails, with the whole screen kept; a film that ended before the
+     * window took its size says so apart (#349).
      */
     private fun assertTheSmallWindowShowsTheFilmsRatio() {
         val until = SystemClock.uptimeMillis() + 10_000
@@ -179,11 +191,16 @@ class MediaControlsOnTheEmulatorTest : EmulatorTest() {
                 val ground = filmGround(picture)
                 val ratio = ground?.let { it.width().toDouble() / it.height() }
                 if (ratio != null && abs(ratio - 4.0 / 3) <= 4.0 / 3 * 0.08) return
-                says = "${filmGroundSays(picture)} in ${area.width()}×${area.height()}"
+                says = "${filmGroundSays(picture)} in the window at $area"
             } else if (area == null) {
                 says = "no SurfaceView in the small window"
             }
-            assertTrue("the small window shows $says, not the film's 1.33: stretched", SystemClock.uptimeMillis() < until)
+            if (SystemClock.uptimeMillis() >= until) {
+                instrumentation.uiAutomation.takeScreenshot()?.let { save(it, "small-window-failed") }
+                val ended = session().playbackState?.state != PlaybackState.STATE_PLAYING
+                if (ended) fail("the film no longer plays and the small window shows $says: its last picture was not drawn again at the window's size")
+                fail("the small window shows $says, not the film's 1.33: stretched")
+            }
             SystemClock.sleep(500)
         }
     }
