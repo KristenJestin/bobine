@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -206,8 +205,8 @@ internal fun WatchlistScreen(model: WatchlistModel, list: LazyListState, open: (
                                 }
                             }
                             if (toWatch.isEmpty() && watched.isEmpty()) item(key = "empty") { Quiet(WATCHLIST_EMPTY) }
-                            // Three posters a line, each line keyed by its first title (#333: a key once).
-                            items(toWatch.chunked(FAN), key = { line -> "to-watch-${line.first().id}" }) { line ->
+                            // Three posters a line, each line keyed by its first title, each key once (#333).
+                            itemsOnce(toWatch.chunked(FAN), { line -> "to-watch-${line.first().id}" }) { line ->
                                 Row(
                                     Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp).animateItem(),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -233,7 +232,7 @@ internal fun WatchlistScreen(model: WatchlistModel, list: LazyListState, open: (
                                     )
                                 }
                             }
-                            items(watched, key = { "watched-${it.id}" }) { card ->
+                            itemsOnce(watched, { "watched-${it.id}" }) { card ->
                                 WatchedLine(card, Modifier.animateItem(), onOpen = { open(card.page()) }, onKeep = { model.keep(card) }, onRemove = { model.remove(card) })
                             }
                         }

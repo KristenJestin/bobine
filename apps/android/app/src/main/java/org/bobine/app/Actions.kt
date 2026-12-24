@@ -40,6 +40,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -73,7 +74,9 @@ data class Action(val label: String, val icon: ImageVector, val tag: String, val
 @Composable
 internal fun ActionSheet(title: String, caption: String?, actions: List<Action>, onDismiss: () -> Unit) {
     Sheet(title, caption, "actions", onDismiss) {
-        actions.forEach { action ->
+        // Each line keyed by its action, each key once (#333): a line that comes late (Watchlist,
+        // #338) takes its own place and leaves the others as they are.
+        keyedOnce(actions.map { it.tag }).zip(actions).forEach { (line, action) -> key(line) {
             Row(
                 Modifier.fillMaxWidth().testTag(action.tag)
                     .clickable(role = Role.Button) {
@@ -87,7 +90,7 @@ internal fun ActionSheet(title: String, caption: String?, actions: List<Action>,
                 Icon(action.icon, contentDescription = null, tint = Cream, modifier = Modifier.size(22.dp))
                 Text(action.label, color = Cream, fontSize = 15.sp)
             }
-        }
+        } }
     }
 }
 
