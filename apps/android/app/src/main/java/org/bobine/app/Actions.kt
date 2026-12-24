@@ -10,6 +10,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -52,10 +53,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -295,15 +299,33 @@ internal fun StackedAction(modifier: Modifier, press: Modifier, mark: @Composabl
  */
 @Composable
 internal fun ActionLabel(text: String, ink: Color = Cream) {
+    val style = TextStyle(color = ink, fontSize = LABEL, lineHeight = LINE_HEIGHT, textAlign = TextAlign.Center)
     val line = LocalActionLabels.current
-    BasicText(
-        text,
-        style = TextStyle(color = ink, fontSize = 12.sp, lineHeight = LINE_HEIGHT, textAlign = TextAlign.Center),
-        maxLines = 1,
-        autoSize = TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = line?.size ?: 12.sp, stepSize = 0.5.sp),
-        onTextLayout = { line?.fitted(it.layoutInput.style.fontSize) },
-    )
+    if (line == null) {
+        BasicText(text, style = style, maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = LABEL, stepSize = 0.5.sp))
+        return
+    }
+    // In a line: the size this name needs, told to the line, and the line's size drawn.
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(contentAlignment = Alignment.Center) {
+        val width = constraints.maxWidth
+        val own = remember(text, width, measurer) { fittedSize(measurer, text, style, width) }
+        SideEffect { line.fitted(own) }
+        val size = if (own < line.size) own else line.size
+        BasicText(text, style = style.copy(fontSize = size), maxLines = 1, softWrap = false)
+    }
 }
+
+/** The largest size, from [LABEL] down by half points to 6 sp, at which [text] holds in [width] pixels. */
+private fun fittedSize(measurer: TextMeasurer, text: String, style: TextStyle, width: Int): TextUnit {
+    if (width == Constraints.Infinity) return LABEL
+    var size = LABEL.value
+    while (size > 6f && measurer.measure(text, style.copy(fontSize = size.sp), maxLines = 1, softWrap = false).size.width > width) size -= 0.5f
+    return size.sp
+}
+
+/** An action's name at its largest. */
+private val LABEL = 12.sp
 
 /**
  * The names of one line of actions (#338): one size for all, the smallest any of them needs to
@@ -311,7 +333,7 @@ internal fun ActionLabel(text: String, ink: Color = Cream) {
  */
 @Stable
 internal class ActionLabels {
-    var size by mutableStateOf(12.sp)
+    var size by mutableStateOf(LABEL)
         private set
 
     /** A name fits at [size]: the line takes it if it is smaller. */
