@@ -49,6 +49,7 @@ pub use requests::{
 };
 pub use watchlist::{WatchDelay, WatchlistChoices, WatchlistPage};
 
+use std::collections::HashSet;
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -279,6 +280,10 @@ pub struct Core {
     /// The watchlist's rules over the session (#338), which hold its settings once read: made at
     /// the first call that needs them.
     watchlist: Mutex<Option<Arc<Watchlist>>>,
+    /// The ids of the films and series the watchlist held at its last read, changed by what the
+    /// phone put in and took out since (#338): a title's page and a long press say it at once,
+    /// with no request. None while unknown, and with no watchlist chosen.
+    watchlist_held: Mutex<Option<HashSet<String>>>,
 }
 
 impl Core {
@@ -307,6 +312,7 @@ impl Core {
         *requests::lock(&self.seerr) = None;
         *requests::lock(&self.tmdb_index) = None;
         *requests::lock(&self.watchlist) = None;
+        *requests::lock(&self.watchlist_held) = None;
     }
 }
 
@@ -346,6 +352,7 @@ impl Core {
             tmdb_images: Mutex::new(None),
             home_keeping: Mutex::new(()),
             watchlist: Mutex::new(None),
+            watchlist_held: Mutex::new(None),
         }))
     }
 

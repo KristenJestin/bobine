@@ -52,6 +52,7 @@ class WatchlistTest {
     @After
     fun letGo() {
         core.watchlistGate?.countDown()
+        core.inWatchlistGate?.countDown()
         core.homeGate?.countDown()
         threads.cancel()
     }
@@ -254,6 +255,37 @@ class WatchlistTest {
         assertEquals("Add to Watchlist", watchlistAction(false))
         assertEquals(Icons.Bookmark, watchlistIcon(true))
         assertEquals(Icons.BookmarkOutline, watchlistIcon(false))
+    }
+
+    @Test
+    fun a_titles_page_never_waits_for_the_watchlist_and_says_what_was_last_known() {
+        core.watchlistChosen = FakeCore.WATCHLIST
+        core.watchlistKnown = setOf("f2", "s1")
+        // The server says whether the watchlist holds them only 5 s later.
+        val gate = CountDownLatch(1).also { core.inWatchlistGate = it }
+        val film = FilmModel(core, "f2", threads, Dispatchers.IO).apply { load() }
+        val series = SeriesModel(core, "s1", threads, Dispatchers.IO).apply { load() }
+        waitUntil("the film's page waited for the watchlist", within = 1_000) { film.state is Load.Ready }
+        waitUntil("the series' page waited for the watchlist", within = 1_000) { series.state is Load.Ready }
+        assertEquals("the film's button does not say what was last known", true, film.inWatchlist)
+        assertEquals("the series' button does not say what was last known", true, series.inWatchlist)
+        assertEquals("the long press does not say it as it opens", true, WatchlistAsk(core).known("f2"))
+        assertEquals("a title it did not hold is said in it", false, WatchlistAsk(core).known("f9"))
+
+        // The server's word takes its place when it comes.
+        core.watchlistHeld -= "f2"
+        Thread.sleep(4_000)
+        gate.countDown()
+        waitUntil("the server's word did not take the button's place") { film.inWatchlist == false }
+        assertEquals(true, series.inWatchlist)
+
+        // With none chosen, nothing known and none said: no button.
+        core.watchlistKnown = null
+        core.watchlistChosen = null
+        val other = FilmModel(core, "f3", threads, Dispatchers.IO).apply { load() }
+        waitUntil("the page never came") { other.state is Load.Ready && "in watchlist f3" in core.asked }
+        Thread.sleep(100)
+        assertNull("a button with no watchlist", other.inWatchlist)
     }
 
     @Test

@@ -82,15 +82,10 @@ class FilmModel(
         scope.launch { (asked() as? Load.Ready)?.let { state = it } }
     }
 
-    private suspend fun asked(): Load<FilmPage> = coroutineScope {
+    private suspend fun asked(): Load<FilmPage> {
         val at = marks?.stamp() ?: 0L
-        val held = async { inWatchlist(core, id, io) }
-        loaded(io) { core.film(id) }.also {
-            if (it is Load.Ready) {
-                inWatchlist = held.await()
-                marks?.heard(at, listOf(id))
-            }
-        }
+        scope.askInWatchlist(core, id, io, inWatchlist) { inWatchlist = it }
+        return loaded(io) { core.film(id) }.also { if (it is Load.Ready) marks?.heard(at, listOf(id)) }
     }
 }
 

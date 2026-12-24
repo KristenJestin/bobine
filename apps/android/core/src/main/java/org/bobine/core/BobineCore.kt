@@ -137,6 +137,13 @@ interface BobineCore {
     /** Whether the watchlist holds the film or the series [item]; null when none is chosen: no button. */
     fun inWatchlist(item: String): Boolean? = null
 
+    /**
+     * Whether the watchlist held [item] at its last read, with what the phone changed since: no
+     * request, so a title's page and a long press show their button at once. Null while unknown,
+     * and with none chosen.
+     */
+    fun inWatchlistKnown(item: String): Boolean? = null
+
     /** Puts the film or the series [item] in the watchlist ([on]) or takes it out; one [watched] goes in to be watched again. */
     fun setInWatchlist(item: String, on: Boolean, watched: Boolean) {}
 

@@ -6,6 +6,7 @@
 //! [`Core::watchlist`] is the one call that takes titles out by itself (`Watchlist::read`): the app
 //! makes it when the Home's tile or the page is read from the server, never in a loop.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -70,6 +71,15 @@ pub struct WatchlistChoices {
 
 const DAY: u64 = 24 * 60 * 60;
 
+/// The ids of the films and series `page` holds, watched or not.
+fn held_ids(page: &WatchlistPage) -> HashSet<String> {
+    page.to_watch
+        .iter()
+        .chain(&page.watched)
+        .map(|card| card.id.clone())
+        .collect()
+}
+
 /// When a watched title leaves, as its line says it at `now`: today, tomorrow, in some days.
 pub(crate) fn leaves_said(leaves: SystemTime, now: SystemTime) -> String {
     let left = leaves.duration_since(now).map_or(0, |left| left.as_secs());
@@ -118,6 +128,27 @@ impl Core {
         Some(self.rules().ok()?.settings().ok()?.choice?.playlist)
     }
 
+    /// What the watchlist holds now: `page`'s titles, or nothing known.
+    fn hold(&self, page: Option<&WatchlistPage>) {
+        *requests::lock(&self.watchlist_held) = page.map(held_ids);
+    }
+
+    /// `page`'s titles, unless the watchlist was read or changed since: the Home kept at the last start.
+    pub(crate) fn hold_if_unknown(&self, page: &WatchlistPage) {
+        requests::lock(&self.watchlist_held).get_or_insert_with(|| held_ids(page));
+    }
+
+    /// The film or the series `item` put in or taken out; what was not known stays so.
+    fn held(&self, item: &str, on: bool) {
+        if let Some(ids) = requests::lock(&self.watchlist_held).as_mut() {
+            if on {
+                ids.insert(item.to_string());
+            } else {
+                ids.remove(item);
+            }
+        }
+    }
+
     /// `now` on the server's clock when the session knows how far it is, as the dates are kept.
     fn server_now(session: &dyn MediaServer) -> SystemTime {
         let now = SystemTime::now();
@@ -147,6 +178,7 @@ impl Core {
                 .collect(),
         });
         self.keep_home(session.as_ref(), |kept| kept.watchlist = page.clone());
+        self.hold(page.as_ref());
         Ok(page)
     }
 
@@ -192,6 +224,7 @@ impl Core {
         // Another playlist's titles are not this one's: the next read keeps it.
         if before != playlist {
             self.keep_home(session.as_ref(), |kept| kept.watchlist = None);
+            self.hold(None);
         }
         Ok(())
     }
@@ -211,9 +244,21 @@ impl Core {
     pub fn in_watchlist(&self, item: String) -> Result<Option<bool>, MobileError> {
         let rules = self.rules()?;
         if rules.settings()?.choice.is_none() {
+            self.hold(None);
             return Ok(None);
         }
-        Ok(Some(rules.holds(&ItemId(item))?))
+        let holds = rules.holds(&ItemId(item.clone()))?;
+        self.held(&item, holds);
+        Ok(Some(holds))
+    }
+
+    /// Whether the watchlist held the film or the series `item` at its last read, with what the
+    /// phone changed since: no request, so that a title's page and a long press show their
+    /// button at once. None while unknown, and with no watchlist chosen.
+    pub fn in_watchlist_known(&self, item: String) -> Option<bool> {
+        requests::lock(&self.watchlist_held)
+            .as_ref()
+            .map(|ids| ids.contains(&item))
     }
 
     /// Puts the film or the series `item` at the end of the watchlist, or takes it out; one
@@ -225,13 +270,15 @@ impl Core {
         watched: bool,
     ) -> Result<(), MobileError> {
         let rules = self.rules()?;
-        let item = ItemId(item);
+        let id = ItemId(item.clone());
         let done = if on {
-            rules.add(&item, watched, SystemTime::now()).map(|_| ())
+            rules.add(&id, watched, SystemTime::now()).map(|_| ())
         } else {
-            rules.remove(&item)
+            rules.remove(&id)
         };
-        done.map_err(changed)
+        done.map_err(changed)?;
+        self.held(&item, on);
+        Ok(())
     }
 
     /// Keep: a watched title goes back to watch, and stays until played again.

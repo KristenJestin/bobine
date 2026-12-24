@@ -89,6 +89,10 @@ impl Core {
     pub fn kept_home(&self) -> Option<KeptHome> {
         let account = account_key(self.session()?.as_ref());
         let kept = read(&self.kept_file()).filter(|kept| kept.account == account)?;
+        // What the watchlist held at the last start, until it is read again.
+        if let Some(page) = &kept.watchlist {
+            self.hold_if_unknown(page);
+        }
         Some(KeptHome {
             home: kept.home?,
             featured: kept.featured,

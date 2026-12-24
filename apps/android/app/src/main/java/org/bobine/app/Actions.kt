@@ -190,7 +190,9 @@ internal fun PosterSheet(
 @Composable
 internal fun watchlistLine(card: Card, marks: Marks): Action? {
     val ask = LocalWatchlist.current ?: return null
-    val held by produceState<Boolean?>(null, card.id) { value = ask.holds(card.id) }
+    // There as the sheet opens, as last known; the server's word when it comes.
+    val known = remember(card.id) { ask.known(card.id) }
+    val held by produceState(known, card.id) { (ask.asked(card.id) as? Load.Ready)?.let { value = it.value } }
     val listed = held ?: return null
     val now = marks.shown(card.id, Mark.Watchlist, listed)
     // An episode's card stands for its series, whose watched mark it does not say.

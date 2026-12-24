@@ -308,11 +308,22 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
         return id
     }
 
+    /** Held, the server says whether the watchlist holds a title only once it is let go. */
+    @Volatile
+    var inWatchlistGate: CountDownLatch? = null
+
+    /** What the last read of the watchlist held, as the core keeps it: none known unless a test says. */
+    @Volatile
+    var watchlistKnown: Set<String>? = null
+
     override fun inWatchlist(item: String): Boolean? {
         asked += "in watchlist $item"
+        inWatchlistGate?.await(10, TimeUnit.SECONDS)
         watchlistAnswers()
         return if (watchlistChosen == null) null else item in watchlistHeld
     }
+
+    override fun inWatchlistKnown(item: String): Boolean? = watchlistKnown?.let { item in it }
 
     override fun setInWatchlist(item: String, on: Boolean, watched: Boolean) {
         markGate?.await(5, TimeUnit.SECONDS)

@@ -31,13 +31,21 @@ const val WATCHLIST_EMPTY = "Add a film or a series with Watchlist on its page, 
 /** What the page says when no watchlist is chosen any more (chosen elsewhere, or its playlist gone). */
 const val NO_WATCHLIST = "No watchlist is chosen. Choose one of your playlists in Settings."
 
-/** Whether the watchlist holds the film or the series [id]: null with none chosen, or when the server cannot say. */
-internal suspend fun inWatchlist(core: BobineCore, id: String, io: CoroutineContext): Boolean? =
-    (loaded(io) { core.inWatchlist(id) } as? Load.Ready)?.value
+/**
+ * Whether the watchlist holds the film or the series [id], [show]n at once as the core last knew it
+ * (no request; else [now] stays), then as the server says it: nothing waits for the server, and a
+ * failure keeps what shows. Null with none chosen: no button.
+ */
+internal fun CoroutineScope.askInWatchlist(core: BobineCore, id: String, io: CoroutineContext, now: Boolean?, show: (Boolean?) -> Unit) {
+    show(core.inWatchlistKnown(id) ?: now)
+    launch { (loaded(io) { core.inWatchlist(id) } as? Load.Ready)?.let { show(it.value) } }
+}
 
-/** What a poster's long press asks (#338): whether the watchlist holds its title. */
+/** What a poster's long press asks (#338): whether the watchlist holds its title, known at once, then the server's word. */
 class WatchlistAsk(private val core: BobineCore, private val io: CoroutineContext = Dispatchers.IO) {
-    suspend fun holds(id: String): Boolean? = inWatchlist(core, id, io)
+    fun known(id: String): Boolean? = core.inWatchlistKnown(id)
+
+    suspend fun asked(id: String): Load<Boolean?> = loaded(io) { core.inWatchlist(id) }
 }
 
 /** The watchlist's question for the browser's posters; none where there is no server. */

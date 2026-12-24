@@ -409,3 +409,54 @@ fn the_watchlist_is_kept_with_the_home_for_the_next_start() {
     next.choose_watchlist(None, WatchDelay::SevenDays).unwrap();
     assert_eq!(next.kept_home().and_then(|kept| kept.watchlist), None);
 }
+
+#[test]
+fn a_titles_page_says_at_once_what_the_last_read_held() {
+    let phone = signed_in();
+    phone.core.home().unwrap();
+    let other = "f0000000000000000000000000000002";
+    assert_eq!(
+        phone.core.in_watchlist_known(NORTHBOUND.into()),
+        None,
+        "known before any read"
+    );
+    phone
+        .core
+        .choose_watchlist(Some(PLAYLIST.into()), WatchDelay::SevenDays)
+        .unwrap();
+    phone.core.watchlist().unwrap();
+    let before = phone.fake.seen().len();
+    assert_eq!(phone.core.in_watchlist_known(NORTHBOUND.into()), Some(true));
+    assert_eq!(
+        phone.core.in_watchlist_known(SERIES.into()),
+        Some(true),
+        "a series by its id"
+    );
+    assert_eq!(phone.core.in_watchlist_known(other.into()), Some(false));
+    assert_eq!(phone.fake.seen().len(), before, "the server was asked");
+
+    // What the phone put in and took out since.
+    phone
+        .core
+        .set_in_watchlist(other.into(), true, false)
+        .unwrap();
+    assert_eq!(phone.core.in_watchlist_known(other.into()), Some(true));
+    phone
+        .core
+        .set_in_watchlist(NORTHBOUND.into(), false, false)
+        .unwrap();
+    assert_eq!(
+        phone.core.in_watchlist_known(NORTHBOUND.into()),
+        Some(false)
+    );
+
+    // The next start: what the Home kept held, with no request.
+    let next = phone.started_again();
+    assert_eq!(next.in_watchlist_known(NORTHBOUND.into()), None);
+    next.kept_home().unwrap();
+    assert_eq!(next.in_watchlist_known(NORTHBOUND.into()), Some(true));
+
+    // None chosen: nothing is known, and no button shows.
+    next.choose_watchlist(None, WatchDelay::SevenDays).unwrap();
+    assert_eq!(next.in_watchlist_known(NORTHBOUND.into()), None);
+}

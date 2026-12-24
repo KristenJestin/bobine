@@ -85,6 +85,8 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
 
     override fun inWatchlist(item: String) = refused { core.inWatchlist(item) }
 
+    override fun inWatchlistKnown(item: String) = core.inWatchlistKnown(item)
+
     override fun setInWatchlist(item: String, on: Boolean, watched: Boolean) = refused { core.setInWatchlist(item, on, watched) }
 
     override fun keepInWatchlist(item: String) = refused { core.keepInWatchlist(item) }
@@ -547,6 +549,8 @@ class RefusedCore(private val why: String, private val afresh: () -> BobineCore)
     override fun makeWatchlist(name: String, delay: WatchDelay) = signedIn().makeWatchlist(name, delay)
 
     override fun inWatchlist(item: String) = signedIn().inWatchlist(item)
+
+    override fun inWatchlistKnown(item: String) = core?.inWatchlistKnown(item)
 
     override fun setInWatchlist(item: String, on: Boolean, watched: Boolean) = signedIn().setInWatchlist(item, on, watched)
 
