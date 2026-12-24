@@ -221,8 +221,12 @@ class NoStartLogoOnTheEmulatorTest : StartLogoTest(animations = false) {
         stopTheClock()
         assertFalse("the logo plays with the phone's animations off", tagged("start-logo"))
         pumpUntil("the Home never came") { shown("Continue watching") }
-        val shot = at(100, "home")
         assertFalse("the logo plays with the phone's animations off", tagged("start-logo"))
+        // The page's own fade in, as without the logo, then its mark.
+        rule.mainClock.autoAdvance = true
+        idle()
+        SystemClock.sleep(600)
+        val shot = screenshot("home")
         assertTrue("the Home's mark does not show at once", red(shot, mark()) > 0)
     }
 }
