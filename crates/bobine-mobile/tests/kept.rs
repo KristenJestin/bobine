@@ -175,3 +175,36 @@ fn the_home_kept_holds_no_token_and_no_address() {
     );
     assert!(!text.contains("127.0.0.1"), "the server's address is kept");
 }
+
+#[test]
+fn a_home_kept_by_the_version_before_the_hearts_is_still_read() {
+    let phone = signed_in();
+    let shown = phone.home_shown();
+    let episode = shown
+        .my_list
+        .iter()
+        .find(|card| card.season.is_some())
+        .expect("an episode among the favourites, with its season (#327)");
+    assert_eq!(
+        phone.core.kept_home().unwrap().my_list,
+        shown.my_list,
+        "the season was not kept"
+    );
+    assert!(episode.favourite.is_some());
+
+    // The file as the version before wrote it: no card says its season.
+    let text = std::fs::read_to_string(phone.kept_file()).unwrap();
+    let mut kept: serde_json::Value = serde_json::from_str(&text).unwrap();
+    for row in ["/my_list", "/home/continue_watching", "/home/next_up"] {
+        for card in kept.pointer_mut(row).unwrap().as_array_mut().unwrap() {
+            card.as_object_mut().unwrap().remove("season");
+        }
+    }
+    std::fs::write(phone.kept_file(), kept.to_string()).unwrap();
+    let read = phone
+        .core
+        .kept_home()
+        .expect("the Home kept before is no longer read");
+    assert!(read.my_list.iter().all(|card| card.season.is_none()));
+    assert_eq!(read.my_list.len(), shown.my_list.len());
+}
