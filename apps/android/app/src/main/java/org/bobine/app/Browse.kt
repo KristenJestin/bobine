@@ -440,7 +440,7 @@ private fun Pages(
  * ([onDownloads], when the phone keeps some); [asking] while the start waits for it.
  */
 @Composable
-private fun Unreachable(asking: Boolean, onRetry: (() -> Unit)?, onDownloads: (() -> Unit)?) {
+internal fun Unreachable(asking: Boolean, onRetry: (() -> Unit)?, onDownloads: (() -> Unit)?) {
     Column(
         Modifier.fillMaxSize().statusBarsPadding().padding(24.dp).testTag("unreachable"),
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),

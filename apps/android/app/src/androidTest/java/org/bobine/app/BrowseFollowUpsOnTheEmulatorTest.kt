@@ -4,6 +4,10 @@ import android.app.UiAutomation
 import android.graphics.Rect
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
@@ -28,6 +32,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.FILMS
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.HARBOUR
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.LOW_WATER
@@ -133,6 +138,7 @@ class BrowseFollowUpsOnTheEmulatorTest : EmulatorTest() {
             val said = waitFor("Signing out", timeoutMs = 5_000)
             val left = waitUntil(5_000) { !tagged("home") }
             screenshot("signing-out")
+            assertTrue("the sign-out under way shows no mark waiting", tagged("signing-out-mark"))
             val early = tagged("address")
             answer.countDown()
             assertTrue("nothing says a sign-out is under way", said)
@@ -189,6 +195,97 @@ class BrowseFollowUpsOnTheEmulatorTest : EmulatorTest() {
             val pulled = waitFor("The Northern Lamp")
             screenshot("pulled")
             assertTrue("pulling the Home down does not ask it again", pulled)
+        }
+    }
+
+    /** How often the Home's Continue watching was asked. */
+    private fun resumes(server: FakeServer) = server.requests.count { it.contains("/UserItems/Resume") }
+
+    /** Where the Home's list starts on the screen: the pull moves it down with the finger (#346). */
+    private fun homeTop() = rule.onNodeWithTag("home").fetchSemanticsNode().boundsInWindow.top
+
+    /** The finger down on the Home, pulled down by [dp] in small steps, still down. */
+    private fun pull(dp: Float) {
+        val by = with(rule.density) { dp.dp.toPx() }
+        rule.onNodeWithTag("home").performTouchInput {
+            down(Offset(centerX, top + 40f))
+            repeat(10) { moveBy(Offset(0f, by / 10)) }
+        }
+        idle()
+    }
+
+    private fun letGo() {
+        rule.onNodeWithTag("home").performTouchInput { up() }
+        idle()
+    }
+
+    @Test
+    fun pulling_a_little_and_letting_go_unwinds_the_mark_and_asks_nothing() {
+        FakeServer(ROUTES).use { server ->
+            assertTrue("the Home never came", signIn(server))
+            SystemClock.sleep(800)
+            val top = homeTop()
+            val asked = resumes(server)
+            pull(60f)
+            assertTrue("the page does not move down with the finger: ${homeTop()} from $top", homeTop() > top + 4f)
+            screenshot("pulled-a-little")
+            letGo()
+            assertTrue("the page does not come back up", waitUntil { homeTop() <= top + 0.5f })
+            SystemClock.sleep(1_000)
+            screenshot("let-go")
+            assertTrue("a pull let go too early asks the Home again", resumes(server) == asked)
+            val mark = rule.onNodeWithTag("pull-mark", useUnmergedTree = true).fetchSemanticsNode().config
+            assertTrue("the mark says something", mark.getOrNull(SemanticsProperties.ContentDescription) == null && mark.getOrNull(SemanticsProperties.Text) == null)
+        }
+    }
+
+    @Test
+    fun pulling_whole_and_letting_go_waits_and_asks_the_home_once() {
+        val gate = CountDownLatch(1)
+        val held = AtomicBoolean(false)
+        var resume = items(film(HARBOUR, "The Quiet Harbour", 1998, STARTED), LOW_WATER)
+        FakeServer(ROUTES + ("/UserItems/Resume" to { if (held.get()) gate.await(30, TimeUnit.SECONDS); resume })).use { server ->
+            assertTrue("the Home never came", signIn(server))
+            SystemClock.sleep(800)
+            val top = homeTop()
+            val asked = resumes(server)
+            held.set(true)
+            resume = items(film(LAMP, "The Northern Lamp", 2019, STARTED), LOW_WATER)
+            pull(400f)
+            screenshot("pulled-whole")
+            letGo()
+            // It waits where letting go refreshes, the page down under it, until the Home answers.
+            val threshold = with(rule.density) { 80.dp.toPx() }
+            assertTrue("the page does not wait under the mark: ${homeTop()} from $top", waitUntil { kotlin.math.abs(homeTop() - top - threshold) < 2f })
+            SystemClock.sleep(600)
+            screenshot("waiting")
+            assertTrue("the Home is not asked while the mark waits", waitUntil { resumes(server) == asked + 1 })
+            gate.countDown()
+            assertTrue("pulling the Home down does not ask it again", waitFor("The Northern Lamp"))
+            assertTrue("the mark does not go up with the page", waitUntil { homeTop() <= top + 0.5f })
+            SystemClock.sleep(800)
+            screenshot("refreshed")
+            assertTrue("the Home is asked more than once: ${resumes(server) - asked}", resumes(server) == asked + 1)
+        }
+    }
+
+    @Test
+    fun a_refresh_that_fails_goes_too_and_the_page_keeps_what_it_showed() {
+        val failing = AtomicBoolean(false)
+        val resume = items(film(HARBOUR, "The Quiet Harbour", 1998, STARTED), LOW_WATER)
+        FakeServer(ROUTES + ("/UserItems/Resume" to { if (failing.get()) Status(500) else resume })).use { server ->
+            assertTrue("the Home never came", signIn(server))
+            SystemClock.sleep(800)
+            val top = homeTop()
+            val asked = resumes(server)
+            failing.set(true)
+            pull(400f)
+            letGo()
+            assertTrue("the Home is not asked", waitUntil { resumes(server) > asked })
+            assertTrue("the mark does not go when the refresh fails", waitUntil { homeTop() <= top + 0.5f })
+            SystemClock.sleep(800)
+            screenshot("failed")
+            assertTrue("a failed refresh loses what the Home showed", waitFor("The Quiet Harbour"))
         }
     }
 
