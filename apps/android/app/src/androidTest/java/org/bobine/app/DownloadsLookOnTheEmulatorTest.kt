@@ -124,7 +124,7 @@ class DownloadsLookOnTheEmulatorTest : EmulatorTest() {
             rule.onNodeWithTag("download").performClick()
             waitFor("download", "Queued")
             // The ring that filled is the mark now (#346), its arc the progress.
-            waitFor("download-mark")
+            rule.waitUntil(30_000) { marked("download-mark") }
             for ((step, received) in listOf("20" to 280_000_000L, "50" to 700_000_000L, "75" to 1_050_000_000L)) {
                 shown.set(FILM, DownloadState.Downloading, received)
                 waitFor("download", "$step%")
@@ -133,7 +133,7 @@ class DownloadsLookOnTheEmulatorTest : EmulatorTest() {
             }
             shown.set(FILM, DownloadState.Done, received = SIZE)
             waitFor("download", "Downloaded")
-            rule.waitUntil(10_000) { !tagged("download-mark") }
+            rule.waitUntil(10_000) { !marked("download-mark") }
             SystemClock.sleep(600)
             screenshot("on-the-phone")
         }
@@ -158,13 +158,13 @@ class DownloadsLookOnTheEmulatorTest : EmulatorTest() {
         }
         val ids = listOf(FILM_2, FILM, EPISODE_1, EPISODE_2)
         val until = SystemClock.uptimeMillis() + 30_000
-        while (!ids.all { tagged("download-mark:$it") }) {
+        while (!ids.all { marked("download-mark:$it") }) {
             assertTrue("a row coming shows no mark", SystemClock.uptimeMillis() < until)
             rule.mainClock.advanceTimeByFrame()
             SystemClock.sleep(50)
         }
         rule.mainClock.advanceTimeBy(1_000)
-        val marks = ids.associateWith { rule.onNodeWithTag("download-mark:$it").fetchSemanticsNode().boundsInWindow }
+        val marks = ids.associateWith { rule.onNodeWithTag("download-mark:$it", useUnmergedTree = true).fetchSemanticsNode().boundsInWindow }
         // Five frames 150 ms apart: a notch is 0.85 s, its holes turning over its first 0.47 s.
         val shots = (0 until 5).map { at ->
             if (at > 0) rule.mainClock.advanceTimeBy(150)
@@ -199,16 +199,16 @@ class DownloadsLookOnTheEmulatorTest : EmulatorTest() {
                 }
             }
         }
-        waitFor("download-mark:$FILM_2")
+        rule.waitUntil(30_000) { marked("download-mark:$FILM_2") }
         SystemClock.sleep(1_000)
         screenshot("narrow-largest-font")
         val width = with(rule.density) { NARROW.dp.toPx() }
         listOf("download-mark:$FILM_2", "pause:$FILM_2", "remove:$FILM_2").forEach { tag ->
-            val node = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+            val node = rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
             assertTrue("$tag is cut: $node in $width", node.left >= 0f && node.right <= width + 0.5f && node.width > 1f)
         }
         val row = rule.onNodeWithTag("download:$FILM_2").fetchSemanticsNode().boundsInRoot
-        val mark = rule.onNodeWithTag("download-mark:$FILM_2").fetchSemanticsNode().boundsInRoot
+        val mark = rule.onNodeWithTag("download-mark:$FILM_2", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         assertTrue("the mark leaves its row: $mark in $row", mark.top >= row.top - 0.5f && mark.bottom <= row.bottom + 0.5f)
     }
 
@@ -217,6 +217,9 @@ class DownloadsLookOnTheEmulatorTest : EmulatorTest() {
         StartLogo.animations = { false }
         rule.mainClock.autoAdvance = true
     }
+
+    /** Whether a mark tagged [tag] is there: a row's or a button's, merged into what is pressed. */
+    private fun marked(tag: String) = rule.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
     /** Whether a pixel of [area] changed from [a] to [b]. */
     private fun differ(a: Bitmap, b: Bitmap, area: androidx.compose.ui.geometry.Rect): Boolean {
