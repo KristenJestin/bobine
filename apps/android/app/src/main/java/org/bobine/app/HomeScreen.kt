@@ -367,7 +367,10 @@ private fun WideCard(card: Card, modifier: Modifier, onPlay: () -> Unit, onOpen:
     Column(modifier.testTag("wide-${card.key}")) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).border(1.dp, Line, RoundedCornerShape(8.dp))
-                .combinedClickable(onLongClick = actions, onClick = onOpen).testTag("wide-picture-${card.key}"),
+                .combinedClickable(onLongClick = actions, onClick = onOpen)
+                // Named by its title, so that its heart is said with it (#327).
+                .semantics { contentDescription = card.title }
+                .testTag("wide-picture-${card.key}"),
         ) {
             ServerImage(card.wide ?: card.poster, Images.STILL, Modifier.fillMaxSize())
             if (card.wide == null && card.poster == null) Initial(card.title)

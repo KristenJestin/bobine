@@ -68,9 +68,10 @@ class HeartsOnTheEmulatorTest : EmulatorTest() {
     private fun inGrid(text: String) =
         rule.onAllNodes(hasText(text, substring = true) and hasAnyAncestor(hasTestTag("my-list-grid"))).fetchSemanticsNodes().size
 
-    /** Whether the title [text] is said with `Favorite`, as a screen reader reads its card. */
+    /** Whether the title [text] is said with `Favorite`, as a screen reader reads its card or its picture. */
     private fun saidFavorite(text: String) =
-        rule.onAllNodes(hasText(text, substring = true) and hasContentDescription("Favorite")).fetchSemanticsNodes().isNotEmpty()
+        rule.onAllNodes((hasText(text, substring = true) or hasContentDescription(text, substring = true)) and hasContentDescription("Favorite"))
+            .fetchSemanticsNodes().isNotEmpty()
 
     private fun back() {
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
@@ -109,7 +110,7 @@ class HeartsOnTheEmulatorTest : EmulatorTest() {
 
             // The Home: the episode in progress wears its own heart, a film of Recently added its.
             assertTrue("the Home shows no heart", waitUntil { hearts() >= 1 })
-            assertTrue("the episode's card does not say Favorite", saidFavorite("S2 · E1"))
+            assertTrue("the episode's wide card does not say Favorite", saidFavorite("Tidewater"))
             SystemClock.sleep(800)
             screenshot("hearts-home")
             runCatching { rule.onNodeWithTag("home").performScrollToNode(hasText("Amber Fields")) }
