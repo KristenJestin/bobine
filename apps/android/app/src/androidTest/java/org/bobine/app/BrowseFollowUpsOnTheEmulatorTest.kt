@@ -280,6 +280,7 @@ class BrowseFollowUpsOnTheEmulatorTest : EmulatorTest() {
             val asked = resumes(server)
             failing.set(true)
             pull(400f)
+            assertTrue("the page does not move down with the finger: ${homeTop()} from $top", homeTop() > top + 4f)
             letGo()
             assertTrue("the Home is not asked", waitUntil { resumes(server) > asked })
             assertTrue("the mark does not go when the refresh fails", waitUntil { homeTop() <= top + 0.5f })
