@@ -59,6 +59,17 @@ data class Home(
 )
 
 /**
+ * The last Home, kept on the phone (#324): shown at once at the next start, with the rows asked
+ * beside it ([featured], [myList], [playlists]), so that none comes late and pushes the others.
+ */
+data class KeptHome(
+    val home: Home,
+    val featured: List<Featured>,
+    val myList: List<Card>,
+    val playlists: List<PlaylistCard>,
+)
+
+/**
  * A title the top of the Home shows (#238), on its [backdrop]: its [logo] in place of its [title]
  * when the server has one, its [facts] apart (`1998`, `★ 7.4`, `1h 50m`, `PG-13`), and what its
  * Play says ([play]: `Resume from 20m` for a film started).

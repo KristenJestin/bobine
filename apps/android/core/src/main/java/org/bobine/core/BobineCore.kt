@@ -31,6 +31,12 @@ interface BobineCore {
     /** Continue watching, Next up, what each library gained, and the libraries. */
     fun home(): Home
 
+    /**
+     * The Home the server last gave the account signed in, kept on the phone (#324): no request;
+     * none when nothing was kept for it, or what was kept cannot be read.
+     */
+    fun keptHome(): KeptHome? = null
+
     /** The titles the top of the Home shows, five at most; none when the server has none to show. */
     fun featured(): List<Featured> = emptyList()
 

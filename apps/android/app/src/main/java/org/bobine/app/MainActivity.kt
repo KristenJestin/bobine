@@ -129,7 +129,7 @@ internal sealed interface Gate {
      * Signed in: the browser and its bar (#238); [offline] when the server could not be reached,
      * [asking] while the start still waits for its answer.
      */
-    data class SignedIn(val account: Account, val offline: Boolean = false, val asking: Boolean = false) : Gate
+    data class SignedIn(val account: Account, val offline: Boolean = false, val asking: Boolean = false, val start: HomeStart? = null) : Gate
 
     /**
      * The server is told the session ends (it may take its time): nothing of the account can be
@@ -362,7 +362,7 @@ private fun Gates(
  * downloads. A server that does not answer can take 15 s: past a moment, the downloads [show]
  * meanwhile, so the phone shows what it can play instead of a black screen.
  */
-internal suspend fun landing(account: Account, downloads: Downloads?, io: CoroutineDispatcher = Dispatchers.IO, show: (Gate) -> Unit): Gate =
+internal suspend fun landing(account: Account, downloads: Downloads?, io: CoroutineDispatcher = Dispatchers.IO, start: HomeStart? = null, show: (Gate) -> Unit): Gate =
     coroutineScope {
         // A server that answers at once goes straight to the Home, with no glimpse of the downloads.
         val meanwhile = if (downloads == null) null else launch {
