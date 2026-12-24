@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathNode
 import androidx.compose.ui.graphics.vector.VectorGroup
 import androidx.compose.ui.graphics.vector.VectorPath
+import androidx.compose.ui.unit.sp
 import org.bobine.core.DownloadState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -54,6 +55,15 @@ class IconsTest {
         assertEquals("a title not on the phone does not show the download arrow", Icons.Download, downloadMark(null))
         assertEquals(Icons.Download, downloadMark(DownloadState.Paused("Paused")))
         assertEquals(Icons.Download, downloadMark(DownloadState.Failed("Failed")))
+    }
+
+    @Test
+    fun the_names_of_a_line_of_actions_take_the_smallest_size_any_needs() {
+        val line = ActionLabels()
+        assertEquals(12.sp, line.size)
+        line.fitted(9.5.sp)
+        line.fitted(11.sp)
+        assertEquals("a name larger than the smallest set the line's size", 9.5.sp, line.size)
     }
 
     @Test

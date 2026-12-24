@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -33,12 +34,16 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,6 +55,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -282,16 +288,42 @@ internal fun StackedAction(modifier: Modifier, press: Modifier, mark: @Composabl
 
 /**
  * An action's name, on one line: with a large font it is drawn smaller rather than broken in a
- * word or cut, its column being a quarter of the phone.
+ * word or cut, its column being a quarter of the phone. In an [ActionLine], at the line's size.
  */
 @Composable
 internal fun ActionLabel(text: String, ink: Color = Cream) {
+    val line = LocalActionLabels.current
     BasicText(
         text,
         style = TextStyle(color = ink, fontSize = 12.sp, lineHeight = LINE_HEIGHT, textAlign = TextAlign.Center),
         maxLines = 1,
-        autoSize = TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = 12.sp, stepSize = 0.5.sp),
+        autoSize = TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = line?.size ?: 12.sp, stepSize = 0.5.sp),
+        onTextLayout = { line?.fitted(it.layoutInput.style.fontSize) },
     )
+}
+
+/**
+ * The names of one line of actions (#338): one size for all, the smallest any of them needs to
+ * fit, so that no name stands out larger than the one beside it.
+ */
+@Stable
+internal class ActionLabels {
+    var size by mutableStateOf(12.sp)
+        private set
+
+    /** A name fits at [size]: the line takes it if it is smaller. */
+    fun fitted(size: TextUnit) {
+        if (size.isSp && size < this.size) this.size = size
+    }
+}
+
+internal val LocalActionLabels = compositionLocalOf<ActionLabels?> { null }
+
+/** A title's line of actions: its names at one size ([ActionLabels]). */
+@Composable
+internal fun ActionLine(modifier: Modifier, content: @Composable RowScope.() -> Unit) {
+    val labels = remember { ActionLabels() }
+    CompositionLocalProvider(LocalActionLabels provides labels) { Row(modifier, content = content) }
 }
 
 /** What the browser says at its bottom, a few seconds, when the server did not take a mark. */

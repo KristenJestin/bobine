@@ -124,7 +124,7 @@ private fun FilmBody(film: FilmPage, model: FilmModel, scroll: ScrollState, open
             }
             // Watchlist (#338), Favorite, Watched, Start over (in progress, #308), Trailer and
             // Download, as on the desktop, in equal columns; an action the film has not leaves no hole.
-            Row(Modifier.fillMaxWidth().testTag("film-actions")) {
+            ActionLine(Modifier.fillMaxWidth().testTag("film-actions")) {
                 val column = Modifier.weight(1f)
                 if (marks != null) {
                     // Only while a watchlist is chosen (#338).

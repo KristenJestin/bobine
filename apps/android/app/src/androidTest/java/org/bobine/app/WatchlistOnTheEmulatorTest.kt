@@ -11,6 +11,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
@@ -21,6 +25,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.AMBER
@@ -37,6 +42,7 @@ import org.bobine.app.BrowseOnTheEmulatorTest.Companion.TOKEN
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.USER
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.film
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.items
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -126,6 +132,15 @@ class WatchlistOnTheEmulatorTest : EmulatorTest() {
             assertTrue("${tags[at]} is cut: $it in $width", it.left >= 0f && it.right <= width + 0.5f)
         }
         assertTrue("the actions' line is cut", bounds(row).right <= width + 0.5f)
+        // Their names at one size: none larger than the one beside it.
+        val sizes = tags.associateWith { tag ->
+            val label = rule.onAllNodes(hasAnyAncestor(hasTestTag(tag)) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text), useUnmergedTree = true)
+                .fetchSemanticsNodes().first()
+            val layout = mutableListOf<TextLayoutResult>()
+            label.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layout)
+            layout.first().layoutInput.style.fontSize
+        }
+        assertEquals("the actions' names are not one size: $sizes", 1, sizes.values.toSet().size)
     }
 
     @Test
@@ -251,7 +266,7 @@ class WatchlistOnTheEmulatorTest : EmulatorTest() {
             runCatching { rule.onNodeWithTag("film-actions").performScrollTo() }
             SystemClock.sleep(800)
             screenshot("film-narrow")
-            onOneLine("film-actions", "watchlist-button", "my-list", "watched", "trailer")
+            onOneLine("film-actions", "watchlist-button", "my-list", "watched", "start-over", "trailer")
             // Not in the watchlist: a press puts it in, at once.
             rule.onNodeWithTag("watchlist-button").performClick()
             assertTrue("the server was not asked to put the film in", sent(server, "POST /Playlists/$WATCHLIST/Items"))

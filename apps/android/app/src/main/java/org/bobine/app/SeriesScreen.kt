@@ -162,7 +162,7 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
                     }
                     // What Download said, under the line.
                     var said by remember { mutableStateOf<String?>(null) }
-                    Row(Modifier.fillMaxWidth().testTag("series-actions")) {
+                    ActionLine(Modifier.fillMaxWidth().testTag("series-actions")) {
                         val column = Modifier.weight(1f)
                         if (marks != null) {
                             // Only while a watchlist is chosen (#338); a series watched whole goes in to be watched again.
