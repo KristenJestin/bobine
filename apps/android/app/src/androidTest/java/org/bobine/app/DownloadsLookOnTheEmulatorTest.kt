@@ -183,7 +183,7 @@ class DownloadsLookOnTheEmulatorTest : EmulatorTest() {
 
     /** Downloads in memory, as the pages show them: invented titles, posters drawn here. */
     private class Shown(private val folder: File) : Downloads {
-        val rows: MutableList<DownloadRow> = Collections.synchronizedList(mutableListOf())
+        val rows: MutableList<DownloadRow> = java.util.concurrent.CopyOnWriteArrayList()
 
         @Volatile
         var answers = true

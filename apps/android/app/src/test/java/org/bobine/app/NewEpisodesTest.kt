@@ -16,7 +16,7 @@ import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.testing.WorkManagerTestInitHelper
 import java.io.ByteArrayOutputStream
-import java.util.Collections
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -254,8 +254,8 @@ class EpisodesCore(private val core: FakeCore) : BobineCore by core {
     @Volatile
     var failure: CoreException? = null
 
-    val checks: MutableList<Unit> = Collections.synchronizedList(mutableListOf())
-    val posters: MutableList<Picture> = Collections.synchronizedList(mutableListOf())
+    val checks: MutableList<Unit> = CopyOnWriteArrayList()
+    val posters: MutableList<Picture> = CopyOnWriteArrayList()
 
     override fun checkNewEpisodes(): EpisodesCheck {
         checks += Unit

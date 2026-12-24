@@ -1,6 +1,7 @@
 package org.bobine.app
 
 import java.util.Collections
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -98,7 +99,7 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
     override fun lastAddress(): String? = null
 
     /** What the screens asked, in order: `home`, `library 0`, `search harbour`… */
-    val asked: MutableList<String> = Collections.synchronizedList(mutableListOf())
+    val asked: MutableList<String> = CopyOnWriteArrayList()
 
     /** The next `episodes` fails, as a network that drops for a moment. */
     var failEpisodesOnce = false
@@ -111,7 +112,7 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
     private val searches = AtomicInteger()
 
     /** What the screens marked, in order: `watched f1 true`, `favourite s1 false`. */
-    val marked: MutableList<String> = Collections.synchronizedList(mutableListOf())
+    val marked: MutableList<String> = CopyOnWriteArrayList()
 
     /**
      * Marked watched, or not, since the start: a season's episodes with it. As on Jellyfin, either
@@ -166,7 +167,7 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
     val forbidden: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
 
     /** What the screens changed in the playlists, in order: `add p1 f2`, `remove p1 x2`, `create Road trip f1`. */
-    val changedPlaylists: MutableList<String> = Collections.synchronizedList(mutableListOf())
+    val changedPlaylists: MutableList<String> = CopyOnWriteArrayList()
     private var made = 0
 
     /** Every playlist, by name as the server lists them: each made after the one before it. */
@@ -483,7 +484,7 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
     var seerr4k = false
 
     /** What was asked of Seerr, in order: `movie 9003`, `tv 7002 [1, 3]`, `movie 9003 4K`. */
-    val seerrAsked: MutableList<String> = Collections.synchronizedList(mutableListOf())
+    val seerrAsked: MutableList<String> = CopyOnWriteArrayList()
 
     /** The titles asked for so far: pending from then on. */
     private val seerrPending: MutableSet<Long> = Collections.synchronizedSet(mutableSetOf())

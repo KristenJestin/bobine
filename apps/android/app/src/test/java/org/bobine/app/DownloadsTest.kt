@@ -4,7 +4,7 @@ import android.content.Context
 import android.os.Environment
 import android.os.Looper
 import java.io.File
-import java.util.Collections
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.UUID
 import androidx.lifecycle.Lifecycle
@@ -471,7 +471,7 @@ class DownloadsTest {
         downloads.rows += row("f1", "The Quiet Harbour")
         val answer = CountDownLatch(1)
         downloads.answering = answer
-        val shown = Collections.synchronizedList(mutableListOf<Gate>())
+        val shown = CopyOnWriteArrayList<Gate>()
         runBlocking {
             val landed = async(Dispatchers.Default) { landing(account, downloads, Dispatchers.IO) { shown += it } }
             // A server that does not answer may take 15 s: the downloads show meanwhile.

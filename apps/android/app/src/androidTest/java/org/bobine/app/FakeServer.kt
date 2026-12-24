@@ -9,7 +9,7 @@ import java.net.Socket
 import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ServerSocketFactory
 import javax.net.ssl.SSLContext
-import java.util.Collections
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.thread
 
 /**
@@ -64,16 +64,16 @@ class FakeServer(
 
     /** Every connection a client opened, a refused one included. */
     val connections = AtomicInteger()
-    val requests: MutableList<String> = Collections.synchronizedList(mutableListOf())
+    val requests: MutableList<String> = CopyOnWriteArrayList()
 
     /** The playback reports, in order: their path and their JSON body. */
-    val reports: MutableList<Pair<String, String>> = Collections.synchronizedList(mutableListOf())
+    val reports: MutableList<Pair<String, String>> = CopyOnWriteArrayList()
 
     /** For each request for a file: whether its `Authorization` header carried the token. */
-    val streamed: MutableList<Boolean> = Collections.synchronizedList(mutableListOf())
+    val streamed: MutableList<Boolean> = CopyOnWriteArrayList()
 
     /** Every request: its line, the host it named (`Host`), and whether it carried the token. */
-    val heard: MutableList<Heard> = Collections.synchronizedList(mutableListOf())
+    val heard: MutableList<Heard> = CopyOnWriteArrayList()
 
     init {
         thread(isDaemon = true) {

@@ -7,7 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import java.util.Collections
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -24,7 +24,7 @@ import org.junit.Test
 class ComposeRuleOnTheEmulatorTest : EmulatorTest() {
     @Test
     fun an_effect_back_from_io_recomposes_on_the_main_thread() {
-        val offMain = Collections.synchronizedList(mutableListOf<String>())
+        val offMain = CopyOnWriteArrayList<String>()
         val done = AtomicInteger()
         fun onMain(what: String) {
             if (Looper.myLooper() != Looper.getMainLooper()) offMain += "$what on ${Thread.currentThread().name}"

@@ -40,7 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
-import java.util.Collections
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.BELL_TOWER
@@ -590,8 +590,8 @@ class TitlePagesOnTheEmulatorTest : EmulatorTest() {
      * A test moves a download along with [set].
      */
     class Held(private val refused: String? = null) : Downloads {
-        val calls: MutableList<String> = Collections.synchronizedList(mutableListOf())
-        private val rows: MutableList<DownloadRow> = Collections.synchronizedList(mutableListOf())
+        val calls: MutableList<String> = CopyOnWriteArrayList()
+        private val rows: MutableList<DownloadRow> = CopyOnWriteArrayList()
 
         private fun row(id: String, state: DownloadState, received: Long, version: String?) = DownloadRow(
             id = id, title = "Invented", caption = null, series = null, seriesTitle = null, season = null, episode = null,
@@ -600,9 +600,11 @@ class TitlePagesOnTheEmulatorTest : EmulatorTest() {
         )
 
         fun set(id: String, state: DownloadState, received: Long, version: String? = null) {
+            // Replaced in place: a page reading between a removal and an add would see the download gone.
+            val new = row(id, state, received, version)
             synchronized(rows) {
-                rows.removeAll { it.id == id }
-                rows += row(id, state, received, version)
+                val at = rows.indexOfFirst { it.id == id }
+                if (at >= 0) rows[at] = new else rows += new
             }
         }
 
