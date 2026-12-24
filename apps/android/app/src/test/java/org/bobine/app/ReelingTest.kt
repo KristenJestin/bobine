@@ -38,6 +38,20 @@ class ReelingTest {
     }
 
     @Test
+    fun with_the_featured_picture_on_top_the_mark_waits_whole_below_the_status_bar() {
+        // 80 the threshold, 30 the status bar, 40 the mark, in pixels.
+        assertEquals("the page goes down by the threshold and the inset", 110f, pullShift(1f, 80f, 30f), 0.001f)
+        assertEquals("by the pull's share of them", 55f, pullShift(0.5f, 80f, 30f), 0.001f)
+        val top = pullMarkTop(1f, 80f, 30f, 40f)
+        assertEquals("its middle halfway down the room below the inset", 50f, top, 0.001f)
+        assertTrue("under the bar", top >= 30f)
+        assertTrue("above the page", top + 40f <= pullShift(1f, 80f, 30f))
+        // Under the title row, no inset: as before.
+        assertEquals(80f, pullShift(1f, 80f, 0f), 0f)
+        assertEquals(20f, pullMarkTop(1f, 80f, 0f, 40f), 0f)
+    }
+
+    @Test
     fun a_title_downloads_its_arc_follows_a_hole_at_each_third_then_the_sign_of_a_title_on_the_phone() {
         assertEquals(DownloadShows.ARROW, downloadShows(null, ending = false))
         assertEquals(DownloadShows.MARK, downloadShows(DownloadState.Queued, ending = false))

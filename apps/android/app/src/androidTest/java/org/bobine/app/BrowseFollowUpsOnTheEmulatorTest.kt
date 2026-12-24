@@ -269,6 +269,64 @@ class BrowseFollowUpsOnTheEmulatorTest : EmulatorTest() {
         }
     }
 
+    /** The pull's mark, as drawn: its place moves with the pull. */
+    private fun pullMark() = rule.onNodeWithTag("pull-mark", useUnmergedTree = true).fetchSemanticsNode().boundsInWindow
+
+    /** Pulls whole with Continue watching held back, and says where the page and the mark wait: (page's top at rest, page's top, mark). */
+    private fun waitingPull(server: FakeServer, held: AtomicBoolean, rest: Float): Pair<Float, androidx.compose.ui.geometry.Rect> {
+        val asked = resumes(server)
+        held.set(true)
+        pull(400f)
+        letGo()
+        assertTrue("the Home is not asked while the mark waits", waitUntil { resumes(server) == asked + 1 })
+        // Material's own move to the threshold, over.
+        var last = Float.NaN
+        waitUntil { homeTop().let { now -> (now == last && now > rest + 4f).also { last = now } }.also { SystemClock.sleep(100) } }
+        return homeTop() to pullMark()
+    }
+
+    @Test
+    fun the_mark_waits_whole_below_the_status_bar_with_the_featured_picture_on_top() {
+        val preferences = InstrumentationRegistry.getInstrumentation().targetContext
+            .getSharedPreferences(SharedHomeLayouts.NAME, android.content.Context.MODE_PRIVATE)
+        SharedHomeLayouts(preferences).keep(BottomBarOnTheEmulatorTest.ACCOUNT, HomeLayout(listOf(Slots.FEATURED), hidden = emptySet()))
+        val gate = CountDownLatch(1)
+        val held = AtomicBoolean(false)
+        val resume = items(film(HARBOUR, "The Quiet Harbour", 1998, STARTED), LOW_WATER)
+        FakeServer(ROUTES + BottomBarOnTheEmulatorTest.TOP + ("/UserItems/Resume" to { if (held.get()) gate.await(30, TimeUnit.SECONDS); resume })).use { server ->
+            assertTrue("the Home never came", signIn(server))
+            assertTrue("the featured picture is not on top", waitUntil { tagged("featured") })
+            SystemClock.sleep(800)
+            val rest = homeTop()
+            val (_, bars) = insets(WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout())
+            val inset = (bars?.top ?: 0).toFloat()
+            assertTrue("the Home does not start under the status bar: $rest, the inset $inset", inset > 0f && rest < inset)
+            val (page, mark) = waitingPull(server, held, rest)
+            screenshot("waiting-featured")
+            gate.countDown()
+            assertTrue("the mark is under the status bar or the cutout: $mark, the inset $inset", mark.top >= inset - 0.5f)
+            assertTrue("the mark is not above the page: $mark, the page at $page", mark.bottom <= page + 0.5f)
+            assertTrue("the mark is not whole: $mark", mark.height > with(rule.density) { 30.dp.toPx() })
+        }
+    }
+
+    @Test
+    fun the_mark_waits_whole_between_the_title_row_and_the_page() {
+        val gate = CountDownLatch(1)
+        val held = AtomicBoolean(false)
+        val resume = items(film(HARBOUR, "The Quiet Harbour", 1998, STARTED), LOW_WATER)
+        FakeServer(ROUTES + ("/UserItems/Resume" to { if (held.get()) gate.await(30, TimeUnit.SECONDS); resume })).use { server ->
+            assertTrue("the Home never came", signIn(server))
+            SystemClock.sleep(800)
+            val rest = homeTop()
+            val (page, mark) = waitingPull(server, held, rest)
+            screenshot("waiting-under-the-title")
+            gate.countDown()
+            assertTrue("the mark goes over the title row: $mark, the page at rest at $rest", mark.top >= rest - 0.5f)
+            assertTrue("the mark is not above the page: $mark, the page at $page", mark.bottom <= page + 0.5f)
+        }
+    }
+
     @Test
     fun a_refresh_that_fails_goes_too_and_the_page_keeps_what_it_showed() {
         val failing = AtomicBoolean(false)
