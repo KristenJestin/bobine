@@ -139,6 +139,48 @@ class SeerrOnTheEmulatorTest : EmulatorTest() {
         }
     }
 
+    @Test
+    fun a_film_asked_for_in_4k_shows_its_4k_state_apart_at_once() {
+        val requests = AtomicInteger()
+        FakeServer(JELLYFIN, token = TOKEN).use { jellyfin ->
+            FakeServer(seerrRoutes(requests, ultraHd = true)).use { seerr ->
+                (rule.activity.core as? RustCore)?.seerrPicturesFrom(seerr.address)
+                signIn(jellyfin)
+                rule.onNodeWithTag("menu").performClick()
+                waitFor("the Home's menu has no Settings", 5_000) { tagged("settings-menu") }
+                rule.onNodeWithTag("settings-menu").performClick()
+                waitFor("the Settings did not open", 10_000) { tagged("settings-page") }
+                rule.onNodeWithTag("settings-page").performScrollToNode(hasTestTag("seerr-test"))
+                rule.onNodeWithTag("seerr-address").performTextInput(seerr.address)
+                rule.onNodeWithTag("seerr-key").performTextInput(KEY)
+                rule.onNodeWithTag("seerr-save").performScrollTo()
+                rule.onNodeWithTag("seerr-save").performClick()
+                waitFor("Seerr is not said connected", 20_000) { shown("Connected to Seerr 2.7.3.") }
+                back()
+
+                waitFor("the Home offers no Discover", 20_000) { tagged("discover") }
+                rule.onNodeWithTag("discover").performClick()
+                waitFor("Discover did not open", 20_000) { tagged("discover-page") && shown("Harbour Nights") }
+                rule.onNodeWithTag("discover-page").performScrollToNode(hasTestTag("seerr-$HARBOUR_NIGHTS"))
+                rule.onAllNodes(hasTestTag("seerr-$HARBOUR_NIGHTS"))[0].performClick()
+                waitFor("the film's page did not open", 20_000) { tagged("request-button") }
+
+                // Standard or 4K, in the app's sheet; 4K asked, its state shows apart at once.
+                rule.onNodeWithTag("request-button").performClick()
+                waitFor("the sheet offers no 4K", 10_000) { tagged("request-4k") && tagged("request-standard") }
+                SystemClock.sleep(800)
+                screenshot("quality-sheet")
+                rule.onNodeWithTag("request-4k").performClick()
+                waitFor("the film is not said asked in 4K", 20_000) { tagged("request-status-4k") && shown("4K · Pending") }
+                assertEquals("one request sent", 1, requests.get())
+                assertFalse("the standard version is said asked", tagged("request-status"))
+                assertTrue("the standard version is no longer offered", tagged("request-button"))
+                SystemClock.sleep(800)
+                screenshot("film-requested-4k")
+            }
+        }
+    }
+
     private companion object {
         const val USER = "zoe"
         const val PASSWORD = "correct horse battery staple"
@@ -180,9 +222,13 @@ class SeerrOnTheEmulatorTest : EmulatorTest() {
             "/Persons" to """{"Items":[],"TotalRecordCount":0}""",
         )
 
-        fun title(id: Int, kind: String, name: String, date: String, status: Int?): String {
+        fun title(id: Int, kind: String, name: String, date: String, status: Int?, status4k: Int? = null): String {
             val named = if (kind == "movie") """"title":"$name","releaseDate":"$date"""" else """"name":"$name","firstAirDate":"$date""""
-            val info = status?.let { ""","mediaInfo":{"tmdbId":$id,"status":$it}""" }.orEmpty()
+            val info = if (status == null && status4k == null) {
+                ""
+            } else {
+                ""","mediaInfo":{"tmdbId":$id,"status":${status ?: 1}""" + status4k?.let { ""","status4k":$it""" }.orEmpty() + "}"
+            }
             return """{"id":$id,"mediaType":"$kind",$named,"overview":"An invented title called $name.","voteAverage":7.4,""" +
                 """"posterPath":"/poster-$id.jpg","backdropPath":"/backdrop-$id.jpg"$info}"""
         }
@@ -194,10 +240,20 @@ class SeerrOnTheEmulatorTest : EmulatorTest() {
         /** A title's page: its result, then its details. */
         fun details(result: String, extra: String) = result.dropLast(1) + ""","genres":[{"name":"Drama"}],$CREDITS,$extra}"""
 
-        /** Seerr, invented: four titles, the viewer's one request, and what a request changes. */
-        fun seerrRoutes(requests: AtomicInteger): Map<String, Any> {
+        /**
+         * Seerr, invented: four titles, the viewer's one request, and what a request changes. With
+         * [ultraHd], a 4K Radarr the viewer may ask in 4K, and a request is a 4K one.
+         */
+        fun seerrRoutes(requests: AtomicInteger, ultraHd: Boolean = false): Map<String, Any> {
             val held = title(HELD, "movie", "The Lighthouse Keeper", "2017-03-10", 5)
-            val nights = { title(HARBOUR_NIGHTS, "movie", "Harbour Nights", "2022-11-04", if (requests.get() > 0) 2 else null) }
+            val nights = {
+                val asked = if (requests.get() > 0) 2 else null
+                if (ultraHd) {
+                    title(HARBOUR_NIGHTS, "movie", "Harbour Nights", "2022-11-04", null, status4k = asked)
+                } else {
+                    title(HARBOUR_NIGHTS, "movie", "Harbour Nights", "2022-11-04", asked)
+                }
+            }
             val moons = title(PAPER_MOONS, "movie", "Paper Moons", "2023-02-02", 2)
             val coast = { title(COPPER_COAST, "tv", "Copper Coast", "2024-04-02", if (requests.get() > 1) 2 else null) }
             val seasons = """"seasons":[{"seasonNumber":0,"name":"Specials","episodeCount":2},""" +
@@ -232,7 +288,19 @@ class SeerrOnTheEmulatorTest : EmulatorTest() {
                 "/api/v1/movie/$HELD" to details(held, """"runtime":95"""),
                 "/api/v1/tv/$COPPER_COAST" to { details(coast(), seasons) },
                 "/t/p/w342/ines.jpg" to png(200f, 342, 513),
-            ) + pictures
+            ) + pictures + if (ultraHd) {
+                mapOf(
+                    "/api/v1/settings/public" to """{"movie4kEnabled":true,"series4kEnabled":false}""",
+                    // The viewer may request (32) and request 4K (1024).
+                    "/api/v1/user" to """{"pageInfo":{"pages":1,"pageSize":100,"results":2,"page":1},"results":[""" +
+                        """{"id":1,"displayName":"Owner","jellyfinUserId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","permissions":2},""" +
+                        """{"id":2,"displayName":"$USER","jellyfinUserId":"$USER_ID","permissions":1056}]}""",
+                    // The viewer's rights, read again at each page.
+                    "/api/v1/user/2" to """{"id":2,"displayName":"$USER","jellyfinUserId":"$USER_ID","permissions":1056}""",
+                )
+            } else {
+                emptyMap()
+            }
         }
     }
 }

@@ -164,6 +164,8 @@ pub struct SeasonOffer {
     pub episodes: u32,
     /// Available, partly available, or asked for already (and not declined): not offered.
     pub taken: bool,
+    /// The same of its 4K version, which Seerr keeps apart.
+    pub taken_4k: bool,
 }
 
 /// What a request page shows of a title.
@@ -183,6 +185,9 @@ pub struct TitleDetail {
     pub trailer: Option<String>,
     /// What Radarr or Sonarr is downloading for it, 4K included; empty when nothing is.
     pub downloads: Vec<Download>,
+    /// Where the request server stands on its 4K version, apart from the standard one
+    /// (`title.availability`).
+    pub availability_4k: Availability,
 }
 
 /// A TMDb collection and its films, oldest first.
@@ -254,6 +259,15 @@ pub trait RequestServer: Send + Sync {
     /// Whether the viewer may ask for no more titles of this kind for now.
     fn quota_reached(&self, kind: MediaKind) -> Result<bool, RequestError>;
     fn request(&self, ask: &Ask) -> Result<(), RequestError>;
+    /// Whether the viewer may ask for a title of this kind in 4K: the server has a 4K Radarr (or
+    /// Sonarr) and lets the viewer ask in 4K. A server without 4K says no.
+    fn ultra_hd(&self, _kind: MediaKind) -> Result<bool, RequestError> {
+        Ok(false)
+    }
+    /// Asks for it in 4K, a request apart from the standard one.
+    fn request_ultra_hd(&self, _ask: &Ask) -> Result<(), RequestError> {
+        Err(RequestError::Forbidden)
+    }
     /// A picture of TMDb at about the width asked (TMDb has a few sizes).
     fn image(&self, image: &TmdbImage, width: u32) -> Result<Vec<u8>, RequestError>;
 }

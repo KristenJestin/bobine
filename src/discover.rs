@@ -471,6 +471,7 @@ mod tests {
             name: format!("Season {number}"),
             episodes: 8,
             taken,
+            taken_4k: false,
         }
     }
 

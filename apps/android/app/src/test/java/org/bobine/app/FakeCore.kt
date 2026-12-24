@@ -46,6 +46,7 @@ import org.bobine.core.SeerrSeason
 import org.bobine.core.SeerrSettings
 import org.bobine.core.SeerrShelf
 import org.bobine.core.SeerrTitle
+import org.bobine.core.SeerrUltraHd
 import org.bobine.core.SealedTokens
 import org.bobine.core.Sealer
 import org.bobine.core.Server
@@ -477,7 +478,11 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
     @Volatile
     var seerrQuotaReached = false
 
-    /** What was asked of Seerr, in order: `movie 9003`, `tv 7002 [1, 3]`. */
+    /** Seerr has a 4K server and lets the viewer ask in 4K. */
+    @Volatile
+    var seerr4k = false
+
+    /** What was asked of Seerr, in order: `movie 9003`, `tv 7002 [1, 3]`, `movie 9003 4K`. */
     val seerrAsked: MutableList<String> = Collections.synchronizedList(mutableListOf())
 
     /** The titles asked for so far: pending from then on. */
@@ -485,6 +490,10 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
 
     /** The seasons asked for so far, by series. */
     private val seerrSeasonsAsked: MutableMap<Long, Set<Int>> = Collections.synchronizedMap(mutableMapOf())
+
+    /** The same in 4K, kept apart as Seerr keeps them. */
+    private val seerrPending4k: MutableSet<Long> = Collections.synchronizedSet(mutableSetOf())
+    private val seerrSeasonsAsked4k: MutableMap<Long, Set<Int>> = Collections.synchronizedMap(mutableMapOf())
 
     /** Forgetting Seerr fails: the address file cannot be written. */
     @Volatile
@@ -538,13 +547,16 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
         return seerrPage(SEERR_TITLES.first { it.kind == kind && it.tmdb == tmdb })
     }
 
-    override fun seerrRequest(kind: SeerrKind, tmdb: Long, seasons: List<Int>): SeerrTitle {
+    override fun seerrRequest(kind: SeerrKind, tmdb: Long, seasons: List<Int>, ultraHd: Boolean): SeerrTitle {
         seerr()
-        seerrAsked += if (kind == SeerrKind.Movie) "movie $tmdb" else "tv $tmdb $seasons"
+        seerrAsked += (if (kind == SeerrKind.Movie) "movie $tmdb" else "tv $tmdb $seasons") + if (ultraHd) " 4K" else ""
         if (kind == SeerrKind.Movie && seerrQuotaReached) throw CoreException("Your request quota is reached.")
-        if (tmdb in seerrPending && kind == SeerrKind.Movie) throw CoreException("It was requested already.")
-        seerrPending += tmdb
-        if (kind == SeerrKind.Tv) seerrSeasonsAsked[tmdb] = seerrSeasonsAsked[tmdb].orEmpty() + seasons
+        if (ultraHd && !seerr4k) throw CoreException("Seerr refused this action for your account.")
+        val pending = if (ultraHd) seerrPending4k else seerrPending
+        val asked = if (ultraHd) seerrSeasonsAsked4k else seerrSeasonsAsked
+        if (tmdb in pending && kind == SeerrKind.Movie) throw CoreException("It was requested already.")
+        pending += tmdb
+        if (kind == SeerrKind.Tv) asked[tmdb] = asked[tmdb].orEmpty() + seasons
         return seerrPage(SEERR_TITLES.first { it.kind == kind && it.tmdb == tmdb })
     }
 
@@ -574,11 +586,30 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
         title.inLibrary,
     )
 
-    /** A title asked for is pending; a series offers the seasons not asked for yet. */
+    /**
+     * A title asked for is pending; a series offers the seasons not asked for yet. With [seerr4k],
+     * the same of its 4K version, apart.
+     */
     private fun seerrPage(title: SeerrTitle): SeerrTitle {
-        if (title.tmdb !in seerrPending) return title
-        val left = title.seasons.filterNot { it.number in seerrSeasonsAsked[title.tmdb].orEmpty() }
-        return title.copy(status = "Pending", canRequest = title.kind == SeerrKind.Tv && left.isNotEmpty(), seasons = left)
+        val pending = title.tmdb in seerrPending
+        val pending4k = title.tmdb in seerrPending4k
+        if (!pending && !seerr4k) return title
+        val asked = seerrSeasonsAsked[title.tmdb].orEmpty()
+        val asked4k = seerrSeasonsAsked4k[title.tmdb].orEmpty()
+        val seasons = title.seasons
+            .map { it.copy(standard = it.number !in asked, ultraHd = seerr4k && it.number !in asked4k) }
+            .filter { it.standard || it.ultraHd }
+        val ultraHd = if (seerr4k && title.inLibrary == null) {
+            SeerrUltraHd(if (pending4k) "4K · Pending" else null, if (title.kind == SeerrKind.Movie) !pending4k else seasons.any { it.ultraHd })
+        } else {
+            null
+        }
+        return title.copy(
+            status = if (pending) "Pending" else title.status,
+            canRequest = if (pending) title.kind == SeerrKind.Tv && seasons.any { it.standard } else title.canRequest,
+            seasons = seasons,
+            ultraHd = ultraHd,
+        )
     }
 
     private fun signedIn() {

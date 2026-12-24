@@ -196,7 +196,10 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
   vault as the token is, under a name of its own (`seerr-api-key:<account>`), and never comes back
   to Kotlin: the field empties, then says a key is saved. Once set up, the Home's pills open
   Discover (its rows, then My requests); a title's page asks for a film, or a series by season; one
-  the server holds opens its own page; the search ends with "Not on your server". TMDb's pictures
+  the server holds opens its own page. When Seerr has a 4K Radarr (or Sonarr) and lets the viewer
+  ask in 4K (`/settings/public`, the user's permissions), Request offers Standard or 4K in a sheet,
+  and the 4K state shows in a pill of its own (`4K · Pending`), as Seerr keeps the two apart;
+  without it, or when Seerr cannot say, nothing of 4K shows (#271); the search ends with "Not on your server". TMDb's pictures
   come from the core as bytes, without the key (`Images`, `tmdbPicture`). Signing out forgets the
   key and the address (`SeerrTest`, `SeerrOnTheEmulatorTest`, `crates/bobine-mobile/tests/requests.rs`).
 - The debug APK is signed with `app/debug.keystore`, kept in the repository (debug only, public by

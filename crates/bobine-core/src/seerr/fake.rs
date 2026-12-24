@@ -17,6 +17,12 @@ pub const VIEWER_JELLYFIN_ID: &str = "0f1e2d3c4b5a69788796a5b4c3d2e1f0";
 pub const VIEWER: u32 = 121;
 pub const OWNER: u32 = 1;
 pub const PICTURE: &[u8] = b"\xff\xd8\xff fake tmdb picture";
+/// Seerr's permissions, bit by bit: the viewer's are `REQUEST` alone unless a test gives more.
+pub const ADMIN: u64 = 2;
+pub const REQUEST: u64 = 32;
+pub const REQUEST_4K: u64 = 1024;
+pub const REQUEST_4K_MOVIE: u64 = 2048;
+pub const REQUEST_4K_TV: u64 = 4096;
 
 /// The collection of the tests: four films, oldest first.
 pub const COLLECTION: u64 = 500;
@@ -79,10 +85,17 @@ pub struct State {
     pub nonsense: bool,
     /// These paths answer 500, the others as usual.
     pub failing_paths: Vec<String>,
-    /// A title's page answers 500 once the title was requested.
+    /// A title's page answers 500 once the title was requested, in standard or in 4K.
     pub failing_once_requested: bool,
     /// The viewer asked for Northern Line twice: an older request of its third season too.
     pub asked_twice: bool,
+    /// A 4K Radarr is set up (`movie4kEnabled`), a 4K Sonarr (`series4kEnabled`).
+    pub movie_4k: bool,
+    pub series_4k: bool,
+    /// The viewer's Seerr permissions.
+    pub viewer_permissions: u64,
+    /// The titles asked for in 4K so far, by TMDb id: their 4K version pending from then on.
+    pub requested_4k: Vec<u64>,
 }
 
 pub struct FakeSeerr {
@@ -177,6 +190,12 @@ fn catalogue(state: &State) -> Vec<Value> {
         if state.requested.contains(&id) {
             title["mediaInfo"] = json!({ "tmdbId": id, "status": 2 });
         }
+        if state.requested_4k.contains(&id) {
+            if title["mediaInfo"].is_null() {
+                title["mediaInfo"] = json!({ "tmdbId": id, "status": 1 });
+            }
+            title["mediaInfo"]["status4k"] = json!(2);
+        }
     }
     all
 }
@@ -196,13 +215,14 @@ fn page(results: Vec<Value>) -> Value {
     })
 }
 
-fn user(id: u32, jellyfin: &str, name: &str) -> Value {
+fn user(id: u32, jellyfin: &str, name: &str, permissions: u64) -> Value {
     json!({
         "id": id,
         "displayName": name,
         "jellyfinUserId": jellyfin,
         "jellyfinUsername": name,
         "userType": 3,
+        "permissions": permissions,
     })
 }
 
@@ -210,9 +230,11 @@ fn user(id: u32, jellyfin: &str, name: &str) -> Value {
 fn users(state: &State, seen: &Seen) -> Value {
     let all: Vec<Value> = (1..=150)
         .map(|id| match id {
-            OWNER => user(id, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "Owner"),
-            VIEWER if !state.no_viewer => user(id, VIEWER_JELLYFIN_ID, "camille"),
-            _ => user(id, &format!("{id:032x}"), &format!("guest {id}")),
+            OWNER => user(id, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "Owner", ADMIN),
+            VIEWER if !state.no_viewer => {
+                user(id, VIEWER_JELLYFIN_ID, "camille", state.viewer_permissions)
+            }
+            _ => user(id, &format!("{id:032x}"), &format!("guest {id}"), REQUEST),
         })
         .collect();
     let take: usize = seen.param("take").map_or(10, |t| t.parse().unwrap());
@@ -312,10 +334,13 @@ fn tv_details(state: &State, id: u64) -> Option<Value> {
         details["mediaInfo"] = json!({
             "tmdbId": id,
             "status": 4,
-            "seasons": [{ "seasonNumber": 1, "status": 5 }],
+            "status4k": 4,
+            "seasons": [{ "seasonNumber": 1, "status": 5, "status4k": 5 }],
             "requests": [
-                { "id": 40, "status": 1, "seasons": [{ "seasonNumber": 2, "status": 1 }] },
-                { "id": 41, "status": 3, "seasons": [{ "seasonNumber": 3, "status": 3 }] },
+                { "id": 40, "status": 1, "is4k": false, "seasons": [{ "seasonNumber": 2, "status": 1 }] },
+                { "id": 41, "status": 3, "is4k": false, "seasons": [{ "seasonNumber": 3, "status": 3 }] },
+                // Season 3 in 4K, approved: its standard version can still be asked for.
+                { "id": 42, "status": 2, "is4k": true, "seasons": [{ "seasonNumber": 3, "status": 2 }] },
             ],
         });
     }
@@ -411,8 +436,36 @@ fn answer(state: &mut State, seen: &Seen) -> Answer {
         None => Answer::Json(404, json!({ "message": "Unable to retrieve" })),
     };
     match (seen.method.as_str(), segments.as_slice()) {
-        ("GET", ["auth", "me"]) => Answer::Json(200, user(OWNER, "", "Owner")),
+        ("GET", ["auth", "me"]) => Answer::Json(200, user(OWNER, "", "Owner", ADMIN)),
+        ("GET", ["settings", "public"]) => Answer::Json(
+            200,
+            json!({
+                "initialized": true,
+                "applicationTitle": "Seerr",
+                "movie4kEnabled": state.movie_4k,
+                "series4kEnabled": state.series_4k,
+                "mediaServerType": 2,
+            }),
+        ),
         ("GET", ["user"]) => Answer::Json(200, users(state, seen)),
+        ("GET", ["user", _]) => {
+            let all = users(
+                state,
+                &Seen {
+                    query: vec![("take".into(), "1000".into())],
+                    ..seen.clone()
+                },
+            );
+            let wanted = number(1);
+            found(
+                all["results"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|u| u["id"].as_u64() == wanted)
+                    .cloned(),
+            )
+        }
         ("GET", ["user", _, "quota"]) => {
             let restricted = state.movie_quota == Some(0);
             Answer::Json(
@@ -461,7 +514,8 @@ fn answer(state: &mut State, seen: &Seen) -> Answer {
         ("GET", ["movie" | "tv", _])
             if number(1).is_some_and(|id| {
                 state.failing_titles.contains(&id)
-                    || (state.failing_once_requested && state.requested.contains(&id))
+                    || (state.failing_once_requested
+                        && (state.requested.contains(&id) || state.requested_4k.contains(&id)))
             }) =>
         {
             Answer::Json(500, json!({ "message": "Something went wrong" }))
@@ -500,6 +554,34 @@ fn answer(state: &mut State, seen: &Seen) -> Answer {
         ("POST", ["request"]) => {
             let body = seen.json();
             let id = body["mediaId"].as_u64().unwrap();
+            if body["is4k"] == true {
+                let permissions = match seen.api_user.as_deref() {
+                    Some(user) if user == VIEWER.to_string() => state.viewer_permissions,
+                    _ => ADMIN,
+                };
+                let kind = if body["mediaType"] == "movie" {
+                    REQUEST_4K_MOVIE
+                } else {
+                    REQUEST_4K_TV
+                };
+                if permissions & (ADMIN | REQUEST_4K | kind) == 0 {
+                    return Answer::Json(
+                        403,
+                        json!({ "message": "You do not have permission to make 4K requests." }),
+                    );
+                }
+                if state.requested_4k.contains(&id) {
+                    return Answer::Json(
+                        409,
+                        json!({ "message": "Request for this media already exists." }),
+                    );
+                }
+                state.requested_4k.push(id);
+                return Answer::Json(
+                    201,
+                    json!({ "id": 200 + state.requested_4k.len(), "status": 1, "is4k": true }),
+                );
+            }
             if body["mediaType"] == "movie" {
                 match &mut state.movie_quota {
                     Some(0) => {
@@ -569,6 +651,10 @@ impl FakeSeerr {
             failing_paths: Vec::new(),
             failing_once_requested: false,
             asked_twice: false,
+            movie_4k: false,
+            series_4k: false,
+            viewer_permissions: REQUEST,
+            requested_4k: Vec::new(),
         }));
         let thread = {
             let server = Arc::clone(&server);
