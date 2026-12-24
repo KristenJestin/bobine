@@ -258,7 +258,8 @@ class PlayerReelOnTheEmulatorTest : EmulatorTest() {
         }
         // Idle while shown: nothing moves frame after frame.
         idle()
-        SystemClock.sleep(600)
+        // The marks come after 400 ms on the test's clock, which a real sleep does not move.
+        rule.mainClock.advanceTimeBy(600)
         idle()
         assertTrue("the steps do not show", tagged("opening-mark"))
         assertTrue("the filling does not show", tagged("network-mark"))
@@ -280,7 +281,8 @@ class PlayerReelOnTheEmulatorTest : EmulatorTest() {
                 rememberNetworkWait(true, 50, allowed = true)?.let { NetworkWaitMark(it, inButton = false, small = true) }
             }
         }
-        SystemClock.sleep(600)
+        // The marks come after 400 ms on the test's clock, which a real sleep does not move.
+        rule.mainClock.advanceTimeBy(600)
         idle()
         assertTrue(tagged("opening-mark"))
         assertTrue(tagged("network-mark"))
