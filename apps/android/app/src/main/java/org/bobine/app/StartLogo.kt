@@ -48,7 +48,7 @@ internal object StartLogo {
      * [rebuilt], a notification [tapped], a [film] given, nor with the phone's animations off.
      */
     fun plays(rebuilt: Boolean, launcher: Boolean, tapped: Boolean, film: Boolean, animations: Boolean): Boolean =
-        rebuilt || !launcher || tapped || film || !animations
+        launcher && !rebuilt && !tapped && !film && animations
 }
 
 /** Where the mark's middle is and how big, in pixels: [unit] pixels per unit of its drawing. */
@@ -59,7 +59,11 @@ internal data class LogoPlace(val x: Float, val y: Float, val unit: Float) {
          * drawing (200 units, its middle at 100,100) is scaled by 0.8434 and moved by 3.1,-4.3 in
          * a viewport of 160.
          */
-        fun of(left: Float, top: Float, size: Float): LogoPlace = LogoPlace(0f, 0f, 0f)
+        fun of(left: Float, top: Float, size: Float): LogoPlace = LogoPlace(
+            x = left + size * MARK_MIDDLE_X / MARK_VIEWPORT,
+            y = top + size * MARK_MIDDLE_Y / MARK_VIEWPORT,
+            unit = size * MARK_SCALE / MARK_VIEWPORT,
+        )
     }
 }
 
@@ -86,8 +90,27 @@ internal data class LogoFrame(
  * The logo at [ms] after its first frame, on a screen of [width] by [height] pixels, landing on
  * [target], the page's own mark, or fading with the ground when there is none.
  */
-internal fun logoFrame(ms: Float, width: Float, height: Float, target: LogoPlace?): LogoFrame =
-    LogoFrame(0f, 0f, 0f, 0f, listOf(0f, 0f, 0f), LogoPlace(0f, 0f, 0f), 0f, 0f)
+internal fun logoFrame(ms: Float, width: Float, height: Float, target: LogoPlace?): LogoFrame {
+    val pop = outCubic(part(ms, 0f, 160f))
+    val middle = LogoPlace(width / 2, height / 2, MIDDLE_SHARE * min(width, height) / RING_WIDTH)
+    val flight = inOutCubic(part(ms, FLIGHT_STARTS, 1240f))
+    val ground = 1 - inOutCubic(part(ms, 860f, 1220f))
+    val place = if (target != null) {
+        LogoPlace(mix(middle.x, target.x, flight), mix(middle.y, target.y, flight), mix(middle.unit, target.unit, flight))
+    } else {
+        middle.copy(unit = middle.unit * mix(1f, FADE_GROWS, flight))
+    }
+    return LogoFrame(
+        sweep = ARC * inOutCubic(part(ms, 40f, 620f)),
+        turn = mix(-400f, 0f, outCubic(part(ms, 0f, 720f))),
+        ball = outBack(pop),
+        ring = pop,
+        holes = List(3) { i -> outBack(part(ms, 300f + 80 * i, 520f + 80 * i)) },
+        place = place,
+        alpha = if (target != null) 1f else ground,
+        ground = ground,
+    )
+}
 
 /** The logo playing: how far it is, and the page's mark it lands on. */
 internal class StartLogoState {
