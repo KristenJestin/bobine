@@ -249,6 +249,8 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
   test APK's assets), boots an x86_64 emulator (API 34, `google_apis`, decoding in software), runs
   the instrumentation tests of `app/src/androidTest`, and keeps their screenshots as the run's
   artifact `android-screens` (`screens/<test>-<step>.png`, with `instrument.txt` and `logcat.txt`).
+  Up to three failed tests run again, each alone (`again.txt`): one that then passes is a flake, said
+  in a warning on the run, and the job stays green.
 
 Builds and tests run on CI, not on the maintainer's machine.
 
