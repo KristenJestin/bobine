@@ -101,6 +101,24 @@ class StartLogoTest {
     }
 
     @Test
+    fun the_pages_mark_is_hidden_until_the_logo_takes_its_place() {
+        val logo = StartLogoState()
+        assertFalse("the page's mark shows before the logo flies", logo.markShown)
+        logo.flying = true
+        logo.landing = home
+        assertFalse("the page's mark shows while the logo flies to it", logo.markShown)
+        logo.over = true
+        assertTrue("the page's mark does not show once the logo is over", logo.markShown)
+    }
+
+    @Test
+    fun with_no_mark_to_land_on_a_mark_that_comes_after_shows_with_its_page() {
+        val logo = StartLogoState()
+        logo.flying = true
+        assertTrue("the page's mark stays hidden while the logo fades with nowhere to land", logo.markShown)
+    }
+
+    @Test
     fun a_cold_start_from_the_icon_plays_it() {
         assertTrue(StartLogo.plays(rebuilt = false, launcher = true, tapped = false, film = false, animations = true))
     }

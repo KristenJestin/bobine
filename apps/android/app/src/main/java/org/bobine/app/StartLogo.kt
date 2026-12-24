@@ -127,7 +127,13 @@ internal class StartLogoState {
     var landing by mutableStateOf<LogoPlace?>(null)
 
     /** Whether it started to fly, the landing chosen. */
-    var flying = false
+    var flying by mutableStateOf(false)
+
+    /**
+     * Whether the page's mark shows: once the logo is over, or as soon as it fades with no mark to
+     * land on, so that a mark that comes after shows with its page.
+     */
+    val markShown: Boolean get() = over
 }
 
 /** The logo of this start, given to the pages' marks: none when it does not play. */
@@ -149,7 +155,7 @@ internal fun Modifier.landingMark(): Modifier = composed {
                 val bounds = coordinates.boundsInRoot()
                 logo.target = if (bounds.isEmpty) null else LogoPlace.of(bounds.left, bounds.top, bounds.width)
             }
-            .graphicsLayer { alpha = if (logo.over) 1f else 0f }
+            .graphicsLayer { alpha = if (logo.markShown) 1f else 0f }
     }
 }
 
