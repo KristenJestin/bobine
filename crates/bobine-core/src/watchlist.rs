@@ -422,9 +422,11 @@ impl Watchlist {
     }
 
     /// Chooses the watchlist's playlist and delay, or none. Another playlist starts afresh: what
-    /// was remembered of the last one's titles is dropped.
+    /// was remembered of the last one's titles is dropped. The settings are read again first, so
+    /// that what another device wrote since is not written over; nothing is written when that
+    /// read fails.
     pub fn choose(&self, choice: Option<Choice>) -> Result<(), ProviderError> {
-        let before = self.settings()?;
+        let before = self.reread()?;
         let playlist = |choice: &Option<Choice>| choice.as_ref().map(|c| c.playlist.clone());
         let mut changes = vec![
             (PLAYLIST_KEY, playlist(&choice).map(|playlist| playlist.0)),
@@ -446,9 +448,11 @@ impl Watchlist {
     }
 
     /// Puts a watched film or series back to watch: it counts as watched again only once played
-    /// after `now`. `NotFound` when no playlist is chosen.
+    /// after `now`. `NotFound` when no playlist is chosen. The dates are read again first, as
+    /// for [`Watchlist::choose`]: a stale copy written back would drop another device's Keep, and
+    /// its title would leave.
     pub fn keep(&self, title: &ItemId, now: SystemTime) -> Result<(), ProviderError> {
-        let mut settings = self.settings()?;
+        let mut settings = self.reread()?;
         if settings.choice.is_none() {
             return Err(ProviderError::NotFound);
         }
