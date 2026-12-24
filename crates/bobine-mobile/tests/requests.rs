@@ -10,7 +10,8 @@ use std::time::Duration;
 
 use bobine_core::jellyfin::fake::{FILM, FakeServer, OTHER_USER, PASSWORD, SERIES, USER};
 use bobine_core::seerr::fake::{
-    COPPER_COAST, FakeSeerr, HARBOUR_NIGHTS, KEY, LIGHTHOUSE, NORTHERN_LINE, PICTURE,
+    COPPER_COAST, FakeSeerr, HARBOUR_NIGHTS, KEY, LIGHTHOUSE, NORTHERN_LINE, PICTURE, REQUEST,
+    REQUEST_4K,
 };
 use bobine_mobile::{Core, MobileError, SeerrKind, TokenVault};
 use tempfile::TempDir;
@@ -251,7 +252,7 @@ fn a_film_asked_for_shows_as_asked_at_once() {
     let phone = Phone::configured();
     let page = phone
         .core
-        .seerr_request(SeerrKind::Movie, HARBOUR_NIGHTS, Vec::new())
+        .seerr_request(SeerrKind::Movie, HARBOUR_NIGHTS, Vec::new(), false)
         .unwrap();
     assert_eq!(page.status.as_deref(), Some("Pending"));
     assert!(!page.can_request, "it can be asked for again");
@@ -266,7 +267,7 @@ fn a_series_is_asked_for_by_season() {
     let phone = Phone::configured();
     let page = phone
         .core
-        .seerr_request(SeerrKind::Tv, COPPER_COAST, vec![1, 3])
+        .seerr_request(SeerrKind::Tv, COPPER_COAST, vec![1, 3], false)
         .unwrap();
     let posts = phone.seerr.posts();
     assert_eq!(posts.len(), 1);
@@ -277,9 +278,158 @@ fn a_series_is_asked_for_by_season() {
     assert!(page.can_request, "season 2 is still to ask for");
     let none = phone
         .core
-        .seerr_request(SeerrKind::Tv, COPPER_COAST, Vec::new())
+        .seerr_request(SeerrKind::Tv, COPPER_COAST, Vec::new(), false)
         .unwrap_err();
     assert_eq!(why(none), "Choose a season.");
+}
+
+impl Phone {
+    /// Configured, Seerr with a 4K Radarr and a 4K Sonarr, the viewer allowed to ask in 4K.
+    fn with_4k() -> Phone {
+        let phone = Phone::configured();
+        {
+            let mut state = phone.seerr.state.lock().unwrap();
+            state.movie_4k = true;
+            state.series_4k = true;
+            state.viewer_permissions = REQUEST | REQUEST_4K;
+        }
+        phone
+    }
+}
+
+#[test]
+fn with_a_4k_server_a_film_s_page_offers_4k_beside_the_standard_request() {
+    let phone = Phone::with_4k();
+    let film = phone
+        .core
+        .seerr_title(SeerrKind::Movie, HARBOUR_NIGHTS)
+        .unwrap();
+    assert!(film.can_request);
+    let ultra_hd = film.ultra_hd.expect("no 4K offered");
+    assert!(ultra_hd.can_request);
+    assert_eq!(ultra_hd.status, None, "nobody asked for it in 4K");
+}
+
+#[test]
+fn a_film_asked_for_in_4k_shows_as_asked_at_once_its_standard_version_still_offered() {
+    let phone = Phone::with_4k();
+    let page = phone
+        .core
+        .seerr_request(SeerrKind::Movie, HARBOUR_NIGHTS, Vec::new(), true)
+        .unwrap();
+    let posts = phone.seerr.posts();
+    assert_eq!(posts.len(), 1);
+    assert_eq!(posts[0]["is4k"], true);
+    let ultra_hd = page.ultra_hd.expect("no 4K shown");
+    assert_eq!(ultra_hd.status.as_deref(), Some("4K · Pending"));
+    assert!(!ultra_hd.can_request, "it can be asked for in 4K again");
+    assert_eq!(page.status, None, "the standard version is said asked");
+    assert!(
+        page.can_request,
+        "the standard version is no longer offered"
+    );
+}
+
+#[test]
+fn a_film_asked_for_in_4k_when_seerr_cannot_be_read_again_still_shows_as_asked() {
+    let phone = Phone::with_4k();
+    phone.seerr.state.lock().unwrap().failing_once_requested = true;
+    let page = phone
+        .core
+        .seerr_request(SeerrKind::Movie, HARBOUR_NIGHTS, Vec::new(), true)
+        .unwrap();
+    let ultra_hd = page.ultra_hd.unwrap();
+    assert_eq!(ultra_hd.status.as_deref(), Some("4K · Pending"));
+    assert!(!ultra_hd.can_request);
+}
+
+/// Each season's number, and whether it may be asked for in standard and in 4K.
+fn seasons(page: &bobine_mobile::SeerrTitle) -> Vec<(u32, bool, bool)> {
+    (page.seasons.iter())
+        .map(|s| (s.number, s.standard, s.ultra_hd))
+        .collect()
+}
+
+#[test]
+fn a_series_offers_each_season_in_standard_and_in_4k_apart() {
+    let phone = Phone::with_4k();
+    // The first had in both; the second asked for in standard; the third asked for in 4K.
+    let line = phone
+        .core
+        .seerr_title(SeerrKind::Tv, NORTHERN_LINE)
+        .unwrap();
+    assert_eq!(seasons(&line), [(2, false, true), (3, true, false)]);
+    let ultra_hd = line.ultra_hd.unwrap();
+    assert_eq!(ultra_hd.status.as_deref(), Some("4K · Partially available"));
+    assert!(
+        !ultra_hd.can_request,
+        "a series of the library is offered in 4K"
+    );
+    // A series nobody asked for: season 2 asked in 4K, the others still in 4K, all in standard.
+    let page = phone
+        .core
+        .seerr_request(SeerrKind::Tv, COPPER_COAST, vec![2], true)
+        .unwrap();
+    assert_eq!(phone.seerr.posts()[0]["seasons"], serde_json::json!([2]));
+    assert_eq!(phone.seerr.posts()[0]["is4k"], true);
+    assert_eq!(
+        seasons(&page),
+        [(1, true, true), (2, true, false), (3, true, true)]
+    );
+    let ultra_hd = page.ultra_hd.unwrap();
+    assert_eq!(ultra_hd.status.as_deref(), Some("4K · Pending"));
+    assert!(
+        ultra_hd.can_request,
+        "seasons 1 and 3 are still to ask in 4K"
+    );
+    assert!(page.can_request);
+}
+
+#[test]
+fn without_a_4k_server_nothing_of_4k_shows() {
+    let phone = Phone::configured();
+    phone.seerr.state.lock().unwrap().viewer_permissions = REQUEST | REQUEST_4K;
+    let film = phone
+        .core
+        .seerr_title(SeerrKind::Movie, HARBOUR_NIGHTS)
+        .unwrap();
+    assert_eq!(film.ultra_hd, None);
+    let series = phone
+        .core
+        .seerr_title(SeerrKind::Tv, NORTHERN_LINE)
+        .unwrap();
+    assert_eq!(series.ultra_hd, None);
+    assert_eq!(
+        seasons(&series),
+        [(3, true, false)],
+        "a season offered in 4K"
+    );
+}
+
+#[test]
+fn a_viewer_not_allowed_to_ask_in_4k_sees_nothing_of_4k() {
+    let phone = Phone::with_4k();
+    phone.seerr.state.lock().unwrap().viewer_permissions = REQUEST;
+    let film = phone
+        .core
+        .seerr_title(SeerrKind::Movie, HARBOUR_NIGHTS)
+        .unwrap();
+    assert_eq!(film.ultra_hd, None);
+}
+
+#[test]
+fn seerr_s_settings_that_cannot_be_read_show_nothing_of_4k() {
+    let phone = Phone::with_4k();
+    (phone.seerr.state.lock().unwrap().failing_paths).push("/api/v1/settings/public".into());
+    let film = phone
+        .core
+        .seerr_title(SeerrKind::Movie, HARBOUR_NIGHTS)
+        .unwrap();
+    assert_eq!(film.ultra_hd, None);
+    assert!(
+        film.can_request,
+        "the standard request is offered all the same"
+    );
 }
 
 #[test]
@@ -288,7 +438,7 @@ fn a_quota_reached_says_so() {
     phone.seerr.state.lock().unwrap().movie_quota = Some(0);
     let refused = phone
         .core
-        .seerr_request(SeerrKind::Movie, HARBOUR_NIGHTS, Vec::new())
+        .seerr_request(SeerrKind::Movie, HARBOUR_NIGHTS, Vec::new(), false)
         .unwrap_err();
     assert_eq!(why(refused), "Your request quota is reached.");
 }
@@ -305,7 +455,7 @@ fn a_title_asked_for_twice_says_it_was_requested_already() {
         .push(HARBOUR_NIGHTS);
     let refused = phone
         .core
-        .seerr_request(SeerrKind::Movie, HARBOUR_NIGHTS, Vec::new())
+        .seerr_request(SeerrKind::Movie, HARBOUR_NIGHTS, Vec::new(), false)
         .unwrap_err();
     assert_eq!(why(refused), "It was requested already.");
 }
@@ -384,7 +534,7 @@ fn the_key_is_in_no_log_record_or_saved_state() {
     phone.seerr.state.lock().unwrap().movie_quota = Some(0);
     records.push(why(phone
         .core
-        .seerr_request(SeerrKind::Movie, HARBOUR_NIGHTS, Vec::new())
+        .seerr_request(SeerrKind::Movie, HARBOUR_NIGHTS, Vec::new(), false)
         .unwrap_err()));
     records.push(why(phone
         .core
@@ -434,7 +584,7 @@ fn a_request_that_went_through_shows_asked_when_the_title_cannot_be_read_again()
     phone.seerr.state.lock().unwrap().failing_once_requested = true;
     let page = phone
         .core
-        .seerr_request(SeerrKind::Tv, COPPER_COAST, vec![1, 3])
+        .seerr_request(SeerrKind::Tv, COPPER_COAST, vec![1, 3], false)
         .expect("the request went through, the page says it failed");
     assert_eq!(page.status.as_deref(), Some("Pending"));
     let left: Vec<u32> = page.seasons.iter().map(|s| s.number).collect();

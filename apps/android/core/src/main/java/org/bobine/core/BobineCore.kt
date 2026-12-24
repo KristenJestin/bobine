@@ -151,8 +151,8 @@ interface BobineCore {
 
     fun seerrTitle(kind: SeerrKind, tmdb: Long): SeerrTitle = throw CoreException(NO_SEERR)
 
-    /** Asks for a film, or the [seasons] of a series; the title, read again, shows as asked. */
-    fun seerrRequest(kind: SeerrKind, tmdb: Long, seasons: List<Int>): SeerrTitle = throw CoreException(NO_SEERR)
+    /** Asks for a film, or the [seasons] of a series, in 4K when [ultraHd]; the title, read again, shows as asked. */
+    fun seerrRequest(kind: SeerrKind, tmdb: Long, seasons: List<Int>, ultraHd: Boolean): SeerrTitle = throw CoreException(NO_SEERR)
 
     /** "Not on your server": Seerr's titles for [query] the library does not hold; none without Seerr. */
     fun seerrSearch(query: String): List<SeerrCard> = emptyList()

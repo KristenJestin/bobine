@@ -172,7 +172,9 @@ class DiscoverModel(
 
 /**
  * A title's page, to request it: a film at once, a series by the seasons checked (all of them at
- * first). What was asked shows as asked at once; a refusal says why under the button.
+ * first). When Seerr offers 4K, the button asks which, standard or 4K, in a sheet, unless only one
+ * of them may be asked for. What was asked shows as asked at once; a refusal says why under the
+ * button.
  */
 class RequestModel(
     private val core: BobineCore,
@@ -194,6 +196,10 @@ class RequestModel(
     var error by mutableStateOf<String?>(null)
         private set
 
+    /** The sheet asking standard or 4K is open. */
+    var choosing by mutableStateOf(false)
+        private set
+
     fun load() {
         state = Load.Loading
         scope.launch { shown(loaded(io) { core.seerrTitle(kind, tmdb) }) }
@@ -208,25 +214,58 @@ class RequestModel(
         chosen = if (season in chosen) chosen - season else chosen + season
     }
 
-    /** The button that sends the request, as the desktop's says it. */
+    /** The button that sends the request, as the desktop's says it; `in 4K` when only 4K may be asked. */
     val button: String
-        get() = when {
-            asking -> "Requesting…"
-            kind == SeerrKind.Movie -> "Request"
-            chosen.isEmpty() -> "Choose a season"
-            chosen.size == 1 -> "Request season ${chosen.first()}"
-            else -> "Request ${chosen.size} seasons"
+        get() {
+            val words = when {
+                asking -> return "Requesting…"
+                kind == SeerrKind.Movie -> "Request"
+                chosen.isEmpty() -> return "Choose a season"
+                chosen.size == 1 -> "Request season ${chosen.first()}"
+                else -> "Request ${chosen.size} seasons"
+            }
+            return if (choices == listOf(true)) "$words in 4K" else words
         }
 
-    fun request() {
+    /** The seasons checked that may be asked for in 4K ([ultraHd]) or in standard. */
+    private fun seasons(page: SeerrTitle, ultraHd: Boolean): List<Int> =
+        page.seasons.filter { it.number in chosen && if (ultraHd) it.ultraHd else it.standard }.map { it.number }.sorted()
+
+    /** Whether it may be asked for in 4K ([ultraHd]) or in standard, the seasons checked. */
+    private fun can(page: SeerrTitle, ultraHd: Boolean): Boolean {
+        val offered = if (ultraHd) page.ultraHd?.canRequest == true else page.canRequest
+        return offered && (kind == SeerrKind.Movie || seasons(page, ultraHd).isNotEmpty())
+    }
+
+    /** What may be asked for now: `false` the standard version, `true` the 4K one. */
+    val choices: List<Boolean>
+        get() {
+            val page = (state as? Load.Ready)?.value ?: return emptyList()
+            return listOf(false, true).filter { can(page, it) }
+        }
+
+    /** The button: the one thing that may be asked for, or the sheet when both may. */
+    fun press() {
+        when (val only = choices.singleOrNull()) {
+            null -> if (choices.isNotEmpty() && !asking) choosing = true
+            else -> request(only)
+        }
+    }
+
+    /** The sheet closed without a choice. */
+    fun dismiss() {
+        choosing = false
+    }
+
+    fun request(ultraHd: Boolean = false) {
+        choosing = false
         val page = (state as? Load.Ready)?.value ?: return
-        if (asking || !page.canRequest) return
-        val seasons = if (kind == SeerrKind.Tv) chosen.sorted() else emptyList()
-        if (kind == SeerrKind.Tv && seasons.isEmpty()) return
+        if (asking || !can(page, ultraHd)) return
+        val asked = if (kind == SeerrKind.Tv) seasons(page, ultraHd) else emptyList()
         asking = true
         error = null
         scope.launch {
-            val done = loaded(io) { core.seerrRequest(kind, tmdb, seasons) }
+            val done = loaded(io) { core.seerrRequest(kind, tmdb, asked, ultraHd) }
             asking = false
             when {
                 done is Load.Ready -> shown(done)

@@ -18,7 +18,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -79,7 +78,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -465,22 +467,32 @@ private fun LibrarySheet(tool: Tool?, model: LibraryModel, close: () -> Unit) {
 internal fun CardsScreen(model: RowModel, grid: LazyGridState, open: (Page) -> Unit, back: () -> Unit) {
     Column(Modifier.fillMaxSize().background(Ink)) {
         Bar(model.row.heading, back)
-        when (val state = model.shown) {
-            Load.Loading -> LoadingGrid()
-            is Load.Failed -> Failure(state) { model.load() }
-            is Load.Ready -> if (state.value.isEmpty()) Quiet("Nothing here any more.") else PosterGrid(state.value, grid, open)
+        Arriving(model.shown) { state ->
+            when (state) {
+                Load.Loading -> LoadingGrid()
+                is Load.Failed -> Failure(state) { model.load() }
+                is Load.Ready -> if (state.value.isEmpty()) Quiet("Nothing here any more.") else PosterGrid(state.value, grid, open)
+            }
         }
     }
 }
 
 @Composable
-internal fun SearchScreen(model: SearchModel, grid: LazyGridState, open: (Page) -> Unit, back: (() -> Unit)?) {
+internal fun SearchScreen(model: SearchModel, grid: LazyGridState, open: (Page) -> Unit, back: (() -> Unit)?, keyboard: Int = 0) {
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        model.refreshElsewhere()
-        if (!model.keyboardAsked) {
-            model.keyboardAsked = true
+    val keys = LocalSoftwareKeyboardController.current
+    // The words and where the cursor is; the words are the model's (Clear, a page made again).
+    var field by remember { mutableStateOf(TextFieldValue(model.query, TextRange(model.query.length))) }
+    if (field.text != model.query) field = TextFieldValue(model.query, TextRange(model.query.length))
+    LaunchedEffect(Unit) { model.refreshElsewhere() }
+    // Each tap on Search in the bar (#300), shown or not: the field, the keyboard, the words
+    // typed before selected. Not on the way back from a title, nor at a turn of the screen.
+    LaunchedEffect(keyboard) {
+        if (keyboard > model.keyboardAnswered) {
+            model.keyboardAnswered = keyboard
+            field = field.copy(selection = TextRange(0, field.text.length))
             focus.requestFocus()
+            keys?.show()
         }
     }
     // The results end above the keyboard.
@@ -492,8 +504,12 @@ internal fun SearchScreen(model: SearchModel, grid: LazyGridState, open: (Page) 
         ) {
             if (back != null) BackButton(back)
             OutlinedTextField(
-                value = model.query,
-                onValueChange = { model.type(it) },
+                value = field,
+                onValueChange = {
+                    val typed = it.text != model.query
+                    field = it
+                    if (typed) model.type(it.text)
+                },
                 modifier = Modifier.weight(1f).focusRequester(focus).testTag("search-field"),
                 placeholder = { Text("Films and series", color = Muted) },
                 leadingIcon = { Icon(Icons.Search, contentDescription = null, tint = Muted) },
@@ -514,7 +530,7 @@ internal fun SearchScreen(model: SearchModel, grid: LazyGridState, open: (Page) 
                 ),
             )
         }
-        AnimatedContent(model.results, contentKey = { it?.javaClass }, label = "results") { results ->
+        Arriving(model.results) { results ->
             when (results) {
                 null -> Quiet("Search the server's films and series by their title.")
                 Load.Loading -> LoadingGrid()

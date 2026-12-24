@@ -42,7 +42,7 @@ pub use play::{
 };
 pub use requests::{
     SeerrCard, SeerrCheck, SeerrKind, SeerrPerson, SeerrRequest, SeerrSeason, SeerrSettings,
-    SeerrShelf, SeerrTitle,
+    SeerrShelf, SeerrTitle, SeerrUltraHd,
 };
 
 use std::fmt;

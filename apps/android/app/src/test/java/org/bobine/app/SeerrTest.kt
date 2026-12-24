@@ -150,6 +150,82 @@ class SeerrTest {
     }
 
     @Test
+    fun with_4k_a_film_is_asked_in_standard_or_in_4k_from_a_sheet() {
+        configured()
+        core.seerr4k = true
+        val page = RequestModel(core, SeerrKind.Movie, FakeCore.HARBOUR_NIGHTS, scope, io).apply { load() }
+        assertEquals("4K is not offered", true, ready(page.state).ultraHd?.canRequest)
+        assertEquals("Request", page.button)
+        page.press()
+        assertTrue("the sheet does not open", page.choosing)
+        assertEquals("the sheet asked for something", emptyList<String>(), core.seerrAsked)
+        page.request(ultraHd = true)
+        assertFalse("the sheet stays open", page.choosing)
+        assertEquals(listOf("movie 9003 4K"), core.seerrAsked)
+        assertEquals("the 4K request is not shown at once", "4K · Pending", ready(page.state).ultraHd?.status)
+        assertEquals("it can be asked for in 4K again", false, ready(page.state).ultraHd?.canRequest)
+        assertNull("the standard version is said asked", ready(page.state).status)
+        // Only the standard version left: the button asks for it, without the sheet.
+        assertEquals("Request", page.button)
+        page.press()
+        assertFalse(page.choosing)
+        assertEquals(listOf("movie 9003 4K", "movie 9003"), core.seerrAsked)
+    }
+
+    @Test
+    fun with_only_4k_left_the_button_asks_in_4k_at_once() {
+        configured()
+        core.seerr4k = true
+        val page = RequestModel(core, SeerrKind.Movie, 9005L, scope, io).apply { load() }
+        assertFalse("the pending film is offered in standard", ready(page.state).canRequest)
+        assertEquals("Request in 4K", page.button)
+        page.press()
+        assertFalse(page.choosing)
+        assertEquals(listOf("movie 9005 4K"), core.seerrAsked)
+    }
+
+    @Test
+    fun the_sheet_closed_asks_for_nothing() {
+        configured()
+        core.seerr4k = true
+        val page = RequestModel(core, SeerrKind.Movie, FakeCore.HARBOUR_NIGHTS, scope, io).apply { load() }
+        page.press()
+        page.dismiss()
+        assertFalse(page.choosing)
+        assertEquals(emptyList<String>(), core.seerrAsked)
+    }
+
+    @Test
+    fun a_series_is_asked_in_4k_by_season_its_standard_seasons_still_offered() {
+        configured()
+        core.seerr4k = true
+        val page = RequestModel(core, SeerrKind.Tv, FakeCore.COPPER_COAST, scope, io).apply { load() }
+        page.toggle(2)
+        page.press()
+        assertTrue(page.choosing)
+        page.request(ultraHd = true)
+        assertEquals(listOf("tv 7002 [1, 3] 4K"), core.seerrAsked)
+        val seasons = ready(page.state).seasons.map { Triple(it.number, it.standard, it.ultraHd) }
+        assertEquals(listOf(Triple(1, true, false), Triple(2, true, true), Triple(3, true, false)), seasons)
+        assertEquals("every season left is checked again", setOf(1, 2, 3), page.chosen)
+        page.toggle(1)
+        page.toggle(2)
+        assertEquals("season 3, asked in 4K, is offered in standard only", listOf(false), page.choices)
+        assertEquals("Request season 3", page.button)
+    }
+
+    @Test
+    fun without_4k_nothing_of_4k_shows_and_the_button_asks_at_once() {
+        configured()
+        val page = RequestModel(core, SeerrKind.Movie, FakeCore.HARBOUR_NIGHTS, scope, io).apply { load() }
+        assertNull(ready(page.state).ultraHd)
+        assertEquals(listOf(false), page.choices)
+        page.press()
+        assertFalse("a sheet opens without 4K", page.choosing)
+        assertEquals(listOf("movie 9003"), core.seerrAsked)
+    }
+
+    @Test
     fun a_title_already_on_the_server_opens_its_page() {
         configured()
         val held = ready(DiscoverModel(core, scope, io).apply { load() }.rows).first().cards.first()

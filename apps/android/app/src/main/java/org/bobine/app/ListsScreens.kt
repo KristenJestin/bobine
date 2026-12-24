@@ -115,21 +115,23 @@ internal fun ListsScreen(model: ListsModel, grid: LazyGridState, open: (Page) ->
             }
             Parts(model.part, show = { model.show(it); top() }, sort = { sorting = true })
             SortedLine(model.sorted.line)
-            when (val state = model.state) {
-                Load.Loading -> LoadingGrid()
-                is Load.Failed -> Failure(state) { model.load() }
-                is Load.Ready -> LazyVerticalGrid(
-                    columns = GridCells.Adaptive(108.dp),
-                    state = grid,
-                    modifier = Modifier.fillMaxSize().testTag("my-list-grid"),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    val cards = model.cards(state.value)
-                    if (cards.isEmpty()) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) { EmptyPart(model.part.empty(), Icons.HeartOutline, "empty-heart") }
-                    items(cards, key = { it.key }) { card ->
-                        PosterCard(card, Modifier.animateItem()) { open(card.page()) }
+            Arriving(model.state) { state ->
+                when (state) {
+                    Load.Loading -> LoadingGrid()
+                    is Load.Failed -> Failure(state) { model.load() }
+                    is Load.Ready -> LazyVerticalGrid(
+                        columns = GridCells.Adaptive(108.dp),
+                        state = grid,
+                        modifier = Modifier.fillMaxSize().testTag("my-list-grid"),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        val cards = model.cards(state.value)
+                        if (cards.isEmpty()) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) { EmptyPart(model.part.empty(), Icons.HeartOutline, "empty-heart") }
+                        items(cards, key = { it.key }) { card ->
+                            PosterCard(card, Modifier.animateItem()) { open(card.page()) }
+                        }
                     }
                 }
             }
@@ -171,21 +173,23 @@ internal fun PlaylistsScreen(model: PlaylistsModel, grid: LazyGridState, open: (
             // No filter: the order's icon alone, at the right of the bar, its line under it (#301).
             Bar("Playlists", back) { SortButton { sorting = true } }
             SortedLine(model.sorted.line)
-            when (val state = model.state) {
-                Load.Loading -> LoadingGrid()
-                is Load.Failed -> Failure(state) { model.load() }
-                is Load.Ready -> LazyVerticalGrid(
-                    columns = GridCells.Adaptive(108.dp),
-                    state = grid,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    val playlists = model.shown
-                    if (playlists.isEmpty()) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) { EmptyPart(PLAYLISTS_EMPTY to PLAYLISTS_HOW, Icons.Plus, "empty-plus") }
-                    items(playlists, key = { it.id }) { playlist ->
-                        PlaylistTile(playlist, Modifier.animateItem()) { open(Page.Playlist(playlist.id, playlist.name)) }
+            Arriving(model.state) { state ->
+                when (state) {
+                    Load.Loading -> LoadingGrid()
+                    is Load.Failed -> Failure(state) { model.load() }
+                    is Load.Ready -> LazyVerticalGrid(
+                        columns = GridCells.Adaptive(108.dp),
+                        state = grid,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        val playlists = model.shown
+                        if (playlists.isEmpty()) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) { EmptyPart(PLAYLISTS_EMPTY to PLAYLISTS_HOW, Icons.Plus, "empty-plus") }
+                        items(playlists, key = { it.id }) { playlist ->
+                            PlaylistTile(playlist, Modifier.animateItem()) { open(Page.Playlist(playlist.id, playlist.name)) }
+                        }
                     }
                 }
             }
@@ -306,32 +310,34 @@ internal fun PlaylistScreen(model: PlaylistModel, list: LazyListState, open: (Pa
     Box(Modifier.fillMaxSize().background(Ink)) {
         Column(Modifier.fillMaxSize()) {
             Bar(model.name, back)
-            when (val state = model.state) {
-                Load.Loading -> LoadingGrid()
-                is Load.Failed -> Failure(state) { model.load() }
-                is Load.Ready -> {
-                    val lines = model.lines
-                    LazyColumn(
-                        state = list,
-                        modifier = Modifier.fillMaxSize().testTag("playlist"),
-                        contentPadding = PaddingValues(bottom = 96.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        item(key = "head") {
-                            Row(
-                                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            ) {
-                                if (lines.isNotEmpty()) {
-                                    PlayButton("Play all", Modifier.testTag("play-all")) { model.playAll()?.let(play) }
+            Arriving(model.state) { state ->
+                when (state) {
+                    Load.Loading -> LoadingGrid()
+                    is Load.Failed -> Failure(state) { model.load() }
+                    is Load.Ready -> {
+                        val lines = model.lines
+                        LazyColumn(
+                            state = list,
+                            modifier = Modifier.fillMaxSize().testTag("playlist"),
+                            contentPadding = PaddingValues(bottom = 96.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            item(key = "head") {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                ) {
+                                    if (lines.isNotEmpty()) {
+                                        PlayButton("Play all", Modifier.testTag("play-all")) { model.playAll()?.let(play) }
+                                    }
+                                    Text(titles(lines.size), color = Muted, fontSize = 13.sp)
                                 }
-                                Text(titles(lines.size), color = Muted, fontSize = 13.sp)
                             }
-                        }
-                        if (lines.isEmpty()) item(key = "empty") { Quiet(PLAYLIST_EMPTY) }
-                        items(lines, key = { it.entry }) { line ->
-                            PlaylistRow(line, Modifier.animateItem(), onOpen = { open(line.page()) }, onTakeOut = { model.takeOut(line) })
+                            if (lines.isEmpty()) item(key = "empty") { Quiet(PLAYLIST_EMPTY) }
+                            items(lines, key = { it.entry }) { line ->
+                                PlaylistRow(line, Modifier.animateItem(), onOpen = { open(line.page()) }, onTakeOut = { model.takeOut(line) })
+                            }
                         }
                     }
                 }

@@ -25,6 +25,11 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     film, a series, the search), each sliding over the one it came from; `Models` holds what each
     page asks of the core and shows, tested against the fake core (`BrowseTest`). The core answers
     records (ids, titles, image keys), never the token or an address.
+  - A page enters once (#300): it shows its placeholders, in the shape of what comes, only once it
+    waited 400 ms, longer than its slide; its content then takes their place in a short
+    cross-fade over them, nothing growing or sliding (`Arriving`, `Placeholders` in `Pieces`). Each
+    tap on Search in the bar focuses the field and opens the keyboard, the words typed selected
+    (`Places.searches`); Back from a title and a turn of the screen leave it closed.
   - The bottom bar (#238, `PlacesBar`, `Places`): Home, Search and Favorites, each place
     with its own back stack and scroll, kept in the saved state (`PlacesTest`). A second tap on the
     current place goes back to its first page, then to its top; Back from a place's first page goes
@@ -196,7 +201,10 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
   vault as the token is, under a name of its own (`seerr-api-key:<account>`), and never comes back
   to Kotlin: the field empties, then says a key is saved. Once set up, the Home's pills open
   Discover (its rows, then My requests); a title's page asks for a film, or a series by season; one
-  the server holds opens its own page; the search ends with "Not on your server". TMDb's pictures
+  the server holds opens its own page. When Seerr has a 4K Radarr (or Sonarr) and lets the viewer
+  ask in 4K (`/settings/public`, the user's permissions), Request offers Standard or 4K in a sheet,
+  and the 4K state shows in a pill of its own (`4K · Pending`), as Seerr keeps the two apart;
+  without it, or when Seerr cannot say, nothing of 4K shows (#271); the search ends with "Not on your server". TMDb's pictures
   come from the core as bytes, without the key (`Images`, `tmdbPicture`). Signing out forgets the
   key and the address (`SeerrTest`, `SeerrOnTheEmulatorTest`, `crates/bobine-mobile/tests/requests.rs`).
 - The debug APK is signed with `app/debug.keystore`, kept in the repository (debug only, public by

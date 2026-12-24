@@ -1,6 +1,5 @@
 package org.bobine.app
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -166,9 +165,9 @@ internal fun NotOnYourServer(cards: List<SeerrCard>, open: (Page) -> Unit) {
 /** A title's page: what it is, its state, and Request; Open in library once the server holds it. */
 @Composable
 internal fun RequestScreen(model: RequestModel, title: String, scroll: ScrollState, open: (Page) -> Unit, back: () -> Unit) {
-    AnimatedContent(model.state, contentKey = { it.javaClass }, label = "request", modifier = Modifier.fillMaxSize().background(Ink)) { state ->
+    Arriving(model.state, Modifier.fillMaxSize().background(Ink)) { state ->
         when (state) {
-            Load.Loading -> Column { Bar(title, back); LoadingGrid() }
+            Load.Loading -> TitlePlaceholder(back, title)
             is Load.Failed -> Column { Bar(title, back); Failure(state) { model.load() } }
             is Load.Ready -> RequestBody(state.value, model, scroll, open, back)
         }
@@ -192,11 +191,18 @@ private fun RequestBody(page: SeerrTitle, model: RequestModel, scroll: ScrollSta
         )
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (page.genres.isNotEmpty()) Text(page.genres.joinToString(", "), color = Muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
-            page.status?.let { status -> Box(Modifier.padding(horizontal = 16.dp)) { StatusPill(status, Modifier.testTag("request-status")) } }
+            // The standard version's pill, then the 4K one's: Seerr keeps them apart.
+            val ultraHd = page.ultraHd?.status
+            if (page.status != null || ultraHd != null) {
+                FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    page.status?.let { StatusPill(it, Modifier.testTag("request-status")) }
+                    ultraHd?.let { StatusPill(it, Modifier.testTag("request-status-4k")) }
+                }
+            }
             val library = page.libraryPage()
             if (library != null) {
                 PlayButton("Open in library", Modifier.padding(horizontal = 16.dp).testTag("request-open-library")) { open(library) }
-            } else if (page.canRequest) {
+            } else if (page.canRequest || page.ultraHd?.canRequest == true) {
                 if (page.kind == SeerrKind.Tv) {
                     Text("Seasons", color = Cream, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 16.dp))
                     FlowRow(
@@ -209,14 +215,15 @@ private fun RequestBody(page: SeerrTitle, model: RequestModel, scroll: ScrollSta
                         }
                     }
                 }
-                val ready = !model.asking && (page.kind == SeerrKind.Movie || model.chosen.isNotEmpty())
+                val ready = !model.asking && model.choices.isNotEmpty()
                 Button(
-                    onClick = { model.request() },
+                    onClick = { model.press() },
                     enabled = ready,
                     modifier = Modifier.padding(horizontal = 16.dp).height(48.dp).testTag("request-button"),
                     colors = ButtonDefaults.buttonColors(containerColor = Cream, contentColor = Ink, disabledContainerColor = Raised, disabledContentColor = Muted),
                     contentPadding = PaddingValues(horizontal = 22.dp),
                 ) { Text(model.button, fontWeight = FontWeight.SemiBold) }
+                if (model.choosing) QualitySheet(page.title, model)
             }
             model.error?.let { Text(it, color = Danger, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 16.dp).testTag("request-error")) }
             page.overview?.let { Paragraph(it) }
@@ -227,6 +234,15 @@ private fun RequestBody(page: SeerrTitle, model: RequestModel, scroll: ScrollSta
                 Cast(page.cast)
             }
         }
+    }
+}
+
+/** Standard or 4K: what the request asks for, when Seerr offers both. */
+@Composable
+private fun QualitySheet(title: String, model: RequestModel) {
+    Sheet(title, model.button, "request-quality", onDismiss = { model.dismiss() }) {
+        if (false in model.choices) SheetLine("Standard", null, "request-standard") { model.request(ultraHd = false) }
+        if (true in model.choices) SheetLine("4K", null, "request-4k") { model.request(ultraHd = true) }
     }
 }
 
