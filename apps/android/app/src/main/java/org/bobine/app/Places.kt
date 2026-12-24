@@ -98,7 +98,7 @@ internal fun homeOnReturn(asked: Boolean, offline: Boolean): Boolean = asked && 
  * Whether the downloads open over the Home: when the start, which showed the Home kept while it
  * asked (#324), learns the server does not answer.
  */
-internal fun downloadsOnLoss(wasOffline: Boolean, offline: Boolean): Boolean = false
+internal fun downloadsOnLoss(wasOffline: Boolean, offline: Boolean): Boolean = offline && !wasOffline
 
 /** The places as the saved state keeps them: the current one, and each one's pages. */
 internal class KeptPlaces(val current: Place, val pages: Map<Place, List<Kept>>)

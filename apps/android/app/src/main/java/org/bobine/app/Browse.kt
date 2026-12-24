@@ -168,8 +168,10 @@ private fun model(
     restored: LibraryAsk? = null,
     /** Where the Home's order is kept (#284). */
     layouts: HomeLayouts = MemoryHomeLayouts(),
+    /** At a start: the Home kept, and the fresh one already asked (#324). */
+    start: HomeStart? = null,
 ): Any? = when (page) {
-    Page.Home -> HomeModel(core, scope, marks = marks, layouts = layouts).apply { load() }
+    Page.Home -> HomeModel(core, scope, marks = marks, layouts = layouts, start = start).apply { load() }
     is Page.Shelf -> LibraryModel(core, page.library, scope, ask = restored ?: LibraryAsks.opening(page), marks = marks).apply { need(0) }
     is Page.All -> RowModel(core, page.row, scope, marks = marks).apply { load() }
     is Page.Film -> FilmModel(core, page.id, scope, marks = marks, downloads = downloads).apply { load() }
@@ -220,6 +222,8 @@ fun Browser(
     asking: Boolean = false,
     /** Asks the server again; says whether it answered. */
     onRetry: (suspend () -> Boolean)? = null,
+    /** At a start: the Home kept, shown at once, and the fresh one already asked (#324). */
+    start: HomeStart? = null,
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -231,7 +235,7 @@ fun Browser(
     val listsChoice = remember { SharedListsChoice(context.getSharedPreferences(SharedListsChoice.NAME, Context.MODE_PRIVATE)) }
     val layouts = remember { SharedHomeLayouts(context.getSharedPreferences(SharedHomeLayouts.NAME, Context.MODE_PRIVATE)) }
     val make = { page: Page, restored: LibraryAsk? ->
-        Entry(page, restored) { model(page, core, scope, marks, downloads, startDownloads, listsChoice, restored, layouts) }
+        Entry(page, restored) { model(page, core, scope, marks, downloads, startDownloads, listsChoice, restored, layouts, start) }
     }
     // The places outlive the activity (the system closing the app, a change of font size or
     // language) in its saved state, under a key of their own: ids and titles, nothing else.
@@ -256,9 +260,13 @@ fun Browser(
     // The server answering while the start still waited: the Home. Back by itself (the retry
     // every few seconds), the place stays as it is, and works again.
     var wasAsking by remember { mutableStateOf(asking) }
+    var wasOffline by remember { mutableStateOf(offline) }
     LaunchedEffect(offline, asking) {
         if (homeOnReturn(asked = wasAsking, offline = offline)) places.backOnline()
+        // The start showed the Home kept while it asked, and the server does not answer.
+        if (downloadsOnLoss(wasOffline = wasOffline, offline = offline) && downloads != null) places.openDownloads { make(Page.Downloads, null) }
         wasAsking = asking
+        wasOffline = offline
     }
     // Try again pressed, and the server answers: the Home.
     val retry: (() -> Unit)? = onRetry?.let { ask ->

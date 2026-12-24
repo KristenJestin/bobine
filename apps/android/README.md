@@ -29,6 +29,12 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     is a plain function of the time (`logoFrame`), drawn by one `Canvas` that reads it in the
     drawing only. Android 12's own start screen is the ground alone. The emulator's tests turn it
     off (`EmulatorTest`), but for its own.
+  - The Home at a start (#324): the core asks its rows together (`Core::home`), and the app asks it
+    at once, beside whether the server answers (`HomeStart`). The last Home is kept by the core as
+    each of its calls answers (`home.json` in the app's private folder, for that server and user
+    only, ids, titles and image keys: no token, no address), shown at once under the logo, its
+    pictures from the cache, then replaced as a refresh does; a sign-out or an ended session
+    removes it. With no server, the downloads open once that is known.
   - `Browse`: the browser's pages on a back stack (the Home, a library's grid, a row's See all, a
     film, a series, the search), each sliding over the one it came from; `Models` holds what each
     page asks of the core and shows, tested against the fake core (`BrowseTest`). The core answers
