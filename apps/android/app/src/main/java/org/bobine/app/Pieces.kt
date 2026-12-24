@@ -38,6 +38,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.grid.LazyGridItemScope
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -464,4 +470,31 @@ internal fun titleHeaderHeight(): Dp {
 @Composable
 internal fun Paragraph(text: String, modifier: Modifier = Modifier) {
     Text(text, color = Cream.copy(alpha = 0.85f), fontSize = 14.sp, lineHeight = 21.sp, modifier = modifier.padding(horizontal = 16.dp))
+}
+
+/**
+ * [keys] each once (#333): the server may give a key twice (Jellyfin gives a playlist's line the
+ * title's own id, a row may hold a title twice), and a lazy list given a key twice closes the app.
+ * The first keeps its key; each next one gets one of its own, `<key>#2`, `#3`, never another's.
+ */
+internal fun keyedOnce(keys: List<String>): List<String> {
+    val used = keys.toHashSet()
+    val counts = HashMap<String, Int>()
+    return keys.map { key ->
+        val n = (counts[key] ?: 0) + 1
+        counts[key] = n
+        if (n == 1) key else generateSequence(n) { it + 1 }.map { "$key#$it" }.first { used.add(it) }
+    }
+}
+
+/** [items] in a lazy list, keyed by [key], each key once ([keyedOnce]). */
+internal fun <T> LazyListScope.itemsOnce(items: List<T>, key: (T) -> String, content: @Composable LazyItemScope.(T) -> Unit) {
+    val keys = keyedOnce(items.map(key))
+    itemsIndexed(items, key = { at, _ -> keys[at] }) { _, item -> content(item) }
+}
+
+/** [items] in a lazy grid, keyed by [key], each key once ([keyedOnce]). */
+internal fun <T> LazyGridScope.itemsOnce(items: List<T>, key: (T) -> String, content: @Composable LazyGridItemScope.(T) -> Unit) {
+    val keys = keyedOnce(items.map(key))
+    itemsIndexed(items, key = { at, _ -> keys[at] }) { _, item -> content(item) }
 }

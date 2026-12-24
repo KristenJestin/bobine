@@ -34,7 +34,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -342,7 +341,7 @@ fun DownloadsScreen(
                                 modifier = Modifier.animateItem().padding(top = 16.dp, bottom = 4.dp),
                             )
                         }
-                        items(section.rows, key = { it.id }) { row ->
+                        itemsOnce(section.rows, { it.id }) { row ->
                             DownloadLine(row, model, offline, onPlay, Modifier.animateItem())
                         }
                     }

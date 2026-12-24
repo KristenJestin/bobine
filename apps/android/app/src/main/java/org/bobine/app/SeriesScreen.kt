@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -31,13 +32,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -122,23 +121,6 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
             adding = null
         }
     }
-    // Opened for the episode to watch: the page goes to it once, the item above it at the top,
-    // unless it is already in view or the viewer scrolled first. Never again: not after a refresh.
-    model.landing?.let { aim ->
-        LaunchedEffect(aim) {
-            try {
-                // The episodes just came: their first layout.
-                withFrameNanos {}
-                val at = (model.episodes as? Load.Ready)?.value?.indexOfFirst { it.id == aim } ?: -1
-                val untouched = !list.isScrollInProgress && list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0
-                val layout = list.layoutInfo
-                val inView = layout.visibleItemsInfo.any { it.key == aim && it.offset + it.size <= layout.viewportEndOffset }
-                if (at >= 0 && untouched && !inView) list.animateScrollToItem(SEASONS_ITEM + at)
-            } finally {
-                model.landed()
-            }
-        }
-    }
     LazyColumn(
         state = list,
         modifier = Modifier.fillMaxSize().statusBarShade { list.canScrollBackward }.testTag("series"),
@@ -180,7 +162,6 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
                 }
             }
         }
-        // At SEASONS_ITEM, the episodes right after it.
         item(key = "seasons") {
             var choosingSeason by remember { mutableStateOf(false) }
             val shown = series.seasons.firstOrNull { it.id == model.season }
@@ -206,12 +187,14 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
             }
         }
         when (val episodes = model.episodes) {
-            Load.Loading -> item(key = "loading") { LoadingGrid() }
+            // In the page's own list, never a list inside it (#333).
+            Load.Loading -> item(key = "loading") { EpisodePlaceholders() }
             is Load.Failed -> item(key = "failed") { Failure(episodes) { model.season?.let { model.choose(it) } } }
             is Load.Ready -> {
                 if (episodes.value.isEmpty()) item(key = "none") { Quiet("No episode in this season.") }
-                itemsIndexed(episodes.value, key = { _, row -> row.id }) { at, episode ->
-                    Appearing(episode.id, at, seen, Modifier.animateItem()) {
+                val keys = keyedOnce(episodes.value.map { it.id })
+                itemsIndexed(episodes.value, key = { at, _ -> keys[at] }) { at, episode ->
+                    Appearing(keys[at], at, seen, Modifier.animateItem()) {
                         val watched = marks?.shown(episode.id, Mark.Watched, episode.watched) ?: episode.watched
                         Episode(
                             episode,
@@ -371,7 +354,29 @@ private fun Episode(episode: EpisodeRow, next: Boolean, watched: Boolean, favour
     }
 }
 
-private val STILL_WIDTH: Dp = 124.dp
+/**
+ * A season's episodes on their way (#333): rows of an [Episode]'s shape, its still and two lines,
+ * where the episodes come.
+ */
+@Composable
+private fun EpisodePlaceholders() {
+    Placeholders {
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            repeat(4) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("placeholder-episode"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(Modifier.width(STILL_WIDTH).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(Raised))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(Modifier.fillMaxWidth(0.8f).height(14.dp).clip(RoundedCornerShape(6.dp)).background(Raised))
+                        Box(Modifier.fillMaxWidth(0.3f).height(12.dp).clip(RoundedCornerShape(6.dp)).background(Raised))
+                    }
+                }
+            }
+        }
+    }
+}
 
-/** The index of the seasons' line in a series' page: the header comes first, the episodes after it. */
-private const val SEASONS_ITEM = 1
+private val STILL_WIDTH: Dp = 124.dp

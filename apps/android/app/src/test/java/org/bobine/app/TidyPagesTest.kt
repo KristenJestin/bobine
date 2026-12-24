@@ -74,30 +74,8 @@ class TidyPagesTest {
     }
 
     @Test
-    fun a_page_opened_for_the_episode_to_watch_scrolls_to_it_once() {
-        val model = SeriesModel(core, "s1", scope, io, toNext = true)
-        model.load()
-        assertEquals("the page does not go to the episode to watch", lowWater.id, model.landing)
-        model.landed()
-        model.refresh()
-        assertNull("a refresh scrolls the page again", model.landing)
-        model.choose(FakeCore.SEASON_1)
-        model.choose(FakeCore.SEASON_2)
-        assertNull("a season chosen again scrolls the page", model.landing)
-
-        val fromItsPoster = SeriesModel(core, "s1", scope, io)
-        fromItsPoster.load()
-        assertNull("opened from its poster, the page leaves the top", fromItsPoster.landing)
-
-        val onAnotherSeason = SeriesModel(core, "s1", scope, io, opening = FakeCore.SEASON_1, toNext = true)
-        onAnotherSeason.load()
-        assertEquals(FakeCore.SEASON_1, onAnotherSeason.season)
-        assertNull("the episode to watch is not on the season shown", onAnotherSeason.landing)
-    }
-
-    @Test
-    fun a_card_of_an_episode_opens_its_series_for_that_episode() {
-        assertEquals(Page.Series("s1", toNext = true), FakeCore.LOW_WATER.page())
+    fun a_card_of_an_episode_opens_its_series_at_its_top() {
+        assertEquals(Page.Series("s1"), FakeCore.LOW_WATER.page())
         assertEquals(Page.Series("s1"), FakeCore.SERIES_CARDS.first().page())
         assertEquals(Opens.Series, FakeCore.LOW_WATER.opens)
     }

@@ -159,7 +159,7 @@ data class EpisodesTap(val account: String, val series: String, val season: Stri
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
     /** The series' page on the season, when [signedIn] is the account it was told to; else nothing of it. */
-    fun page(signedIn: String?): Page? = Page.Series(series, season, toNext = true).takeIf { signedIn == account }
+    fun page(signedIn: String?): Page? = Page.Series(series, season).takeIf { signedIn == account }
 
     companion object {
         const val ACTION = "org.bobine.app.OPEN_NEW_EPISODES"
