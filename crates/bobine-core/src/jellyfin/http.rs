@@ -18,7 +18,7 @@ const TIMEOUT: Duration = Duration::from_secs(15);
 const IMAGE_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long a download may receive nothing before it is given up.
 const IDLE_LIMIT: Duration = Duration::from_secs(30);
-const CLIENT: &str = "Bobine";
+pub(crate) const CLIENT: &str = "Bobine";
 /// How many redirects within the server's host [`Http::landing`] follows.
 const LANDING_HOPS: usize = 8;
 

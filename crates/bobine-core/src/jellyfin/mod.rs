@@ -15,17 +15,17 @@ use crate::provider::{
     DownloadKind, DownloadPlan, EntryId, Episode, ExternalSubtitle, Favourite, Feature, Fetched,
     Film, FilmDetail, FilmQuery, FilmSort, FilterChoices, HistorySource, ImageKind, ImageRef,
     ItemId, Library, LocalTime, MediaServer, MediaSourceId, NewEpisode, Page, PersonTitles, Play,
-    PlayMethod, PlaySessionId, Playback, PlaybackReport, Playlist, PlaylistEntry, ProviderError,
-    SearchResults, Season, Segment, Series, SeriesDetail, ServerInfo, Sink, StreamUrl, Title,
-    TmdbIndex, Token, TokenStore, TranscodeRequest, Trickplay, UserData, WatchHistory, Watched,
-    WatchedKind,
+    PlayMethod, PlaySessionId, Playback, PlaybackReport, Playlist, PlaylistEntry, Preferences,
+    ProviderError, SearchResults, Season, Segment, Series, SeriesDetail, ServerInfo, Sink,
+    StreamUrl, Title, TmdbIndex, Token, TokenStore, TranscodeRequest, Trickplay, UserData,
+    WatchHistory, Watched, WatchedKind,
 };
 use account::{AccountFile, Login};
 use dto::{
     AuthenticationResult, Item, MediaSourceInfo, PlaybackInfoResponse, PublicSystemInfo,
     QueryFilters, QueryResult,
 };
-use http::{Device, Http, encode, normalize_address};
+use http::{CLIENT, Device, Http, encode, normalize_address};
 use serde_json::json;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -37,6 +37,11 @@ const SIMILAR: u32 = 12;
 /// What an episode is asked with: its synopsis, its versions for the chips, its series' poster
 /// tag, and whether it can be downloaded.
 const EPISODE_FIELDS: &str = "Overview,MediaSources,SeriesPrimaryImage,CanDownload";
+
+/// The id of Bobine's display preferences on the server. Not a GUID: Jellyfin keeps them under
+/// the MD5 of the text, which names no item, and under Bobine's client name, which no other
+/// client writes.
+const PREFERENCES: &str = "bobine";
 
 /// Signs in to Jellyfin servers. The account file keeps the device id and the last login; the
 /// store keeps the token.
@@ -255,6 +260,21 @@ fn unread_date(date: Option<&str>) {
 impl Jellyfin {
     fn user(&self) -> (&'static str, String) {
         ("userId", self.login.user_id.clone())
+    }
+
+    /// Bobine's own preferences, and no other client's.
+    fn preferences_query(&self) -> Vec<(&'static str, String)> {
+        vec![self.user(), ("client", CLIENT.into())]
+    }
+
+    /// The record of Bobine's display preferences, as the server holds it: the server makes
+    /// it, empty, the first time it is asked.
+    fn display_preferences(&self) -> Result<serde_json::Value, ProviderError> {
+        self.http.get(
+            "preferences",
+            &format!("/DisplayPreferences/{PREFERENCES}"),
+            &self.preferences_query(),
+        )
     }
 
     fn token(&self) -> &str {
@@ -1236,6 +1256,34 @@ impl MediaServer for Jellyfin {
             "take out of the playlist",
             &format!("/Playlists/{}/Items", encode(&playlist.0)),
             &[("entryIds", entry.0.clone())],
+        )
+    }
+
+    /// Without `MediaSources`: an entry's versions and their streams weigh most of the answer, and
+    /// the watchlist plays none of them.
+    fn playlist_titles(&self, playlist: &ItemId) -> Result<Vec<PlaylistEntry>, ProviderError> {
+        Ok(self.entries(playlist, EPISODE_FIELDS, None)?.0)
+    }
+
+    fn preferences(&self) -> Result<Preferences, ProviderError> {
+        self.display_preferences()?;
+        Ok(Preferences::new())
+    }
+
+    /// A write replaces the whole of a client's preferences with the ones it sends, and the rest
+    /// of the record with the fields it carries: the record is read first, then sent back whole
+    /// with the changes, as Jellyfin's web client does. Two devices writing at once: the last
+    /// one wins.
+    fn set_preferences(&self, changes: &[(&str, Option<String>)]) -> Result<(), ProviderError> {
+        let custom: serde_json::Map<String, serde_json::Value> = changes
+            .iter()
+            .filter_map(|(key, text)| Some((key.to_string(), json!(text.as_ref()?))))
+            .collect();
+        self.http.send(
+            "preferences",
+            &format!("/DisplayPreferences/{PREFERENCES}"),
+            &self.preferences_query(),
+            &json!({ "CustomPrefs": custom }),
         )
     }
 

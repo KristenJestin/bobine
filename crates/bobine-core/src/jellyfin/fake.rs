@@ -241,6 +241,45 @@ pub struct State {
     pub guarded: Vec<(String, String)>,
     /// How long a `HEAD` waits for its answer, as a server that does not answer them.
     pub stall_heads: std::time::Duration,
+    /// The display preferences written, each record whole by its id and its client: `(id,
+    /// client, record)`, the last write of each replacing the one before.
+    pub display_preferences: Vec<(String, String, Value)>,
+}
+
+/// Where a client's display preferences are read and written.
+const DISPLAY_PREFERENCES: &str = "/DisplayPreferences/";
+
+/// The display preferences record of `id` for `client`: the last one written, else the one the
+/// server makes the first time it is asked, with the keys it always adds.
+fn display_preferences(state: &State, id: &str, client: &str) -> Value {
+    let written = state
+        .display_preferences
+        .iter()
+        .find(|(i, c, _)| i == id && c == client);
+    match written {
+        Some((_, _, record)) => record.clone(),
+        None => json!({
+            "Id": id,
+            "SortBy": "SortName",
+            "RememberIndexing": false,
+            "PrimaryImageHeight": 0,
+            "PrimaryImageWidth": 0,
+            "CustomPrefs": {
+                "chromecastVersion": "stable",
+                "skipForwardLength": "30000",
+                "skipBackLength": "10000",
+                "enableNextVideoInfoOverlay": "False",
+                "tvhome": null,
+                "dashboardTheme": null,
+            },
+            "ScrollDirection": "Horizontal",
+            "ShowBackdrop": true,
+            "RememberSorting": false,
+            "SortOrder": "Ascending",
+            "ShowSidebar": false,
+            "Client": client,
+        }),
+    }
 }
 
 /// How long a stalled body sends nothing.
@@ -1100,6 +1139,12 @@ fn answer(state: &State, seen: &Seen) -> Answer {
             Answer::Json(200, json!({ "Items": [], "TotalRecordCount": 0 }))
         }
         ("POST", "/Playlists") => Answer::Json(200, json!({ "Id": NEW_PLAYLIST })),
+        ("GET", path) if path.starts_with(DISPLAY_PREFERENCES) => {
+            let id = &path[DISPLAY_PREFERENCES.len()..];
+            let client = seen.param("client").unwrap_or_default();
+            Answer::Json(200, display_preferences(state, id, client))
+        }
+        ("POST", path) if path.starts_with(DISPLAY_PREFERENCES) => Answer::Empty(204),
         ("POST", path) if path == format!("/Playlists/{PLAYLIST}/Items") => Answer::Empty(204),
         ("DELETE", path) if path == format!("/Playlists/{PLAYLIST}/Items") => Answer::Empty(204),
         _ => Answer::Empty(404),
@@ -1311,6 +1356,17 @@ impl FakeServer {
                             && matches!(answer, Answer::Json(200, _))
                         {
                             state.user_data = Some(seen.json());
+                        }
+                        if seen.method == "POST"
+                            && seen.path.starts_with(DISPLAY_PREFERENCES)
+                            && matches!(answer, Answer::Empty(204))
+                        {
+                            let id = seen.path[DISPLAY_PREFERENCES.len()..].to_string();
+                            let client = seen.param("client").unwrap_or_default().to_string();
+                            state
+                                .display_preferences
+                                .retain(|(i, c, _)| *i != id || *c != client);
+                            state.display_preferences.push((id, client, seen.json()));
                         }
                         if seen.method == "POST" && seen.path == "/Playlists" {
                             state.playlist_made = match seen.json()["Ids"][0].as_str() {
