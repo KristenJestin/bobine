@@ -66,6 +66,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -218,10 +219,10 @@ internal fun Pill(label: String, selected: Boolean, modifier: Modifier = Modifie
     PillShape(label, ink, modifier.clip(CircleShape).background(ground).border(1.dp, Line, CircleShape).clickable(onClick = onClick))
 }
 
-/** A pill on its way (#323): the shape of [label]'s pill, no words. */
+/** A pill on its way (#323): the shape of [label]'s pill, no words, nothing TalkBack or a test reads. */
 @Composable
 internal fun PillPlaceholder(label: String) {
-    PillShape(label, Color.Transparent, Modifier.clip(CircleShape).background(Raised).border(1.dp, Line, CircleShape))
+    PillShape(label, Color.Transparent, Modifier.clearAndSetSemantics {}.clip(CircleShape).background(Raised).border(1.dp, Line, CircleShape))
 }
 
 @Composable

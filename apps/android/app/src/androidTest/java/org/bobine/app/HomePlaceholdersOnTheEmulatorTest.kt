@@ -192,6 +192,8 @@ class HomePlaceholdersOnTheEmulatorTest : EmulatorTest() {
                 }
             }
         }
+        // The pills' placeholders say nothing: a test or TalkBack looking for a library finds none.
+        assertFalse("$step: a pill's placeholder reads as a library", shown("Films") || shown("Series"))
         assertTrue("$step: no poster's placeholder", posters > 0)
         assertTrue("$step: no wide card's placeholder", wides > 0)
     }
