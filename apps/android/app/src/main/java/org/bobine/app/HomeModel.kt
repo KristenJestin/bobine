@@ -184,12 +184,14 @@ class Featuring(private val every: Long = FEATURE_EVERY_MS) {
  * answers. The Home takes the fresh one once ([take]); a Home made later asks its own.
  */
 class HomeStart(val kept: KeptHome?, private var home: Deferred<Load<Home>>?) {
+    private var unshown = kept
+
     @Synchronized
     fun take(): Deferred<Load<Home>>? = home.also { home = null }
 
     /** The Home kept, for the first Home only: one made later has a fresher one to show. */
     @Synchronized
-    fun takeKept(): KeptHome? = kept
+    fun takeKept(): KeptHome? = unshown.also { unshown = null }
 
     companion object {
         /** Asks the Home at once, then reads the one kept: neither waits for the other. */
