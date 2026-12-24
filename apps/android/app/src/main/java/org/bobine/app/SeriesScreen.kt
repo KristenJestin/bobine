@@ -213,7 +213,14 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
                 itemsIndexed(episodes.value, key = { _, row -> row.id }) { at, episode ->
                     Appearing(episode.id, at, seen, Modifier.animateItem()) {
                         val watched = marks?.shown(episode.id, Mark.Watched, episode.watched) ?: episode.watched
-                        Episode(episode, next = episode.id == series.next?.id, watched = watched, progress = marks.progress(episode), onLongPress = { acting = episode }) { start(episode, false) }
+                        Episode(
+                            episode,
+                            next = episode.id == series.next?.id,
+                            watched = watched,
+                            favourite = marks.favourite(episode),
+                            progress = marks.progress(episode),
+                            onLongPress = { acting = episode },
+                        ) { start(episode, false) }
                     }
                 }
             }
@@ -272,8 +279,8 @@ private fun SeasonWatched(season: String, episodes: Load<List<EpisodeRow>>, mark
 }
 
 /**
- * An episode's actions: Play, or Resume and Play from the start when [resumes]; Mark as watched or
- * unwatched, Download when it may be, Add to a playlist.
+ * An episode's actions: Play, or Resume and Play from the start when [resumes]; Add to or Remove
+ * from Favorites (#327), Mark as watched or unwatched, Download when it may be, Add to a playlist.
  */
 @Composable
 private fun EpisodeSheet(
@@ -290,6 +297,12 @@ private fun EpisodeSheet(
     val actions = buildList {
         addAll(playActions(resumes, onPlay))
         if (marks != null) {
+            val inList = marks.shown(episode.id, Mark.MyList, episode.favourite)
+            add(
+                Action(favoriteAction(inList), favoriteIcon(inList), "action-my-list") {
+                    marks.toggleListed(episode.id, episode.favourite)
+                },
+            )
             val watched = marks.shown(episode.id, Mark.Watched, episode.watched)
             add(
                 Action(if (watched) "Mark as unwatched" else "Mark as watched", watchedIcon(watched), "action-watched") {
@@ -317,12 +330,13 @@ private fun EpisodeSheet(
 }
 
 /**
- * An episode (#283): its still, its number and title, its length or the time left, and at its right
- * its download mark; its overview under them, on two lines; why a download was refused under it.
+ * An episode (#283): its still, a [favourite]'s heart on it (#327), its number and title, its length
+ * or the time left, and at its right its download mark; its overview under them, on two lines; why
+ * a download was refused under it.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Episode(episode: EpisodeRow, next: Boolean, watched: Boolean, progress: Float?, onLongPress: () -> Unit, onPlay: () -> Unit) {
+private fun Episode(episode: EpisodeRow, next: Boolean, watched: Boolean, favourite: Boolean, progress: Float?, onLongPress: () -> Unit, onPlay: () -> Unit) {
     val download = if (episode.downloadable) rememberDownload(Downloadable(episode.id, episode = true)) else null
     Column(
         Modifier.fillMaxWidth().combinedClickable(onLongClick = onLongPress, onClick = onPlay).padding(horizontal = 16.dp).testTag("episode"),
@@ -332,6 +346,7 @@ private fun Episode(episode: EpisodeRow, next: Boolean, watched: Boolean, progre
             Box(Modifier.width(STILL_WIDTH).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).border(1.dp, if (next) Cream else Line, RoundedCornerShape(8.dp))) {
                 ServerImage(episode.still, Images.STILL, Modifier.fillMaxSize())
                 progress?.let { Progress(it, Modifier.align(Alignment.BottomCenter).padding(6.dp)) }
+                if (favourite) FavoriteHeart(Modifier.align(Alignment.TopEnd))
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(

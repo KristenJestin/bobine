@@ -290,7 +290,7 @@ private fun ShelfRow(row: HomeRow, open: (Page) -> Unit, seeAll: () -> Unit) {
         RowHeading(row.heading, seeAll)
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(row.cards, key = { it.key }) { card ->
-                PosterCard(card, Modifier.width(POSTER_WIDTH).animateItem()) { open(card.page()) }
+                PosterCard(card, Modifier.width(POSTER_WIDTH).animateItem(), hearts = row.hearts) { open(card.page()) }
             }
         }
     }
@@ -380,6 +380,7 @@ private fun WideCard(card: Card, modifier: Modifier, onPlay: () -> Unit, onOpen:
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.Play, contentDescription = null, tint = Cream, modifier = Modifier.size(22.dp)) }
             progress?.let { Progress(it, Modifier.align(Alignment.BottomCenter).padding(6.dp)) }
+            if (marks.favourite(card)) FavoriteHeart(Modifier.align(Alignment.TopEnd))
         }
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).combinedClickable(onLongClick = actions, onClick = onOpen)

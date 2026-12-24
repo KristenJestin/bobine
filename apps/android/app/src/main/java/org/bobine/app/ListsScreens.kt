@@ -84,8 +84,8 @@ import org.bobine.core.PlaylistLine
 // The Favorites, the playlists, a playlist, and the sheet "Add to a playlist" (#237, #294).
 
 /**
- * The Favorites (#285, #294): their name, the parts `All · Films · Series` with the sort at their
- * right, the line that says the sort, then the part's posters.
+ * The Favorites (#285, #294, #327): their name, the parts `All · Films · Series · Episodes` with the
+ * sort at their right, the line that says the sort, then the part's posters, which wear no heart.
  */
 @Composable
 internal fun ListsScreen(model: ListsModel, grid: LazyGridState, open: (Page) -> Unit, back: (() -> Unit)?) {
@@ -130,7 +130,7 @@ internal fun ListsScreen(model: ListsModel, grid: LazyGridState, open: (Page) ->
                         val cards = model.cards(state.value)
                         if (cards.isEmpty()) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) { EmptyPart(model.part.empty(), Icons.HeartOutline, "empty-heart") }
                         items(cards, key = { it.key }) { card ->
-                            PosterCard(card, Modifier.animateItem()) { open(card.page()) }
+                            PosterCard(card, Modifier.animateItem(), hearts = FAVORITES_HEARTS) { open(card.favoritePage()) }
                         }
                     }
                 }
@@ -368,6 +368,7 @@ private fun PlaylistRow(line: PlaylistLine, modifier: Modifier, onOpen: () -> Un
             ServerImage(line.picture, Images.STILL, Modifier.fillMaxSize())
             if (line.picture == null) Initial(line.title)
             LocalMarks.current.progress(line)?.let { Progress(it, Modifier.align(Alignment.BottomCenter).padding(6.dp)) }
+            if (LocalMarks.current.favourite(line)) FavoriteHeart(Modifier.align(Alignment.TopEnd))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(line.title, color = Cream, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)

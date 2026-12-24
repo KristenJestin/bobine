@@ -60,8 +60,8 @@ data class HomeRow(
     /** The featured picture, a row like the others: no cards of its own. */
     val featured: Boolean get() = key == Slots.FEATURED
 
-    /** Its posters show a favourite's heart (#327). */
-    val hearts: Boolean get() = true
+    /** Its posters show a favourite's heart (#327): not the Favorites', which all are. */
+    val hearts: Boolean get() = key != Slots.MY_LIST
 }
 
 /**

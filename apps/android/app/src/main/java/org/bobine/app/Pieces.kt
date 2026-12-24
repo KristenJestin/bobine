@@ -75,12 +75,13 @@ import kotlinx.coroutines.delay
 import org.bobine.core.Opens
 
 /**
- * A poster with its title and caption under it, and how far it was watched. A tap opens its page;
- * a long press its actions ([PosterSheet]), where the browser marks titles.
+ * A poster with its title and caption under it, how far it was watched, and a favourite's heart
+ * unless the page says no [hearts] (#327). A tap opens its page; a long press its actions
+ * ([PosterSheet]), where the browser marks titles.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun PosterCard(card: Card, modifier: Modifier = Modifier, onOpen: () -> Unit) {
+internal fun PosterCard(card: Card, modifier: Modifier = Modifier, hearts: Boolean = true, onOpen: () -> Unit) {
     val marks = LocalMarks.current
     var acting by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
@@ -98,9 +99,24 @@ internal fun PosterCard(card: Card, modifier: Modifier = Modifier, onOpen: () ->
             ServerImage(card.poster, Images.POSTER, Modifier.fillMaxSize())
             if (card.poster == null) Initial(card.title)
             marks.progress(card)?.let { Progress(it, Modifier.align(Alignment.BottomCenter).padding(8.dp)) }
+            if (hearts && marks.favourite(card)) FavoriteHeart(Modifier.align(Alignment.TopEnd))
         }
         Text(card.title, color = Cream, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         card.caption?.let { Text(it, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    }
+}
+
+/**
+ * A favourite's mark on its picture (#327): a small cream heart on a dark disc, at the top right.
+ * A screen reader says `Favorite` with the title it is drawn on.
+ */
+@Composable
+internal fun FavoriteHeart(modifier: Modifier = Modifier) {
+    Box(
+        modifier.padding(6.dp).size(22.dp).clip(CircleShape).background(Ink.copy(alpha = 0.8f)).testTag("heart"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.Heart, contentDescription = "Favorite", tint = Cream, modifier = Modifier.size(12.dp))
     }
 }
 
