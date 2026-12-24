@@ -216,7 +216,8 @@ class TwiceAndSlowOnTheEmulatorTest : EmulatorTest() {
         val harbour = film(HARBOUR, "The Quiet Harbour", 1998)
         val amber = film(AMBER, "Amber Fields", 2011)
         val routes = ROUTES + mapOf(
-            "/Shows/NextUp" to items(LOW_WATER, LOW_WATER),
+            // Low Water is in Continue watching, which Next up leaves out.
+            "/Shows/NextUp" to items(BELL_TOWER, BELL_TOWER),
             "/Items?ParentId=$FILMS" to items(amber, amber, harbour),
             "/Shows/$TIDEWATER/Episodes?SeasonId=$SEASON_2" to items(LOW_WATER, LOW_WATER, BELL_TOWER),
         )
@@ -226,11 +227,11 @@ class TwiceAndSlowOnTheEmulatorTest : EmulatorTest() {
             val nextUp = "row-${Slots.NEXT_UP}"
             rule.onNodeWithTag("home").performScrollToNode(hasTestTag(nextUp))
             idle()
-            assertTrue("Next up never showed its episode twice", waitUntil { rule.onAllNodes(hasText("Low Water", substring = true) and hasAnyAncestor(hasTestTag(nextUp))).fetchSemanticsNodes().size == 2 })
+            assertTrue("Next up never showed its episode twice", waitUntil { rule.onAllNodes(hasText("Bell Tower", substring = true) and hasAnyAncestor(hasTestTag(nextUp))).fetchSemanticsNodes().size == 2 })
             SystemClock.sleep(800)
             screenshot("twice-in-a-row")
             rule.onNode(hasText("See all") and hasAnyAncestor(hasTestTag(nextUp))).performClick()
-            assertTrue("See all never showed the episode twice", waitUntil { rule.onAllNodes(hasText("Low Water", substring = true) and hasAnyAncestor(hasTestTag("grid"))).fetchSemanticsNodes().size == 2 })
+            assertTrue("See all never showed the episode twice", waitUntil { rule.onAllNodes(hasText("Bell Tower", substring = true) and hasAnyAncestor(hasTestTag("grid"))).fetchSemanticsNodes().size == 2 })
             screenshot("twice-in-see-all")
             back()
 
