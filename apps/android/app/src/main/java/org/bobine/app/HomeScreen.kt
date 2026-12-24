@@ -456,6 +456,9 @@ private fun EditHomeLine(onEdit: () -> Unit) {
     }
 }
 
+/** The rows the Home shows while it comes (#323). */
+internal fun waitedRows(layout: HomeLayout?): List<String> = emptyList()
+
 private val POSTER_WIDTH = 118.dp
 
 /** A card of Continue watching: 16:9, two of them and a bit on a narrow phone. */

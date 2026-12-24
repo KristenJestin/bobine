@@ -198,7 +198,8 @@ class HomeModel(
     private var account: String? = null
 
     /** The order the viewer chose; null while they never did. */
-    private var layout by mutableStateOf<HomeLayout?>(null)
+    var layout by mutableStateOf<HomeLayout?>(null)
+        private set
 
     /** Whether the row [key], never a library's, is shown: what is hidden is not asked. */
     private fun wanted(key: String) = homeSlots(layout, emptyList()).any { it.key == key && it.shown }
