@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use bobine_core::provider::{ItemId, MediaServer, Title};
-use bobine_core::watchlist::{Choice, Delay, Listed, Watchlist};
+use bobine_core::watchlist::{Choice, Delay, Listed, Watchlist, leaves_said};
 use serde::{Deserialize, Serialize};
 
 use crate::browse::{Card, card_of_title, picture};
@@ -69,8 +69,6 @@ pub struct WatchlistChoices {
     pub playlists: Vec<PlaylistChoice>,
 }
 
-const DAY: u64 = 24 * 60 * 60;
-
 /// The ids of the films and series `page` holds, watched or not.
 fn held_ids(page: &WatchlistPage) -> HashSet<String> {
     page.to_watch
@@ -78,16 +76,6 @@ fn held_ids(page: &WatchlistPage) -> HashSet<String> {
         .chain(&page.watched)
         .map(|card| card.id.clone())
         .collect()
-}
-
-/// When a watched title leaves, as its line says it at `now`: today, tomorrow, in some days.
-pub(crate) fn leaves_said(leaves: SystemTime, now: SystemTime) -> String {
-    let left = leaves.duration_since(now).map_or(0, |left| left.as_secs());
-    match (left + DAY / 2) / DAY {
-        0 => "Leaves today".into(),
-        1 => "Leaves tomorrow".into(),
-        days => format!("Leaves in {days} days"),
-    }
 }
 
 /// `1 episode left`, `8 episodes left`.
@@ -295,23 +283,6 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
-
-    const NOW: Duration = Duration::from_secs(1_800_000_000);
-
-    fn at(seconds: u64) -> SystemTime {
-        SystemTime::UNIX_EPOCH + NOW + Duration::from_secs(seconds)
-    }
-
-    #[test]
-    fn a_watched_title_says_when_it_leaves() {
-        let now = at(0);
-        assert_eq!(leaves_said(at(7 * DAY), now), "Leaves in 7 days");
-        assert_eq!(leaves_said(at(5 * DAY - 60), now), "Leaves in 5 days");
-        assert_eq!(leaves_said(at(DAY), now), "Leaves tomorrow");
-        assert_eq!(leaves_said(at(DAY / 3), now), "Leaves today");
-        assert_eq!(leaves_said(at(0), now), "Leaves today");
-    }
 
     #[test]
     fn a_series_says_how_many_episodes_are_left() {
