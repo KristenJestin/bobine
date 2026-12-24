@@ -9,7 +9,7 @@ import org.bobine.core.DownloadsPage
 import org.bobine.core.RunEnd
 import org.bobine.core.ServerPlayback
 import org.bobine.core.Stop
-import java.util.Collections
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -52,7 +52,7 @@ fun row(
 class FakeDownloads : Downloads {
     val rows = mutableListOf<DownloadRow>()
     /** Read by the test while a worker writes to it. */
-    val calls: MutableList<String> = Collections.synchronizedList(mutableListOf())
+    val calls: MutableList<String> = CopyOnWriteArrayList()
     var free = 50_000_000_000L
     /** What a new download needs: refused beyond [free]. */
     var needed = 0L

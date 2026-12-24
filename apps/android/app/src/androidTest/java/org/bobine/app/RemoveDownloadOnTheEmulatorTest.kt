@@ -192,8 +192,8 @@ class RemoveDownloadOnTheEmulatorTest : EmulatorTest() {
 
     /** Downloads held in memory, each removal written down. */
     class Kept : Downloads {
-        val calls: MutableList<String> = Collections.synchronizedList(mutableListOf())
-        private val rows: MutableList<DownloadRow> = Collections.synchronizedList(mutableListOf())
+        val calls: MutableList<String> = java.util.concurrent.CopyOnWriteArrayList()
+        private val rows: MutableList<DownloadRow> = java.util.concurrent.CopyOnWriteArrayList()
 
         fun set(row: DownloadRow) {
             synchronized(rows) {

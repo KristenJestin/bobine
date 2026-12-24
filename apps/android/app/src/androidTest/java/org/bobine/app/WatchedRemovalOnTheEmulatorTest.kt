@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.util.Collections
+import java.util.concurrent.CopyOnWriteArrayList
 import org.bobine.core.CoreException
 import org.bobine.core.DownloadRow
 import org.bobine.core.DownloadState
@@ -138,7 +139,7 @@ class WatchedRemovalOnTheEmulatorTest : EmulatorTest() {
 
     /** Downloads in memory: a film not watched, a watched film due now, a watched episode due in 3 days. */
     private class Shown(private val folder: File) : Downloads {
-        val rows: MutableList<DownloadRow> = Collections.synchronizedList(mutableListOf())
+        val rows: MutableList<DownloadRow> = CopyOnWriteArrayList()
         private val going: MutableMap<String, Int> = Collections.synchronizedMap(mutableMapOf())
 
         fun ids() = synchronized(rows) { rows.map { it.id } }
