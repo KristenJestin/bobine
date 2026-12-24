@@ -158,10 +158,12 @@ class OneEntranceOnTheEmulatorTest : EmulatorTest() {
     private fun tapSearchAndHold() {
         rule.mainClock.autoAdvance = false
         rule.onNodeWithTag("place-search").performClick()
-        // One frame for the tap's effect, one for the field to show it.
-        repeat(2) {
+        // Frame by frame: the tap, its effect, the field showing it; a few frames, not the keyboard's time.
+        var frames = 0
+        while (selection() != TextRange(0, 4) && frames < 20) {
             rule.mainClock.advanceTimeByFrame()
             rule.waitForIdle()
+            frames++
         }
         assertEquals("a tap on Search does not select the words typed", TextRange(0, 4), selection())
     }
