@@ -65,6 +65,12 @@ class WatchlistTest {
     private fun home(marks: Marks? = null, start: HomeStart? = null) =
         HomeModel(core, scope, io, marks, myListWait = 0, start = start).apply { load() }
 
+    /**
+     * The Home shown a second time: here the watchlist is read once the Home shows, so it takes its
+     * place the next time, as when it comes after the rows.
+     */
+    private fun shownAgain() = home().apply { refresh() }
+
     private fun HomeModel.rows(): List<HomeRow> {
         val home = (state as? Load.Ready)?.value ?: error("not loaded: $state")
         return homeRows(home, slots = slots, myList = myList, featured = featuring.shown != null, playlists = playlists, watchlist = watchlist)
@@ -91,7 +97,7 @@ class WatchlistTest {
     @Test
     fun the_tile_comes_under_continue_watching_and_moves_and_hides_in_edit_home() {
         core.watchlistChosen = FakeCore.WATCHLIST
-        val model = home()
+        val model = shownAgain()
         assertEquals(FakeCore.WATCHLIST_PAGE, model.watchlist)
         val keys = model.rows().map { it.key }
         assertEquals("not under Continue watching: $keys", Slots.WATCHLIST, keys[keys.indexOf(Slots.CONTINUE_WATCHING) + 1])
@@ -116,7 +122,7 @@ class WatchlistTest {
         assertEquals("Nothing to watch", toWatchLine(0))
         core.watchlistChosen = FakeCore.WATCHLIST
         core.watchlistPage = WatchlistPage(emptyList(), FakeCore.WATCHLIST_PAGE.watched)
-        val row = home().rows().firstOrNull { it.key == Slots.WATCHLIST }
+        val row = shownAgain().rows().firstOrNull { it.key == Slots.WATCHLIST }
         assertTrue("the tile left with nothing to watch", row != null)
         assertEquals(emptyList<Any>(), row!!.watchlist!!.toWatch)
     }
