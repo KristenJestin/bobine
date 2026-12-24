@@ -154,30 +154,6 @@ done
 step "the instrumentation tests"
 "$adb" install -r "$android/app/build/outputs/apk/debug/app-debug.apk" >/dev/null
 "$adb" install -r "$android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk" >/dev/null
-# TEMPORARY (#349): the two unstable tests, ten times each, each alone, a logcat for each; then stop.
-mkdir -p "$out/repeat"
-failures=0
-for name in org.bobine.app.MediaControlsOnTheEmulatorTest#leaving_the_app_while_a_film_plays_keeps_it_in_the_small_window \
-  org.bobine.app.HomePlaceholdersOnTheEmulatorTest#the_placeholders_follow_edit_home; do
-  for i in 1 2 3 4 5 6 7 8 9 10; do
-    step "repeat $i: $name"
-    "$adb" logcat -c
-    timeout 300 "$adb" shell am instrument -w -r -e class "'$name'" \
-      org.bobine.app.test/androidx.test.runner.AndroidJUnitRunner >"$out/repeat/${name#*#}-$i.txt" 2>&1 </dev/null || true
-    "$adb" logcat -d >"$out/repeat/${name#*#}-$i-logcat.txt" 2>&1 || true
-    if grep -q '^OK (1 test)' "$out/repeat/${name#*#}-$i.txt"; then
-      echo "passed"
-    else
-      failures=$((failures + 1))
-      grep -E 'AssertionError' "$out/repeat/${name#*#}-$i.txt" | head -1 || true
-      "$adb" pull /sdcard/Android/data/org.bobine.app/files/screens "$out/repeat/screens-${name#*#}-$i" >/dev/null 2>&1 || true
-    fi
-  done
-done
-"$adb" pull /sdcard/Android/data/org.bobine.app/files/screens "$out/" >/dev/null 2>&1 || true
-echo "repeat: $failures failed of 20"
-[ "$failures" = 0 ]
-exit
 "$adb" logcat -c
 set +e
 timeout 2700 "$adb" shell am instrument -w -r org.bobine.app.test/androidx.test.runner.AndroidJUnitRunner \
