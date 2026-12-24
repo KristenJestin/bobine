@@ -2,8 +2,16 @@
   "Items": [
     { "Name": "Harbour Lights", "Id": "f0000000000000000000000000000007", "Type": "Movie", "ProductionYear": 2006, "UserData": { "Played": false, "IsFavorite": true }, "ImageTags": {} },
     { "Name": "Return to the Harbour", "Id": "f0000000000000000000000000000006", "Type": "Movie", "ProductionYear": 2002, "UserData": { "Played": true, "IsFavorite": true }, "ImageTags": { "Primary": "poster-rh" } },
-    { "Name": "Tidewater", "Id": "50000000000000000000000000000001", "Type": "Series", "ProductionYear": 2021, "EndDate": "2024-05-12T00:00:00.0000000Z", "UserData": { "UnplayedItemCount": 7, "IsFavorite": true }, "ImageTags": { "Primary": "poster-tw" } }
+    { "Name": "Tidewater", "Id": "50000000000000000000000000000001", "Type": "Series", "ProductionYear": 2021, "EndDate": "2024-05-12T00:00:00.0000000Z", "UserData": { "UnplayedItemCount": 7, "IsFavorite": true }, "ImageTags": { "Primary": "poster-tw" } },
+    {
+      "Name": "Bell Tower", "Id": "e0000000000000000000000000000022", "Type": "Episode",
+      "IndexNumber": 2, "ParentIndexNumber": 2,
+      "SeasonId": "5e000000000000000000000000000002", "SeriesId": "50000000000000000000000000000001", "SeriesName": "Tidewater", "SeriesPrimaryImageTag": "poster-tw",
+      "RunTimeTicks": 29400000000,
+      "UserData": { "PlaybackPositionTicks": 0, "Played": false, "IsFavorite": true },
+      "ImageTags": { "Primary": "still-bt" }
+    }
   ],
-  "TotalRecordCount": 3,
+  "TotalRecordCount": 4,
   "StartIndex": 0
 }

@@ -267,25 +267,18 @@ impl Jellyfin {
         self.http.get(what, "/Items", &query)
     }
 
-    /// The films and series of the user's list, in the `order` given.
-    fn listed(&self, order: &[(&str, String)]) -> Result<Vec<Favourite>, ProviderError> {
+    /// What the user's list holds of `types` (`Movie,Series`), in the `order` given.
+    fn listed(&self, types: &str, order: &[(&str, String)]) -> Result<Vec<Title>, ProviderError> {
         let mut query = vec![
             ("filters", "IsFavorite".into()),
-            ("includeItemTypes", "Movie,Series".into()),
+            ("includeItemTypes", types.into()),
             ("recursive", "true".into()),
             ("imageTypeLimit", "1".into()),
             ("enableImageTypes", "Primary,Backdrop".into()),
         ];
         query.extend_from_slice(order);
         let found = self.items("favorites", &query)?;
-        Ok(found
-            .items
-            .iter()
-            .map(|item| match item.kind.as_deref() {
-                Some("Series") => Favourite::Series(item.series()),
-                _ => Favourite::Film(item.film()),
-            })
-            .collect())
+        Ok(found.items.into_iter().filter_map(Item::title).collect())
     }
 
     /// The playlists in the `order` asked, each with its first `first` entries: one request for
@@ -1141,16 +1134,27 @@ impl MediaServer for Jellyfin {
     }
 
     fn favourites(&self) -> Result<Vec<Favourite>, ProviderError> {
-        self.listed(&[("sortBy", "SortName".into())])
+        let found = self.listed("Movie,Series", &[("sortBy", "SortName".into())])?;
+        Ok(found
+            .into_iter()
+            .filter_map(|title| match title {
+                Title::Film(film) => Some(Favourite::Film(film)),
+                Title::Series(series) => Some(Favourite::Series(series)),
+                Title::Episode(_) => None,
+            })
+            .collect())
     }
 
     /// Jellyfin keeps no date of when a title went in the list: the date it was added to the
     /// server is the nearest it gives.
-    fn favourites_by_date_added(&self) -> Result<Vec<Favourite>, ProviderError> {
-        self.listed(&[
-            ("sortBy", "DateCreated,SortName".into()),
-            ("sortOrder", "Descending,Ascending".into()),
-        ])
+    fn favourites_by_date_added(&self) -> Result<Vec<Title>, ProviderError> {
+        self.listed(
+            "Movie,Series",
+            &[
+                ("sortBy", "DateCreated,SortName".into()),
+                ("sortOrder", "Descending,Ascending".into()),
+            ],
+        )
     }
 
     fn set_favourite(&self, item: &ItemId, favourite: bool) -> Result<(), ProviderError> {

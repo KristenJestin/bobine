@@ -55,8 +55,8 @@ pub struct Card {
     pub poster: Option<Picture>,
     /// How much of it was watched, from 0 to 1, when it was started and not finished.
     pub progress: Option<f32>,
-    /// The item ([`Card::key`]) is in the user's list: unknown for an episode, and for a series
-    /// handed through one of its seasons, whose list says nothing of it.
+    /// The item ([`Card::key`]) is in the user's list, an episode its own mark (#327): unknown for
+    /// a series handed through one of its seasons, whose list says nothing of it.
     pub favourite: Option<bool>,
     /// The item ([`Card::key`]) is watched, a series every episode of it: unknown as above.
     pub watched: Option<bool>,
@@ -69,6 +69,8 @@ pub struct Card {
     /// What is left of it once started, under its wide card: `1h 12m left`, an episode's
     /// `S2 · E1 · 18m left`; none when it was not started, or was finished.
     pub left: Option<String>,
+    /// An episode's season, which its series' page opens on from the Favorites (#327).
+    pub season: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -246,6 +248,8 @@ pub struct EpisodeRow {
     pub minutes: Option<u32>,
     pub progress: Option<f32>,
     pub watched: bool,
+    /// In the user's list (#327).
+    pub favourite: bool,
     /// The server lets the user download it (#149).
     pub downloadable: bool,
     /// Its versions: with several, the series' page asks which one plays.
@@ -712,6 +716,7 @@ pub(crate) fn card_of_film(film: &Film) -> Card {
         sort_title: sort_title(&film.title),
         wide: picture(film.backdrop.as_ref()),
         left: time_left(film),
+        season: None,
     }
 }
 
@@ -731,6 +736,7 @@ pub(crate) fn card_of_series_hit(hit: &SeriesHit) -> Card {
         sort_title: sort_title(&hit.title),
         wide: None,
         left: None,
+        season: None,
     }
 }
 
@@ -758,6 +764,7 @@ pub(crate) fn card_of_series(series: &Series) -> Card {
         sort_title: sort_title(&series.title),
         wide: picture(series.backdrop.as_ref()),
         left: None,
+        season: None,
     }
 }
 
@@ -820,6 +827,7 @@ fn card_of_episode(episode: &Episode) -> Card {
             parts.push(left);
             parts.join(" · ")
         }),
+        season: None,
     }
 }
 
@@ -836,7 +844,7 @@ pub(crate) fn sort_title(title: &str) -> String {
         .unwrap_or_else(|| title.to_owned())
 }
 
-fn card_of_title(title: &Title) -> Card {
+pub(crate) fn card_of_title(title: &Title) -> Card {
     match title {
         Title::Film(film) => card_of_film(film),
         Title::Series(series) => card_of_series(series),
@@ -875,6 +883,7 @@ fn episode_row(episode: &Episode) -> EpisodeRow {
         minutes: minutes(episode.item.runtime),
         progress: progress(&episode.item),
         watched: episode.item.watched,
+        favourite: false,
         downloadable: episode.downloadable,
         versions: episode.versions.iter().map(version).collect(),
     }

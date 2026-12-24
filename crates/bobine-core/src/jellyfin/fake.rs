@@ -155,8 +155,8 @@ pub struct State {
     pub all_watched: bool,
     /// The episodes the server has not added yet: the list of new episodes leaves them out.
     pub not_added_yet: Vec<String>,
-    /// The films and series the user put in their list: the film and the series of the pages
-    /// start out of it.
+    /// The films, series and episodes the user put in their list: the film and the series of the
+    /// pages start out of it.
     pub favourites: Vec<String>,
     /// How many search requests are held until they have all arrived (0: none held), to tell
     /// requests sent at the same time from requests sent one after another.
@@ -665,6 +665,16 @@ fn favourite_of(state: &State, id: &str, mut item: Value) -> Value {
     item
 }
 
+/// A list as the server shows it to a user whose list holds `state.favourites`: each item says
+/// its own mark, an episode's not its series'.
+fn favourites_of(state: &State, mut list: Value) -> Value {
+    for item in list["Items"].as_array_mut().unwrap() {
+        let id = item["Id"].as_str().unwrap_or_default().to_owned();
+        *item = favourite_of(state, &id, item.take());
+    }
+    list
+}
+
 /// The trailers the state gives a film or a series, as the server lists them on the item.
 fn trailers_of(state: &State, mut item: Value) -> Value {
     item["LocalTrailerCount"] = json!(u32::from(state.local_trailer));
@@ -755,7 +765,7 @@ fn answer(state: &State, seen: &Seen) -> Answer {
         ("POST", "/Sessions/Logout") => Answer::Empty(204),
         ("GET", "/UserViews") => Answer::Json(200, fixture("user_views")),
         ("GET", "/UserItems/Resume") => {
-            let mut started = fixture("resume");
+            let mut started = favourites_of(state, fixture("resume"));
             // A list gives what an item can do only when asked.
             if seen
                 .param("Fields")
@@ -836,7 +846,7 @@ fn answer(state: &State, seen: &Seen) -> Answer {
             Answer::Json(200, of_types(fixture("tmdb_index"), seen))
         }
         ("GET", "/Items") if seen.param("Filters") == Some("IsFavorite") => {
-            Answer::Json(200, fixture("favourites"))
+            Answer::Json(200, of_types(fixture("favourites"), seen))
         }
         ("GET", "/Items") => match (seen.param("ParentId"), seen.param("IncludeItemTypes")) {
             (_, Some("Movie")) if seen.param("SearchTerm").is_some() => {
@@ -997,7 +1007,7 @@ fn answer(state: &State, seen: &Seen) -> Answer {
                     Answer::Json(200, json!({ "Items": [episode], "TotalRecordCount": 1 }))
                 }
                 Some(SEASON) => {
-                    let mut episodes = episodes(state);
+                    let mut episodes = favourites_of(state, episodes(state));
                     if state.later_season {
                         episodes["Items"].as_array_mut().unwrap().truncate(1);
                         episodes["TotalRecordCount"] = json!(1);
@@ -1017,10 +1027,13 @@ fn answer(state: &State, seen: &Seen) -> Answer {
             }
         }
         ("GET", "/Shows/NextUp") => match seen.param("SeriesId") {
-            Some(SERIES) if !state.all_watched => Answer::Json(200, fixture("next_up")),
-            None if !state.all_watched => {
-                Answer::Json(200, limited(fixture("next_up_across"), seen))
+            Some(SERIES) if !state.all_watched => {
+                Answer::Json(200, favourites_of(state, fixture("next_up")))
             }
+            None if !state.all_watched => Answer::Json(
+                200,
+                limited(favourites_of(state, fixture("next_up_across")), seen),
+            ),
             _ => Answer::Json(200, json!({ "Items": [], "TotalRecordCount": 0 })),
         },
         // Not an item list: the newest of a library, as a bare array, `Limit` of them.
@@ -1070,7 +1083,7 @@ fn answer(state: &State, seen: &Seen) -> Answer {
         }
         ("GET", path) if path.starts_with(&images) => Answer::Bytes(IMAGE.to_vec()),
         ("GET", path) if path == format!("/Playlists/{PLAYLIST}/Items") => {
-            let mut items = limited(fixture("playlist_items"), seen);
+            let mut items = favourites_of(state, limited(fixture("playlist_items"), seen));
             let total = items["TotalRecordCount"].as_u64().unwrap() as usize;
             items["TotalRecordCount"] = json!(total + state.playlist_added);
             Answer::Json(200, items)

@@ -318,6 +318,33 @@ fn a_series_page_holds_its_seasons_and_the_episode_to_watch_next() {
 }
 
 #[test]
+fn an_episodes_card_and_row_say_the_episodes_own_mark() {
+    let phone = signed_in();
+    let marks = |phone: &Phone| {
+        let home = phone.core.home().unwrap();
+        let card = home
+            .continue_watching
+            .iter()
+            .find(|card| card.key == EPISODE)
+            .expect("the episode in progress")
+            .favourite;
+        let row = phone
+            .core
+            .episodes(SERIES.into(), SEASON.into())
+            .unwrap()
+            .into_iter()
+            .find(|row| row.id == EPISODE)
+            .unwrap()
+            .favourite;
+        (card, row)
+    };
+    phone.fake.state.lock().unwrap().favourites = vec![SERIES.into()];
+    assert_eq!(marks(&phone), (Some(false), false), "not its series' mark");
+    phone.fake.state.lock().unwrap().favourites = vec![EPISODE.into()];
+    assert_eq!(marks(&phone), (Some(true), true));
+}
+
+#[test]
 fn a_series_all_watched_offers_its_first_episode_again() {
     let phone = signed_in();
     let started = phone.core.series(SERIES.into()).unwrap();
