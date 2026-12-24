@@ -191,6 +191,9 @@ fn hero(
         .zip(shown.choices.as_ref())
         .map(|(next, choices)| chips_row(&next.versions, choices, menu, &shown.chips, window, cx));
     let title = heading(shell, &series.title, detail.logo.as_ref(), window, cx);
+    // Only while a watchlist is chosen.
+    let watchlist = (shell.series_pages.last().and_then(|page| page.watchlist))
+        .map(|toggle| super::watchlist::page_button("series-watchlist", toggle.on(), window, cx));
     // The way into the player grows from it.
     let mark = crate::curtain::mark(
         &shell.pictures,
@@ -233,11 +236,13 @@ fn hero(
                             window,
                             cx,
                         ))
+                        .children(watchlist)
                     })
                     .child(super::playlist::playlist_button(
                         "series-playlist",
                         series.id.clone(),
                         true,
+                        series.watched == Some(true),
                         false,
                         window,
                         cx,

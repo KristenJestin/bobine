@@ -253,11 +253,12 @@ fn round_button(
 }
 
 /// "Add to playlist" beside "Favorite": a click opens the menu under it, for `item`, a series
-/// or not.
+/// or not, `watched` or not.
 pub fn playlist_button(
     id: &'static str,
     item: ItemId,
     series: bool,
+    watched: bool,
     unseen: bool,
     window: &mut Window,
     cx: &mut Context<Shell>,
@@ -271,7 +272,7 @@ pub fn playlist_button(
                 .debug_selector(move || id.to_string()),
             unseen,
             cx.listener(move |shell, _, _, cx| {
-                shell.open_playlist_menu(item.clone(), series, bounds.get(), cx)
+                shell.open_playlist_menu(item.clone(), series, watched, bounds.get(), cx)
             }),
         ))
         // Where the button is drawn, for the menu.
@@ -320,7 +321,9 @@ pub fn add_menu(
     }));
     for (index, line) in lines.iter().enumerate() {
         let id = line.id.clone();
-        let takes = open && !line.checked && id.is_some();
+        // The watchlist's line takes a press either way: it puts the title in or out.
+        let watchlist = line.watchlist;
+        let takes = open && (watchlist || !line.checked) && id.is_some();
         let name = line.name.clone();
         rows.push(
             theme::eased(("playlist-line", index), theme::Shades::line(), window, cx)
@@ -335,7 +338,9 @@ pub fn add_menu(
                 .when(takes, |row| {
                     row.cursor_pointer()
                         .on_click(cx.listener(move |shell, _, _, cx| {
-                            if let Some(id) = &id {
+                            if watchlist {
+                                shell.toggle_menu_watchlist(cx);
+                            } else if let Some(id) = &id {
                                 shell.pick_playlist(id.clone(), cx);
                             }
                         }))
@@ -347,7 +352,10 @@ pub fn add_menu(
                         .text_color(theme::accent())
                         .when(line.checked, |mark| mark.child(icon(IconName::Check, 14.))),
                 )
-                .child(div().truncate().child(line.name.clone()))
+                .child(div().flex_1().truncate().child(line.name.clone()))
+                .children(
+                    watchlist.then(|| icon(IconName::Bookmark, 13.).text_color(theme::muted())),
+                )
                 .into_any_element(),
         );
     }
