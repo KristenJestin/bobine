@@ -50,8 +50,8 @@ import org.junit.Test
  * The film's and the series' pages, tidier (#258), in the real app over the real Rust core and a
  * fake server inside the test (the browsing test's invented titles): the series' main button,
  * started and all watched; the rating and the season's actions on a narrow phone with the largest
- * font; a long season opened for its next episode. A screenshot of each. A film's versions and
- * tracks are [TitlePagesOnTheEmulatorTest]'s (#283).
+ * font; a long season opened for its next episode stays at its top (#333). A screenshot of each.
+ * A film's versions and tracks are [TitlePagesOnTheEmulatorTest]'s (#283).
  */
 class TidyPagesOnTheEmulatorTest : EmulatorTest() {
     private fun shown(text: String) = rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
@@ -211,7 +211,7 @@ class TidyPagesOnTheEmulatorTest : EmulatorTest() {
     }
 
     @Test
-    fun a_long_season_opened_for_its_next_episode_scrolls_to_it() {
+    fun a_long_season_opened_for_its_next_episode_stays_at_its_top_on_its_season() {
         val season = (1..12).map { n ->
             episode("e00000000000000000000000000002${"%02d".format(n)}", TIDES[n - 1], SEASON_2, 2, n, TIDEWATER, "Tidewater")
         }
@@ -227,17 +227,16 @@ class TidyPagesOnTheEmulatorTest : EmulatorTest() {
             runCatching { rule.onNodeWithTag("home").performScrollToNode(hasText("S2 · E10 · ${TIDES[9]}")) }
             assertTrue("the Home has no Next up", waitFor("S2 · E10 · ${TIDES[9]}"))
             tap("S2 · E10 · ${TIDES[9]}")
-            // Scrolled to the tenth episode, the seasons' line may be out of the list.
             assertTrue("the series' page never showed", waitForTag("series"))
-            val there = waitUntil(10_000) {
-                rule.onAllNodes(hasText("10. ${TIDES[9]}")).fetchSemanticsNodes().any { node ->
-                    val root = rule.onNodeWithTag("series").fetchSemanticsNode().boundsInRoot
-                    node.boundsInRoot.top >= root.top && node.boundsInRoot.bottom <= root.bottom
-                }
-            }
-            SystemClock.sleep(800)
+            assertTrue("the season's episodes never came", waitFor("1. ${TIDES[0]}"))
+            // Longer than the page took to scroll to the episode, before #333.
+            SystemClock.sleep(2_000)
+            idle()
             screenshot("long-season")
-            assertTrue("the page did not scroll to the episode to watch", there)
+            val root = rule.onNodeWithTag("series").fetchSemanticsNode().boundsInRoot
+            val play = rule.onAllNodes(hasTestTag("play")).fetchSemanticsNodes().firstOrNull()?.boundsInRoot
+            assertTrue("the page left its top: Play at $play in $root", play != null && play.top >= root.top)
+            assertTrue("the page is not on the episode's season", shown("Season 2"))
         }
     }
 

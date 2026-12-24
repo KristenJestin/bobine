@@ -7,6 +7,7 @@ import kotlinx.coroutines.cancel
 import org.bobine.app.FakeCore.Companion.RAINY
 import org.bobine.app.FakeCore.Companion.RAINY_SUNDAYS
 import org.bobine.app.FakeCore.Companion.WATCHLIST
+import org.bobine.app.FakeCore.Companion.line
 import org.bobine.core.Card
 import org.bobine.core.NextEpisode
 import org.bobine.core.Opens
@@ -336,6 +337,21 @@ class ListsTest {
         assertNull(model.taken)
         Thread.sleep(50)
         assertTrue("the server was asked nothing", core.changedPlaylists.isEmpty())
+    }
+
+    @Test
+    fun a_playlist_that_holds_a_film_twice_takes_out_the_line_pressed_alone() {
+        // Jellyfin gives each line the title's own id: the same film twice is the same line twice.
+        val harbour = line("f1")
+        core.playlists[RAINY_SUNDAYS] = "Rainy Sundays" to mutableListOf(harbour, harbour.copy(), line("f3"), harbour.copy())
+        val model = playlist()
+        assertEquals(listOf("f1", "f1", "f3", "f1"), model.lines.map { it.id })
+        model.takeOut(model.lines[1])
+        assertEquals("not the line pressed alone", listOf("f1", "f3", "f1"), model.lines.map { it.id })
+        model.takeOut(model.lines[2])
+        assertEquals("not the last line alone", listOf("f1", "f3"), model.lines.map { it.id })
+        model.undo()
+        assertEquals("Undo did not bring the last back", listOf("f1", "f3", "f1"), model.lines.map { it.id })
     }
 
     @Test
