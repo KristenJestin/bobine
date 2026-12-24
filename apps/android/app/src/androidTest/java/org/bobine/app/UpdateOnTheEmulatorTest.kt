@@ -63,11 +63,16 @@ class UpdateOnTheEmulatorTest : EmulatorTest() {
         }
     }
 
+    /** Android 12 and later: the session asks for no window (#328). */
+    @Volatile private var quiet = false
+
     private fun model(web: Web, packages: Packages, folder: File) = UpdateModel(
         AppVersion.parse(BETA_43)!!,
         GitHub(web, "Bobine/$BETA_43"),
         packages,
         object : Installer {
+            override val quiet get() = this@UpdateOnTheEmulatorTest.quiet
+
             override fun install(apk: File) = SESSION
 
             override fun abandon(id: Int) {}
@@ -140,6 +145,18 @@ class UpdateOnTheEmulatorTest : EmulatorTest() {
         screenshot("continue")
         rule.onNodeWithTag("update-action").performClick()
         rule.waitUntil(5_000) { opened.get() == 2 }
+
+        // #328: a film open when the download ends, the update waits for it; Android asks nothing.
+        rule.runOnUiThread { model.outcome(SESSION, InstallOutcome.Cancelled) }
+        quiet = true
+        rule.runOnUiThread { model.watching(true) }
+        waitFor("update-action", "Update")
+        rule.onNodeWithTag("update-action").performClick()
+        waitFor("update-line", WAITS_FOR_THE_FILM)
+        screenshot("waiting")
+        rule.runOnUiThread { model.watching(false) }
+        waitFor("update-line", CLOSES_TO_UPDATE)
+        screenshot("closes")
 
         web.listing = "[]"
         rule.runOnUiThread { model.outcome(SESSION, InstallOutcome.Cancelled) }

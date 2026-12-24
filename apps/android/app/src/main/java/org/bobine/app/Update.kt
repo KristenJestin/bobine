@@ -424,7 +424,7 @@ enum class InstallOutcome { Installed, Cancelled, Failed }
 
 /** A `PackageInstaller` session: the result reaches [InstallStatus]. */
 class SessionInstaller(private val context: Context) : Installer {
-    override val quiet: Boolean get() = true
+    override val quiet: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     override fun install(apk: File): Int {
         val installer = context.packageManager.packageInstaller
@@ -466,6 +466,8 @@ class SessionInstaller(private val context: Context) : Installer {
  * itself, holds `UPDATE_PACKAGES_WITHOUT_USER_ACTION` and targets a recent API. Whether it was asked.
  */
 internal fun quietly(params: PackageInstaller.SessionParams): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+    params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
     return true
 }
 
@@ -651,6 +653,7 @@ class UpdateModel(
                 forget()
                 runCatching { installer.abandonAll() }
                 // Killed while Android installed, and this version is still here: it was not installed.
+                if (memory.replacing.let { it != null && it != installed }) memory.replacing = null
             }
             if (due(memory.lastCheck, now())) {
                 look(asked = false)
@@ -740,15 +743,21 @@ class UpdateModel(
                 return@launch
             }
             this@UpdateModel.apk = apk
+            if (filmOpen) {
+                // Installing closes the app: the film goes on, and it installs once closed.
+                state = UpdateState.Waiting(release)
+                return@launch
+            }
             hand(release, apk)
         }
     }
 
     /** The checked [apk] to Android's installer, the version marked first: the next one is told. */
     private suspend fun hand(release: Release, apk: File) {
-        state = UpdateState.Installing(release)
+        state = UpdateState.Installing(release, quiet = installer.quiet)
         val id = try {
             withContext(io) {
+                memory.replacing = release.version
                 installer.install(apk)
             }
         } catch (e: CancellationException) {
@@ -770,7 +779,9 @@ class UpdateModel(
     /** A film opened ([open]) or closed; closed, the update that waited for it goes to the installer. */
     fun watching(open: Boolean) {
         filmOpen = open
-        if (!open) update()
+        val waiting = state as? UpdateState.Waiting ?: return
+        val apk = apk ?: return
+        if (!open) job = scope.launch { hand(waiting.release, apk) }
     }
 
     /**
@@ -867,6 +878,7 @@ class UpdateModel(
         early.clear()
         apk?.delete()
         apk = null
+        if (!marked && memory.replacing != null) memory.replacing = null
     }
 
     private fun forget() {
@@ -986,6 +998,25 @@ object UpdatedNotice {
     const val TITLE = "Bobine is up to date"
 
     fun replaced(context: Context, installed: String?) {
+        val memory = UpdateMemory(context.getSharedPreferences(UpdateMemory.NAME, Context.MODE_PRIVATE))
+        val marked = memory.replacing ?: return
+        memory.replacing = null
+        val version = installed?.let(AppVersion::parse) ?: return
+        if (version != marked || !allowed(context)) return
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Updates", NotificationManager.IMPORTANCE_LOW))
+        val open = Intent(context, MainActivity::class.java)
+            .setAction(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_LAUNCHER)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val notification = NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(R.drawable.mark)
+            .setContentTitle(TITLE)
+            .setContentText("Version $version")
+            .setAutoCancel(true)
+            .setContentIntent(PendingIntent.getActivity(context, ID, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            .build()
+        manager.notify(ID, notification)
     }
 
     private fun allowed(context: Context) = Build.VERSION.SDK_INT < 33 ||
@@ -1101,7 +1132,7 @@ internal fun updateLine(state: UpdateState, progress: Float): Pair<String, Boole
     is UpdateState.Permission -> "Android asks once to allow Bobine to install apps." to false
     is UpdateState.Downloading -> "${(progress * 100).toInt()}%" to false
     is UpdateState.Waiting -> WAITS_FOR_THE_FILM to false
-    is UpdateState.Installing -> state.why?.let { it to true } ?: (ASKS_TO_CONFIRM to false)
+    is UpdateState.Installing -> state.why?.let { it to true } ?: ((if (state.quiet && !state.asks) CLOSES_TO_UPDATE else ASKS_TO_CONFIRM) to false)
     is UpdateState.Failed -> state.why to true
     is UpdateState.Refused -> state.why to true
     else -> null
