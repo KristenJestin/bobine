@@ -613,7 +613,7 @@ mod tests {
     #[gpui_kit::test]
     fn the_tile_shows_under_continue_watching_and_a_click_opens_the_page(cx: &mut TestAppContext) {
         let (_server, window) = signed_in(cx, chosen);
-        let mut visual = drawn(&window, cx);
+        let visual = drawn(&window, cx);
         // Tall enough for the tile to be under the pointer without scrolling.
         visual.simulate_resize(gpui_kit::size(gpui_kit::px(1280.), gpui_kit::px(1600.)));
         let mut visual = drawn(&window, cx);
