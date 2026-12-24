@@ -2,6 +2,7 @@ package org.bobine.app
 
 import android.os.SystemClock
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -50,8 +51,13 @@ class TwiceAndSlowOnTheEmulatorTest : EmulatorTest() {
     /** How many nodes say exactly [text]. */
     private fun exactly(text: String) = rule.onAllNodes(hasText(text)).fetchSemanticsNodes().size
 
+    /** Whether [condition] came in time; what the app threw (a crash) is thrown, never taken for a wait. */
     private fun waitUntil(timeoutMs: Long = 20_000, condition: () -> Boolean): Boolean {
-        runCatching { rule.waitUntil(timeoutMs) { condition() } }
+        try {
+            rule.waitUntil(timeoutMs) { condition() }
+        } catch (late: ComposeTimeoutException) {
+            // Not in time: the assertion says what did not come.
+        }
         return condition()
     }
 
@@ -131,7 +137,7 @@ class TwiceAndSlowOnTheEmulatorTest : EmulatorTest() {
             rule.onNodeWithTag("home").performScrollToNode(hasTestTag("row-${Slots.PLAYLISTS}"))
             idle()
             assertTrue("the Home shows no playlist", waitForTag("playlist-Twice"))
-            assertEquals("the server's playlist", 14, PLAYLIST.size)
+            assertEquals("the server's playlist", 15, PLAYLIST.size)
             rule.onNodeWithTag("playlist-Twice").performClick()
             assertTrue("the playlist never showed", waitForTag("playlist") && waitFor("Play all"))
             assertTrue("the film twice in a row is not twice", waitUntil(5_000) { exactly("The Quiet Harbour") == 2 })
