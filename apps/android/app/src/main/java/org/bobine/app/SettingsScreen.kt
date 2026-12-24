@@ -155,6 +155,16 @@ class SettingsModel(
     var server by mutableStateOf<Server?>(null)
         private set
 
+    /** The date of the last crash kept on the phone (#334); none without one. */
+    var lastCrash by mutableStateOf(Crashes.date(context))
+        private set
+
+    /** Removes the last crash, and its line with it. */
+    fun deleteCrash() {
+        Crashes.forget(context)
+        lastCrash = null
+    }
+
     fun pickFit(mode: FitMode) {
         prefs.fitMode = mode
         fitMode = mode
@@ -291,6 +301,7 @@ internal fun SettingsScreen(core: BobineCore, account: Account, scroll: ScrollSt
     val seerr = remember { SeerrSettingsModel(core, scope).apply { load() } }
     var licences by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
+    var crashOpen by remember { mutableStateOf(false) }
     // Edit Home (#284), here too: the Home's own sheet, over the Settings.
     var editingHome by remember { mutableStateOf(false) }
     if (editingHome && home != null) EditHomeSheet(home) { editingHome = false }
@@ -424,6 +435,22 @@ internal fun SettingsScreen(core: BobineCore, account: Account, scroll: ScrollSt
             SettingsCard("Integrations") { Seerr(seerr) }
             SettingsCard("About") {
                 SettingLine("Version", "Bobine $version")
+                // Only when there is one (#334): kept on the phone, shared only from its sheet.
+                model.lastCrash?.let { date ->
+                    SettingLine("Last crash", date, Modifier.clickable(role = Role.Button) { crashOpen = true }.testTag("last-crash"))
+                    if (crashOpen) {
+                        Sheet("Last crash", "$date · Kept on this phone only, until you share it.", "last-crash-sheet", onDismiss = { crashOpen = false }) {
+                            SheetLine("Share", null, "last-crash-share") {
+                                crashOpen = false
+                                Crashes.share(context)
+                            }
+                            SheetLine("Delete", null, "last-crash-delete") {
+                                crashOpen = false
+                                model.deleteCrash()
+                            }
+                        }
+                    }
+                }
                 val server = model.server
                 SettingLine("Server", listOfNotNull(server?.name ?: account.serverName, server?.version?.let { "Jellyfin $it" }).joinToString(" · "))
                 // A build that looks for its next version (#242): it looks now, its card under it.

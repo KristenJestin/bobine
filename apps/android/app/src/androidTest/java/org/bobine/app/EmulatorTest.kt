@@ -89,6 +89,12 @@ abstract class EmulatorTest {
             .getSharedPreferences(SharedHomeLayouts.NAME, Context.MODE_PRIVATE).edit().clear().commit()
     }
 
+    /** A crash of a test before stays out of this one's Settings (#334). */
+    @Before
+    fun forgetTheLastCrash() {
+        Crashes.forget(InstrumentationRegistry.getInstrumentation().targetContext)
+    }
+
     /**
      * The permission to notify is there: the first start signed in would ask it (#243), and its
      * dialog would cover the pages the tests drive.

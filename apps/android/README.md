@@ -214,6 +214,17 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
   run by WorkManager once a day with the app closed and at each start; turning it on says how many
   go now and asks first, and the Downloads page says when each goes. About: the
   version, the server's name and version, the licences.
+- The last crash (#334, `Crashes`): `BobineApp` sets, before anything else of the process, a handler
+  that writes an uncaught exception (the date, the app's version, the phone, Android's version, the
+  stack trace with its causes) to `files/crash/last-crash.txt`, the last one replacing the one
+  before, then calls the handler that was there, which closes the app; a crash while writing it
+  changes nothing. A native crash (the player's) or an "app not responding" is read at the next
+  start from Android's record (`getHistoricalProcessExitReasons`, Android 11 and later), each once.
+  Every message goes through `scrub` first (addresses, hosts, IP addresses, paths, ids, token-like
+  runs, what follows a secret's name); the frames are code, kept as they are. The Settings' About
+  shows "Last crash" and its date only when there is one; its sheet shares the file through
+  Android's share sheet (`FileProvider`, over that folder only) or deletes it. Nothing leaves the
+  phone without that press; signing out removes it (`afterSignOut`).
 - Seerr (#246): the desktop's Discover and requests (`SeerrModels`, `SeerrScreens`, over
   `crates/bobine-mobile/src/requests.rs`, which holds the desktop's words; the rules are the core's).
   The Settings' Integrations card takes Seerr's address and API key, typed as the sign-in's address
