@@ -444,7 +444,7 @@ mod tests {
     }
 
     fn drawn(window: &WindowHandle<Shell>, cx: &mut TestAppContext) -> VisualTestContext {
-        let visual = VisualTestContext::from_window((*window).into(), cx);
+        let mut visual = VisualTestContext::from_window((*window).into(), cx);
         visual.run_until_parked();
         // The tile and the pages come in eased, on the real clock: measured once in place.
         std::thread::sleep(crate::motion::page());

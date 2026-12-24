@@ -538,7 +538,7 @@ fn watchlist_section(
     let said = |why: &'static str| div().px(px(12.)).py(px(10.)).child(super::note(why));
     let read = match &shell.settings_page.watchlist {
         Some(Loadable::Ready(read)) => read.clone(),
-        Some(Loadable::Failed(why)) => return card.child(said(*why)),
+        Some(Loadable::Failed(why)) => return card.child(said(why)),
         _ if shell.is_offline() => return card.child(said("This needs the server.")),
         _ => return card.child(said("Loading…")),
     };
