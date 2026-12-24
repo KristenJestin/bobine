@@ -41,7 +41,9 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     records (ids, titles, image keys), never the token or an address.
   - A page enters once (#300): it shows its placeholders, in the shape of what comes, only once it
     waited 400 ms, longer than its slide; its content then takes their place in a short
-    cross-fade over them, nothing growing or sliding (`Arriving`, `Placeholders` in `Pieces`). Each
+    cross-fade over them, nothing growing or sliding (`Arriving`, `Placeholders` in `Pieces`). A
+    lazy list never holds another that scrolls the same way (a series' episodes on their way are rows
+    of the page's own list), and a key the server gives twice gets one of its own (`keyedOnce`, #333). Each
     tap on Search in the bar focuses the field and opens the keyboard, the words typed selected
     (`Places.searches`), whatever the keyboard puts back as it opens, until the viewer acts (#317); Back from a title and a turn of the screen leave it closed.
   - The bottom bar (#238, `PlacesBar`, `Places`): Home, Search and Favorites, each place
@@ -103,7 +105,7 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
   - The title pages, tidier (#258): a series' main button, first in its actions, plays the episode
     to watch (`Resume S2 · E1`, `Play S1 · E1`, its title under it), or its first again once each
     is watched (`Play again S1 · E1`, `SeriesPage.again` from the core); opened from a card of an
-    episode or a notification, the page scrolls to that episode once (`SeriesModel.landing`).
+    episode or a notification, the page opens on that episode's season, at its top (#333).
   - The title pages laid out anew (#283): the large backdrop with the title, the facts ending with
     the rating and the genres (`TitleHeader`, also the Seerr request's and a downloaded title's top);
     Play the width of the page, the progress and the time left above it; the actions on one line of

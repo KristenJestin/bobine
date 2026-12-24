@@ -90,7 +90,7 @@ class HomeOrderTest {
         assertEquals("it asks where to start", 1_200.0, startAt(1_200.0, fromStart = false), 0.0)
         assertEquals(
             "a tap on its name does not open its page",
-            listOf(Page.Film("f1"), Page.Series("s1", toNext = true)),
+            listOf(Page.Film("f1"), Page.Series("s1")),
             listOf(film.page(), episode.page()),
         )
     }
