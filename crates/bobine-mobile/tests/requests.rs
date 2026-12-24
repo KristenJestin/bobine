@@ -625,7 +625,7 @@ fn a_discover_row_that_fails_leaves_the_others_shown() {
     let shelves = phone.core.seerr_discover().unwrap();
     assert_eq!(
         shelves[3].error.as_deref(),
-        Some("Seerr gave an unexpected answer.")
+        Some("Seerr had a problem (500). Try again in a moment.")
     );
     assert!(shelves[3].cards.is_empty());
     for shelf in &shelves[..3] {
@@ -704,14 +704,14 @@ fn seerr_gone_says_it_cannot_be_reached() {
     drop(phone.seerr);
     assert_eq!(
         why(phone.core.seerr_discover().unwrap_err()),
-        "Seerr cannot be reached."
+        "Seerr cannot be reached. Check the network."
     );
     assert_eq!(
         why(phone
             .core
             .seerr_title(SeerrKind::Movie, HARBOUR_NIGHTS)
             .unwrap_err()),
-        "Seerr cannot be reached."
+        "Seerr cannot be reached. Check the network."
     );
     assert!(
         phone.core.seerr_settings().unwrap().key_saved,
@@ -725,11 +725,11 @@ fn seerr_answering_nonsense_says_so() {
     phone.seerr.state.lock().unwrap().nonsense = true;
     assert_eq!(
         why(phone.core.seerr_discover().unwrap_err()),
-        "Seerr gave an unexpected answer."
+        "Seerr's answer could not be read. Try again in a moment."
     );
     assert_eq!(
         why(phone.core.seerr_requests().unwrap_err()),
-        "Seerr gave an unexpected answer."
+        "Seerr's answer could not be read. Try again in a moment."
     );
     assert_eq!(
         why(phone
@@ -739,4 +739,18 @@ fn seerr_answering_nonsense_says_so() {
         "No Seerr server answers at this address."
     );
     assert!(phone.core.seerr_settings().unwrap().key_saved);
+}
+
+#[test]
+fn a_4k_request_refused_says_the_account_may_not_ask_for_it() {
+    let phone = Phone::with_4k();
+    phone.seerr.state.lock().unwrap().viewer_permissions = REQUEST;
+    let refused = phone
+        .core
+        .seerr_request(SeerrKind::Movie, HARBOUR_NIGHTS, Vec::new(), true)
+        .unwrap_err();
+    assert_eq!(
+        why(refused),
+        "Seerr does not allow your account to do this."
+    );
 }
