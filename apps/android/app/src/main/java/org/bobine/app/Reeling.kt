@@ -32,29 +32,41 @@ internal fun reelSeconds(moving: Boolean, key: Any? = null, until: Float = Float
  * A download's mark, a title's or a row's of the Downloads page, at [seconds] (none: still): its
  * arc the progress, a hole lit at each third; the holes go round only while it downloads.
  */
-internal fun downloadPose(state: DownloadState, progress: Float, seconds: Float?): ReelPose = ReelPose()
+internal fun downloadPose(state: DownloadState, progress: Float, seconds: Float?): ReelPose =
+    if (state == DownloadState.Downloading && seconds != null) fillingPose(seconds, progress) else filledPose(progress)
 
 /** What a title's download shows before its word. */
 internal enum class DownloadShows { ARROW, MARK, ON_PHONE }
 
 /** What a title's download shows in [state]: the mark while it comes, and while its end jumps ([ending]). */
-internal fun downloadShows(state: DownloadState?, ending: Boolean): DownloadShows = DownloadShows.ARROW
+internal fun downloadShows(state: DownloadState?, ending: Boolean): DownloadShows = when {
+    ending -> DownloadShows.MARK
+    state == DownloadState.Queued || state == DownloadState.Downloading -> DownloadShows.MARK
+    state == DownloadState.Done -> DownloadShows.ON_PHONE
+    else -> DownloadShows.ARROW
+}
 
 /**
  * Whether a download's mark moves: only the one downloading now, never while the server cannot be
  * reached ([offline]: nothing comes), and only with the phone's [animations] on.
  */
-internal fun downloadMoves(state: DownloadState?, offline: Boolean, animations: Boolean): Boolean = false
+internal fun downloadMoves(state: DownloadState?, offline: Boolean, animations: Boolean): Boolean =
+    animations && !offline && state == DownloadState.Downloading
 
 /**
  * The mark of a page with no server, at [seconds] (none: still): it waits while the server is
  * [asking]ed, the ball climbing back first when it was lost before ([back]); lost, it empties
  * and swings, then hangs still.
  */
-internal fun unreachablePose(asking: Boolean, back: Boolean, seconds: Float?): ReelPose = ReelPose()
+internal fun unreachablePose(asking: Boolean, back: Boolean, seconds: Float?): ReelPose = when {
+    asking && seconds == null -> ReelPose()
+    asking && back -> backPose(seconds!!)
+    asking -> waitingPose(seconds!!)
+    else -> lostPose(seconds ?: LOST_STILL_S)
+}
 
 /** How long the mark of a page with no server moves, in seconds: lost, until the ball hangs still. */
-internal fun unreachableMoves(asking: Boolean): Float = 0f
+internal fun unreachableMoves(asking: Boolean): Float = if (asking) Float.POSITIVE_INFINITY else LOST_STILL_S
 
 /** Where the Home's pull to refresh is: the finger on it, waiting for the Home, its end, going up with the page. */
 internal enum class PullPhase { Pulling, Waiting, Ending, Leaving }
@@ -64,7 +76,21 @@ internal enum class PullPhase { Pulling, Waiting, Ending, Leaving }
  * Pulled, the finger winds it: the arc and the holes follow, it shows as it comes, whole at 1.
  * Then it waits, ends (the arc full, the holes jumping once) and goes up whole with the page.
  */
-internal fun pullPose(fraction: Float, phase: PullPhase, seconds: Float?): ReelPose = ReelPose()
+internal fun pullPose(fraction: Float, phase: PullPhase, seconds: Float?): ReelPose {
+    val pulled = fraction.coerceIn(0f, 1f)
+    return when (phase) {
+        PullPhase.Pulling -> ReelPose(
+            sweep = 360f * pulled,
+            holesTurn = -240f * pulled,
+            holes = listOf(pulled, pulled, pulled),
+            alpha = ((pulled - 0.1f) / 0.4f).coerceIn(0f, 1f),
+        )
+        PullPhase.Waiting -> seconds?.let(::waitingPose) ?: ReelPose()
+        PullPhase.Ending -> seconds?.let(::endPose) ?: ReelPose(sweep = 360f)
+        PullPhase.Leaving -> ReelPose(sweep = 360f, alpha = pulled)
+    }
+}
 
 /** The pull's mark's size, a share of its own: it grows from 0.6 as the finger pulls, whole from then on. */
-internal fun pullScale(fraction: Float, phase: PullPhase): Float = 0f
+internal fun pullScale(fraction: Float, phase: PullPhase): Float =
+    if (phase == PullPhase.Pulling) 0.6f + 0.4f * fraction.coerceIn(0f, 1f) else 1f
