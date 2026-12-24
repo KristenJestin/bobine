@@ -430,6 +430,7 @@ fn title_bar(
                         "player-playlist",
                         item,
                         false,
+                        false,
                         unseen,
                         window,
                         cx,

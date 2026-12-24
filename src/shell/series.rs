@@ -47,6 +47,8 @@ pub struct SeriesPage {
     pub chips: [Rc<Cell<Option<Bounds<Pixels>>>>; 3],
     /// "My list".
     pub favourite: Toggle,
+    /// "Watchlist": none while no watchlist is chosen, or before it is known.
+    pub watchlist: Option<Toggle>,
     pub scroll: ScrollHandle,
     /// The rows that scroll sideways: the cast, similar series, and those of the request server
     /// not in the library.
@@ -105,7 +107,7 @@ impl Shell {
         self.cancel_up_next(cx);
         let generation = self.next_generation();
         self.series_pages.push(SeriesPage {
-            id,
+            id: id.clone(),
             generation,
             detail: Loadable::Loading,
             seasons: Vec::new(),
@@ -119,6 +121,7 @@ impl Shell {
             menu_fade: Presence::new(motion::quick()),
             chips: Default::default(),
             favourite: Toggle::default(),
+            watchlist: None,
             scroll: ScrollHandle::new(),
             rows: Default::default(),
             gesture: Default::default(),
@@ -129,6 +132,7 @@ impl Shell {
         });
         self.navigator.open(Screen::SeriesDetail);
         self.load_series(self.series_pages.len() - 1, true, None, cx);
+        self.read_watchlist_button(generation, id, cx);
         cx.notify();
     }
 
@@ -591,6 +595,9 @@ impl Shell {
     pub(super) fn play_next(&mut self, next: Next, window: &mut Window, cx: &mut Context<Self>) {
         match next {
             Next::Episode(episode) => self.play_episode_as(episode, true, window, cx),
+            Next::Entry(entry) if self.watchlist_view.playing => {
+                self.play_watchlist_entry(entry, true, true, window, cx)
+            }
             Next::Entry(entry) => self.play_entry_as(entry, true, true, window, cx),
         }
     }
@@ -602,6 +609,7 @@ impl Shell {
                 let page = self.series_pages.last()?;
                 Some((self.series_pages.len() - 1, page.id.clone()))
             }
+            Next::Entry(_) if self.watchlist_view.playing => Some(super::watchlist::card_page()),
             Next::Entry(_) => {
                 let page = self.playlist_pages.last()?;
                 Some((self.playlist_pages.len() - 1, page.id.clone()))
@@ -626,6 +634,13 @@ impl Shell {
                     page.map(|page| (self.playlist_pages.len() - 1, &page.id)),
                     page.is_some_and(|page| page.busy),
                 )
+            }
+            Screen::Watchlist if self.watchlist_view.playing => {
+                let (depth, id) = super::watchlist::card_page();
+                let busy = self.watchlist_view.busy;
+                return self
+                    .up_next
+                    .take(Instant::now(), now_asked, Some((depth, &id)), busy);
             }
             _ => (None, false),
         };

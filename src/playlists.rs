@@ -98,8 +98,11 @@ pub struct Line {
     /// None for a playlist being made, until the server gives its id.
     pub id: Option<ItemId>,
     pub name: String,
-    /// The playlist holds the title: the line takes no press.
+    /// The playlist holds the title: the line takes no press, but the watchlist's.
     pub checked: bool,
+    /// The line of the playlist chosen as the watchlist: first, and a press takes the title out
+    /// of it too.
+    pub watchlist: bool,
 }
 
 /// A playlist asked to be made from the menu, with the title in it.
@@ -127,6 +130,14 @@ pub struct Picker {
     pub error: Option<&'static str>,
     /// What the last change put in, when it was more than the title: a series' episodes.
     pub told: Option<String>,
+    /// The playlist chosen as the watchlist, once known.
+    pub watchlist: Option<ItemId>,
+    /// The title is watched: put in the watchlist, it is there to be watched again.
+    pub watched: bool,
+    /// The watchlist's check as pressed, until the server's playlist says it again.
+    held: Option<bool>,
+    /// A press on the watchlist's line waits for its answer: another is not taken meanwhile.
+    holding: bool,
 }
 
 impl Picker {
@@ -141,28 +152,71 @@ impl Picker {
             made: 0,
             error: None,
             told: None,
+            watchlist: None,
+            watched: false,
+            held: None,
+            holding: false,
         }
     }
 
-    /// The lines: the playlists by name, then those being made.
+    /// The lines: the watchlist first, then the playlists by name, then those being made.
     pub fn lines(&self) -> Vec<Line> {
         let found = match &self.playlists {
             Some(Loadable::Ready(found)) => found.as_slice(),
             _ => &[],
         };
-        found
+        let mut lines: Vec<Line> = found
             .iter()
-            .map(|playlist| Line {
-                id: Some(playlist.id.clone()),
-                name: playlist.name.clone(),
-                checked: self.added.contains(&playlist.id) || holds(&playlist.entries, &self.item),
+            .map(|playlist| {
+                let watchlist = self.watchlist.as_ref() == Some(&playlist.id);
+                // A series is in the watchlist by any of its episodes.
+                let checked = if watchlist {
+                    self.held.unwrap_or_else(|| {
+                        bobine_core::watchlist::holds(&playlist.entries, &self.item)
+                    })
+                } else {
+                    self.added.contains(&playlist.id) || holds(&playlist.entries, &self.item)
+                };
+                Line {
+                    id: Some(playlist.id.clone()),
+                    name: playlist.name.clone(),
+                    checked,
+                    watchlist,
+                }
             })
             .chain(self.making.iter().map(|making| Line {
                 id: making.id.clone(),
                 name: making.name.clone(),
                 checked: true,
+                watchlist: false,
             }))
-            .collect()
+            .collect();
+        lines.sort_by_key(|line| !line.watchlist);
+        lines
+    }
+
+    /// A press on the watchlist's line: its check changes at once. Returns whether to put the
+    /// title in or take it out; none while the last press waits for its answer.
+    pub fn press_watchlist(&mut self) -> Option<bool> {
+        if self.holding {
+            return None;
+        }
+        let line = self.lines().into_iter().find(|line| line.watchlist)?;
+        self.error = None;
+        self.told = None;
+        self.holding = true;
+        self.held = Some(!line.checked);
+        self.held
+    }
+
+    /// The server answered the press that asked for `wanted`: a refusal takes the check back
+    /// and says why.
+    pub fn watchlist_answered(&mut self, wanted: bool, answer: &Result<(), ProviderError>) {
+        self.holding = false;
+        if let Err(error) = answer {
+            self.held = Some(!wanted);
+            self.error = Some(refusal(error));
+        }
     }
 
     /// A press on the playlist `id`: checked at once. Returns the playlist to ask the server to
@@ -172,7 +226,7 @@ impl Picker {
             .lines()
             .into_iter()
             .find(|line| line.id.as_ref() == Some(id))?;
-        if line.checked {
+        if line.checked || line.watchlist {
             return None;
         }
         self.error = None;
@@ -398,6 +452,58 @@ mod tests {
         assert_eq!(picker.error, None);
         assert_eq!(picker.picked(&watchlist, &Ok(1)), None);
         assert!(checked(&picker)[1].1);
+    }
+
+    /// The menu of `item` whose user chose the playlist "Watchlist" as their watchlist.
+    fn with_watchlist(item: &str, series: bool) -> Picker {
+        let mut picker = picker_of(item, series);
+        picker.watchlist = Some(ItemId("playlist-watchlist".into()));
+        picker
+    }
+
+    #[test]
+    fn adding_to_a_playlist_keeps_the_watchlist_first() {
+        let picker = with_watchlist("film-6", false);
+        let lines = picker.lines();
+        assert_eq!(
+            checked(&picker),
+            [("Watchlist".into(), false), ("Late night".into(), false)]
+        );
+        assert!(lines[0].watchlist && !lines[1].watchlist);
+        // Without a watchlist, the playlists stay by name.
+        assert!(
+            picker_of("film-6", false)
+                .lines()
+                .iter()
+                .all(|l| !l.watchlist)
+        );
+    }
+
+    #[test]
+    fn a_series_is_in_the_watchlist_by_any_of_its_episodes() {
+        let picker = with_watchlist("series-1", true);
+        assert_eq!(checked(&picker)[0], ("Watchlist".into(), true));
+    }
+
+    #[test]
+    fn a_posters_menu_puts_the_title_in_the_watchlist_or_out_at_once_and_back_when_refused() {
+        // The first film is in the watchlist.
+        let mut picker = with_watchlist("film-1", false);
+        assert_eq!(checked(&picker)[0], ("Watchlist".into(), true));
+        assert_eq!(picker.press_watchlist(), Some(false), "out");
+        assert!(!checked(&picker)[0].1, "unchecked at once");
+        assert_eq!(picker.press_watchlist(), None, "one press at a time");
+        picker.watchlist_answered(false, &Err(ProviderError::Forbidden));
+        assert!(checked(&picker)[0].1, "back in when refused");
+        assert_eq!(picker.error, Some(FORBIDDEN));
+        assert_eq!(picker.press_watchlist(), Some(false));
+        assert_eq!(picker.error, None);
+        picker.watchlist_answered(false, &Ok(()));
+        assert!(!checked(&picker)[0].1);
+        assert_eq!(picker.press_watchlist(), Some(true), "and in again");
+        // The other lines take no press for it.
+        let watchlist = ItemId("playlist-watchlist".into());
+        assert_eq!(picker.pick(&watchlist), None);
     }
 
     #[test]

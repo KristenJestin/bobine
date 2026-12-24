@@ -43,6 +43,7 @@ mod stats;
 mod theme;
 mod trailer;
 mod video;
+mod watchlist;
 
 use std::sync::Arc;
 

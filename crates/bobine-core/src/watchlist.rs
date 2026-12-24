@@ -317,6 +317,17 @@ pub fn off(error: &ProviderError) -> String {
     format!("The watchlist is off: {error}.")
 }
 
+/// When a watched title leaves the playlist, said the same way by every app: the days left
+/// from `now`, rounded to the nearest. `Leaves today`, `Leaves tomorrow`, `Leaves in 5 days`.
+pub fn leaves_said(leaves: SystemTime, now: SystemTime) -> String {
+    let left = leaves.duration_since(now).unwrap_or_default().as_secs();
+    match (left + DAY / 2) / DAY {
+        0 => "Leaves today".into(),
+        1 => "Leaves tomorrow".into(),
+        days => format!("Leaves in {days} days"),
+    }
+}
+
 /// The watchlist as a screen shows it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Shown {
@@ -527,6 +538,25 @@ mod tests {
 
     fn at(seconds: u64) -> SystemTime {
         time(seconds)
+    }
+
+    #[test]
+    fn a_watched_title_says_when_it_leaves_to_the_nearest_day() {
+        let said = |left: u64| leaves_said(at(T + left), at(T));
+        assert_eq!(said(5 * DAY), "Leaves in 5 days");
+        assert_eq!(
+            said(5 * DAY - DAY / 2 + 1),
+            "Leaves in 5 days",
+            "rounded up"
+        );
+        assert_eq!(
+            said(5 * DAY + DAY / 2 - 1),
+            "Leaves in 5 days",
+            "rounded down"
+        );
+        assert_eq!(said(DAY), "Leaves tomorrow");
+        assert_eq!(said(DAY / 2 - 1), "Leaves today");
+        assert_eq!(leaves_said(at(T), at(T + DAY)), "Leaves today", "past it");
     }
 
     fn film(id: &str, watched: bool, last_played: Option<u64>) -> Film {

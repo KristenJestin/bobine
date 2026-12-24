@@ -383,6 +383,8 @@ impl Shell {
                 }
             },
         );
+        // Asked last and waited for by nothing: its tile takes its room once it comes.
+        self.load_watchlist(cx);
     }
 
     /// What the header shows changed: it is drawn again, alone.
