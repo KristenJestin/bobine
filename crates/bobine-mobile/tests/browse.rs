@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use bobine_core::jellyfin::fake::{
     EPISODE, FILM, FILMS_LIBRARY, FakeServer, IMAGE, PASSWORD, REMOTE_TRAILER, SEASON, SERIES,
@@ -126,6 +127,20 @@ fn the_home_holds_continue_watching_next_up_and_what_each_library_gained() {
         home.recently_added[0].cards[0].caption.as_deref(),
         Some("1998")
     );
+}
+
+#[test]
+fn the_homes_requests_go_together() {
+    let phone = signed_in();
+    let alone = phone.core.home().unwrap();
+
+    // Each answer held a moment: requests sent one after the other never meet at the server.
+    phone.fake.state.lock().unwrap().stall_answers = Duration::from_millis(300);
+    let together = phone.core.home().unwrap();
+    assert_eq!(together, alone, "the Home is not the same");
+    let most = phone.fake.state.lock().unwrap().most_at_once;
+    // Continue watching, Next up, the libraries and whether there are collections.
+    assert!(most >= 4, "{most} of the Home's requests at once");
 }
 
 #[test]
