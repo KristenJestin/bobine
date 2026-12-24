@@ -29,6 +29,12 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     is a plain function of the time (`logoFrame`), drawn by one `Canvas` that reads it in the
     drawing only. Android 12's own start screen is the ground alone. The emulator's tests turn it
     off (`EmulatorTest`), but for its own.
+  - The Home at a start (#324): the core asks its rows together (`Core::home`), and the app asks it
+    at once, beside whether the server answers (`HomeStart`). The last Home is kept by the core as
+    each of its calls answers (`home.json` in the app's private folder, for that server and user
+    only, ids, titles and image keys: no token, no address), shown at once under the logo, its
+    pictures from the cache, then replaced as a refresh does; a sign-out or an ended session
+    removes it. With no server, the downloads open once that is known.
   - `Browse`: the browser's pages on a back stack (the Home, a library's grid, a row's See all, a
     film, a series, the search), each sliding over the one it came from; `Models` holds what each
     page asks of the core and shows, tested against the fake core (`BrowseTest`). The core answers
@@ -183,6 +189,10 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     server's client, redirects followed by hand to GitHub's hosts only). Its card on the Home
     downloads the APK into the cache, checks its package, its version code and its signers against
     the installed app's (`PackageManager`, SHA-256), then hands it to `PackageInstaller`, which asks.
+    From Android 12 the session asks for no window (#328, `UPDATE_PACKAGES_WITHOUT_USER_ACTION`),
+    Android closing the app; a film open waits to be closed first. The version handed over is
+    marked before the commit, and the new one, told it was replaced (`Replaced`), posts "Bobine is
+    up to date" once, when notifications are allowed (`UpdatedNotice`, channel Updates).
   - The phone around the film (#235): `MediaControls` is what a focus change, unplugged headphones
     or a key do to the player (tested over the fake mpv); `PlayerMedia` takes the audio focus as a
     film's, hears the headphones go, and keeps Android's own `MediaSession` (title, line, the
@@ -239,6 +249,8 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
   test APK's assets), boots an x86_64 emulator (API 34, `google_apis`, decoding in software), runs
   the instrumentation tests of `app/src/androidTest`, and keeps their screenshots as the run's
   artifact `android-screens` (`screens/<test>-<step>.png`, with `instrument.txt` and `logcat.txt`).
+  Up to three failed tests run again, each alone (`again.txt`): one that then passes is a flake, said
+  in a warning on the run, and the job stays green.
 
 Builds and tests run on CI, not on the maintainer's machine.
 

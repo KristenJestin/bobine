@@ -15,6 +15,7 @@ mod browse;
 mod collections;
 mod downloads;
 mod episodes;
+mod kept;
 mod labels;
 mod lists;
 mod marks;
@@ -33,6 +34,7 @@ pub use downloads::{
     RunStop,
 };
 pub use episodes::{EpisodesCheck, NewEpisodes};
+pub use kept::KeptHome;
 pub use labels::TrackLabel;
 pub use lists::{NewPlaylist, PlaylistCard, PlaylistChoice, PlaylistLine};
 pub use people::PersonPage;
@@ -268,6 +270,9 @@ pub struct Core {
     seerr_keeping: Mutex<()>,
     /// Where TMDb's pictures come from in a test; TMDb itself otherwise.
     tmdb_images: Mutex<Option<String>>,
+    /// Held by what keeps the Home (#324), and by signing out, which removes it: an answer that
+    /// comes after a sign-out keeps nothing.
+    home_keeping: Mutex<()>,
 }
 
 impl Core {
@@ -331,6 +336,7 @@ impl Core {
             tmdb_index: Mutex::new(None),
             seerr_keeping: Mutex::new(()),
             tmdb_images: Mutex::new(None),
+            home_keeping: Mutex::new(()),
         }))
     }
 
@@ -374,11 +380,15 @@ impl Core {
         Ok(account(session.as_ref()))
     }
 
-    /// Ends the session: Seerr's key and address are forgotten, the server is told when it can be
-    /// reached, the token is forgotten. When the account file cannot be saved, the session stays
-    /// and the error says so: the next start would sign back in, so the screen must not show the
-    /// user signed out.
+    /// Ends the session: the Home kept is removed, Seerr's key and address are forgotten, the
+    /// server is told when it can be reached, the token is forgotten. When the account file cannot
+    /// be saved, the session stays and the error says so: the next start would sign back in, so
+    /// the screen must not show the user signed out.
     pub fn sign_out(&self) -> Result<(), MobileError> {
+        // The Home kept goes first, whatever the server says, and nothing keeps it again until
+        // the session is gone: the viewer's library and history leave the phone with them.
+        let _home = requests::lock(&self.home_keeping);
+        self.forget_home();
         let Some(session) = self.session() else {
             return Ok(());
         };

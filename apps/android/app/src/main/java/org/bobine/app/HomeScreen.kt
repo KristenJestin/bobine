@@ -17,16 +17,14 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import org.bobine.core.Card
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -40,6 +38,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.items
@@ -69,10 +68,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -82,6 +83,7 @@ import androidx.lifecycle.compose.currentStateAsState
 import org.bobine.core.Account
 import org.bobine.core.Featured
 import org.bobine.core.Library
+import org.bobine.core.LibraryKind
 import org.bobine.core.Opens
 
 // The Home.
@@ -112,9 +114,15 @@ internal fun HomeScreen(
     val rows = (state as? Load.Ready)?.value?.let { home ->
         homeRows(home, marks, model.slots, model.myList, featured = featuring.shown != null, playlists = model.playlists)
     }.orEmpty()
+    // While the Home comes, the rows the viewer's order says it shows (#323).
+    val waited = waitedRows(model.layout)
     // The featured picture first: under the status bar, the mark and the menu over it, as before
     // (#238); lower, a card among the rows.
-    val featuredTop = rows.firstOrNull()?.featured == true
+    val featuredTop = if (state == Load.Loading) waited.firstOrNull() == Slots.FEATURED else rows.firstOrNull()?.featured == true
+    val configuration = LocalConfiguration.current
+    val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    // Full width, at most 60 % of the height (landscape).
+    val top = minOf(configuration.screenHeightDp * 0.6f, configuration.screenWidthDp * 1.1f).dp
     // The titles turn while their picture is seen: the Home on the screen (composed), the app in
     // front, the picture in the list's sight.
     val resumed = lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
@@ -133,63 +141,62 @@ internal fun HomeScreen(
             TopRow(title = true, menu)
             UpdateOnHome(PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp))
         }
-        when (state) {
-            Load.Loading -> LoadingRows()
-            is Load.Failed -> Failure(state) { model.load() }
-            is Load.Ready -> PullToRefreshBox(
-                isRefreshing = model.pulled,
-                onRefresh = { model.refresh(pull = true) },
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                // Kept across a refresh: rows already shown do not rise in again.
-                val seen = remember(model) { mutableSetOf<Any>() }
-                val configuration = LocalConfiguration.current
-                val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-                // Full width, at most 60 % of the height (landscape).
-                val top = minOf(configuration.screenHeightDp * 0.6f, configuration.screenWidthDp * 1.1f).dp
-                LazyColumn(
-                    state = list,
-                    modifier = Modifier.fillMaxSize().testTag("home"),
-                    contentPadding = PaddingValues(bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(24.dp),
+        // The Home enters as the other pages do (#300).
+        Arriving(state) { shown ->
+            when (shown) {
+                Load.Loading -> LoadingRows(waited, featuredTop, top) { TopRow(title = false, menu) }
+                is Load.Failed -> Failure(shown) { model.load() }
+                is Load.Ready -> PullToRefreshBox(
+                    isRefreshing = model.pulled,
+                    onRefresh = { model.refresh(pull = true) },
+                    modifier = Modifier.fillMaxSize(),
                 ) {
-                    if (featuredTop) {
-                        item(key = Slots.FEATURED) {
-                            Column {
-                                FeaturedTop(
-                                    featuring,
-                                    top,
-                                    compact = landscape,
-                                    onPlay = { title -> model.play(title, play, open) },
-                                    onMore = { title -> open(title.page()) },
-                                ) { TopRow(title = false, menu) }
-                                // A new version of the app (#242): under the picture, above the rows.
-                                UpdateOnHome(PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp))
+                    // Kept across a refresh: rows already shown do not rise in again.
+                    val seen = remember(model) { mutableSetOf<Any>() }
+                    LazyColumn(
+                        state = list,
+                        modifier = Modifier.fillMaxSize().testTag("home"),
+                        contentPadding = PaddingValues(bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(24.dp),
+                    ) {
+                        if (featuredTop) {
+                            item(key = Slots.FEATURED) {
+                                Column {
+                                    FeaturedTop(
+                                        featuring,
+                                        top,
+                                        compact = landscape,
+                                        onPlay = { title -> model.play(title, play, open) },
+                                        onMore = { title -> open(title.page()) },
+                                    ) { TopRow(title = false, menu) }
+                                    // A new version of the app (#242): under the picture, above the rows.
+                                    UpdateOnHome(PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp))
+                                }
                             }
                         }
-                    }
-                    item(key = "libraries") {
-                        Libraries(state.value.libraries, state.value.collections, model.discover, { open(Page.Collections) }, { open(Page.Discover) }) {
-                            open(Page.Shelf(it))
-                        }
-                    }
-                    // A row by its name (a library by its id: two libraries may share a name).
-                    itemsIndexed(if (featuredTop) rows.drop(1) else rows, key = { _, row -> row.key }) { at, row ->
-                        Appearing(row.key, at, seen, Modifier.animateItem()) {
-                            when {
-                                row.featured -> FeaturedCard(row.heading, featuring) { title -> open(title.page()) }
-                                row.key == Slots.PLAYLISTS -> PlaylistsRow(row, open) { open(row.seeAll) }
-                                row.wide -> WideRow(row, open, { card -> model.resume(card, play, open) }) { open(row.seeAll) }
-                                else -> ShelfRow(row, open) { open(row.seeAll) }
+                        item(key = "libraries") {
+                            Libraries(shown.value.libraries, shown.value.collections, model.discover, { open(Page.Collections) }, { open(Page.Discover) }) {
+                                open(Page.Shelf(it))
                             }
                         }
+                        // A row by its name (a library by its id: two libraries may share a name).
+                        itemsIndexed(if (featuredTop) rows.drop(1) else rows, key = { _, row -> row.key }) { at, row ->
+                            Appearing(row.key, at, seen, Modifier.animateItem()) {
+                                when {
+                                    row.featured -> FeaturedCard(row.heading, featuring) { title -> open(title.page()) }
+                                    row.key == Slots.PLAYLISTS -> PlaylistsRow(row, open) { open(row.seeAll) }
+                                    row.wide -> WideRow(row, open, { card -> model.resume(card, play, open) }) { open(row.seeAll) }
+                                    else -> ShelfRow(row, open) { open(row.seeAll) }
+                                }
+                            }
+                        }
+                        // Rows hidden by the viewer are not an empty server.
+                        if (rows.isEmpty() && model.slots.any { it.shown }) {
+                            item(key = "empty") { Quiet("Nothing here yet. Films and series added to the server show here.") }
+                        }
+                        // Always there, every row hidden or not.
+                        item(key = "edit-home") { EditHomeLine { model.editing = true } }
                     }
-                    // Rows hidden by the viewer are not an empty server.
-                    if (rows.isEmpty() && model.slots.any { it.shown }) {
-                        item(key = "empty") { Quiet("Nothing here yet. Films and series added to the server show here.") }
-                    }
-                    // Always there, every row hidden or not.
-                    item(key = "edit-home") { EditHomeLine { model.editing = true } }
                 }
             }
         }
@@ -270,7 +277,7 @@ private fun Libraries(
     onDiscover: () -> Unit,
     onOpen: (Library) -> Unit,
 ) {
-    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    PillRow {
         items(libraries, key = { it.id }) { library ->
             Pill(library.name, selected = false, Modifier.testTag("library-${library.name}")) { onOpen(library) }
         }
@@ -283,15 +290,40 @@ private fun Libraries(
     }
 }
 
+/** The libraries' pills sideways, and their placeholders (#323). */
+@Composable
+private fun PillRow(scrolls: Boolean = true, pills: LazyListScope.() -> Unit) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        userScrollEnabled = scrolls,
+        content = pills,
+    )
+}
+
+/**
+ * A row of the Home, and of its placeholders (#323): its heading ([RowHeading]), its [cards]
+ * sideways, cut by the screen's edge.
+ */
+@Composable
+private fun RowFrame(modifier: Modifier, heading: String?, seeAll: (() -> Unit)?, scrolls: Boolean = true, cards: LazyListScope.() -> Unit) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        RowHeading(heading, seeAll)
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            userScrollEnabled = scrolls,
+            content = cards,
+        )
+    }
+}
+
 /** A row of the Home: its heading, See all, its posters sideways. */
 @Composable
 private fun ShelfRow(row: HomeRow, open: (Page) -> Unit, seeAll: () -> Unit) {
-    Column(Modifier.testTag("row-${row.key}"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        RowHeading(row.heading, seeAll)
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(row.cards, key = { it.key }) { card ->
-                PosterCard(card, Modifier.width(POSTER_WIDTH).animateItem(), hearts = row.hearts) { open(row.page(card)) }
-            }
+    RowFrame(Modifier.testTag("row-${row.key}"), row.heading, seeAll) {
+        items(row.cards, key = { it.key }) { card ->
+            PosterCard(card, Modifier.width(POSTER_WIDTH).animateItem().testTag("poster-${card.key}"), hearts = row.hearts) { open(row.page(card)) }
         }
     }
 }
@@ -299,27 +331,40 @@ private fun ShelfRow(row: HomeRow, open: (Page) -> Unit, seeAll: () -> Unit) {
 /** The playlists (#294): the ten made last, See all opening every one. */
 @Composable
 private fun PlaylistsRow(row: HomeRow, open: (Page) -> Unit, seeAll: () -> Unit) {
-    Column(Modifier.testTag("row-${row.key}"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        RowHeading(row.heading, seeAll)
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(row.playlists, key = { it.id }) { playlist ->
-                PlaylistTile(playlist, Modifier.width(POSTER_WIDTH).animateItem()) { open(Page.Playlist(playlist.id, playlist.name)) }
-            }
+    RowFrame(Modifier.testTag("row-${row.key}"), row.heading, seeAll) {
+        items(row.playlists, key = { it.id }) { playlist ->
+            PlaylistTile(playlist, Modifier.width(POSTER_WIDTH).animateItem()) { open(Page.Playlist(playlist.id, playlist.name)) }
         }
     }
 }
 
-/** A row's heading, and See all when it has one. */
+/**
+ * A row's heading, and See all when it has one; with no [heading], its placeholder (#323): a bar
+ * where the words go, and the room See all takes, at their heights whatever the font's size.
+ */
 @Composable
-private fun RowHeading(heading: String, seeAll: (() -> Unit)?) {
+private fun RowHeading(heading: String?, seeAll: (() -> Unit)?) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 32.dp).padding(start = 16.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(heading, color = Cream, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        if (heading != null) {
+            Text(heading, color = Cream, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        } else {
+            Box(Modifier.weight(1f)) {
+                Text(
+                    " ",
+                    color = Color.Transparent,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.width(140.dp).clip(RoundedCornerShape(6.dp)).background(Raised),
+                )
+            }
+        }
         if (seeAll != null) {
+            val chip = if (heading != null) Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = seeAll) else Modifier.alpha(0f).clearAndSetSemantics {}
             Row(
-                Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = seeAll).padding(horizontal = 8.dp, vertical = 6.dp),
+                chip.padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -333,13 +378,31 @@ private fun RowHeading(heading: String, seeAll: (() -> Unit)?) {
 /** Continue watching (#284): wide cards, the titles in progress first. */
 @Composable
 private fun WideRow(row: HomeRow, open: (Page) -> Unit, resume: (Card) -> Unit, seeAll: () -> Unit) {
-    Column(Modifier.testTag("row-${row.key}"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        RowHeading(row.heading, seeAll)
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(row.cards, key = { it.key }) { card ->
-                WideCard(card, Modifier.width(WIDE_WIDTH).animateItem(), onPlay = { resume(card) }) { open(card.page()) }
-            }
+    RowFrame(Modifier.testTag("row-${row.key}"), row.heading, seeAll) {
+        items(row.cards, key = { it.key }) { card ->
+            WideCard(card, Modifier.width(WIDE_WIDTH).animateItem(), onPlay = { resume(card) }) { open(card.page()) }
         }
+    }
+}
+
+/**
+ * A wide card's shape: its picture 16:9 ([picture] added to it, [content] in it), then its [lines]
+ * ([text] added to them). A card and its placeholder (#323) are this one shape.
+ */
+@Composable
+private fun WideShape(
+    modifier: Modifier,
+    picture: Modifier,
+    text: Modifier = Modifier,
+    lines: @Composable ColumnScope.() -> Unit,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    Column(modifier) {
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).border(1.dp, Line, RoundedCornerShape(8.dp)).then(picture),
+            content = content,
+        )
+        Column(Modifier.fillMaxWidth().then(text).padding(top = 7.dp, bottom = 2.dp), verticalArrangement = Arrangement.spacedBy(1.dp), content = lines)
     }
 }
 
@@ -364,35 +427,30 @@ private fun WideCard(card: Card, modifier: Modifier, onPlay: () -> Unit, onOpen:
     // A title watched before and started again shows its progress and what is left (#286), until
     // a press here marks it either way.
     val progress = marks.progress(card)
-    Column(modifier.testTag("wide-${card.key}")) {
+    WideShape(
+        modifier.testTag("wide-${card.key}"),
+        picture = Modifier.combinedClickable(onLongClick = actions, onClick = onOpen)
+            // Named by its title, so that its heart is said with it (#327).
+            .semantics { contentDescription = card.title }
+            .testTag("wide-picture-${card.key}"),
+        text = Modifier.clip(RoundedCornerShape(6.dp)).combinedClickable(onLongClick = actions, onClick = onOpen).testTag("wide-title-${card.key}"),
+        lines = {
+            CardTitle(card.title)
+            (card.left?.takeIf { progress != null } ?: card.caption)?.let { CardCaption(it) }
+        },
+    ) {
+        ServerImage(card.wide ?: card.poster, Images.STILL, Modifier.fillMaxSize())
+        if (card.wide == null && card.poster == null) Initial(card.title)
+        // A thumb's size, so that it reads as the one thing here that plays.
         Box(
-            Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).border(1.dp, Line, RoundedCornerShape(8.dp))
-                .combinedClickable(onLongClick = actions, onClick = onOpen)
-                // Named by its title, so that its heart is said with it (#327).
-                .semantics { contentDescription = card.title }
-                .testTag("wide-picture-${card.key}"),
-        ) {
-            ServerImage(card.wide ?: card.poster, Images.STILL, Modifier.fillMaxSize())
-            if (card.wide == null && card.poster == null) Initial(card.title)
-            // A thumb's size, so that it reads as the one thing here that plays.
-            Box(
-                Modifier.align(Alignment.Center).size(48.dp).clip(CircleShape).background(Ink.copy(alpha = 0.6f))
-                    .combinedClickable(role = Role.Button, onLongClick = actions, onClick = onPlay)
-                    .semantics { contentDescription = "Play ${card.title}" }
-                    .testTag("wide-play-${card.key}"),
-                contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Play, contentDescription = null, tint = Cream, modifier = Modifier.size(22.dp)) }
-            progress?.let { Progress(it, Modifier.align(Alignment.BottomCenter).padding(6.dp)) }
-            if (marks.favourite(card)) FavoriteHeart(Modifier.align(Alignment.TopEnd))
-        }
-        Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).combinedClickable(onLongClick = actions, onClick = onOpen)
-                .padding(top = 7.dp, bottom = 2.dp).testTag("wide-title-${card.key}"),
-            verticalArrangement = Arrangement.spacedBy(1.dp),
-        ) {
-            Text(card.title, color = Cream, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            (card.left?.takeIf { progress != null } ?: card.caption)?.let { Text(it, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-        }
+            Modifier.align(Alignment.Center).size(48.dp).clip(CircleShape).background(Ink.copy(alpha = 0.6f))
+                .combinedClickable(role = Role.Button, onLongClick = actions, onClick = onPlay)
+                .semantics { contentDescription = "Play ${card.title}" }
+                .testTag("wide-play-${card.key}"),
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Play, contentDescription = null, tint = Cream, modifier = Modifier.size(22.dp)) }
+        progress?.let { Progress(it, Modifier.align(Alignment.BottomCenter).padding(6.dp)) }
+        if (marks.favourite(card)) FavoriteHeart(Modifier.align(Alignment.TopEnd))
     }
 }
 
@@ -408,8 +466,7 @@ private fun FeaturedCard(heading: String, featuring: Featuring, onOpen: (Feature
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         RowHeading(heading, seeAll = null)
         Box(
-            Modifier.padding(horizontal = 16.dp).fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp))
-                .border(1.dp, Line, RoundedCornerShape(12.dp))
+            Modifier.featuredCard().border(1.dp, Line, RoundedCornerShape(12.dp))
                 .pointerInput(featuring) {
                     detectHorizontalDragGestures(
                         onDragStart = { dragged = 0f },
@@ -438,6 +495,9 @@ private fun FeaturedCard(heading: String, featuring: Featuring, onOpen: (Feature
     }
 }
 
+/** The featured picture's card among the rows, and its placeholder's (#323). */
+private fun Modifier.featuredCard() = padding(horizontal = 16.dp).fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp))
+
 /** Edit Home, at the bottom of the Home: it opens the sheet that moves and hides the rows. */
 @Composable
 private fun EditHomeLine(onEdit: () -> Unit) {
@@ -460,23 +520,91 @@ private fun EditHomeLine(onEdit: () -> Unit) {
     }
 }
 
+/**
+ * The rows the Home shows while it comes (#323), as far as the phone knows them before the server
+ * answers: the viewer's order and what they hid ([layout]), the libraries it names (by their id
+ * alone: their names come with the server); never ordered, the Home's own rows, no library yet.
+ */
+internal fun waitedRows(layout: HomeLayout?): List<String> {
+    val library = Slots.library("")
+    val libraries = layout?.order.orEmpty().filter { it.startsWith(library) }.map { Library(it.removePrefix(library), "", LibraryKind.Films) }
+    return homeSlots(layout, libraries).filter { it.shown }.map { it.key }
+}
+
 private val POSTER_WIDTH = 118.dp
 
 /** A card of Continue watching: 16:9, two of them and a bit on a narrow phone. */
 private val WIDE_WIDTH = 214.dp
 
-/** Rows of grey posters breathing while the Home comes. */
+/** The pills' placeholders: the widths of a server's usual libraries. */
+private val PILLS = listOf("Films", "Series")
+
+/** Cards enough for a row to go past the widest screen's edge. */
+private const val CARDS = 10
+
+/**
+ * The Home on its way (#323), in the shape of the viewer's own: the featured picture when it is
+ * on top ([featuredTop], [top] high, the mark and the menu [over] it, then the new version's card),
+ * the pills, then each of [rows] in its order, with the real rows' sizes, gaps and margins, each
+ * cut by the screen's edge as they are. Each shows once the Home waited for it ([Placeholders]).
+ */
 @Composable
-private fun LoadingRows() {
-    val breathing = rememberInfiniteTransition(label = "loading")
-    val alpha by breathing.animateFloat(0.35f, 0.8f, infiniteRepeatable(tween(800), RepeatMode.Reverse), label = "alpha")
-    Column(Modifier.fillMaxSize().padding(16.dp).alpha(alpha), verticalArrangement = Arrangement.spacedBy(24.dp)) {
-        repeat(3) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(Modifier.width(140.dp).height(16.dp).clip(RoundedCornerShape(4.dp)).background(Raised))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    repeat(4) { Box(Modifier.width(POSTER_WIDTH).aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp)).background(Raised)) }
+private fun LoadingRows(rows: List<String>, featuredTop: Boolean, top: Dp, over: @Composable () -> Unit) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().testTag("home-placeholders"),
+        contentPadding = PaddingValues(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
+        userScrollEnabled = false,
+    ) {
+        if (featuredTop) {
+            item(key = Slots.FEATURED) {
+                Column {
+                    Box(Modifier.fillMaxWidth().height(top).testTag("featured-placeholder")) {
+                        Placeholders(Modifier.matchParentSize()) { Box(Modifier.fillMaxSize().background(Raised)) }
+                        over()
+                    }
+                    UpdateOnHome(PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp))
                 }
+            }
+        }
+        item(key = "libraries") {
+            Placeholders { PillRow(scrolls = false) { items(PILLS) { PillPlaceholder(it) } } }
+        }
+        items(if (featuredTop) rows.drop(1) else rows, key = { it }) { key ->
+            Placeholders { RowPlaceholder(key) }
+        }
+    }
+}
+
+/** The placeholder of the row [key]: its heading, its cards, wide for Continue watching. */
+@Composable
+private fun RowPlaceholder(key: String) {
+    val tag = Modifier.testTag("placeholder-row-$key")
+    if (key == Slots.FEATURED) {
+        Column(tag, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            RowHeading(null, seeAll = null)
+            Box(Modifier.featuredCard().background(Raised))
+        }
+        return
+    }
+    RowFrame(tag, heading = null, seeAll = {}, scrolls = false) {
+        items(CARDS) {
+            val lines: @Composable ColumnScope.() -> Unit = {
+                CardTitle(null)
+                CardCaption(null)
+            }
+            if (key == Slots.CONTINUE_WATCHING) {
+                WideShape(
+                    Modifier.width(WIDE_WIDTH).testTag("home-placeholder-card"),
+                    picture = Modifier.background(Raised).testTag("home-placeholder-wide"),
+                    lines = lines,
+                ) {}
+            } else {
+                PosterShape(
+                    Modifier.width(POSTER_WIDTH).testTag("home-placeholder-card"),
+                    picture = Modifier.background(Raised).testTag("home-placeholder-poster"),
+                    lines = lines,
+                ) {}
             }
         }
     }

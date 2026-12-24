@@ -121,6 +121,26 @@ class HomeOrderTest {
     }
 
     @Test
+    fun the_placeholders_follow_edit_home() {
+        assertEquals(
+            "the placeholders of a Home never ordered are not its own rows",
+            listOf(Slots.CONTINUE_WATCHING, Slots.NEXT_UP, Slots.MY_LIST, Slots.PLAYLISTS),
+            waitedRows(null),
+        )
+        val model = home()
+        model.move(Slots.library(FakeCore.FILMS.id), 0)
+        model.show(Slots.NEXT_UP, false)
+        model.show(Slots.FEATURED, true)
+        model.move(Slots.FEATURED, 0)
+        // The app opened again: its placeholders, before the server answered, follow Edit Home.
+        assertEquals(
+            "the placeholders do not follow the rows moved and hidden",
+            listOf(Slots.FEATURED, Slots.library(FakeCore.FILMS.id), Slots.CONTINUE_WATCHING, Slots.MY_LIST, Slots.library(FakeCore.SERIES.id), Slots.PLAYLISTS),
+            waitedRows(home().layout),
+        )
+    }
+
+    @Test
     fun a_row_can_be_moved_without_dragging() {
         val model = home()
         model.moveBy(Slots.NEXT_UP, -1)

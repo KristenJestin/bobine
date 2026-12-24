@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -81,6 +82,8 @@ class MainActivity : ComponentActivity() {
         // is left, and killed, in the middle of one.
         Syncing.start(this)
         lifecycle.addObserver(SyncOnLeaving(applicationContext))
+        // The installer's page opens from this activity, while it is in front (#321).
+        lifecycle.addObserver(Updates.follow(this))
         tapped = EpisodesTap.opening(intent, savedInstanceState)
         // Rebuilt by the system, the activity gets its first intent again: the pages kept stay.
         downloadsTapped = savedInstanceState == null && DownloadsTap.opens(intent)
@@ -129,7 +132,7 @@ internal sealed interface Gate {
      * Signed in: the browser and its bar (#238); [offline] when the server could not be reached,
      * [asking] while the start still waits for its answer.
      */
-    data class SignedIn(val account: Account, val offline: Boolean = false, val asking: Boolean = false) : Gate
+    data class SignedIn(val account: Account, val offline: Boolean = false, val asking: Boolean = false, val start: HomeStart? = null) : Gate
 
     /**
      * The server is told the session ends (it may take its time): nothing of the account can be
@@ -170,8 +173,8 @@ fun App(
     }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    // Signed in with the server there: offline, nothing is checked nor downloaded.
-    val signedIn = (gate as? Gate.SignedIn)?.offline == false
+    // Signed in with the server there: offline, or not known yet, nothing is checked nor downloaded.
+    val signedIn = (gate as? Gate.SignedIn)?.let { !it.offline && !it.asking } == true
     val askToNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     // A queue left waiting (signed out, its work ended) starts again once signed in.
     LaunchedEffect(signedIn) {
@@ -191,11 +194,21 @@ fun App(
     LaunchedEffect(core) {
         val restored = runCatching { withContext(Dispatchers.IO) { core.restore() } }
         val account = restored.getOrNull()
-        gate = when {
+        // Only while the start still asks: a session ended meanwhile has gone to the sign-in.
+        val starting = { gate is Gate.Starting || (gate as? Gate.SignedIn)?.asking == true }
+        val next = when {
             restored.isFailure -> Gate.SignIn((restored.exceptionOrNull() as? CoreException)?.message)
             account == null -> Gate.SignIn()
-            else -> landing(account, downloads) { gate = it }
+            // The Home asked at once, beside whether the server answers (#324).
+            else -> landing(account, downloads, start = HomeStart.asked(core, scope)) { if (starting()) gate = it }
         }
+        if (starting()) gate = next
+    }
+    // An update waits for the film to be closed: installing closes the app (#328).
+    val watching = playing != null || fromServer != null
+    DisposableEffect(watching) {
+        Updates.watching(watching)
+        onDispose { Updates.watching(false) }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) playing = uri
@@ -350,6 +363,7 @@ private fun Gates(
                     offline = now.offline,
                     asking = now.asking,
                     onRetry = retry,
+                    start = now.start,
                 )
             }
             is Gate.SigningOut -> SigningOut()
@@ -359,19 +373,22 @@ private fun Gates(
 
 /**
  * Where a start signed in as [account] lands: the Home when the server answers, else the
- * downloads. A server that does not answer can take 15 s: past a moment, the downloads [show]
+ * downloads. A server that does not answer can take 15 s: the Home kept at the last start
+ * ([HomeStart.kept], #324) shows at once meanwhile; with none, past a moment, the downloads [show]
  * meanwhile, so the phone shows what it can play instead of a black screen.
  */
-internal suspend fun landing(account: Account, downloads: Downloads?, io: CoroutineDispatcher = Dispatchers.IO, show: (Gate) -> Unit): Gate =
+internal suspend fun landing(account: Account, downloads: Downloads?, io: CoroutineDispatcher = Dispatchers.IO, start: HomeStart? = null, show: (Gate) -> Unit): Gate =
     coroutineScope {
+        val kept = start?.kept != null
+        if (kept) show(Gate.SignedIn(account, asking = true, start = start))
         // A server that answers at once goes straight to the Home, with no glimpse of the downloads.
-        val meanwhile = if (downloads == null) null else launch {
+        val meanwhile = if (downloads == null || kept) null else launch {
             delay(ASKING_SHOWS_AFTER_MS)
-            show(Gate.SignedIn(account, offline = true, asking = true))
+            show(Gate.SignedIn(account, offline = true, asking = true, start = start))
         }
         val where = opening(downloads, io)
         meanwhile?.cancel()
-        if (where == StartsOn.DOWNLOADS) Gate.SignedIn(account, offline = true) else Gate.SignedIn(account)
+        Gate.SignedIn(account, offline = where == StartsOn.DOWNLOADS, start = start)
     }
 
 /** How long a start waits for the server before it shows the downloads meanwhile. */

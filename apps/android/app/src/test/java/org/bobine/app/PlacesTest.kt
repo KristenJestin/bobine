@@ -162,9 +162,23 @@ class PlacesTest {
 
     @Test
     fun the_server_back_by_itself_leaves_the_place_as_it_is() {
-        assertFalse("the retry every few seconds throws the downloads to the Home", homeOnReturn(asked = false, offline = false))
-        assertTrue("the server answering while the start waited does not show the Home", homeOnReturn(asked = true, offline = false))
-        assertFalse(homeOnReturn(asked = true, offline = true))
+        assertFalse("the retry every few seconds throws the downloads to the Home", homeOnReturn(asked = false, showedDownloads = true, offline = false))
+        assertTrue("the server answering while the start waited does not show the Home", homeOnReturn(asked = true, showedDownloads = true, offline = false))
+        assertFalse(homeOnReturn(asked = true, showedDownloads = true, offline = true))
+    }
+
+    @Test
+    fun the_server_answering_a_start_that_showed_the_home_kept_leaves_the_place_as_it_is() {
+        // The start showed the Home kept while it asked (#324): the place the saved state brought back stays.
+        assertFalse("the place restored is thrown away", homeOnReturn(asked = true, showedDownloads = false, offline = false))
+
+        // The viewer went to the search and opened a film while the start still asked: they stay there.
+        val places = places()
+        places.go(Place.Search)
+        places.stack().push(Page.Film("f1"))
+        if (homeOnReturn(asked = true, showedDownloads = false, offline = false)) places.backOnline()
+        assertEquals(Place.Search, places.current)
+        assertEquals(Page.Film("f1"), places.stack().entries.last())
     }
 
     @Test

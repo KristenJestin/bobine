@@ -218,6 +218,10 @@ pub struct State {
     /// Every answer waits this long: a server that takes the connection and does not answer,
     /// as one reached through a network that swallows its packets.
     pub stall_answers: std::time::Duration,
+    /// The most answers held by `stall_answers` at the same moment: requests sent together.
+    pub most_at_once: usize,
+    /// The answers held by `stall_answers` now.
+    at_once: usize,
     /// The user's data of the film as the server holds it, as its JSON; the last one written
     /// replaces it. None: never played.
     pub user_data: Option<Value>,
@@ -1322,9 +1326,18 @@ impl FakeServer {
                         (answer, state.image_delay, gated, state.date.clone())
                     };
                     if !stall.is_zero() {
+                        {
+                            let mut state = state.lock().unwrap();
+                            state.at_once += 1;
+                            state.most_at_once = state.most_at_once.max(state.at_once);
+                        }
+                        let state = Arc::clone(&state);
                         // Off the loop: the next requests are taken, and left as long.
                         std::thread::spawn(move || {
                             std::thread::sleep(stall);
+                            // Before the answer: the request it lets the client send next is
+                            // not counted beside it.
+                            state.lock().unwrap().at_once -= 1;
                             respond(request, answer, delay, date);
                         });
                     } else if gated {

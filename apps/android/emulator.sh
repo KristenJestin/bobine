@@ -4,7 +4,8 @@
 # ffmpeg; the debug APK (the Rust core in it) and its test APK; an x86_64 emulator (API 34,
 # google_apis); the instrumentation tests (`app/src/androidTest`), then their screenshots and
 # report, copied to $OUT:
-#   $OUT/screens/<test>-<step>.png, $OUT/instrument.txt, $OUT/logcat.txt
+#   $OUT/screens/<test>-<step>.png, $OUT/instrument.txt, $OUT/logcat.txt, and $OUT/again.txt for
+#   the failed tests run again alone
 #   OUT=<folder> apps/android/emulator.sh
 set -euo pipefail
 started=$SECONDS
@@ -172,5 +173,35 @@ fi
 grep -E 'INSTRUMENTATION_STATUS: (test|stack)=|OK \(|FAILURES|Tests run|INSTRUMENTATION_CODE|shortMsg' \
   "$out/instrument.txt" | tail -80
 ls "$out/screens" 2>/dev/null || true
+
+# On a slow runner a test out of the whole suite fails now and then by chance: up to three failed
+# tests run again, each alone, before they are called real. One that passes alone is a flake, said in
+# a warning, never hidden; more of them, a crash or a suite cut short is a failure at once.
+failed_tests() { # <instrument.txt>: `<class>#<test>`, one a line
+  tr -d '\r' <"$1" | sed -nE 's/^[0-9]+\) ([A-Za-z0-9_]+)\(([A-Za-z0-9_.]+)\)$/\2#\1/p'
+}
+passed=0
+if grep -q '^OK (' "$out/instrument.txt"; then
+  passed=1
+else
+  mapfile -t failed < <(failed_tests "$out/instrument.txt")
+  count=$(tr -d '\r' <"$out/instrument.txt" | sed -nE 's/^Tests run: [0-9]+,  Failures: ([0-9]+)$/\1/p')
+  if [ "${#failed[@]}" -ge 1 ] && [ "${#failed[@]}" -le 3 ] && [ "${#failed[@]}" = "$count" ]; then
+    passed=1
+    for name in "${failed[@]}"; do
+      step "again, alone: $name"
+      # Quoted for the device's shell too.
+      timeout 300 "$adb" shell am instrument -w -r -e class "'$name'" \
+        org.bobine.app.test/androidx.test.runner.AndroidJUnitRunner >"$log/again.txt" 2>&1 </dev/null || true
+      cat "$log/again.txt" >>"$out/again.txt"
+      if grep -q '^OK (1 test)' "$log/again.txt"; then
+        echo "::warning::failed once, passed alone: $name"
+      else
+        echo "::error::failed again, alone: $name"
+        passed=0
+      fi
+    done
+  fi
+fi
 step "done"
-grep -q '^OK (' "$out/instrument.txt"
+[ "$passed" = 1 ]

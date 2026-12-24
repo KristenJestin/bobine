@@ -15,7 +15,7 @@ use crate::browse::{Card, Opens, Picture, card_of_title, episode_caption, pictur
 use crate::{Core, MobileError};
 
 /// A playlist as its card shows it, on the Home's row and the page of every playlist.
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record, serde::Serialize, serde::Deserialize)]
 pub struct PlaylistCard {
     pub id: String,
     pub name: String,
@@ -85,21 +85,28 @@ impl Core {
     /// The ten playlists made last, the last first: the Home's row (#294), whose
     /// cards ask one request each, so never every playlist.
     pub fn home_playlists(&self) -> Result<Vec<PlaylistCard>, MobileError> {
-        let found = self
-            .signed_in()?
-            .latest_playlists(HOME_PLAYLISTS, Some(playlists::MOSAIC))?;
-        Ok(found.iter().map(playlist_card).collect())
+        let session = self.signed_in()?;
+        let found: Vec<PlaylistCard> = session
+            .latest_playlists(HOME_PLAYLISTS, Some(playlists::MOSAIC))?
+            .iter()
+            .map(playlist_card)
+            .collect();
+        self.keep_home(session.as_ref(), |kept| kept.playlists = found.clone());
+        Ok(found)
     }
 
     /// The favourites alone, films, series and episodes, the last added first: one request
     /// (#284, #327).
     pub fn my_list(&self) -> Result<Vec<Card>, MobileError> {
-        Ok(self
-            .signed_in()?
+        let session = self.signed_in()?;
+        let cards: Vec<Card> = session
             .favourites_by_date_added()?
             .iter()
             .map(card_of_title)
-            .collect())
+            .collect();
+        // The Home's row of favourites, kept with it (#324).
+        self.keep_home(session.as_ref(), |kept| kept.my_list = cards.clone());
+        Ok(cards)
     }
 
     /// The titles of the playlist `id`, in its order.

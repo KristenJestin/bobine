@@ -1,5 +1,9 @@
 package org.bobine.app
 
+import android.Manifest
+import android.app.Activity
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -38,7 +42,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -56,9 +59,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.app.NotificationCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
@@ -76,7 +79,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -402,6 +404,12 @@ private fun sha256(bytes: ByteArray): String =
 
 /** Android's installer, which asks the viewer; the tests use a fake. */
 interface Installer {
+    /**
+     * Whether its sessions ask Android for no window (Android 12 and later, #328): Android may still
+     * ask for one, and the app closes as it installs.
+     */
+    val quiet: Boolean get() = false
+
     /** Hands a checked APK to a new session; its id. */
     fun install(apk: File): Int
 
@@ -416,11 +424,14 @@ enum class InstallOutcome { Installed, Cancelled, Failed }
 
 /** A `PackageInstaller` session: the result reaches [InstallStatus]. */
 class SessionInstaller(private val context: Context) : Installer {
+    override val quiet: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
     override fun install(apk: File): Int {
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         params.setAppPackageName(context.packageName)
         params.setSize(apk.length())
+        quietly(params)
         val id = installer.createSession(params)
         try {
             installer.openSession(id).use { session ->
@@ -450,6 +461,16 @@ class SessionInstaller(private val context: Context) : Installer {
     }
 }
 
+/**
+ * [params] ask for no window, from Android 12: Android then asks nothing of an app that updates
+ * itself, holds `UPDATE_PACKAGES_WITHOUT_USER_ACTION` and targets a recent API. Whether it was asked.
+ */
+internal fun quietly(params: PackageInstaller.SessionParams): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+    params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+    return true
+}
+
 /** What the installer says: it asks the viewer (its page is opened), or it is over. */
 class InstallStatus : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -457,11 +478,9 @@ class InstallStatus : BroadcastReceiver() {
         when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 val confirm = confirmation(intent) ?: return Updates.outcome(session, InstallOutcome.Failed)
-                confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                val app = context.applicationContext
-                // Kept: Android blocks, without a word, a page opened while the app is in the
-                // background; the card opens it again when the app comes back, or on Continue.
-                Updates.asks(session) { runCatching { app.startActivity(confirm) } }
+                // Opened by the activity in front, in Bobine's task: in a task of its own, a page
+                // left behind by an earlier installation could keep the next one from showing.
+                Updates.asks(session) { Updates.open(confirm) }
             }
             PackageInstaller.STATUS_SUCCESS -> Updates.outcome(session, InstallOutcome.Installed)
             PackageInstaller.STATUS_FAILURE_ABORTED -> Updates.outcome(session, InstallOutcome.Cancelled)
@@ -507,8 +526,19 @@ class UpdateMemory(private val preferences: SharedPreferences) {
                 .apply()
         }
 
+    /**
+     * The version the card handed to Android's installer, kept before the commit: the next version
+     * reads it once it was put in place (#328). Written at once, as Android kills the app.
+     */
+    var replacing: AppVersion?
+        get() = preferences.getString(REPLACING, null)?.let(AppVersion::parse)
+        set(value) {
+            preferences.edit().apply { if (value == null) remove(REPLACING) else putString(REPLACING, value.toString()) }.commit()
+        }
+
     companion object {
         const val NAME = "update"
+        private const val REPLACING = "replacing"
         private const val LAST_CHECK = "last-check"
         private const val DISMISSED = "dismissed"
         private const val OFFER = "offer"
@@ -543,8 +573,14 @@ sealed interface UpdateState {
     /** The file failed a check: deleted, nothing installed. */
     data class Refused(val release: Release, val why: String) : UpdateState
 
-    /** Android's installer has it; [asks]: its page asks the viewer, Continue opens it again. */
-    data class Installing(val release: Release, val asks: Boolean = false) : UpdateState
+    /** Downloaded and checked, it waits for the film playing to be closed: installing closes the app. */
+    data class Waiting(val release: Release) : UpdateState
+
+    /**
+     * Android's installer has it; [asks]: its page asks the viewer, Continue opens it again; [why]
+     * the page could not open; [quiet]: the session asked for no window, the app closes.
+     */
+    data class Installing(val release: Release, val asks: Boolean = false, val why: String? = null, val quiet: Boolean = false) : UpdateState
 }
 
 val UpdateState.release: Release?
@@ -554,14 +590,19 @@ val UpdateState.release: Release?
         is UpdateState.Downloading -> release
         is UpdateState.Failed -> release
         is UpdateState.Refused -> release
+        is UpdateState.Waiting -> release
         is UpdateState.Installing -> release
         else -> null
     }
 
 const val DOWNLOAD_CUT = "The download was cut before its end."
+const val ASKS_TO_CONFIRM = "Android asks you to confirm."
+const val CLOSES_TO_UPDATE = "Bobine closes to update."
+const val WAITS_FOR_THE_FILM = "Bobine updates once the film is closed."
 const val GITHUB_UNREACHABLE = "GitHub could not be reached."
 const val NOT_INSTALLED = "Android did not install it."
 const val GONE = "This version is no longer there."
+const val WINDOW_UNOPENED = "Android's window could not open."
 
 /**
  * The update of a build of [installed]: a look at a start (at most once in [CHECK_EVERY_MS]) or
@@ -577,8 +618,6 @@ class UpdateModel(
     private val folder: File,
     private val scope: CoroutineScope,
     private val io: CoroutineContext = Dispatchers.IO,
-    /** Back in the app, how long before the installer's page opens again: its own answer first. */
-    private val reopenAfterMs: Long = 500,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     var state by mutableStateOf<UpdateState>(UpdateState.Hidden)
@@ -595,6 +634,15 @@ class UpdateModel(
     private var confirm: (() -> Unit)? = null
     private var apk: File? = null
 
+    /** Whether the app is in front, as its activity's lifecycle says ([resumed], [paused]). */
+    private var inFront = false
+
+    /** The installer's page asked while the app was not in front, which Android blocks: opened back in the app. */
+    private var blocked = false
+
+    /** The installer's words that came before the session's number: matched once it is known. */
+    private val early = mutableListOf<Pair<Int, () -> Unit>>()
+
     /** Each download its own file: one cut that ends late never removes the next one's. */
     private var attempt = 0
 
@@ -604,6 +652,8 @@ class UpdateModel(
             withContext(io) {
                 forget()
                 runCatching { installer.abandonAll() }
+                // Killed while Android installed, and this version is still here: it was not installed.
+                if (memory.replacing.let { it != null && it != installed }) memory.replacing = null
             }
             if (due(memory.lastCheck, now())) {
                 look(asked = false)
@@ -653,7 +703,7 @@ class UpdateModel(
     /** Update, or Try again: the permission, the download, the checks, then Android's installer. */
     fun update() {
         val release = state.release ?: return
-        if (state is UpdateState.Downloading || state is UpdateState.Installing) return
+        if (state is UpdateState.Downloading || state is UpdateState.Waiting || state is UpdateState.Installing) return
         if (!packages.canInstall()) {
             state = UpdateState.Permission(release)
             return
@@ -676,11 +726,11 @@ class UpdateModel(
                 state = UpdateState.Refused(release, NOT_BOBINE)
                 return@launch
             } catch (e: Gone) {
-                // An old beta pruned: the newest one is looked for, and offered when there is one.
+                // An old beta pruned: the newest one is looked for, and the update goes on with it.
                 memory.offer = null
                 look(asked = false)
                 val newer = state.release?.version?.let { it > release.version } ?: false
-                if (!newer) state = UpdateState.Refused(release, GONE)
+                if (newer) update() else state = UpdateState.Refused(release, GONE)
                 return@launch
             } catch (e: Exception) {
                 state = UpdateState.Failed(release, DOWNLOAD_CUT)
@@ -692,56 +742,117 @@ class UpdateModel(
                 state = UpdateState.Refused(release, why)
                 return@launch
             }
-            state = UpdateState.Installing(release)
             this@UpdateModel.apk = apk
-            try {
-                session = withContext(io) { installer.install(apk) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                giveUp()
-                state = UpdateState.Failed(release, NOT_INSTALLED)
+            if (filmOpen) {
+                // Installing closes the app: the film goes on, and it installs once closed.
+                state = UpdateState.Waiting(release)
+                return@launch
             }
+            hand(release, apk)
         }
     }
 
-    /** Whether the installer's word about [id] is about the session of this installation. */
-    private fun ours(id: Int): Boolean = state is UpdateState.Installing && session.let { it == null || it == id }
-
-    /** The installer's page for the session [id], which [open] opens; opened now, and again when needed. */
-    fun asks(id: Int, open: () -> Unit) {
-        val installing = state as? UpdateState.Installing ?: return
-        if (!ours(id)) return
-        confirm = open
-        state = installing.copy(asks = true)
-        open()
+    /** The checked [apk] to Android's installer, the version marked first: the next one is told. */
+    private suspend fun hand(release: Release, apk: File) {
+        state = UpdateState.Installing(release, quiet = installer.quiet)
+        val id = try {
+            withContext(io) {
+                memory.replacing = release.version
+                installer.install(apk)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            giveUp()
+            state = UpdateState.Failed(release, NOT_INSTALLED)
+            return
+        }
+        session = id
+        val words = early.filter { it.first == id }
+        early.clear()
+        words.forEach { it.second() }
     }
 
-    /** Continue: the installer's page again, left or never shown. */
-    fun proceed() {
-        if (state is UpdateState.Installing) confirm?.invoke()
+    /** Whether a film is open: the update downloaded meanwhile waits for it to be closed. */
+    private var filmOpen = false
+
+    /** A film opened ([open]) or closed; closed, the update that waited for it goes to the installer. */
+    fun watching(open: Boolean) {
+        filmOpen = open
+        val waiting = state as? UpdateState.Waiting ?: return
+        val apk = apk ?: return
+        if (!open) job = scope.launch { hand(waiting.release, apk) }
     }
 
     /**
-     * Back in the app: from Android's page that allows installing apps, the update goes on; with the
-     * installer's page still waiting (blocked in the background, or left), it opens again.
+     * Whether the installer's word about [id] is about this installation's session; one that comes
+     * before the session's number is known is kept, and [later] runs it once it is.
+     */
+    private fun ours(id: Int, later: () -> Unit): Boolean {
+        if (state !is UpdateState.Installing) return false
+        if (session == null) {
+            early += id to later
+            return false
+        }
+        return session == id
+    }
+
+    /**
+     * The installer's page for the session [id], which [open] opens: at once in front; asked in
+     * the background, where Android blocks it, once the app is back.
+     */
+    fun asks(id: Int, open: () -> Unit) {
+        if (!ours(id) { asks(id, open) }) return
+        val installing = state as? UpdateState.Installing ?: return
+        confirm = open
+        state = installing.copy(asks = true)
+        if (inFront) show() else blocked = true
+    }
+
+    /** Continue: the installer's page again, left, or never shown. */
+    fun proceed() {
+        blocked = false
+        show()
+    }
+
+    /** The installer's page opened; when it cannot be, the card says so and Continue tries again. */
+    private fun show() {
+        val installing = state as? UpdateState.Installing ?: return
+        val open = confirm ?: return
+        state = try {
+            open()
+            installing.copy(why = null)
+        } catch (e: Exception) {
+            installing.copy(why = WINDOW_UNOPENED)
+        }
+    }
+
+    /**
+     * Back in front: from Android's page that allows installing apps, the update goes on; the
+     * installer's page blocked in the background opens, once. A page that showed is never opened
+     * again by itself: Update pressed in it, Android installs, and its word comes.
      */
     fun resumed() {
+        inFront = true
         if (state is UpdateState.Permission && packages.canInstall()) update()
-        val waiting = state as? UpdateState.Installing ?: return
-        val open = confirm ?: return
-        scope.launch {
-            delay(reopenAfterMs)
-            if (state == waiting && confirm === open) open()
+        if (blocked) {
+            blocked = false
+            show()
         }
+    }
+
+    /** The app left the front. */
+    fun paused() {
+        inFront = false
     }
 
     /** What Android's installer said of the session [id]; another session's word is not ours. */
     fun outcome(id: Int, outcome: InstallOutcome) {
         val release = (state as? UpdateState.Installing)?.release ?: return
-        if (!ours(id)) return
+        if (!ours(id) { outcome(id, outcome) }) return
         session = null
-        giveUp()
+        // Installed, the mark is the next version's to read.
+        giveUp(marked = outcome == InstallOutcome.Installed)
         forget()
         state = when (outcome) {
             InstallOutcome.Installed -> UpdateState.Hidden
@@ -758,13 +869,16 @@ class UpdateModel(
         state = UpdateState.Hidden
     }
 
-    /** The installer's session given up and the APK removed: nothing of it is left. */
-    private fun giveUp() {
+    /** The installer's session given up and the APK removed: nothing of it is left, [marked] aside. */
+    private fun giveUp(marked: Boolean = false) {
         session?.let { runCatching { installer.abandon(it) } }
         session = null
         confirm = null
+        blocked = false
+        early.clear()
         apk?.delete()
         apk = null
+        if (!marked && memory.replacing != null) memory.replacing = null
     }
 
     private fun forget() {
@@ -778,6 +892,12 @@ class UpdateModel(
  */
 object Updates {
     private var model: UpdateModel? = null
+
+    /** The app's activity while it is in front: it opens the installer's page. */
+    private var front: Activity? = null
+
+    /** Whether a film is open, as the app shows it. */
+    private var watching = false
 
     @Synchronized
     fun model(context: Context): UpdateModel? {
@@ -795,8 +915,35 @@ object Updates {
         ).also {
             model = it
             it.start()
+            if (front != null) it.resumed()
+            if (watching) it.watching(true)
         }
     }
+
+    /** A film opened ([open]) or closed in the app: an update waits for it to be closed. */
+    @Synchronized
+    fun watching(open: Boolean) {
+        watching = open
+        model?.watching(open)
+    }
+
+    /** Tells the update when [activity] comes to the front and leaves it. */
+    fun follow(activity: Activity) = LifecycleEventObserver { _, event ->
+        when (event) {
+            Lifecycle.Event.ON_RESUME -> {
+                front = activity
+                model?.resumed()
+            }
+            Lifecycle.Event.ON_PAUSE -> {
+                front = null
+                model?.paused()
+            }
+            else -> {}
+        }
+    }
+
+    /** The installer's [page], from the activity in front. */
+    fun open(page: Intent) = openFrom(front, page)
 
     fun asks(session: Int, open: () -> Unit) {
         model?.asks(session, open)
@@ -810,6 +957,11 @@ object Updates {
     const val FOLDER = "update"
 }
 
+/** Opens the installer's [page] from [activity], in the app's task; none in front, it says so. */
+internal fun openFrom(activity: Activity?, page: Intent) {
+    (activity ?: throw IllegalStateException("no activity in front")).startActivity(page)
+}
+
 /** The version of this build when it looks for its next one: a release or a beta, signed for release, on a phone. */
 internal fun lookingVersion(context: Context): AppVersion? {
     if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) return null
@@ -820,6 +972,56 @@ internal fun lookingVersion(context: Context): AppVersion? {
 
 private fun emulator(): Boolean =
     Build.HARDWARE in setOf("goldfish", "ranchu") || Build.FINGERPRINT.startsWith("generic") || Build.PRODUCT.startsWith("sdk")
+
+// The way back (#328).
+
+/**
+ * Android put a new version in place of this one (`MY_PACKAGE_REPLACED`), in the new version's
+ * process: when it was the card's, it says so.
+ */
+class Replaced : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        val name = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull()
+        UpdatedNotice.replaced(context, name)
+    }
+}
+
+/**
+ * One quiet notification, "Bobine is up to date", in a channel of its own ("Updates"), when the
+ * version now [installed] is the one the card handed to Android's installer. The card's mark is
+ * used once; nothing is shown when notifications are not allowed, which is never asked here.
+ */
+object UpdatedNotice {
+    const val CHANNEL = "updates"
+    const val ID = 328
+    const val TITLE = "Bobine is up to date"
+
+    fun replaced(context: Context, installed: String?) {
+        val memory = UpdateMemory(context.getSharedPreferences(UpdateMemory.NAME, Context.MODE_PRIVATE))
+        val marked = memory.replacing ?: return
+        memory.replacing = null
+        val version = installed?.let(AppVersion::parse) ?: return
+        if (version != marked || !allowed(context)) return
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Updates", NotificationManager.IMPORTANCE_LOW))
+        val open = Intent(context, MainActivity::class.java)
+            .setAction(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_LAUNCHER)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val notification = NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(R.drawable.mark)
+            .setContentTitle(TITLE)
+            .setContentText("Version $version")
+            .setAutoCancel(true)
+            .setContentIntent(PendingIntent.getActivity(context, ID, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            .build()
+        manager.notify(ID, notification)
+    }
+
+    private fun allowed(context: Context) = Build.VERSION.SDK_INT < 33 ||
+        context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+}
 
 // The card.
 
@@ -834,12 +1036,6 @@ fun UpdateOnHome(padding: PaddingValues) {
 @Composable
 fun UpdateCard(model: UpdateModel, modifier: Modifier = Modifier, padding: PaddingValues = PaddingValues(0.dp)) {
     val context = LocalContext.current
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle, model) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) model.resumed() }
-        lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer) }
-    }
     val state = model.state
     // What the card showed last, while it folds away.
     val last = remember { arrayOf<UpdateState>(UpdateState.Hidden) }
@@ -921,6 +1117,7 @@ private fun updateTitle(state: UpdateState): String = when (state) {
     is UpdateState.UpToDate -> "Bobine is up to date"
     is UpdateState.CheckFailed -> "Could not look for a new version"
     is UpdateState.Downloading -> "Downloading Bobine ${state.release.version}…"
+    is UpdateState.Waiting -> "Bobine ${state.release.version} is ready"
     is UpdateState.Installing -> "Installing Bobine ${state.release.version}"
     is UpdateState.Offered -> "Bobine ${state.release.version} is out"
     is UpdateState.Permission -> "Bobine ${state.release.version} is out"
@@ -929,18 +1126,19 @@ private fun updateTitle(state: UpdateState): String = when (state) {
 }
 
 /** The card's second line, and whether it says something went wrong. */
-private fun updateLine(state: UpdateState, progress: Float): Pair<String, Boolean>? = when (state) {
+internal fun updateLine(state: UpdateState, progress: Float): Pair<String, Boolean>? = when (state) {
     is UpdateState.UpToDate -> "${state.installed} is the newest version." to false
     is UpdateState.CheckFailed -> state.why to true
     is UpdateState.Permission -> "Android asks once to allow Bobine to install apps." to false
     is UpdateState.Downloading -> "${(progress * 100).toInt()}%" to false
-    is UpdateState.Installing -> "Android asks you to confirm." to false
+    is UpdateState.Waiting -> WAITS_FOR_THE_FILM to false
+    is UpdateState.Installing -> state.why?.let { it to true } ?: ((if (state.quiet && !state.asks) CLOSES_TO_UPDATE else ASKS_TO_CONFIRM) to false)
     is UpdateState.Failed -> state.why to true
     is UpdateState.Refused -> state.why to true
     else -> null
 }
 
-private fun updateAction(state: UpdateState): String? = when (state) {
+internal fun updateAction(state: UpdateState): String? = when (state) {
     is UpdateState.Offered -> "Update"
     is UpdateState.Permission -> "Allow"
     is UpdateState.Failed, is UpdateState.CheckFailed -> "Try again"

@@ -12,11 +12,12 @@ use bobine_core::provider::{
     self, CastMember, Episode, Feature, FeatureKind, Film, FilmQuery, FilmSort, Filters, ImageKind,
     ImageRef, ItemId, MediaServer, MediaSource, Series, SeriesHit, Title, Trailers,
 };
+use serde::{Deserialize, Serialize};
 
 use crate::{Core, MobileError, labels};
 
 /// Which picture of an item.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum, Serialize, Deserialize)]
 pub enum PictureKind {
     /// A poster, a person's photo, an episode's still.
     Primary,
@@ -27,7 +28,7 @@ pub enum PictureKind {
 
 /// An image the server holds, by its item, its kind and its tag (which changes when the image
 /// does): what the app hands back to [`Core::image`], and its cache's key. No address.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record, Serialize, Deserialize)]
 pub struct Picture {
     pub item: String,
     pub kind: PictureKind,
@@ -35,14 +36,14 @@ pub struct Picture {
 }
 
 /// Which page a card opens.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum, Serialize, Deserialize)]
 pub enum Opens {
     Film,
     Series,
 }
 
 /// A poster in a row, a grid or the search: an episode is shown by its series, which it opens.
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record, Serialize, Deserialize)]
 pub struct Card {
     /// The item's own id, unique in a list: what a lazy list keys it by.
     pub key: String,
@@ -73,7 +74,7 @@ pub struct Card {
     pub season: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum, Serialize, Deserialize)]
 pub enum LibraryKind {
     Films,
     Series,
@@ -81,7 +82,7 @@ pub enum LibraryKind {
 
 /// A library of films or of series: the others (collections, music) are not browsed here. Not
 /// `Library`: the Kotlin bindings import JNA's `Library`, which that name would hide.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record, Serialize, Deserialize)]
 pub struct MediaLibrary {
     pub id: String,
     pub name: String,
@@ -89,13 +90,13 @@ pub struct MediaLibrary {
 }
 
 /// What a library gained lately.
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record, Serialize, Deserialize)]
 pub struct Shelf {
     pub library: MediaLibrary,
     pub cards: Vec<Card>,
 }
 
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record, Serialize, Deserialize)]
 pub struct Home {
     pub continue_watching: Vec<Card>,
     /// The next episode of each series in progress, those already in Continue watching left out.
@@ -109,7 +110,7 @@ pub struct Home {
 }
 
 /// A title the top of the Home shows (#238): the desktop's header (`featured`), on its backdrop.
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record, Serialize, Deserialize)]
 pub struct Featured {
     pub id: String,
     pub opens: Opens,
@@ -372,39 +373,38 @@ impl Core {
     /// The Home: Continue watching, Next up, what each library gained, and the libraries.
     pub fn home(&self) -> Result<Home, MobileError> {
         let session = self.signed_in()?;
-        // Whether the server has collections is asked beside the rows, never after them: the
-        // Home is not one request slower for its Collections pill.
-        std::thread::scope(|scope| -> Result<Home, MobileError> {
-            let asked = scope.spawn(|| session.collections().is_ok_and(|found| !found.is_empty()));
-            let continue_watching: Vec<Card> = session
-                .continue_watching()?
-                .iter()
-                .map(card_of_title)
-                .collect();
-            let next_up = next_cards(session.as_ref(), &continue_watching, HOME_ROW)?;
-            let libraries: Vec<MediaLibrary> = session
-                .libraries()?
-                .into_iter()
-                .filter_map(|library| {
-                    let kind = match library.kind {
-                        provider::LibraryKind::Films => LibraryKind::Films,
-                        provider::LibraryKind::Series => LibraryKind::Series,
-                        provider::LibraryKind::Other => return None,
-                    };
-                    Some(MediaLibrary {
-                        id: library.id.0,
-                        name: library.name,
-                        kind,
-                    })
-                })
-                .collect();
+        let session = session.as_ref();
+        // Its requests go together (#324): in line, each waiting for the one before, they cost a
+        // second or more on mobile data. What each library gained is asked as soon as the
+        // libraries are known, all at once. The answers are read in the order they were asked
+        // before, so a failure is said as it was.
+        let home = std::thread::scope(|scope| -> Result<Home, MobileError> {
+            let collections =
+                scope.spawn(|| session.collections().is_ok_and(|found| !found.is_empty()));
+            let watching = scope.spawn(|| session.continue_watching());
+            let next = scope.spawn(|| session.next_episodes(HOME_ROW));
+            let shelves = scope.spawn(|| {
+                let libraries = media_libraries(session.libraries()?);
+                let gained: Vec<_> = std::thread::scope(|inner| {
+                    let asked: Vec<_> = libraries
+                        .iter()
+                        .map(|library| {
+                            inner.spawn(move || {
+                                session.latest(&ItemId(library.id.clone()), HOME_ROW)
+                            })
+                        })
+                        .collect();
+                    asked.into_iter().map(joined).collect()
+                });
+                Ok::<_, provider::ProviderError>((libraries, gained))
+            });
+            let continue_watching: Vec<Card> =
+                joined(watching)?.iter().map(card_of_title).collect();
+            let next_up = next_cards(&joined(next)?, &continue_watching);
+            let (libraries, gained) = joined(shelves)?;
             let mut recently_added = Vec::new();
-            for library in &libraries {
-                let cards: Vec<Card> = session
-                    .latest(&ItemId(library.id.clone()), HOME_ROW)?
-                    .iter()
-                    .map(card_of_title)
-                    .collect();
+            for (library, latest) in libraries.iter().zip(gained) {
+                let cards: Vec<Card> = latest?.iter().map(card_of_title).collect();
                 if !cards.is_empty() {
                     recently_added.push(Shelf {
                         library: library.clone(),
@@ -417,16 +417,20 @@ impl Core {
                 next_up,
                 recently_added,
                 libraries,
-                collections: asked.join().unwrap_or(false),
+                collections: joined(collections),
             })
-        })
+        })?;
+        self.keep_home(session, |kept| kept.home = Some(home.clone()));
+        Ok(home)
     }
 
     /// The titles the top of the Home shows, five at most: the newest not watched, with a
     /// backdrop, as on the desktop.
     pub fn featured(&self) -> Result<Vec<Featured>, MobileError> {
-        let titles = self.signed_in()?.featured(FEATURED)?;
-        Ok(titles.iter().map(featured).collect())
+        let session = self.signed_in()?;
+        let titles: Vec<Featured> = session.featured(FEATURED)?.iter().map(featured).collect();
+        self.keep_home(session.as_ref(), |kept| kept.featured = titles.clone());
+        Ok(titles)
     }
 
     /// Continue watching, whole: what its See all opens.
@@ -444,7 +448,7 @@ impl Core {
             .iter()
             .map(card_of_title)
             .collect();
-        Ok(next_cards(session.as_ref(), &watching, NEXT_UP_ALL)?)
+        Ok(next_cards(&session.next_episodes(NEXT_UP_ALL)?, &watching))
     }
 
     /// `limit` posters of a library, in the order and under the filters asked, from `start`,
@@ -618,19 +622,40 @@ const HOME_ROW: u32 = 20;
 /// practice all of them.
 const NEXT_UP_ALL: u32 = 200;
 
-/// The next episode of each series in progress, `limit` of them at most, those in `watching`
-/// (Continue watching) left out.
-fn next_cards(
-    session: &dyn MediaServer,
-    watching: &[Card],
-    limit: u32,
-) -> Result<Vec<Card>, provider::ProviderError> {
-    Ok(session
-        .next_episodes(limit)?
+/// The next episode of each series in progress, those in `watching` (Continue watching) left
+/// out.
+fn next_cards(episodes: &[Episode], watching: &[Card]) -> Vec<Card> {
+    episodes
         .iter()
         .filter(|episode| !watching.iter().any(|card| card.key == episode.item.id.0))
         .map(card_of_episode)
-        .collect())
+        .collect()
+}
+
+/// What a thread of the Home answered; its panic goes on up, as if it had run here.
+fn joined<T>(asked: std::thread::ScopedJoinHandle<'_, T>) -> T {
+    asked
+        .join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+
+/// The libraries of films and of series: the others are not browsed here.
+fn media_libraries(libraries: Vec<provider::Library>) -> Vec<MediaLibrary> {
+    libraries
+        .into_iter()
+        .filter_map(|library| {
+            let kind = match library.kind {
+                provider::LibraryKind::Films => LibraryKind::Films,
+                provider::LibraryKind::Series => LibraryKind::Series,
+                provider::LibraryKind::Other => return None,
+            };
+            Some(MediaLibrary {
+                id: library.id.0,
+                name: library.name,
+                kind,
+            })
+        })
+        .collect()
 }
 /// How many films, and how many series, the search shows at most.
 const SEARCH_GROUP: u32 = 30;

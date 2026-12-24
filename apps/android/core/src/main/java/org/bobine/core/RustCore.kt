@@ -8,6 +8,8 @@ import org.bobine.core.ffi.MobileException
 import org.bobine.core.ffi.TokenVault
 import org.bobine.core.ffi.Card as FfiCard
 import org.bobine.core.ffi.EpisodeRow as FfiEpisode
+import org.bobine.core.ffi.Featured as FfiFeatured
+import org.bobine.core.ffi.Home as FfiHome
 import org.bobine.core.ffi.LibraryAsk as FfiLibraryAsk
 import org.bobine.core.ffi.LibrarySort as FfiLibrarySort
 import org.bobine.core.ffi.MediaLibrary as FfiLibrary
@@ -45,21 +47,23 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
 
     override fun lastAddress() = core.lastAddress()
 
-    override fun home() = refused {
-        core.home().let { home ->
-            Home(
-                continueWatching = home.continueWatching.map { it.card() },
-                nextUp = home.nextUp.map { it.card() },
-                recentlyAdded = home.recentlyAdded.map { shelf -> Shelf(shelf.library.library(), shelf.cards.map { it.card() }) },
-                libraries = home.libraries.map { it.library() },
-                collections = home.collections,
-            )
-        }
+    override fun home() = refused { core.home().home() }
+
+    override fun keptHome(): KeptHome? = runCatching { core.keptHome() }.getOrNull()?.let { kept ->
+        KeptHome(kept.home.home(), kept.featured.map { it.featured() }, kept.myList.map { it.card() }, kept.playlists.map { it.card() })
     }
 
-    override fun featured() = refused {
-        core.featured().map { Featured(it.id, it.opens.opens(), it.title, it.logo?.picture(), it.backdrop?.picture(), it.facts, it.play) }
-    }
+    private fun FfiHome.home() = Home(
+        continueWatching = continueWatching.map { it.card() },
+        nextUp = nextUp.map { it.card() },
+        recentlyAdded = recentlyAdded.map { shelf -> Shelf(shelf.library.library(), shelf.cards.map { it.card() }) },
+        libraries = libraries.map { it.library() },
+        collections = collections,
+    )
+
+    private fun FfiFeatured.featured() = Featured(id, opens.opens(), title, logo?.picture(), backdrop?.picture(), facts, play)
+
+    override fun featured() = refused { core.featured().map { it.featured() } }
 
     override fun continueWatching() = refused { core.continueWatching().map { it.card() } }
 
@@ -447,6 +451,8 @@ class RefusedCore(private val why: String, private val afresh: () -> BobineCore)
     override fun lastAddress() = core?.lastAddress()
 
     override fun home() = signedIn().home()
+
+    override fun keptHome() = core?.keptHome()
 
     override fun featured() = signedIn().featured()
 

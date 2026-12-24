@@ -18,6 +18,7 @@ import org.bobine.core.Featured
 import org.bobine.core.EpisodeRow
 import org.bobine.core.FilmPage
 import org.bobine.core.Home
+import org.bobine.core.KeptHome
 import org.bobine.core.Library
 import org.bobine.core.LibraryAsk
 import org.bobine.core.LibraryChoices
@@ -250,8 +251,19 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
 
     override fun accountKey(): String? = account
 
+    /** Held, the Home answers only once it is let go: a slow server, or one on mobile data. */
+    @Volatile
+    var homeGate: CountDownLatch? = null
+
+    /** The Home kept at the last start (#324): none, unless a test keeps one. */
+    @Volatile
+    var kept: KeptHome? = null
+
+    override fun keptHome(): KeptHome? = kept
+
     override fun home(): Home {
         asked += "home"
+        homeGate?.await(10, TimeUnit.SECONDS)
         signedIn()
         return Home(
             // A title marked either way starts over: it leaves Continue watching, as on the server.
