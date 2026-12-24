@@ -39,14 +39,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -154,7 +152,11 @@ class DownloadsModel(
 
     suspend fun refresh() {
         runCatching { withContext(io) { downloads.page() } }
-            .onSuccess { page = it }
+            .onSuccess { now ->
+                page = now
+                // Removed from its own page (its Downloaded's sheet): the page closes.
+                if (opened?.let { title -> now.rows.none { it.id == title.id } } == true) opened = null
+            }
             .onFailure { error = it.message }
         val days = removeAfter
         leaving = if (days == null) emptyMap() else runCatching { withContext(io) { downloads.leaving(days) } }.getOrDefault(leaving)
@@ -211,12 +213,6 @@ class DownloadsModel(
         opened = null
     }
 
-    /** Asks to remove the download whose page is open. */
-    fun askRemoveOpened() {
-        val id = opened?.id ?: return
-        page?.rows?.firstOrNull { it.id == id }?.let(::askRemove)
-    }
-
     private fun act(call: () -> Unit) {
         scope.launch {
             error = null
@@ -255,22 +251,16 @@ fun DownloadsScreen(
     }
     val page = model.page
     model.removing?.let { row ->
-        AlertDialog(
-            onDismissRequest = model::keep,
-            title = { Text("Remove ${row.title}?") },
-            text = { Text("Its file is deleted from the phone. It can be downloaded again from its page.") },
-            confirmButton = {
-                TextButton(onClick = model::confirmRemove, modifier = Modifier.testTag("remove-confirm")) { Text("Remove", color = Danger) }
-            },
-            dismissButton = { TextButton(onClick = model::keep) { Text("Keep", color = Cream) } },
-            containerColor = Raised,
-            titleContentColor = Cream,
-            textContentColor = Muted,
+        Question(
+            "Remove ${row.title}?",
+            "Its file is deleted from the phone. It can be downloaded again from its page.",
+            listOf(Answer("Keep", run = model::keep), Answer("Remove", "remove-confirm", removes = true, run = model::confirmRemove)),
+            onDismiss = model::keep,
         )
     }
     model.opened?.let { title ->
         BackHandler(onBack = model::closeTitle)
-        DownloadedPage(title, onPlay = { onPlay(title.id) }, onRemove = model::askRemoveOpened, onBack = model::closeTitle)
+        DownloadedPage(title, onPlay = { onPlay(title.id) }, onBack = model::closeTitle)
         return
     }
     Column(Modifier.fillMaxSize().background(Ink)) {
@@ -460,16 +450,18 @@ private fun Poster(path: String?, title: String, modifier: Modifier) {
 }
 
 /**
- * A downloaded title's page, from its download, as a film's page looks: its backdrop,
- * the round back arrow, Play first. What needs the server (cast, similar, lists) is not there.
+ * A downloaded title's page, from its download, a film's page (#309): its backdrop, the round back
+ * arrow, one wide Play, then its actions: Downloaded, whose press offers the removal, as on a
+ * film's page. What needs the server (cast, similar, lists) is not there. Play, not Resume: the
+ * download keeps no position the page could read, and the play starts where the viewer stopped.
  */
 @Composable
-private fun DownloadedPage(title: DownloadedTitle, onPlay: () -> Unit, onRemove: () -> Unit, onBack: () -> Unit) {
+private fun DownloadedPage(title: DownloadedTitle, onPlay: () -> Unit, onBack: () -> Unit) {
     val scroll = rememberScrollState()
     Column(
         Modifier.fillMaxSize().background(Ink).statusBarShade { scroll.canScrollBackward }.verticalScroll(scroll)
             .windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 24.dp).testTag("downloaded-title"),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(22.dp),
     ) {
         TitleHeader(
             title.title,
@@ -478,23 +470,15 @@ private fun DownloadedPage(title: DownloadedTitle, onPlay: () -> Unit, onRemove:
             back = onBack,
             backdrop = { Kept(title.backdrop ?: title.poster, it) },
         )
-        if (title.watched) Watched(Modifier.padding(horizontal = 16.dp))
-        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            PlayButton("Play", Modifier.testTag("downloaded-play"), onClick = onPlay)
-            OutlinedButton(
-                onClick = onRemove,
-                modifier = Modifier.height(48.dp).testTag("downloaded-remove"),
-                border = BorderStroke(1.dp, Line),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = Cream),
-                contentPadding = PaddingValues(start = 16.dp, end = 20.dp),
-            ) {
-                Icon(Icons.Trash, contentDescription = null, tint = Muted, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Remove", fontWeight = FontWeight.Medium)
+        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (title.watched) Watched()
+            PlayButton("Play", Modifier.fillMaxWidth().testTag("downloaded-play"), onClick = onPlay)
+            Row(Modifier.fillMaxWidth().testTag("downloaded-actions")) {
+                DownloadButton(Downloadable(title.id), Modifier.weight(1f))
             }
-        }
-        title.overview?.let {
-            Text(it, color = Cream.copy(alpha = 0.85f), fontSize = 14.sp, lineHeight = 21.sp, modifier = Modifier.padding(horizontal = 16.dp))
+            title.overview?.let {
+                Text(it, color = Cream.copy(alpha = 0.85f), fontSize = 14.sp, lineHeight = 21.sp)
+            }
         }
     }
 }

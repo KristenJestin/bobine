@@ -432,10 +432,9 @@ class DownloadsTest {
         assertEquals("A lighthouse keeper finds a boat with no crew.", page.opened?.overview)
         assertEquals(listOf("page", "title f1"), downloads.calls)
 
-        // Removed from its page, after a yes: the page closes.
-        page.askRemoveOpened()
-        assertEquals("f1", page.removing?.id)
-        page.confirmRemove()
+        // Removed from its page, by its Downloaded's sheet (#309): the page closes.
+        downloads.remove("f1")
+        runBlocking { page.refresh() }
         assertNull(page.opened)
         assertTrue(downloads.rows.isEmpty())
     }

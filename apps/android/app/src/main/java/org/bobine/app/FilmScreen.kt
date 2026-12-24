@@ -314,7 +314,7 @@ internal fun Watched(modifier: Modifier = Modifier) {
 /** The faces of a cast: a tap opens the person's page (#240). */
 @Composable
 internal fun Cast(cast: List<Person>, open: (Page) -> Unit) {
-    LazyRow(Modifier.testTag("cast"), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    LazyRow(Modifier.testTag("cast"), contentPadding = PaddingValues(horizontal = CAST_EDGE), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         // No key: one person may be in the cast twice, an actor who also directed.
         items(cast) { person ->
             CastFace(person.name, person.role, Modifier.clip(RoundedCornerShape(10.dp)).clickable { open(person.page()) }) {
@@ -344,3 +344,9 @@ private val CAST_WIDTH = 92.dp
 
 /** A face's photo. */
 private val FACE = 72.dp
+
+/**
+ * Where a cast's row starts and ends: its first face at 16 dp, aligned with the page (#309), the
+ * name under it, wider than the face, taking the rest of the margin.
+ */
+internal val CAST_EDGE = 16.dp - (CAST_WIDTH - FACE) / 2

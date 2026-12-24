@@ -99,7 +99,8 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     and format). A series' season is one pill opening the list of seasons; each episode has its
     download mark (`EpisodeDownloadMark`); Download offers the next 3 episodes across the seasons
     (`Downloads.downloadNext`, the core's `queue_next`) and each season with its episodes' count
-    (the server's `ChildCount`). The sheets share `ActionSheet`'s look (`Sheet`).
+    (the server's `ChildCount`). The sheets share `ActionSheet`'s look (`Sheet`), the questions
+    one dialog (`Question`, #309: its title 18 sp, its text 14 sp, a removal in red).
   - `Images`: an image's bytes are fetched by the core (`BobineCore.image`), the token in a header,
     so the app never holds an image address; they are kept decoded in memory and as files in the
     app's cache, by item, kind, tag and width. `Icons`: the app's few filled icons.

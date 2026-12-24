@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -201,7 +201,7 @@ private fun RequestBody(page: SeerrTitle, model: RequestModel, scroll: ScrollSta
             }
             val library = page.libraryPage()
             if (library != null) {
-                PlayButton("Open in library", Modifier.padding(horizontal = 16.dp).testTag("request-open-library")) { open(library) }
+                PlayButton("Open in library", Modifier.padding(horizontal = 16.dp).fillMaxWidth().testTag("request-open-library")) { open(library) }
             } else if (page.canRequest || page.ultraHd?.canRequest == true) {
                 if (page.kind == SeerrKind.Tv) {
                     Text("Seasons", color = Cream, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 16.dp))
@@ -216,10 +216,11 @@ private fun RequestBody(page: SeerrTitle, model: RequestModel, scroll: ScrollSta
                     }
                 }
                 val ready = !model.asking && model.choices.isNotEmpty()
+                // The page's one wide button, as Play on a film's page (#309).
                 Button(
                     onClick = { model.press() },
                     enabled = ready,
-                    modifier = Modifier.padding(horizontal = 16.dp).height(48.dp).testTag("request-button"),
+                    modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth().heightIn(min = 48.dp).testTag("request-button"),
                     colors = ButtonDefaults.buttonColors(containerColor = Cream, contentColor = Ink, disabledContainerColor = Raised, disabledContentColor = Muted),
                     contentPadding = PaddingValues(horizontal = 22.dp),
                 ) { Text(model.button, fontWeight = FontWeight.SemiBold) }
@@ -248,7 +249,7 @@ private fun QualitySheet(title: String, model: RequestModel) {
 
 @Composable
 private fun Cast(cast: List<SeerrPerson>) {
-    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    LazyRow(contentPadding = PaddingValues(horizontal = CAST_EDGE), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         // No key: one person may be in the cast twice.
         items(cast) { person ->
             CastFace(person.name, person.character) {
