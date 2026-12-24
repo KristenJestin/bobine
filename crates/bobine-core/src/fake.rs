@@ -1804,16 +1804,32 @@ impl MediaServer for FakeServer {
         Ok(found)
     }
 
-    /// The order the titles went in the list, the last first.
-    fn favourites_by_date_added(&self) -> Result<Vec<Favourite>, ProviderError> {
-        let mut found = self.favourites()?;
+    /// The order the titles went in the list, the last first, its episodes with them.
+    fn favourites_by_date_added(&self) -> Result<Vec<Title>, ProviderError> {
+        let mut found: Vec<Title> = self
+            .favourites()?
+            .into_iter()
+            .map(|favourite| match favourite {
+                Favourite::Film(film) => Title::Film(film),
+                Favourite::Series(series) => Title::Series(series),
+            })
+            .collect();
         let state = self.state();
-        found.sort_by_key(|favourite| {
-            let id = match favourite {
-                Favourite::Film(film) => &film.id,
-                Favourite::Series(series) => &series.id,
-            };
-            std::cmp::Reverse(state.favourites.iter().position(|listed| listed == id))
+        found.extend(
+            state
+                .episodes
+                .iter()
+                .filter(|e| state.favourites.contains(&e.item.id))
+                .cloned()
+                .map(Title::Episode),
+        );
+        found.sort_by_key(|title| {
+            std::cmp::Reverse(
+                state
+                    .favourites
+                    .iter()
+                    .position(|listed| listed == title.id()),
+            )
         });
         Ok(found)
     }
@@ -1836,6 +1852,9 @@ impl MediaServer for FakeServer {
         }
         for found in state.series.iter_mut().filter(|s| &s.id == item) {
             found.favourite = Some(favourite);
+        }
+        for found in state.episodes.iter_mut().filter(|e| &e.item.id == item) {
+            found.item.favourite = favourite;
         }
         Ok(())
     }

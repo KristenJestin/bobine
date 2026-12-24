@@ -3053,6 +3053,86 @@ fn the_list_is_asked_as_the_users_favourites_of_both_kinds() {
 }
 
 #[test]
+fn the_favourites_last_added_first_hold_films_series_and_episodes() {
+    let s = Setup::new();
+    let list = s.signed_in().favourites_by_date_added().unwrap();
+    let asked = s
+        .fake
+        .seen()
+        .into_iter()
+        .find(|r| r.param("filters") == Some("IsFavorite"))
+        .expect("the favourites were asked");
+    assert_eq!(
+        asked.param("includeItemTypes"),
+        Some("Movie,Series,Episode")
+    );
+    assert_eq!(asked.param("sortBy"), Some("DateCreated,SortName"));
+    let ids: Vec<&str> = list.iter().map(|title| title.id().0.as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "f0000000000000000000000000000007",
+            "f0000000000000000000000000000006",
+            SERIES,
+            "e0000000000000000000000000000022"
+        ],
+        "in the server's order, the episode among them"
+    );
+    let Title::Episode(episode) = &list[3] else {
+        panic!("the episode is not one: {:?}", list[3]);
+    };
+    assert_eq!(episode.series_title, "Tidewater");
+    assert_eq!(episode.season, ItemId(SEASON.into()));
+    assert_eq!(episode.number, Some(2));
+    assert!(episode.item.favourite);
+    assert!(episode.series_poster.is_some(), "its series' poster");
+}
+
+#[test]
+fn the_desktops_list_is_unchanged_by_a_favourite_episode() {
+    let s = Setup::new();
+    let list = s.signed_in().favourites().unwrap();
+    assert_eq!(list.len(), 3, "an episode got in: {list:?}");
+    let asked = s
+        .fake
+        .seen()
+        .into_iter()
+        .find(|r| r.param("filters") == Some("IsFavorite"))
+        .expect("the favourites were asked");
+    assert_eq!(asked.param("includeItemTypes"), Some("Movie,Series"));
+}
+
+#[test]
+fn an_episode_listed_says_its_own_mark_not_its_series() {
+    let s = Setup::new();
+    let server = s.signed_in();
+    let marks = |server: &Arc<dyn MediaServer>| {
+        let started = server.continue_watching().unwrap();
+        let episode = started
+            .iter()
+            .find_map(|title| match title {
+                Title::Episode(episode) => Some(episode.item.favourite),
+                _ => None,
+            })
+            .expect("an episode in progress");
+        let next = server.next_up(&series()).unwrap().unwrap().item.favourite;
+        let row = server
+            .episodes(&series(), &ItemId(SEASON.into()))
+            .unwrap()
+            .into_iter()
+            .find(|e| e.item.id.0 == EPISODE)
+            .unwrap()
+            .item
+            .favourite;
+        (episode, next, row)
+    };
+    s.fake.state.lock().unwrap().favourites = vec![SERIES.into()];
+    assert_eq!(marks(&server), (false, false, false), "the series' mark");
+    s.fake.state.lock().unwrap().favourites = vec![EPISODE.into()];
+    assert_eq!(marks(&server), (true, true, true));
+}
+
+#[test]
 fn a_film_and_a_series_say_whether_they_are_in_the_list() {
     let s = Setup::new();
     let server = s.signed_in();

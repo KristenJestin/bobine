@@ -26,8 +26,8 @@ data class Card(
     /** From 0 to 1, when it was started and not finished. */
     val progress: Float?,
     /**
-     * The item ([key]) is in the user's list: unknown (null) for an episode, and for a series
-     * handed through one of its seasons.
+     * The item ([key]) is in the user's list, an episode its own mark (#327): unknown (null) for a
+     * series handed through one of its seasons.
      */
     val favourite: Boolean? = null,
     /** The item ([key]) is watched, a series every episode of it: unknown (null) as above. */
@@ -40,6 +40,8 @@ data class Card(
     val wide: Picture? = null,
     /** What is left of it once started, under its wide card: `1h 12m left`, `S2 · E1 · 18m left`. */
     val left: String? = null,
+    /** An episode's season, which its series' page opens on from the Favorites (#327). */
+    val season: String? = null,
 )
 
 enum class LibraryKind { Films, Series }
@@ -199,6 +201,8 @@ data class EpisodeRow(
     val downloadable: Boolean = false,
     /** Its versions: with several, the series' page asks which one plays. */
     val versions: List<Version> = emptyList(),
+    /** In the user's list (#327). */
+    val favourite: Boolean = false,
 )
 
 data class SeriesPage(

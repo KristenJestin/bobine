@@ -25,6 +25,8 @@ data class PlaylistLine(
     /** From 0 to 1, when it was started and not finished. */
     val progress: Float?,
     val watched: Boolean,
+    /** The title is in the user's list: unknown (null) for a series (#327). */
+    val favourite: Boolean? = null,
 )
 
 /** A line of the sheet "Add to a playlist": checked when the playlist [holds] the title. */

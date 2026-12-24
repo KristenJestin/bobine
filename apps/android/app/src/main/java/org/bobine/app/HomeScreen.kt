@@ -323,7 +323,7 @@ private fun RowFrame(modifier: Modifier, heading: String?, seeAll: (() -> Unit)?
 private fun ShelfRow(row: HomeRow, open: (Page) -> Unit, seeAll: () -> Unit) {
     RowFrame(Modifier.testTag("row-${row.key}"), row.heading, seeAll) {
         items(row.cards, key = { it.key }) { card ->
-            PosterCard(card, Modifier.width(POSTER_WIDTH).animateItem().testTag("poster-${card.key}")) { open(card.page()) }
+            PosterCard(card, Modifier.width(POSTER_WIDTH).animateItem().testTag("poster-${card.key}"), hearts = row.hearts) { open(row.page(card)) }
         }
     }
 }
@@ -429,7 +429,10 @@ private fun WideCard(card: Card, modifier: Modifier, onPlay: () -> Unit, onOpen:
     val progress = marks.progress(card)
     WideShape(
         modifier.testTag("wide-${card.key}"),
-        picture = Modifier.combinedClickable(onLongClick = actions, onClick = onOpen).testTag("wide-picture-${card.key}"),
+        picture = Modifier.combinedClickable(onLongClick = actions, onClick = onOpen)
+            // Named by its title, so that its heart is said with it (#327).
+            .semantics { contentDescription = card.title }
+            .testTag("wide-picture-${card.key}"),
         text = Modifier.clip(RoundedCornerShape(6.dp)).combinedClickable(onLongClick = actions, onClick = onOpen).testTag("wide-title-${card.key}"),
         lines = {
             CardTitle(card.title)
@@ -447,6 +450,7 @@ private fun WideCard(card: Card, modifier: Modifier, onPlay: () -> Unit, onOpen:
             contentAlignment = Alignment.Center,
         ) { Icon(Icons.Play, contentDescription = null, tint = Cream, modifier = Modifier.size(22.dp)) }
         progress?.let { Progress(it, Modifier.align(Alignment.BottomCenter).padding(6.dp)) }
+        if (marks.favourite(card)) FavoriteHeart(Modifier.align(Alignment.TopEnd))
     }
 }
 

@@ -165,6 +165,20 @@ class Marks(
     }
 }
 
+/**
+ * Whether [card] shows its heart (#327): a favourite, as its list says, or as a press here made it
+ * until the server answers; none when its list does not say.
+ */
+fun Marks?.favourite(card: Card): Boolean = card.favourite?.let { favourite(card.key, it) } == true
+
+/** Whether [episode] shows its heart, on its series' page (#327). */
+fun Marks?.favourite(episode: EpisodeRow): Boolean = favourite(episode.id, episode.favourite)
+
+/** Whether a playlist's [line] shows its heart (#327). */
+fun Marks?.favourite(line: PlaylistLine): Boolean = line.favourite?.let { favourite(line.id, it) } == true
+
+private fun Marks?.favourite(id: String, listed: Boolean): Boolean = this?.shown(id, Mark.MyList, listed) ?: listed
+
 /** How far [card] shows watched: the bar on its poster, Resume in its sheet. */
 fun Marks?.progress(card: Card): Float? = progress(card.key, card.progress)
 

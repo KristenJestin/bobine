@@ -6,7 +6,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use bobine_core::jellyfin::fake::{
-    EPISODE, FILM, FakeServer, NEW_PLAYLIST, PASSWORD, PLAYLIST, SERIES, SERIES_EPISODES, USER,
+    EPISODE, FILM, FakeServer, NEW_PLAYLIST, PASSWORD, PLAYLIST, SEASON, SERIES, SERIES_EPISODES,
+    USER,
 };
 use bobine_mobile::{Core, MobileError, Opens, TokenVault};
 use tempfile::TempDir;
@@ -57,6 +58,8 @@ fn signed_in() -> Phone {
 
 /// The film of the playlist that holds titles, not watched, with no poster.
 const NORTHBOUND: &str = "f0000000000000000000000000000003";
+/// The episode after `EPISODE`, in the favourites.
+const BELL_TOWER: &str = "e0000000000000000000000000000022";
 /// The places of the playlist's titles: Northbound, Low Water, The Quiet Harbour.
 const ENTRIES: [&str; 3] = [
     "a1000000000000000000000000000001",
@@ -71,8 +74,13 @@ fn my_list_shows_the_favourites_the_last_added_first() {
     let titles: Vec<&str> = my_list.iter().map(|card| card.title.as_str()).collect();
     assert_eq!(
         titles,
-        ["Harbour Lights", "Return to the Harbour", "Tidewater"],
-        "films and series together, in the server's order"
+        [
+            "Harbour Lights",
+            "Return to the Harbour",
+            "Tidewater",
+            "Tidewater"
+        ],
+        "films, series and episodes together, in the server's order"
     );
     assert_eq!(my_list[2].opens, Opens::Series);
     assert_eq!(my_list[0].favourite, Some(true));
@@ -82,13 +90,54 @@ fn my_list_shows_the_favourites_the_last_added_first() {
         .into_iter()
         .find(|seen| seen.param("filters") == Some("IsFavorite"))
         .expect("the favourites were asked");
-    assert_eq!(asked.param("includeItemTypes"), Some("Movie,Series"));
+    assert_eq!(
+        asked.param("includeItemTypes"),
+        Some("Movie,Series,Episode")
+    );
     assert_eq!(
         asked.param("sortBy"),
         Some("DateCreated,SortName"),
         "Jellyfin dates no favourite: the last added to the server first"
     );
     assert_eq!(asked.param("sortOrder"), Some("Descending,Ascending"));
+}
+
+#[test]
+fn an_episode_in_the_favourites_is_shown_by_its_series_and_opens_its_season() {
+    let phone = signed_in();
+    let my_list = phone.core.my_list().unwrap();
+    let bell = my_list
+        .iter()
+        .find(|card| card.key == BELL_TOWER)
+        .expect("the episode is not among the Favorites");
+    assert_eq!(
+        (bell.opens, bell.id.as_str()),
+        (Opens::Series, SERIES),
+        "it opens its series"
+    );
+    assert_eq!(bell.title, "Tidewater", "its series' name");
+    assert_eq!(bell.caption.as_deref(), Some("S2 · E2 · Bell Tower"));
+    assert_eq!(
+        bell.poster.as_ref().map(|p| p.item.as_str()),
+        Some(SERIES),
+        "its series' poster"
+    );
+    assert_eq!(bell.season.as_deref(), Some(SEASON), "its season");
+    assert_eq!(bell.favourite, Some(true), "its own mark");
+    assert_eq!(my_list[0].season, None, "a film has no season");
+}
+
+#[test]
+fn a_playlist_line_says_whether_its_title_is_a_favourite() {
+    let phone = signed_in();
+    phone.fake.state.lock().unwrap().favourites = vec![EPISODE.into()];
+    let lines = phone.core.playlist(PLAYLIST.into()).unwrap();
+    let marks: Vec<Option<bool>> = lines.iter().map(|line| line.favourite).collect();
+    assert_eq!(
+        marks,
+        [Some(false), Some(true), Some(false)],
+        "the episode's own mark"
+    );
 }
 
 #[test]
@@ -104,7 +153,12 @@ fn my_list_alone_asks_the_favourites_and_nothing_else() {
         .collect();
     assert_eq!(
         titles,
-        ["Harbour Lights", "Return to the Harbour", "Tidewater"]
+        [
+            "Harbour Lights",
+            "Return to the Harbour",
+            "Tidewater",
+            "Tidewater"
+        ]
     );
     let seen = phone.fake.seen();
     assert_eq!(
@@ -122,8 +176,8 @@ fn the_cards_of_my_list_say_their_year_and_how_they_sort() {
     let years: Vec<Option<i32>> = my_list.iter().map(|card| card.year).collect();
     assert_eq!(
         years,
-        [Some(2006), Some(2002), Some(2021)],
-        "a series by the year it began"
+        [Some(2006), Some(2002), Some(2021), None],
+        "a series by the year it began, an episode by none"
     );
     let sorted: Vec<&str> = my_list
         .iter()
@@ -131,7 +185,12 @@ fn the_cards_of_my_list_say_their_year_and_how_they_sort() {
         .collect();
     assert_eq!(
         sorted,
-        ["Harbour Lights", "Return to the Harbour", "Tidewater"],
+        [
+            "Harbour Lights",
+            "Return to the Harbour",
+            "Tidewater",
+            "Tidewater"
+        ],
         "an article inside a title stays"
     );
 }

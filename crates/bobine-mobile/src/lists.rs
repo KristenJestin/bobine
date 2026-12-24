@@ -1,7 +1,7 @@
 //! The Favorites and the playlists on the phone (#237, #294), as the desktop's Lists (#60): the
-//! favourites, films and series together, the last added first; the playlists, each with the
-//! mosaic of its first posters, every one or the Home's ten made last; a playlist's titles in
-//! order; a title put in a playlist or taken out of one.
+//! favourites, films, series and episodes together (#327), the last added first; the playlists,
+//! each with the mosaic of its first posters, every one or the Home's ten made last; a playlist's
+//! titles in order; a title put in a playlist or taken out of one.
 //!
 //! The words and the rules are the desktop's (`bobine_core::playlists`): what a refused change
 //! says, what a series put in says, which posters a card shows, which playlists hold a title.
@@ -9,13 +9,9 @@
 //! (`ListsModels.kt`).
 
 use bobine_core::playlists;
-use bobine_core::provider::{
-    EntryId, Favourite, ItemId, Playlist, PlaylistEntry, ProviderError, Title,
-};
+use bobine_core::provider::{EntryId, ItemId, Playlist, PlaylistEntry, ProviderError, Title};
 
-use crate::browse::{
-    Card, Opens, Picture, card_of_film, card_of_series, episode_caption, picture, progress,
-};
+use crate::browse::{Card, Opens, Picture, card_of_title, episode_caption, picture, progress};
 use crate::{Core, MobileError};
 
 /// A playlist as its card shows it, on the Home's row and the page of every playlist.
@@ -54,6 +50,9 @@ pub struct PlaylistLine {
     /// How much of it was watched, from 0 to 1, when it was started and not finished.
     pub progress: Option<f32>,
     pub watched: bool,
+    /// The title is in the user's list: unknown for a series, which a playlist does not hold
+    /// (#327).
+    pub favourite: Option<bool>,
 }
 
 /// A line of the sheet "Add to a playlist": checked when the playlist holds the title.
@@ -96,16 +95,14 @@ impl Core {
         Ok(found)
     }
 
-    /// The favourites alone, the last added first: one request (#284).
+    /// The favourites alone, films, series and episodes, the last added first: one request
+    /// (#284, #327).
     pub fn my_list(&self) -> Result<Vec<Card>, MobileError> {
         let session = self.signed_in()?;
         let cards: Vec<Card> = session
             .favourites_by_date_added()?
             .iter()
-            .map(|favourite| match favourite {
-                Favourite::Film(film) => card_of_film(film),
-                Favourite::Series(series) => card_of_series(series),
-            })
+            .map(card_of_title)
             .collect();
         // The Home's row of favourites, kept with it (#324).
         self.keep_home(session.as_ref(), |kept| kept.my_list = cards.clone());
@@ -210,6 +207,7 @@ fn line(entry: &PlaylistEntry) -> PlaylistLine {
             picture: picture(film.poster.as_ref()),
             progress: progress(film),
             watched: film.watched,
+            favourite: Some(film.favourite),
         },
         Title::Episode(episode) => PlaylistLine {
             entry: entry_id,
@@ -228,6 +226,7 @@ fn line(entry: &PlaylistEntry) -> PlaylistLine {
             ),
             progress: progress(&episode.item),
             watched: episode.item.watched,
+            favourite: Some(episode.item.favourite),
         },
         // A series goes in a playlist as its episodes: one is not expected here, and opens its
         // page.
@@ -242,6 +241,7 @@ fn line(entry: &PlaylistEntry) -> PlaylistLine {
             picture: picture(series.poster.as_ref()),
             progress: None,
             watched: series.watched.unwrap_or(false),
+            favourite: None,
         },
     }
 }

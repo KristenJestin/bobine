@@ -130,9 +130,9 @@ pub trait MediaServer: Send + Sync {
     fn collection(&self, collection: &ItemId) -> Result<CollectionDetail, ProviderError>;
     /// The films and series the user put in their list, by title.
     fn favourites(&self) -> Result<Vec<Favourite>, ProviderError>;
-    /// The same list, the last added first.
-    fn favourites_by_date_added(&self) -> Result<Vec<Favourite>, ProviderError>;
-    /// Puts a film or a series in the user's list, or takes it out.
+    /// The same list with its episodes too, the last added first: the phone's Favorites (#327).
+    fn favourites_by_date_added(&self) -> Result<Vec<Title>, ProviderError>;
+    /// Puts a film, a series or an episode in the user's list, or takes it out.
     fn set_favourite(&self, item: &ItemId, favourite: bool) -> Result<(), ProviderError>;
     /// The user's playlists of films and episodes, by name, each with its first `first` entries
     /// (all of them when `None`) and how many it holds. A playlist the server will not read is

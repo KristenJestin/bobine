@@ -82,7 +82,7 @@ class ListsTest {
     @Test
     fun all_shows_every_favourite_films_the_films_series_the_series() {
         listOf("f2", "s1", "f3").forEach { core.setFavourite(it, true) }
-        assertEquals("the playlists are still a part", listOf("All", "Films", "Series"), ListPart.entries.map { it.label })
+        assertEquals("the playlists are still a part", listOf("All", "Films", "Series", "Episodes"), ListPart.entries.map { it.label })
         val model = lists()
         assertEquals("All is not all of them", listOf("f3", "s1", "f2"), shown(model))
         model.show(ListPart.Films)
@@ -114,7 +114,7 @@ class ListsTest {
         assertEquals("Favorites", homeSlots(null, emptyList()).single { it.key == Slots.MY_LIST }.label)
         assertEquals("Add to Favorites", favoriteAction(now = false))
         assertEquals("Remove from Favorites", favoriteAction(now = true))
-        assertEquals("Films and series you add to Favorites show here.", MY_LIST_EMPTY)
+        assertEquals("Films, series and episodes you add to Favorites show here.", MY_LIST_EMPTY)
         assertEquals("No film in Favorites yet.", FILMS_EMPTY)
         assertEquals("No series in Favorites yet.", SERIES_EMPTY)
         listOf(MY_LIST_HOW, FILMS_HOW, SERIES_HOW).forEach { how ->
