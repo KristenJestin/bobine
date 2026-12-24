@@ -83,8 +83,8 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
     override fun restore() = tokens.read(ACCOUNT)?.let { zoe }
 
     override fun whoAmI(): Account {
-        val token = tokens.read(ACCOUNT) ?: throw CoreException("no one is signed in", signedOut = true)
-        if (String(token) != TOKEN) throw CoreException("the server ended the session: sign in again", signedOut = true)
+        val token = tokens.read(ACCOUNT) ?: throw CoreException("No one is signed in. Sign in to go on.", signedOut = true)
+        if (String(token) != TOKEN) throw CoreException("Your session has ended. Sign in again.", signedOut = true)
         return zoe
     }
 
@@ -531,7 +531,7 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
         val all = SEERR_TITLES.map { seerrCard(it) }
         return listOf(
             SeerrShelf("Trending", all),
-            SeerrShelf("Popular movies", all.filter { it.kind == SeerrKind.Movie }),
+            SeerrShelf("Popular films", all.filter { it.kind == SeerrKind.Movie }),
             SeerrShelf("Popular series", all.filter { it.kind == SeerrKind.Tv }),
             SeerrShelf("Upcoming", emptyList()),
         )
@@ -580,7 +580,7 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
         title.kind,
         title.tmdb,
         title.title,
-        "${title.facts.take(4)} · ${if (title.kind == SeerrKind.Movie) "Movie" else "Series"}",
+        "${title.facts.take(4)} · ${if (title.kind == SeerrKind.Movie) "Film" else "Series"}",
         title.poster,
         if (title.inLibrary != null) "In library" else if (title.tmdb in seerrPending) "Pending" else title.status,
         title.inLibrary,
@@ -613,8 +613,8 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
     }
 
     private fun signedIn() {
-        val token = tokens.read(ACCOUNT) ?: throw CoreException("no one is signed in", signedOut = true)
-        if (String(token) != TOKEN) throw CoreException("the server ended the session: sign in again", signedOut = true)
+        val token = tokens.read(ACCOUNT) ?: throw CoreException("No one is signed in. Sign in to go on.", signedOut = true)
+        if (String(token) != TOKEN) throw CoreException("Your session has ended. Sign in again.", signedOut = true)
     }
 
     companion object {

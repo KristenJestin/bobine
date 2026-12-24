@@ -14,7 +14,26 @@ data class Track(
     val name: String? = null,
 ) {
     val label: String
-        get() = name ?: listOfNotNull(lang, title).joinToString(" · ").ifEmpty { "Track $id" }
+        get() = name ?: listOfNotNull(lang?.let(::languageName), title).joinToString(" · ").ifEmpty { "Track $id" }
+}
+
+/**
+ * The language's English name from its ISO 639 code, as the core names a server's tracks
+ * (`crates/bobine-mobile/src/labels.rs`, `language`); another code stays as it is.
+ */
+fun languageName(code: String): String = when (code.lowercase()) {
+    "fr", "fre", "fra" -> "French"
+    "en", "eng" -> "English"
+    "de", "ger", "deu" -> "German"
+    "es", "spa" -> "Spanish"
+    "it", "ita" -> "Italian"
+    "pt", "por" -> "Portuguese"
+    "nl", "dut", "nld" -> "Dutch"
+    "ja", "jpn" -> "Japanese"
+    "ko", "kor" -> "Korean"
+    "zh", "chi", "zho" -> "Chinese"
+    "ru", "rus" -> "Russian"
+    else -> code
 }
 
 /** Every track of the file playing, read property by property (`track-list/<n>/<field>`). */

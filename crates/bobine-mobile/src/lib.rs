@@ -76,9 +76,95 @@ impl fmt::Display for MobileError {
 
 impl std::error::Error for MobileError {}
 
+/// What the phone says when `error` stopped what was asked: what happened and what to do, in
+/// plain words (#307). The desktop keeps its own words, `ProviderError`'s `Display`.
+pub(crate) fn said(error: &ProviderError) -> String {
+    match error {
+        ProviderError::InvalidAddress => "The address must start with http:// or https://.".into(),
+        ProviderError::NotAMediaServer => "No Jellyfin server answers at this address.".into(),
+        ProviderError::WrongCredentials => "Wrong username or password.".into(),
+        ProviderError::AccountDisabled => {
+            "This account is disabled on the server. Ask the server's owner.".into()
+        }
+        ProviderError::SessionExpired => SIGNED_OUT.into(),
+        ProviderError::Forbidden => "The server does not allow this account to open this.".into(),
+        ProviderError::NotFound => "This is no longer on the server.".into(),
+        ProviderError::Unreachable(_) => "The server cannot be reached. Check the network.".into(),
+        ProviderError::Server(status) => {
+            format!("The server had a problem ({status}). Try again in a moment.")
+        }
+        ProviderError::BadAnswer(_) => {
+            "The server's answer could not be read. Try again in a moment.".into()
+        }
+        ProviderError::Keyring(_) | ProviderError::KeyringLocked => {
+            "The phone's secure storage failed. Sign in again.".into()
+        }
+        ProviderError::Storage(_) => "The phone could not save your sign-in. Try again.".into(),
+        ProviderError::Write(std::io::ErrorKind::StorageFull) => {
+            "The phone is full. Free some space, then try again.".into()
+        }
+        ProviderError::Write(_) => "The phone could not save the download. Try again.".into(),
+    }
+}
+
+/// What the phone says once the server no longer accepts the token.
+pub(crate) const SIGNED_OUT: &str = "Your session has ended. Sign in again.";
+
+/// What a page asked with no one signed in says.
+pub(crate) const NO_ONE: &str = "No one is signed in. Sign in to go on.";
+
+/// What the sign-in says when the account file of the last start cannot be read: signing in
+/// starts afresh.
+const DAMAGED: &str = "Your sign-in on this phone could not be read. Sign in again.";
+
+/// What the app's log keeps of `error` beyond the sentence: nothing secret, no address, no title.
+/// The core's own words for a request's failure carry none (`jellyfin::http::transport`) but
+/// for TLS, whose message may name the host; the account file's may hold its path and lines.
+pub(crate) fn detail(error: &ProviderError) -> Option<String> {
+    match error {
+        ProviderError::Unreachable(what) => Some(match what.split_once("TLS: ") {
+            Some((before, _)) => format!("the server cannot be reached: {before}TLS"),
+            None => error.to_string(),
+        }),
+        ProviderError::BadAnswer(_) | ProviderError::Keyring(_) | ProviderError::Write(_) => {
+            Some(error.to_string())
+        }
+        ProviderError::Storage(_) => Some("the account file cannot be read or written".into()),
+        _ => None,
+    }
+}
+
+/// A line of the app's log: logcat on the phone, the standard error elsewhere.
+pub(crate) fn logged(line: &str) {
+    #[cfg(target_os = "android")]
+    {
+        use std::ffi::{CString, c_char, c_int};
+        #[link(name = "log")]
+        unsafe extern "C" {
+            fn __android_log_write(
+                priority: c_int,
+                tag: *const c_char,
+                text: *const c_char,
+            ) -> c_int;
+        }
+        const INFO: c_int = 4;
+        if let Ok(text) = CString::new(line.replace('\0', "")) {
+            // SAFETY: both strings are NUL-terminated and outlive the call.
+            unsafe {
+                __android_log_write(INFO, c"Bobine".as_ptr(), text.as_ptr());
+            }
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    eprintln!("bobine: {line}");
+}
+
 impl From<ProviderError> for MobileError {
     fn from(error: ProviderError) -> MobileError {
-        let why = error.to_string();
+        if let Some(detail) = detail(&error) {
+            logged(&detail);
+        }
+        let why = said(&error);
         match error {
             ProviderError::SessionExpired => MobileError::SignedOut { why },
             _ => MobileError::Refused { why },
@@ -90,8 +176,9 @@ impl From<ProviderError> for MobileError {
 /// a refusal said, never a panic of the core.
 impl From<uniffi::UnexpectedUniFFICallbackError> for MobileError {
     fn from(error: uniffi::UnexpectedUniFFICallbackError) -> MobileError {
+        logged(&format!("the app failed: {}", error.reason));
         MobileError::Refused {
-            why: format!("the app failed: {}", error.reason),
+            why: "Something went wrong in the app. Try again.".into(),
         }
     }
 }
@@ -198,9 +285,8 @@ impl Core {
             return Ok(session);
         }
         self.restore()?;
-        self.session().ok_or(MobileError::SignedOut {
-            why: "no one is signed in".into(),
-        })
+        self.session()
+            .ok_or(MobileError::SignedOut { why: NO_ONE.into() })
     }
 
     /// What was read of Seerr and of the library goes with the session it was read for.
@@ -226,7 +312,16 @@ impl Core {
             folder.join("jellyfin.toml"),
             Arc::new(Vault(vault.clone())),
             device_name,
-        )?;
+        )
+        .map_err(|error| match error {
+            ProviderError::Storage(_) => {
+                logged("the account file cannot be read: signing in starts afresh");
+                MobileError::Refused {
+                    why: DAMAGED.into(),
+                }
+            }
+            error => error.into(),
+        })?;
         Ok(Arc::new(Core {
             connector,
             folder,
@@ -273,9 +368,7 @@ impl Core {
     /// is signed in, proved. `SignedOut` when it no longer accepts it.
     pub fn who_am_i(&self) -> Result<Account, MobileError> {
         let Some(session) = self.session() else {
-            return Err(MobileError::SignedOut {
-                why: "no one is signed in".into(),
-            });
+            return Err(MobileError::SignedOut { why: NO_ONE.into() });
         };
         session.libraries()?;
         Ok(account(session.as_ref()))
@@ -299,5 +392,188 @@ impl Core {
     /// The address of the server signed in, or of the last one: what the sign-in starts from.
     pub fn last_address(&self) -> Option<String> {
         self.connector.last_address()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::ErrorKind;
+
+    #[test]
+    fn a_server_failing_says_its_code_and_to_try_again() {
+        assert_eq!(
+            said(&ProviderError::Server(500)),
+            "The server had a problem (500). Try again in a moment."
+        );
+    }
+
+    #[test]
+    fn a_server_out_of_reach_says_to_check_the_network() {
+        assert_eq!(
+            said(&ProviderError::Unreachable("libraries: timed out".into())),
+            "The server cannot be reached. Check the network."
+        );
+    }
+
+    #[test]
+    fn an_ended_session_says_to_sign_in_again() {
+        assert_eq!(
+            said(&ProviderError::SessionExpired),
+            "Your session has ended. Sign in again."
+        );
+    }
+
+    #[test]
+    fn a_wrong_password_says_so() {
+        assert_eq!(
+            said(&ProviderError::WrongCredentials),
+            "Wrong username or password."
+        );
+    }
+
+    #[test]
+    fn an_address_without_its_scheme_says_how_it_starts() {
+        assert_eq!(
+            said(&ProviderError::InvalidAddress),
+            "The address must start with http:// or https://."
+        );
+    }
+
+    #[test]
+    fn an_address_of_another_kind_of_server_says_so() {
+        assert_eq!(
+            said(&ProviderError::NotAMediaServer),
+            "No Jellyfin server answers at this address."
+        );
+    }
+
+    #[test]
+    fn a_disabled_account_says_who_can_help() {
+        assert_eq!(
+            said(&ProviderError::AccountDisabled),
+            "This account is disabled on the server. Ask the server's owner."
+        );
+    }
+
+    #[test]
+    fn a_refused_title_says_the_account_may_not_open_it() {
+        assert_eq!(
+            said(&ProviderError::Forbidden),
+            "The server does not allow this account to open this."
+        );
+    }
+
+    #[test]
+    fn a_title_gone_says_it_is_no_longer_on_the_server() {
+        assert_eq!(
+            said(&ProviderError::NotFound),
+            "This is no longer on the server."
+        );
+    }
+
+    #[test]
+    fn an_unexpected_answer_says_to_try_again() {
+        assert_eq!(
+            said(&ProviderError::BadAnswer(
+                "libraries: not the expected JSON".into()
+            )),
+            "The server's answer could not be read. Try again in a moment."
+        );
+    }
+
+    #[test]
+    fn a_refused_vault_says_to_sign_in_again() {
+        let sentence = "The phone's secure storage failed. Sign in again.";
+        assert_eq!(said(&ProviderError::Keyring("refused".into())), sentence);
+        assert_eq!(said(&ProviderError::KeyringLocked), sentence);
+    }
+
+    #[test]
+    fn an_account_file_not_saved_says_to_try_again() {
+        assert_eq!(
+            said(&ProviderError::Storage(
+                "cannot write /data/user/0/org.bobine.app/files/jellyfin.toml: denied".into()
+            )),
+            "The phone could not save your sign-in. Try again."
+        );
+    }
+
+    #[test]
+    fn a_download_not_written_says_whether_the_phone_is_full() {
+        assert_eq!(
+            said(&ProviderError::Write(ErrorKind::StorageFull)),
+            "The phone is full. Free some space, then try again."
+        );
+        assert_eq!(
+            said(&ProviderError::Write(ErrorKind::PermissionDenied)),
+            "The phone could not save the download. Try again."
+        );
+    }
+
+    /// No sentence starts lowercase, names a path, a parser's line or an internal word.
+    #[test]
+    fn no_sentence_carries_an_internal_word() {
+        let errors = [
+            ProviderError::InvalidAddress,
+            ProviderError::NotAMediaServer,
+            ProviderError::WrongCredentials,
+            ProviderError::AccountDisabled,
+            ProviderError::SessionExpired,
+            ProviderError::Forbidden,
+            ProviderError::NotFound,
+            ProviderError::Unreachable("libraries: TLS: invalid certificate".into()),
+            ProviderError::Server(503),
+            ProviderError::BadAnswer("item: not the expected JSON".into()),
+            ProviderError::Keyring("locked".into()),
+            ProviderError::KeyringLocked,
+            ProviderError::Storage("cannot read /data/jellyfin.toml: TOML parse error".into()),
+            ProviderError::Write(ErrorKind::Other),
+        ];
+        for error in errors {
+            let sentence = said(&error);
+            assert!(sentence.starts_with(char::is_uppercase), "{sentence}");
+            assert!(sentence.ends_with('.'), "{sentence}");
+            for word in [
+                "keyring",
+                "item",
+                "BadAnswer",
+                "/",
+                "TOML",
+                "HTTP",
+                "JSON",
+                "TLS",
+            ] {
+                let rest = sentence.replace("http://", "").replace("https://", "");
+                assert!(!rest.contains(word), "{sentence} says {word}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_detail_goes_to_the_log_without_an_address() {
+        assert_eq!(
+            detail(&ProviderError::Unreachable("libraries: timed out".into())).as_deref(),
+            Some("the server cannot be reached: libraries: timed out")
+        );
+        assert_eq!(
+            detail(&ProviderError::BadAnswer(
+                "libraries: not the expected JSON".into()
+            ))
+            .as_deref(),
+            Some("the server gave an unexpected answer: libraries: not the expected JSON")
+        );
+        let tls = detail(&ProviderError::Unreachable(
+            "libraries: TLS: certificate not valid for media.invented.example".into(),
+        ))
+        .unwrap();
+        assert!(!tls.contains("invented.example"), "{tls}");
+        let damaged = detail(&ProviderError::Storage(
+            "cannot read /data/jellyfin.toml: TOML parse error at line 1\naddress = \"https://media.invented.example\"".into(),
+        ))
+        .unwrap();
+        assert!(!damaged.contains("invented.example"), "{damaged}");
+        assert!(!damaged.contains("/data"), "{damaged}");
+        assert_eq!(detail(&ProviderError::Server(500)), None);
     }
 }

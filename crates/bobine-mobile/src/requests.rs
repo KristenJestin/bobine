@@ -32,7 +32,7 @@ const ADDRESS_FILE: &str = "seerr.toml";
 const INDEX_AGE: Duration = Duration::from_secs(5 * 60);
 
 /// The rows of Discover, in `DiscoverRow::ALL`'s order, as the desktop names them.
-const ROWS: [&str; 4] = ["Trending", "Popular movies", "Popular series", "Upcoming"];
+const ROWS: [&str; 4] = ["Trending", "Popular films", "Popular series", "Upcoming"];
 
 /// Said when an address over https cannot be reached, as the desktop says it.
 const HTTPS_UNREACHABLE: &str = "Seerr cannot be reached over https: it may be down, or its \
@@ -93,7 +93,7 @@ pub struct SeerrCard {
     pub kind: SeerrKind,
     pub tmdb: u64,
     pub title: String,
-    /// `2017 · Movie`.
+    /// `2017 · Film`.
     pub caption: String,
     /// Its poster's path on TMDb (`/abc.jpg`), whose bytes [`Core::seerr_image`] fetches.
     pub poster: Option<String>,
@@ -195,7 +195,7 @@ fn refused(why: &str) -> MobileError {
 
 /// A failure of Seerr, in the desktop's words.
 fn said(error: RequestError) -> MobileError {
-    let why = error_line(&error).to_string();
+    let why = error_line(&error);
     match error {
         RequestError::Unreachable(_) => MobileError::Unreachable { why },
         _ => MobileError::Refused { why },
@@ -215,18 +215,23 @@ fn said_testing(address: &str, error: RequestError) -> MobileError {
 }
 
 /// A failure of the request server, in a line of the page (`src/discover.rs`).
-pub fn error_line(error: &RequestError) -> &'static str {
+pub fn error_line(error: &RequestError) -> String {
     match error {
-        RequestError::InvalidAddress => "The address must start with http:// or https://.",
-        RequestError::NotARequestServer => "No Seerr server answers at this address.",
-        RequestError::Redirected => "Seerr answered with a redirect: check the address.",
-        RequestError::KeyRefused => "Seerr refused the API key.",
-        RequestError::Quota => "Your request quota is reached.",
-        RequestError::Forbidden => "Seerr refused this action for your account.",
-        RequestError::AlreadyRequested => "It was requested already.",
-        RequestError::NotFound => "Seerr does not know this title.",
-        RequestError::Unreachable(_) => "Seerr cannot be reached.",
-        RequestError::Server(_) | RequestError::BadAnswer(_) => "Seerr gave an unexpected answer.",
+        RequestError::InvalidAddress => "The address must start with http:// or https://.".into(),
+        RequestError::NotARequestServer => "No Seerr server answers at this address.".into(),
+        RequestError::Redirected => "Seerr answered with a redirect: check the address.".into(),
+        RequestError::KeyRefused => "Seerr refused the API key.".into(),
+        RequestError::Quota => "Your request quota is reached.".into(),
+        RequestError::Forbidden => "Seerr does not allow your account to do this.".into(),
+        RequestError::AlreadyRequested => "It was requested already.".into(),
+        RequestError::NotFound => "Seerr does not know this title.".into(),
+        RequestError::Unreachable(_) => "Seerr cannot be reached. Check the network.".into(),
+        RequestError::Server(status) => {
+            format!("Seerr had a problem ({status}). Try again in a moment.")
+        }
+        RequestError::BadAnswer(_) => {
+            "Seerr's answer could not be read. Try again in a moment.".into()
+        }
     }
 }
 
@@ -346,7 +351,7 @@ fn my_request_label(request: &MyRequest, in_library: bool) -> String {
 
 fn caption(year: Option<i32>, kind: MediaKind) -> String {
     let kind = match kind {
-        MediaKind::Movie => "Movie",
+        MediaKind::Movie => "Film",
         MediaKind::Tv => "Series",
     };
     match year {
@@ -517,8 +522,11 @@ fn addresses(folder: &Path) -> BTreeMap<String, String> {
 
 /// Written beside, then moved over: a phone switched off mid-write leaves the last whole file.
 fn keep_addresses(folder: &Path, kept: &BTreeMap<String, String>) -> Result<(), MobileError> {
-    let failed = |error: &dyn std::fmt::Display| MobileError::Refused {
-        why: format!("Seerr's address cannot be kept: {error}"),
+    let failed = |error: &dyn std::fmt::Display| {
+        crate::logged(&format!("Seerr's address cannot be kept: {error}"));
+        MobileError::Refused {
+            why: "The phone could not save Seerr's address. Try again.".into(),
+        }
     };
     let path = folder.join(ADDRESS_FILE);
     let text = toml::to_string(kept).map_err(|e| failed(&e))?;
@@ -664,7 +672,7 @@ impl Core {
         let _keeping = lock(&self.seerr_keeping);
         if !self.same_session(&session) {
             return Err(MobileError::SignedOut {
-                why: "no one is signed in".into(),
+                why: crate::NO_ONE.into(),
             });
         }
         self.vault().save(&name, &key)?;
@@ -703,7 +711,7 @@ impl Core {
                     None,
                 ),
                 Err(error) => {
-                    let line = error_line(&error).to_string();
+                    let line = error_line(&error);
                     failure = Some(error);
                     (Vec::new(), Some(line))
                 }

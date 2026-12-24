@@ -76,10 +76,11 @@ class SignInOnTheEmulatorTest : EmulatorTest() {
             val context = InstrumentationRegistry.getInstrumentation().targetContext
             File(context.filesDir, "jellyfin.toml").writeText("device_id = [ not toml\n")
             rule.activityRule.scenario.recreate()
-            fun refused() = rule.onAllNodes(hasText("cannot read", substring = true)).fetchSemanticsNodes().isNotEmpty()
+            fun refused() = rule.onAllNodes(hasText(DAMAGED)).fetchSemanticsNodes().isNotEmpty()
             runCatching { rule.waitUntil(20_000) { refused() } }
             screenshot("refused")
-            assertTrue("the sign-in does not say why the core was refused", refused())
+            assertTrue("the sign-in does not ask to sign in again", refused())
+            assertTrue("the sign-in shows the file's path", rule.onAllNodes(hasText("jellyfin.toml", substring = true)).fetchSemanticsNodes().isEmpty())
 
             // Signing in starts afresh.
             rule.onNodeWithTag("address").performTextReplacement(server.address)
@@ -96,6 +97,7 @@ class SignInOnTheEmulatorTest : EmulatorTest() {
     }
 
     private companion object {
+        const val DAMAGED = "Your sign-in on this phone could not be read. Sign in again."
         const val USER = "zoe"
         const val PASSWORD = "correct horse battery staple"
         const val TOKEN = "fa4e70ce0b5e4f2c9d1a7b3e8c6d2f10"

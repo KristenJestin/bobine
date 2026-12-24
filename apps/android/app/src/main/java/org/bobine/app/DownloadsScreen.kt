@@ -328,7 +328,7 @@ fun DownloadsScreen(
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Icon(Icons.Download, contentDescription = null, tint = Muted, modifier = Modifier.size(32.dp))
                         Text(
-                            if (offline) "Nothing downloaded: what needs the server comes back with the network." else "Nothing downloaded yet. A film's or an episode's Download keeps it here.",
+                            if (offline) "Nothing is downloaded on this phone. The server's films and series come back with the network." else "Films and episodes you download show here, to play without the network. Press Download on a film's or an episode's page.",
                             color = Muted,
                             fontSize = 15.sp,
                             textAlign = TextAlign.Center,

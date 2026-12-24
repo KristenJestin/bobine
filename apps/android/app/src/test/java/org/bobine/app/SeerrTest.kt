@@ -65,7 +65,7 @@ class SeerrTest {
         val home = HomeModel(core, scope, io).apply { load() }
         assertTrue("the Home offers no Discover", home.discover)
         val discover = DiscoverModel(core, scope, io).apply { load() }
-        assertEquals(listOf("Trending", "Popular movies", "Popular series", "Upcoming"), ready(discover.rows).map { it.heading })
+        assertEquals(listOf("Trending", "Popular films", "Popular series", "Upcoming"), ready(discover.rows).map { it.heading })
         val trending = ready(discover.rows).first().cards
         assertEquals("Harbour Nights", trending[1].title)
         assertNull("nobody asked for it", trending[1].status)

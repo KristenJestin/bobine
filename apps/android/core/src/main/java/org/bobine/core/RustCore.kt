@@ -433,7 +433,7 @@ class RefusedCore(private val why: String, private val afresh: () -> BobineCore)
     override fun restore(): Account? = (core ?: throw CoreException(why)).restore()
 
     /** The core made afresh by a sign-in; none yet, no one is signed in. */
-    private fun signedIn() = core ?: throw CoreException("no one is signed in", signedOut = true)
+    private fun signedIn() = core ?: throw CoreException("No one is signed in. Sign in to go on.", signedOut = true)
 
     override fun whoAmI() = signedIn().whoAmI()
 

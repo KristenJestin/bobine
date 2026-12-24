@@ -121,7 +121,7 @@ interface BobineCore {
      * of the last start restored when the app is closed; the first check tells nothing.
      * [CoreException.signedOut] when no one is signed in, or the server ended the session.
      */
-    fun checkNewEpisodes(): EpisodesCheck = throw CoreException("no one is signed in", signedOut = true)
+    fun checkNewEpisodes(): EpisodesCheck = throw CoreException("No one is signed in. Sign in to go on.", signedOut = true)
 
     /** The account signed in (`<server id>/<user id>`), as [EpisodesCheck] names it; none signed out. */
     fun accountKey(): String? = null

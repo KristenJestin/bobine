@@ -366,7 +366,7 @@ internal fun SettingsScreen(core: BobineCore, account: Account, scroll: ScrollSt
                         "remove-by-themselves",
                     ) { model.changeRemoveByThemselves(it) }
                     if (model.removeByThemselves) {
-                        SettingLine("After", "Without a play since.", Modifier.testTag("remove-after"))
+                        SettingLine("After", "Days without a play.", Modifier.testTag("remove-after"))
                         FlowRow(
                             Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -462,7 +462,7 @@ internal fun SettingsScreen(core: BobineCore, account: Account, scroll: ScrollSt
  */
 @Composable
 private fun Seerr(model: SeerrSettingsModel) {
-    SettingLine("Seerr", "Request movies and series that are not in the library.")
+    SettingLine("Seerr", "Request films and series that are not on your server.")
     val field = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = Cream,
         unfocusedBorderColor = Line,

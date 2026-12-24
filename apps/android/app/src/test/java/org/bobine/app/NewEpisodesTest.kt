@@ -207,7 +207,7 @@ class NewEpisodesTest {
     fun the_session_ended_by_the_server_stops_the_checks_without_a_message() {
         EpisodeChecks.start(context)
         checks(WorkInfo.State.ENQUEUED)
-        core.failure = CoreException("the server ended the session: sign in again", signedOut = true)
+        core.failure = CoreException("Your session has ended. Sign in again.", signedOut = true)
         checkOnce()
         checks(WorkInfo.State.CANCELLED)
         assertEquals(emptyList<Any>(), notifications)

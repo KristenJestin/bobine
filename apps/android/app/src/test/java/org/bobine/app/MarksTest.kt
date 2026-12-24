@@ -77,7 +77,7 @@ class MarksTest {
         val marks = Marks(core, scope, io)
         marks.toggleWatched("f1", listed = false)
         assertFalse("not put back", marks.shown("f1", Mark.Watched, false))
-        assertEquals("The server did not answer: not saved.", marks.said?.line)
+        assertEquals("The server did not answer. Nothing was saved.", marks.said?.line)
         marks.toggleListed("f1", listed = true)
         assertTrue("taken out of My list though the server refused", marks.shown("f1", Mark.MyList, true))
         assertEquals("the second failure is said again", 2, marks.said?.count)

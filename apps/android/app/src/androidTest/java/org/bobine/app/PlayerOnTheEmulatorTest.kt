@@ -61,6 +61,8 @@ class PlayerOnTheEmulatorTest : EmulatorTest() {
         openTracks()
         rule.onNodeWithText("Styled", substring = true).assertExists()
         screenshot("menu")
+        // A local file's track says its language's name, as a server's does.
+        rule.onNodeWithText("French · Styled").assertExists()
         rule.onNodeWithText("Styled", substring = true).performClick()
         idle()
         hideControls()
