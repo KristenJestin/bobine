@@ -716,6 +716,10 @@ fn show_screen(
                                     // The local file is shorter than the fake film's resume point.
                                     shell.play_film(From::Beginning, window, cx);
                                 }
+                                // The watchlist's tile, under Continue watching, in view.
+                                if screen == "watchlist-home" {
+                                    shell.home.scroll.set_offset(point(px(0.), px(-480.)));
+                                }
                                 if home_rows {
                                     let bottom = shell.home.scroll.max_offset().y;
                                     shell.home.scroll.set_offset(point(px(0.), -bottom));
