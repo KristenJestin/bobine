@@ -11,6 +11,8 @@ import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
@@ -52,24 +54,39 @@ class MediaControlsOnTheEmulatorTest : EmulatorTest() {
     }
 
     /**
-     * A film paused in the small window, then brought back full screen: its still picture, drawn
-     * once by mpv as the size changed and into the small window's buffer, was left shrunk in a
-     * corner of the screen until the film played again (#349).
+     * A film paused in the small window, then the small window made larger (a double tap on it):
+     * mpv drew its still picture once as the size changed, into the buffer of the size before, and
+     * the picture stayed shrunk in a corner until the film played again (#349).
      */
     @Test
-    fun a_film_paused_in_the_small_window_comes_back_full_screen_at_its_ratio() {
+    fun a_film_paused_in_the_small_window_made_larger_shows_its_ratio() {
         openFilm(FILM_4X3)
         waitForSubtitle(SubtitleInk.Yellow, "playing")
         leaveWithTimeToPlay()
         session().transportControls.pause()
         waitFor("the film did not pause in the small window", 5_000) { session().playbackState?.state == PlaybackState.STATE_PAUSED }
         settle()
-        val activity = rule.activity
-        activity.startActivity(Intent(activity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
-        waitFor("the film did not come back from the small window", 10_000) { !inSmallWindow() }
+        val small = surfaceArea() ?: throw AssertionError("no SurfaceView in the small window")
+        doubleTapOnTheScreen(small.exactCenterX(), small.exactCenterY())
+        waitFor("a double tap on the small window did not make it larger than $small", 10_000) {
+            (surfaceArea()?.width() ?: 0) > small.width()
+        }
         settle()
-        assertThePictureShowsTheFilmsRatio("full screen")
-        screenshot("paused-full-screen")
+        assertThePictureShowsTheFilmsRatio("larger small window")
+        screenshot("paused-larger")
+    }
+
+    /** Two taps at [x], [y] of the screen, as fast as a finger's double tap: the small window is the system's. */
+    private fun doubleTapOnTheScreen(x: Float, y: Float) {
+        repeat(2) {
+            val down = SystemClock.uptimeMillis()
+            for ((action, at) in listOf(MotionEvent.ACTION_DOWN to down, MotionEvent.ACTION_UP to down + 40)) {
+                val event = MotionEvent.obtain(down, at, action, x, y, 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
+                instrumentation.uiAutomation.injectInputEvent(event, true)
+                event.recycle()
+            }
+            SystemClock.sleep(80)
+        }
     }
 
     /**
