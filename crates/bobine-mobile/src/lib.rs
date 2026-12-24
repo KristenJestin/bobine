@@ -2,8 +2,8 @@
 //! reaches through UniFFI: what signing in needs (a server's public information, the sign-in
 //! itself, the session of the last start and a call that proves its token still works), then
 //! what the screens browse (`browse`, #194), mark (`marks`, #236), list (`lists`, #237), and
-//! the people and the collections they open (`people`, `collections`, #240), and Seerr's
-//! Discover and requests (`requests`, #246).
+//! the people and the collections they open (`people`, `collections`, #240), Seerr's
+//! Discover and requests (`requests`, #246), and the watchlist (`watchlist`, #338).
 //!
 //! The token crosses to Kotlin once, as bytes handed to the app's [`TokenVault`], which seals them
 //! with the Android Keystore at once and keeps only the sealed form. The password is a parameter
@@ -22,6 +22,7 @@ mod marks;
 mod people;
 mod play;
 mod requests;
+mod watchlist;
 
 pub use browse::{
     Card, Director, EpisodeRow, Featured, FilmPage, Home, LibraryAsk, LibraryChoices, LibraryKind,
@@ -46,6 +47,7 @@ pub use requests::{
     SeerrCard, SeerrCheck, SeerrKind, SeerrPerson, SeerrRequest, SeerrSeason, SeerrSettings,
     SeerrShelf, SeerrTitle, SeerrUltraHd,
 };
+pub use watchlist::{WatchDelay, WatchlistChoices, WatchlistPage};
 
 use std::fmt;
 use std::path::PathBuf;
@@ -54,6 +56,7 @@ use std::time::Instant;
 
 use bobine_core::jellyfin::JellyfinConnector;
 use bobine_core::provider::{Connector, MediaServer, ProviderError, TmdbIndex, Token, TokenStore};
+use bobine_core::watchlist::Watchlist;
 
 /// Why the core could not do what it was asked: a sentence for the user, never the token.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Error)]
@@ -273,6 +276,9 @@ pub struct Core {
     /// Held by what keeps the Home (#324), and by signing out, which removes it: an answer that
     /// comes after a sign-out keeps nothing.
     home_keeping: Mutex<()>,
+    /// The watchlist's rules over the session (#338), which hold its settings once read: made at
+    /// the first call that needs them.
+    watchlist: Mutex<Option<Arc<Watchlist>>>,
 }
 
 impl Core {
@@ -294,11 +300,13 @@ impl Core {
             .ok_or(MobileError::SignedOut { why: NO_ONE.into() })
     }
 
-    /// What was read of Seerr and of the library goes with the session it was read for.
+    /// What was read of Seerr, of the library and of the watchlist goes with the session it was
+    /// read for.
     fn set_session(&self, session: Option<Arc<dyn MediaServer>>) {
         *self.session.lock().unwrap_or_else(|e| e.into_inner()) = session;
         *requests::lock(&self.seerr) = None;
         *requests::lock(&self.tmdb_index) = None;
+        *requests::lock(&self.watchlist) = None;
     }
 }
 
@@ -337,6 +345,7 @@ impl Core {
             seerr_keeping: Mutex::new(()),
             tmdb_images: Mutex::new(None),
             home_keeping: Mutex::new(()),
+            watchlist: Mutex::new(None),
         }))
     }
 

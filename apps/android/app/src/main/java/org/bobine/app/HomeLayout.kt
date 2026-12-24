@@ -15,6 +15,8 @@ object Slots {
     /** The Favorites (#294): the name stays My list's, so that an order chosen before keeps them. */
     const val MY_LIST = "my-list"
     const val PLAYLISTS = "playlists"
+    /** The watchlist's tile (#338): only while a watchlist is chosen. */
+    const val WATCHLIST = "watchlist"
 
     /** What a library gained lately. */
     fun library(id: String) = "library:$id"
@@ -30,9 +32,10 @@ data class Slot(val key: String, val label: String, val shown: Boolean)
  * The rows of a Home whose server has [libraries], in the order [kept] says (null: never chosen,
  * the featured picture hidden). A library [kept] does not know comes at the end, shown; one that
  * left the server is left out. The playlists (#294) come last at first, and at the end of an order
- * chosen before them.
+ * chosen before them. The [watchlist]'s tile (#338), while one is chosen, comes under Continue
+ * watching until the viewer moves it.
  */
-fun homeSlots(kept: HomeLayout?, libraries: List<Library>): List<Slot> {
+fun homeSlots(kept: HomeLayout?, libraries: List<Library>, watchlist: Boolean = false): List<Slot> {
     val known = linkedMapOf(
         Slots.FEATURED to "Featured picture",
         Slots.CONTINUE_WATCHING to "Continue watching",
@@ -41,8 +44,15 @@ fun homeSlots(kept: HomeLayout?, libraries: List<Library>): List<Slot> {
     )
     libraries.forEach { known[Slots.library(it.id)] = "Recently added in ${it.name}" }
     known[Slots.PLAYLISTS] = "Playlists"
+    if (watchlist) known[Slots.WATCHLIST] = "Watchlist"
     val layout = kept ?: HomeLayout(emptyList(), setOf(Slots.FEATURED))
-    val order = layout.order.filter { it in known }.distinct() + known.keys.filterNot { it in layout.order }
+    val placed = layout.order.filter { it in known }.distinct()
+    val order = (placed + known.keys.filterNot { it in layout.order || it == Slots.WATCHLIST }).let { order ->
+        when {
+            !watchlist || Slots.WATCHLIST in placed -> order
+            else -> order.indexOf(Slots.CONTINUE_WATCHING).let { at -> order.take(at + 1) + Slots.WATCHLIST + order.drop(at + 1) }
+        }
+    }
     return order.map { Slot(it, known.getValue(it), it !in layout.hidden) }
 }
 

@@ -116,6 +116,33 @@ interface BobineCore {
     /** Takes the title at [entry] out of [playlist]. */
     fun removeFromPlaylist(playlist: String, entry: String)
 
+    // The watchlist (#338): one of the playlists, chosen in the Settings. With none chosen, nothing
+    // of it shows anywhere.
+
+    /**
+     * The watchlist read from the server: its watched titles past their day leave it first, so it
+     * is asked when its tile or its page is read, never in a loop. None when no playlist is chosen.
+     */
+    fun watchlist(): WatchlistPage? = null
+
+    /** The Settings' lines: the playlist chosen, the delay, and every playlist to choose from. */
+    fun watchlistChoices(): WatchlistChoices = WatchlistChoices(null, WatchDelay.SevenDays, emptyList())
+
+    /** Chooses [playlist] as the watchlist (null: none), its watched titles leaving after [delay]. */
+    fun chooseWatchlist(playlist: String?, delay: WatchDelay) {}
+
+    /** Makes an empty playlist named [name] and chooses it as the watchlist: its id. */
+    fun makeWatchlist(name: String, delay: WatchDelay): String = throw CoreException("This server cannot make a playlist.")
+
+    /** Whether the watchlist holds the film or the series [item]; null when none is chosen: no button. */
+    fun inWatchlist(item: String): Boolean? = null
+
+    /** Puts the film or the series [item] in the watchlist ([on]) or takes it out; one [watched] goes in to be watched again. */
+    fun setInWatchlist(item: String, on: Boolean, watched: Boolean) {}
+
+    /** Keep: a watched title goes back to watch until played again. */
+    fun keepInWatchlist(item: String) {}
+
     /**
      * The bytes of an image, [width] pixels wide at most, fetched by the core with the token in a
      * header: the app never sees an image's address.

@@ -69,6 +69,8 @@ data class KeptHome(
     val featured: List<Featured>,
     val myList: List<Card>,
     val playlists: List<PlaylistCard>,
+    /** The watchlist as last read (#338): its tile, and its page with no server; none when none is chosen. */
+    val watchlist: WatchlistPage? = null,
 )
 
 /**

@@ -77,18 +77,28 @@ const HOME_PLAYLISTS: usize = 10;
 #[uniffi::export]
 impl Core {
     /// Every playlist, by name, each with its first posters: the page of the playlists (#294).
+    /// The watchlist (#338) is not among them: it has its own page.
     pub fn playlists(&self) -> Result<Vec<PlaylistCard>, MobileError> {
         let found = self.signed_in()?.playlists(Some(playlists::MOSAIC))?;
-        Ok(found.iter().map(playlist_card).collect())
+        let watchlist = self.chosen_watchlist();
+        Ok(found
+            .iter()
+            .filter(|playlist| Some(&playlist.id) != watchlist.as_ref())
+            .map(playlist_card)
+            .collect())
     }
 
     /// The ten playlists made last, the last first: the Home's row (#294), whose
-    /// cards ask one request each, so never every playlist.
+    /// cards ask one request each, so never every playlist. The watchlist (#338) has its tile.
     pub fn home_playlists(&self) -> Result<Vec<PlaylistCard>, MobileError> {
         let session = self.signed_in()?;
+        let watchlist = self.chosen_watchlist();
+        let asked = HOME_PLAYLISTS + usize::from(watchlist.is_some());
         let found: Vec<PlaylistCard> = session
-            .latest_playlists(HOME_PLAYLISTS, Some(playlists::MOSAIC))?
+            .latest_playlists(asked, Some(playlists::MOSAIC))?
             .iter()
+            .filter(|playlist| Some(&playlist.id) != watchlist.as_ref())
+            .take(HOME_PLAYLISTS)
             .map(playlist_card)
             .collect();
         self.keep_home(session.as_ref(), |kept| kept.playlists = found.clone());
@@ -116,10 +126,13 @@ impl Core {
     }
 
     /// The playlists, each checked when it holds `item` itself (a series is never held: it goes
-    /// in as its episodes).
+    /// in as its episodes); the watchlist (#338) first.
     pub fn playlist_choices(&self, item: String) -> Result<Vec<PlaylistChoice>, MobileError> {
         let item = ItemId(item);
-        let found = self.signed_in()?.playlists(None)?;
+        let mut found = self.signed_in()?.playlists(None)?;
+        let watchlist = self.chosen_watchlist();
+        // Stable: the others keep their order.
+        found.sort_by_key(|playlist| Some(&playlist.id) != watchlist.as_ref());
         Ok(found
             .into_iter()
             .map(|playlist| PlaylistChoice {
@@ -171,7 +184,7 @@ impl Core {
 }
 
 /// A change of a playlist refused, said as the desktop says it; a session ended stays one.
-fn changed(error: ProviderError) -> MobileError {
+pub(crate) fn changed(error: ProviderError) -> MobileError {
     match error {
         ProviderError::SessionExpired => error.into(),
         _ => MobileError::Refused {

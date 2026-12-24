@@ -38,6 +38,14 @@ class FilmModel(
     var downloaded by mutableStateOf<String?>(null)
         private set
 
+    /**
+     * Whether the watchlist holds the film (#338), asked with the page: its button shows once both
+     * answered, so that the line of actions never moves; null with no watchlist chosen, or when it
+     * cannot be had.
+     */
+    var inWatchlist by mutableStateOf<Boolean?>(null)
+        private set
+
     /** The collection the film belongs to, with its other films; null while unknown, or in none. */
     var collection by mutableStateOf<CollectionRow?>(null)
         private set
@@ -74,9 +82,15 @@ class FilmModel(
         scope.launch { (asked() as? Load.Ready)?.let { state = it } }
     }
 
-    private suspend fun asked(): Load<FilmPage> {
+    private suspend fun asked(): Load<FilmPage> = coroutineScope {
         val at = marks?.stamp() ?: 0L
-        return loaded(io) { core.film(id) }.also { if (it is Load.Ready) marks?.heard(at, listOf(id)) }
+        val held = async { inWatchlist(core, id, io) }
+        loaded(io) { core.film(id) }.also {
+            if (it is Load.Ready) {
+                inWatchlist = held.await()
+                marks?.heard(at, listOf(id))
+            }
+        }
     }
 }
 

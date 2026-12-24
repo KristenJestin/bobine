@@ -152,7 +152,7 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
                     if (series.genres.isNotEmpty()) Genres(series.genres, LibraryKind.Series, open)
                 }
                 // The episode to watch, else the first again once every one is watched: the page's
-                // one large button, then Favorite, Trailer and Download on one line (#283).
+                // one large button, then Watchlist (#338), Favorite, Trailer and Download on one line (#283).
                 Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     val main = series.next ?: series.again
                     main?.let { episode ->
@@ -165,6 +165,8 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
                     Row(Modifier.fillMaxWidth().testTag("series-actions")) {
                         val column = Modifier.weight(1f)
                         if (marks != null) {
+                            // Only while a watchlist is chosen (#338); a series watched whole goes in to be watched again.
+                            model.inWatchlist?.let { listed -> WatchlistAction(series.id, listed, series.again != null, marks, column) }
                             val inList = marks.shown(series.id, Mark.MyList, series.favourite)
                             IconAction("Favorite", favoriteIcon(inList), inList, "my-list", column) {
                                 marks.toggleListed(series.id, series.favourite)

@@ -101,6 +101,9 @@ sealed interface Page {
     /** Every playlist, with its sort (#294): See all of the Home's row. */
     data object Playlists : Page
 
+    /** The watchlist (#338): its tile on the Home opens it. */
+    data object Watchlist : Page
+
     /** A person's page, their films and series (#240): the [name] and the [photo] are the face's. */
     data class Person(val id: String, val name: String, val photo: Picture? = null) : Page
 
@@ -180,6 +183,7 @@ private fun model(
     Page.Lists -> ListsModel(core, scope, marks = marks, choice = listsChoice).apply { load() }
     is Page.Playlist -> PlaylistModel(core, page.id, page.name, scope).apply { load() }
     Page.Playlists -> PlaylistsModel(core, scope, choice = listsChoice).apply { load() }
+    Page.Watchlist -> WatchlistModel(core, scope).apply { load() }
     is Page.Person -> PersonModel(core, page.id, scope, marks = marks).apply { load() }
     Page.Collections -> CollectionsModel(core, scope).apply { load() }
     is Page.Collection -> CollectionModel(core, page.id, scope, marks = marks).apply { load() }
@@ -231,6 +235,7 @@ fun Browser(
     // What a page or a poster marked (#236): the pages under it, the Home, show it too.
     val marks = remember(core) { Marks(core, scope) }
     val playlists = remember(core) { Playlists(core, scope) }
+    val watchlistAsk = remember(core) { WatchlistAsk(core) }
     val startDownloads = { Downloading.start(context) }
     val listsChoice = remember { SharedListsChoice(context.getSharedPreferences(SharedListsChoice.NAME, Context.MODE_PRIVATE)) }
     val layouts = remember { SharedHomeLayouts(context.getSharedPreferences(SharedHomeLayouts.NAME, Context.MODE_PRIVATE)) }
@@ -335,6 +340,7 @@ fun Browser(
         LocalPlay provides onPlay,
         LocalMarks provides marks,
         LocalPlaylists provides playlists,
+        LocalWatchlist provides watchlistAsk,
         LocalLibraries provides (places.home(offline)?.state as? Load.Ready)?.value?.libraries.orEmpty(),
     ) {
         Column(Modifier.fillMaxSize().background(Ink)) {
@@ -414,6 +420,7 @@ private fun Pages(
             Page.Lists -> ListsScreen(entry.model as ListsModel, entry.grid, open, back.takeUnless { first })
             is Page.Playlist -> PlaylistScreen(entry.model as PlaylistModel, entry.list, open, back)
             Page.Playlists -> PlaylistsScreen(entry.model as PlaylistsModel, entry.grid, open, back)
+            Page.Watchlist -> WatchlistScreen(entry.model as WatchlistModel, entry.list, open, back)
             is Page.Person -> PersonScreen(entry.model as PersonModel, page, entry.grid, open, back)
             Page.Collections -> CollectionsScreen(entry.model as CollectionsModel, entry.grid, open, back)
             is Page.Collection -> CollectionScreen(entry.model as CollectionModel, page, entry.scroll, open, back)
@@ -499,6 +506,7 @@ internal fun saved(pages: List<Kept>): Bundle = Bundle().apply {
                     Page.Lists -> bundleOf("page" to "lists")
                     is Page.Playlist -> bundleOf("page" to "playlist", "id" to page.id, "name" to page.name)
                     Page.Playlists -> bundleOf("page" to "playlists")
+                    Page.Watchlist -> bundleOf("page" to "watchlist")
                     is Page.Person -> bundleOf(
                         "page" to "person",
                         "id" to page.id,
@@ -545,6 +553,7 @@ internal fun pagesOf(saved: Bundle?): List<Kept> =
                 "search" -> Kept(Page.Search)
                 "lists" -> Kept(Page.Lists)
                 "playlists" -> Kept(Page.Playlists)
+                "watchlist" -> Kept(Page.Watchlist)
                 "playlist" -> Kept(Page.Playlist(page.getString("id")!!, page.getString("name")!!))
                 "person" -> Kept(
                     Page.Person(

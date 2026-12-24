@@ -16,9 +16,11 @@ class IconsTest {
     @Test
     fun no_two_actions_of_a_page_share_an_icon_whatever_their_state() {
         val states = listOf(true, false)
-        for (favourite in states) for (watched in states) for (download in listOf(null, DownloadState.Done)) {
+        for (favourite in states) for (watched in states) for (download in listOf(null, DownloadState.Done)) for (listed in states) {
             val page = mapOf(
                 "Play" to Icons.Play,
+                // The watchlist's bookmark (#338).
+                "Watchlist" to watchlistIcon(listed),
                 "Favorite" to favoriteIcon(favourite),
                 "Watched" to watchedIcon(watched),
                 "Start over" to Icons.StartOver,
@@ -26,7 +28,7 @@ class IconsTest {
                 "Download" to downloadMark(download),
             )
             val shared = page.entries.groupBy({ it.value }, { it.key }).values.filter { it.size > 1 }
-            assertTrue("favourite $favourite, watched $watched, download $download: $shared share an icon", shared.isEmpty())
+            assertTrue("favourite $favourite, watched $watched, download $download, in the watchlist $listed: $shared share an icon", shared.isEmpty())
         }
         assertNotEquals("Trailer wears Play's icon", Icons.Play, TRAILER_ICON)
         assertEquals(Icons.Clapperboard, TRAILER_ICON)

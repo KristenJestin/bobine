@@ -35,7 +35,9 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -141,12 +143,22 @@ internal fun SheetLine(start: String, end: String?, tag: String, chosen: Boolean
  * film, the series or the episode (#237).
  */
 @Composable
-internal fun PosterSheet(card: Card, marks: Marks, onOpen: () -> Unit, onAddToPlaylist: (() -> Unit)? = null, onDismiss: () -> Unit) {
+internal fun PosterSheet(
+    card: Card,
+    marks: Marks,
+    onOpen: () -> Unit,
+    onAddToPlaylist: (() -> Unit)? = null,
+    /** On the watchlist's page (#338): Remove from Watchlist, with Undo there, in place of its button's line. */
+    onRemoveFromWatchlist: (() -> Unit)? = null,
+    onDismiss: () -> Unit,
+) {
     val play = LocalPlay.current
     val watched = card.watched?.let { marks.shown(card.key, Mark.Watched, it) }
     val inList = card.favourite?.let { marks.shown(card.key, Mark.MyList, it) }
     // A film's card plays the film, an episode's (keyed by the episode, opening its series) the episode.
     val playable = card.opens == Opens.Film || card.key != card.id
+    val watchlist = onRemoveFromWatchlist?.let { Action("Remove from Watchlist", Icons.BookmarkOutline, "action-watchlist-remove", it) }
+        ?: watchlistLine(card, marks)
     val actions = buildList {
         add(Action("Open", Icons.Forward, "action-open", onOpen))
         if (playable) addAll(playActions(resumes = marks.progress(card) != null) { play(PlayRequest(card.key, fromStart = it)) })
@@ -165,8 +177,25 @@ internal fun PosterSheet(card: Card, marks: Marks, onOpen: () -> Unit, onAddToPl
             )
         }
         onAddToPlaylist?.let { add(Action("Add to a playlist", Icons.Playlist, "action-playlist", it)) }
+        // Last: it comes once the server said whether the watchlist holds the title, and moves no line.
+        watchlist?.let(::add)
     }
     ActionSheet(card.title, card.caption, actions, onDismiss)
+}
+
+/**
+ * The long press's Add to Watchlist or Remove from Watchlist (#338): the film or the series of
+ * [card], once the server said whether the watchlist holds it; none with no watchlist chosen.
+ */
+@Composable
+internal fun watchlistLine(card: Card, marks: Marks): Action? {
+    val ask = LocalWatchlist.current ?: return null
+    val held by produceState<Boolean?>(null, card.id) { value = ask.holds(card.id) }
+    val listed = held ?: return null
+    val now = marks.shown(card.id, Mark.Watchlist, listed)
+    // An episode's card stands for its series, whose watched mark it does not say.
+    val watched = card.key == card.id && card.watched == true
+    return Action(watchlistAction(now), watchlistIcon(now), "action-watchlist") { marks.toggleWatchlist(card.id, listed, watched) }
 }
 
 /**
@@ -183,6 +212,12 @@ internal fun favoriteAction(now: Boolean): String = if (now) "Remove from Favori
 
 /** The mark of Favorite on a title's page: on, or not. */
 internal fun favoriteIcon(on: Boolean): ImageVector = if (on) Icons.Heart else Icons.HeartOutline
+
+/** The mark of Watchlist (#338): a bookmark, full when the title is in it. */
+internal fun watchlistIcon(on: Boolean): ImageVector = if (on) Icons.Bookmark else Icons.BookmarkOutline
+
+/** What the long press offers for the watchlist, the title [now] in it or not. */
+internal fun watchlistAction(now: Boolean): String = if (now) "Remove from Watchlist" else "Add to Watchlist"
 
 /** The mark of Watched: on, or not, as Favorite's heart, on a page and in a sheet. */
 internal fun watchedIcon(on: Boolean): ImageVector = if (on) Icons.Check else Icons.CheckRing
@@ -213,6 +248,17 @@ internal fun IconAction(label: String, icon: ImageVector, on: Boolean?, tag: Str
     }) {
         ActionLabel(label, ink)
     }
+}
+
+/**
+ * Watchlist on a title's page (#338), before Favorite: a bookmark, full when the film or the
+ * series [id] is in it ([listed], as the server said with the page); a press puts it in or takes
+ * it out at once, and it comes back when the server refuses.
+ */
+@Composable
+internal fun WatchlistAction(id: String, listed: Boolean, watched: Boolean, marks: Marks, modifier: Modifier) {
+    val on = marks.shown(id, Mark.Watchlist, listed)
+    IconAction("Watchlist", watchlistIcon(on), on, "watchlist-button", modifier) { marks.toggleWatchlist(id, listed, watched) }
 }
 
 /**

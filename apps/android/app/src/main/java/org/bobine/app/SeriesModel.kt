@@ -6,6 +6,8 @@ import androidx.compose.runtime.setValue
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import org.bobine.core.BobineCore
 import org.bobine.core.EpisodeRow
@@ -85,9 +87,22 @@ class SeriesModel(
         }
     }
 
-    private suspend fun page(): Load<SeriesPage> {
+    /**
+     * Whether the watchlist holds the series (#338), asked with the page: its button shows with it;
+     * null with no watchlist chosen, or when it cannot be had.
+     */
+    var inWatchlist by mutableStateOf<Boolean?>(null)
+        private set
+
+    private suspend fun page(): Load<SeriesPage> = coroutineScope {
         val at = marks?.stamp() ?: 0L
-        return loaded(io) { core.series(id) }.also { if (it is Load.Ready) marks?.heard(at, listOf(id)) }
+        val held = async { inWatchlist(core, id, io) }
+        loaded(io) { core.series(id) }.also {
+            if (it is Load.Ready) {
+                inWatchlist = held.await()
+                marks?.heard(at, listOf(id))
+            }
+        }
     }
 
     private suspend fun episodesOf(season: String): Load<List<EpisodeRow>> {
