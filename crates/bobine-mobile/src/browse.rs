@@ -810,8 +810,8 @@ fn card_of_episode(episode: &Episode) -> Card {
                 .or(episode.item.poster.as_ref()),
         ),
         progress: progress(&episode.item),
-        // The series' list is not the episode's: the episode's card does not say it.
-        favourite: None,
+        // The episode's own mark, not its series' (#327).
+        favourite: Some(episode.item.favourite),
         watched: Some(episode.item.watched),
         year: None,
         sort_title: sort_title(&episode.series_title),
@@ -827,7 +827,7 @@ fn card_of_episode(episode: &Episode) -> Card {
             parts.push(left);
             parts.join(" · ")
         }),
-        season: None,
+        season: Some(episode.season.0.clone()),
     }
 }
 
@@ -883,7 +883,7 @@ fn episode_row(episode: &Episode) -> EpisodeRow {
         minutes: minutes(episode.item.runtime),
         progress: progress(&episode.item),
         watched: episode.item.watched,
-        favourite: false,
+        favourite: episode.item.favourite,
         downloadable: episode.downloadable,
         versions: episode.versions.iter().map(version).collect(),
     }

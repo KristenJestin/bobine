@@ -155,7 +155,8 @@ fn the_posters_say_what_they_hold() {
         .expect("the episode in Continue watching");
     assert_eq!(episode.watched, Some(false));
     assert_eq!(
-        episode.favourite, None,
-        "an episode's card does not say its series' list"
+        episode.favourite,
+        Some(false),
+        "an episode's card says its own mark, not its series' (#327)"
     );
 }

@@ -1149,7 +1149,7 @@ impl MediaServer for Jellyfin {
     /// server is the nearest it gives.
     fn favourites_by_date_added(&self) -> Result<Vec<Title>, ProviderError> {
         self.listed(
-            "Movie,Series",
+            "Movie,Series,Episode",
             &[
                 ("sortBy", "DateCreated,SortName".into()),
                 ("sortOrder", "Descending,Ascending".into()),

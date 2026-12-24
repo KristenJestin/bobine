@@ -200,7 +200,7 @@ fn line(entry: &PlaylistEntry) -> PlaylistLine {
             picture: picture(film.poster.as_ref()),
             progress: progress(film),
             watched: film.watched,
-            favourite: None,
+            favourite: Some(film.favourite),
         },
         Title::Episode(episode) => PlaylistLine {
             entry: entry_id,
@@ -219,7 +219,7 @@ fn line(entry: &PlaylistEntry) -> PlaylistLine {
             ),
             progress: progress(&episode.item),
             watched: episode.item.watched,
-            favourite: None,
+            favourite: Some(episode.item.favourite),
         },
         // A series goes in a playlist as its episodes: one is not expected here, and opens its
         // page.
