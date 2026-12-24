@@ -172,11 +172,11 @@ class HomePlaceholdersOnTheEmulatorTest : EmulatorTest() {
      * Every poster's placeholder is 2:3 and a poster's width, every wide one 16:9 and a wide card's
      * width, inside its row (their sizes are their own, the screen's edge cutting none of them).
      */
-    private fun assertShapes(step: String) {
+    private fun assertShapes(step: String, posters: Boolean = true) {
         val px = { dp: Int -> with(rule.density) { dp.dp.toPx() } }
         val rows = nodes(tagStarting(PLACEHOLDER_ROW))
         assertTrue("$step: no row of placeholders", rows.isNotEmpty())
-        var posters = 0
+        var found = 0
         var wides = 0
         for (row in rows) {
             val top = row.positionInRoot.y
@@ -188,13 +188,13 @@ class HomePlaceholdersOnTheEmulatorTest : EmulatorTest() {
                     assertEquals("$step: a placeholder of ${row.tag()} is not as wide as its card: $size", px(width), size.width.toFloat(), 1.5f)
                     assertEquals("$step: a placeholder of ${row.tag()} is not ${if (ratio > 1f) "2:3" else "16:9"}: $size", size.width * ratio, size.height.toFloat(), 1.5f)
                     assertTrue("$step: a placeholder is out of ${row.tag()}: $at, ${size.height} in $top..$bottom", at >= top - 0.5f && at + size.height <= bottom + 0.5f)
-                    if (tag == PLACEHOLDER_POSTER) posters++ else wides++
+                    if (tag == PLACEHOLDER_POSTER) found++ else wides++
                 }
             }
         }
         // The pills' placeholders say nothing: a test or TalkBack looking for a library finds none.
         assertFalse("$step: a pill's placeholder reads as a library", shown("Films") || shown("Series"))
-        assertTrue("$step: no poster's placeholder", posters > 0)
+        if (posters) assertTrue("$step: no poster's placeholder", found > 0)
         assertTrue("$step: no wide card's placeholder", wides > 0)
     }
 
@@ -218,7 +218,8 @@ class HomePlaceholdersOnTheEmulatorTest : EmulatorTest() {
             SystemClock.sleep(800)
             idle()
             screenshot("landscape")
-            assertShapes("landscape")
+            // Low, the screen holds Continue watching alone above the bar: no poster is drawn.
+            assertShapes("landscape", posters = false)
 
             turn(UiAutomation.ROTATION_FREEZE_0, portrait = true)
             placeholders(narrow = true)
