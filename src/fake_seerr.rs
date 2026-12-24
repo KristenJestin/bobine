@@ -282,6 +282,7 @@ impl RequestServer for FakeSeerr {
                     name: format!("Season {number}"),
                     episodes: 6 + number * 2,
                     taken: requested || (id == HARBOUR_WATCH && number <= 2),
+                    taken_4k: false,
                 })
                 .collect(),
         };
@@ -310,6 +311,7 @@ impl RequestServer for FakeSeerr {
             seasons,
             trailer,
             downloads,
+            availability_4k: Availability::Missing,
             title,
         })
     }

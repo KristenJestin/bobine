@@ -583,6 +583,10 @@ pub struct Film {
     pub favourite: bool,
     pub poster: Option<ImageRef>,
     pub backdrop: Option<ImageRef>,
+    /// When the user last played it, on any device, as the server said it: none when never, or
+    /// not said. What a download watched long ago is removed by (#299).
+    #[serde(default)]
+    pub last_played: Option<SystemTime>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

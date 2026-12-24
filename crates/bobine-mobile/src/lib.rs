@@ -29,7 +29,8 @@ pub use browse::{
 };
 pub use collections::{CollectionCard, CollectionPage, CollectionRow};
 pub use downloads::{
-    DownloadRow, DownloadState, DownloadedTitle, Downloader, DownloadsPage, RunEnd, RunStop,
+    DownloadRow, DownloadState, DownloadedTitle, Downloader, DownloadsPage, Leaving, RunEnd,
+    RunStop,
 };
 pub use episodes::{EpisodesCheck, NewEpisodes};
 pub use labels::TrackLabel;
@@ -41,7 +42,7 @@ pub use play::{
 };
 pub use requests::{
     SeerrCard, SeerrCheck, SeerrKind, SeerrPerson, SeerrRequest, SeerrSeason, SeerrSettings,
-    SeerrShelf, SeerrTitle,
+    SeerrShelf, SeerrTitle, SeerrUltraHd,
 };
 
 use std::fmt;

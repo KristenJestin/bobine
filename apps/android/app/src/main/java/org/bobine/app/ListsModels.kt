@@ -51,7 +51,7 @@ enum class ListPart(val label: String) {
 /** How a part of the Favorites is sorted: [label] in the sheet, [line] under the parts. */
 enum class ListSort(val label: String, val line: String) {
     Added("Last added", "Last added first"),
-    Title("Title", "A to Z"),
+    Title("Title", "Title, A to Z"),
     Year("Year", "Newest first"),
 }
 

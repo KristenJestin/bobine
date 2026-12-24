@@ -596,6 +596,7 @@ mod tests {
                 gone: false,
                 update: false,
                 next: None,
+                watched_at: None,
             },
             received,
         }

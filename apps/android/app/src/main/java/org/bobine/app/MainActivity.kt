@@ -171,6 +171,9 @@ fun App(
         }
         if (signedIn && downloads != null) Downloading.startIfQueued(context, downloads)
     }
+    // The watched downloads past their days go at each start, the server there or not (#299).
+    val inside = gate is Gate.SignedIn
+    LaunchedEffect(inside) { if (inside) WatchedRemoval.atStart(context) }
     LaunchedEffect(core) {
         val restored = runCatching { withContext(Dispatchers.IO) { core.restore() } }
         val account = restored.getOrNull()

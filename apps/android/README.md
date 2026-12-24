@@ -25,6 +25,11 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     film, a series, the search), each sliding over the one it came from; `Models` holds what each
     page asks of the core and shows, tested against the fake core (`BrowseTest`). The core answers
     records (ids, titles, image keys), never the token or an address.
+  - A page enters once (#300): it shows its placeholders, in the shape of what comes, only once it
+    waited 400 ms, longer than its slide; its content then takes their place in a short
+    cross-fade over them, nothing growing or sliding (`Arriving`, `Placeholders` in `Pieces`). Each
+    tap on Search in the bar focuses the field and opens the keyboard, the words typed selected
+    (`Places.searches`); Back from a title and a turn of the screen leave it closed.
   - The bottom bar (#238, `PlacesBar`, `Places`): Home, Search and Favorites, each place
     with its own back stack and scroll, kept in the saved state (`PlacesTest`). A second tap on the
     current place goes back to its first page, then to its top; Back from a place's first page goes
@@ -44,8 +49,10 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     first, a card lower. The order is kept per account in the preferences `home`, by the rows'
     names (a library by its id): a new library comes at the end, one gone is forgotten
     (`HomeOrderTest`, `HomeOrderOnTheEmulatorTest`).
-  - A library's grid (`GridScreens`, `LibraryModel`, #239): the sort, Unwatched, Genre and Decade
-    pills, each asked of the server over the whole library (`Core::library` takes one record), and
+  - A library's grid (`GridScreens`, `LibraryModel`, #239): one line of tools (#301), the filters
+    as chips at the left (Unwatched a switch, Genre and Decade lists, each choice with its cross),
+    the order an icon at the right with its line under it, as on My list; each asked of the server
+    over the whole library (`Core::library` takes one record), and
     the alphabet beside a grid by title, which jumps to a letter's first title, loaded or not: the
     grid keeps each poster at its place in the library. The choices are kept per library while the
     app lives, and in the saved state (`LibraryTest`).
@@ -179,7 +186,12 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
   once per intro) and the next episode played by itself after ten seconds to refuse it (`UpNext`,
   as the desktop counts), in the small window too. Downloads: Only on
   Wi-Fi (`Downloading.setWifiOnly`: off starts a waiting queue, on stops a run, its part kept), the
-  space, and the watched downloads removed (finished and watched, offline plays counted). About: the
+  space, and the watched downloads removed (finished and watched, offline plays counted), now or
+  by themselves (#299, `WatchedRemoval`): on, a download watched and not played again for 3, 7, 14
+  or 30 days goes, by the core's rule (`bobine_core::downloads::removal`: the server's last play
+  as the last sync heard it, the offline journal's, never one playing, coming, or started again),
+  run by WorkManager once a day with the app closed and at each start; turning it on says how many
+  go now and asks first, and the Downloads page says when each goes. About: the
   version, the server's name and version, the licences.
 - Seerr (#246): the desktop's Discover and requests (`SeerrModels`, `SeerrScreens`, over
   `crates/bobine-mobile/src/requests.rs`, which holds the desktop's words; the rules are the core's).
@@ -189,7 +201,10 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
   vault as the token is, under a name of its own (`seerr-api-key:<account>`), and never comes back
   to Kotlin: the field empties, then says a key is saved. Once set up, the Home's pills open
   Discover (its rows, then My requests); a title's page asks for a film, or a series by season; one
-  the server holds opens its own page; the search ends with "Not on your server". TMDb's pictures
+  the server holds opens its own page. When Seerr has a 4K Radarr (or Sonarr) and lets the viewer
+  ask in 4K (`/settings/public`, the user's permissions), Request offers Standard or 4K in a sheet,
+  and the 4K state shows in a pill of its own (`4K · Pending`), as Seerr keeps the two apart;
+  without it, or when Seerr cannot say, nothing of 4K shows (#271); the search ends with "Not on your server". TMDb's pictures
   come from the core as bytes, without the key (`Images`, `tmdbPicture`). Signing out forgets the
   key and the address (`SeerrTest`, `SeerrOnTheEmulatorTest`, `crates/bobine-mobile/tests/requests.rs`).
 - The debug APK is signed with `app/debug.keystore`, kept in the repository (debug only, public by

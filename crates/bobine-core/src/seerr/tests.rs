@@ -288,6 +288,124 @@ fn a_series_is_requested_with_chosen_seasons() {
     );
 }
 
+/// A fake Seerr whose 4K Radarr and Sonarr are set up as said, its viewer with `permissions`.
+fn with_4k(movie: bool, series: bool, permissions: u64) -> FakeSeerr {
+    let fake = FakeSeerr::start();
+    {
+        let mut state = fake.state.lock().unwrap();
+        state.movie_4k = movie;
+        state.series_4k = series;
+        state.viewer_permissions = permissions;
+    }
+    fake
+}
+
+#[test]
+fn a_server_with_a_4k_radarr_offers_4k_to_a_viewer_allowed_to_ask_for_it() {
+    let fake = with_4k(true, false, REQUEST | REQUEST_4K_MOVIE);
+    let seerr = client(&fake);
+    assert_eq!(seerr.ultra_hd(MediaKind::Movie), Ok(true));
+    assert_eq!(
+        seerr.ultra_hd(MediaKind::Tv),
+        Ok(false),
+        "no 4K Sonarr: no series in 4K"
+    );
+}
+
+#[test]
+fn without_a_4k_server_nothing_of_4k_is_offered() {
+    let fake = with_4k(false, false, REQUEST | REQUEST_4K);
+    let seerr = client(&fake);
+    assert_eq!(seerr.ultra_hd(MediaKind::Movie), Ok(false));
+    assert_eq!(seerr.ultra_hd(MediaKind::Tv), Ok(false));
+}
+
+#[test]
+fn a_viewer_without_the_right_to_ask_for_4k_is_offered_none() {
+    let offered = |permissions| {
+        let fake = with_4k(true, true, permissions);
+        let seerr = client(&fake);
+        (
+            seerr.ultra_hd(MediaKind::Movie).unwrap(),
+            seerr.ultra_hd(MediaKind::Tv).unwrap(),
+        )
+    };
+    assert_eq!(offered(REQUEST), (false, false));
+    assert_eq!(offered(REQUEST | REQUEST_4K), (true, true));
+    assert_eq!(offered(REQUEST | REQUEST_4K_TV), (false, true));
+    assert_eq!(offered(ADMIN), (true, true), "an admin may do everything");
+}
+
+#[test]
+fn without_a_seerr_user_for_the_viewer_4k_goes_by_the_key_owner_s_rights() {
+    let fake = with_4k(true, true, REQUEST);
+    fake.state.lock().unwrap().no_viewer = true;
+    assert_eq!(client(&fake).ultra_hd(MediaKind::Movie), Ok(true));
+}
+
+#[test]
+fn settings_that_cannot_be_read_are_an_error_not_a_4k_server() {
+    let fake = with_4k(true, true, REQUEST | REQUEST_4K);
+    (fake.state.lock().unwrap().failing_paths).push("/api/v1/settings/public".into());
+    assert_eq!(
+        client(&fake).ultra_hd(MediaKind::Movie),
+        Err(RequestError::Server(500))
+    );
+}
+
+#[test]
+fn a_film_asked_for_in_4k_is_sent_with_is4k_and_its_4k_state_is_apart() {
+    let fake = with_4k(true, false, REQUEST | REQUEST_4K);
+    let seerr = client(&fake);
+    let before = seerr.title(MediaKind::Movie, HARBOUR_NIGHTS).unwrap();
+    assert_eq!(before.availability_4k, Availability::Missing);
+    seerr.request_ultra_hd(&Ask::Movie(HARBOUR_NIGHTS)).unwrap();
+    assert_eq!(
+        fake.posts(),
+        [serde_json::json!({ "mediaType": "movie", "mediaId": HARBOUR_NIGHTS, "is4k": true })]
+    );
+    let after = seerr.title(MediaKind::Movie, HARBOUR_NIGHTS).unwrap();
+    assert_eq!(after.availability_4k, Availability::Pending);
+    assert_eq!(
+        after.title.availability,
+        Availability::Missing,
+        "the standard version is still to ask for"
+    );
+}
+
+#[test]
+fn a_series_is_asked_for_in_4k_by_season() {
+    let fake = with_4k(false, true, REQUEST | REQUEST_4K_TV);
+    client(&fake)
+        .request_ultra_hd(&Ask::Tv(COPPER_COAST, vec![2]))
+        .unwrap();
+    assert_eq!(
+        fake.posts(),
+        [serde_json::json!({
+            "mediaType": "tv",
+            "mediaId": COPPER_COAST,
+            "seasons": [2],
+            "is4k": true,
+        })]
+    );
+}
+
+#[test]
+fn a_series_takes_its_seasons_in_4k_apart_from_the_standard_ones() {
+    let fake = FakeSeerr::start();
+    let series = client(&fake).title(MediaKind::Tv, NORTHERN_LINE).unwrap();
+    let seasons: Vec<(u32, bool, bool)> = (series.seasons.iter())
+        .map(|s| (s.number, s.taken, s.taken_4k))
+        .collect();
+    // The first available in both; the second asked for in standard only; the third asked for
+    // in 4K only, its standard request declined.
+    assert_eq!(
+        seasons,
+        [(1, true, true), (2, true, false), (3, false, true)]
+    );
+    assert_eq!(series.availability_4k, Availability::PartiallyAvailable);
+}
+
 /// Asks for `films` as the collection page does: the quota, then each film once the one before
 /// was answered.
 fn request_films(seerr: &SeerrClient, films: &[TmdbId]) -> CollectionOutcome {
