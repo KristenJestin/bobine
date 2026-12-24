@@ -312,7 +312,9 @@ internal fun ActionLabel(text: String, ink: Color = Cream) {
         val own = remember(text, width, measurer) { fittedSize(measurer, text, style, width) }
         SideEffect { line.fitted(own) }
         val size = if (own < line.size) own else line.size
-        BasicText(text, style = style.copy(fontSize = size), maxLines = 1, softWrap = false)
+        // Wrapping on, as a lone label: it fits at this size, so it never breaks, and off, its
+        // layout reads as overflowing its column.
+        BasicText(text, style = style.copy(fontSize = size), maxLines = 1)
     }
 }
 
