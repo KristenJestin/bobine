@@ -154,6 +154,32 @@ done
 step "the instrumentation tests"
 "$adb" install -r "$android/app/build/outputs/apk/debug/app-debug.apk" >/dev/null
 "$adb" install -r "$android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+# TEMPORARY (#349): the small window's class looped, alone and after Marks, a big logcat for each,
+# the screens and the dumps of each run kept apart; then stop.
+"$adb" logcat -G 16M || true
+mkdir -p "$out/repeat"
+failures=0
+mediaclass=org.bobine.app.MediaControlsOnTheEmulatorTest
+for i in 1 2 3 4 5 6 7 8 9; do
+  classes=$mediaclass
+  [ "$i" -gt 6 ] && classes=org.bobine.app.MarksOnTheEmulatorTest,$mediaclass
+  step "repeat $i: $classes"
+  "$adb" logcat -c
+  "$adb" shell rm -rf /sdcard/Android/data/org.bobine.app/files/screens || true
+  timeout 600 "$adb" shell am instrument -w -r -e class "'$classes'" \
+    org.bobine.app.test/androidx.test.runner.AndroidJUnitRunner >"$out/repeat/run-$i.txt" 2>&1 </dev/null || true
+  "$adb" logcat -d >"$out/repeat/run-$i-logcat.txt" 2>&1 || true
+  "$adb" pull /sdcard/Android/data/org.bobine.app/files/screens "$out/repeat/screens-$i" >/dev/null 2>&1 || true
+  if grep -q '^OK (' "$out/repeat/run-$i.txt"; then
+    echo "passed"
+  else
+    failures=$((failures + 1))
+    grep -E 'AssertionError' "$out/repeat/run-$i.txt" | head -3 || true
+  fi
+done
+echo "repeat: $failures failed of 9"
+[ "$failures" = 0 ]
+exit
 "$adb" logcat -c
 set +e
 timeout 2700 "$adb" shell am instrument -w -r org.bobine.app.test/androidx.test.runner.AndroidJUnitRunner \

@@ -11,6 +11,7 @@ import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.util.Log
 import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
@@ -24,6 +25,7 @@ import org.junit.Assert.assertFalse
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import kotlin.math.abs
 
 /**
@@ -40,13 +42,19 @@ class MediaControlsOnTheEmulatorTest : EmulatorTest() {
         waitForSubtitle(SubtitleInk.Yellow, "playing")
         showControls()
         home()
-        waitFor("the film did not go into the small window when the app was left", 15_000) { inSmallWindow() }
+        try {
+            waitFor("the film did not go into the small window when the app was left", 15_000) { inSmallWindow() }
+        } catch (e: AssertionError) {
+            diagnose("not-small")
+            throw e
+        }
         // It plays on there: the session says so, before the twenty-second film ends.
         waitFor("the film does not play on in the small window", 5_000) { session().playbackState?.state == PlaybackState.STATE_PLAYING }
         settle()
         waitFor("the controls stay drawn in the small window", 5_000) { !drawn("player-back") && !drawn("play-pause") }
         assertSubtitleInsideTheSmallWindow()
         assertTheSmallWindowShowsTheFilmsRatio()
+        diagnose("ok")
         screenshot("small-window")
     }
 
@@ -180,12 +188,38 @@ class MediaControlsOnTheEmulatorTest : EmulatorTest() {
                 val ratio = ground?.let { it.width().toDouble() / it.height() }
                 if (ratio != null && abs(ratio - 4.0 / 3) <= 4.0 / 3 * 0.08) return
                 says = "${filmGroundSays(picture)} in ${area.width()}×${area.height()}"
+                Log.i("349diag", "attempt: area $area, $says")
             } else if (area == null) {
                 says = "no SurfaceView in the small window"
             }
+            if (SystemClock.uptimeMillis() >= until) diagnose("stretched")
             assertTrue("the small window shows $says, not the film's 1.33: stretched", SystemClock.uptimeMillis() < until)
             SystemClock.sleep(500)
         }
+    }
+
+    /** TEMPORARY (#349): the whole screen, the views and the system's state, kept beside the screens. */
+    private fun diagnose(step: String) {
+        instrumentation.uiAutomation.takeScreenshot()?.let { save(it, "$step-whole") }
+        val dir = File(instrumentation.targetContext.getExternalFilesDir(null), "screens")
+        dir.mkdirs()
+        var views = ""
+        runCatching {
+            rule.runOnUiThread {
+                val decor = rule.activity.window.decorView
+                val surface = surfaceView(decor)
+                val at = IntArray(2)
+                surface?.getLocationOnScreen(at)
+                views = "decor ${decor.width}x${decor.height}; surface at ${at.toList()} ${surface?.width}x${surface?.height} " +
+                    "frame ${surface?.holder?.surfaceFrame}; small window ${rule.activity.isInPictureInPictureMode}; " +
+                    "config ${rule.activity.resources.configuration}; insets ${decor.rootWindowInsets}"
+            }
+        }.onFailure { views += " (views: $it)" }
+        File(dir, "${test.methodName}-$step-views.txt").writeText(views)
+        for ((name, command) in listOf("activity" to "dumpsys activity activities", "window" to "dumpsys window windows", "sf" to "dumpsys SurfaceFlinger")) {
+            File(dir, "${test.methodName}-$step-$name.txt").writeText(shell(command))
+        }
+        Log.i("349diag", "$step: $views")
     }
 
     /** Where the `SurfaceView` mpv draws into is on the screen. */
