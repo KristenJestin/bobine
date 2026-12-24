@@ -3,7 +3,12 @@ package org.bobine.app
 import android.app.UiAutomation
 import android.graphics.Bitmap
 import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasTestTag
@@ -132,6 +137,59 @@ class OneEntranceOnTheEmulatorTest : EmulatorTest() {
     private fun field() = rule.onNodeWithTag("search-field").fetchSemanticsNode().config
 
     private fun focused() = field().getOrNull(SemanticsProperties.Focused) == true
+
+    private fun words() = field().getOrNull(SemanticsProperties.EditableText)?.text
+
+    private fun selection() = field().getOrNull(SemanticsProperties.TextSelectionRange)
+
+    /** Search, "harb" typed and found, the keyboard put away: the field keeps its input session. */
+    private fun searchHarb() {
+        rule.onNodeWithTag("place-search").performClick()
+        until("a tap on Search does not open the keyboard") { tagged("search-field") && focused() && keyboardShown() }
+        rule.onNodeWithTag("search-field").performTextInput("harb")
+        until("the search finds nothing") { shown("Harbour Lights") }
+        keyboardDown()
+    }
+
+    /** The field's input session as the keyboard sees it, on the main thread: null with none. */
+    private fun connection(): InputConnection? = rule.activity.window.decorView.findFocus()?.onCreateInputConnection(EditorInfo())
+
+    /**
+     * Search tapped again; the moment the field answered it (its session says the words selected),
+     * before the keyboard is there, the keyboard of the test does [then], as the phone's keyboard
+     * does when it opens on a session kept from before (#317). The app's effects run on the test's
+     * clock: it moves frame by frame, the session looked at between two frames.
+     */
+    private fun tapSearchThen(then: (View, InputConnection) -> Unit) {
+        val tap = rule.onNodeWithTag("place-search").fetchSemanticsNode().config[SemanticsActions.OnClick].action
+            ?: error("Search in the bar cannot be tapped")
+        rule.runOnUiThread { tap() }
+        var answered = false
+        var frames = 0
+        while (!answered) {
+            assertTrue("a tap on Search does not select the words typed", frames++ < 120)
+            rule.mainClock.advanceTimeByFrame()
+            rule.runOnUiThread {
+                val connection = connection()
+                if (connection?.getSelectedText(0)?.toString() == "harb") {
+                    val up = ViewCompat.getRootWindowInsets(rule.activity.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+                    assertFalse("the keyboard is there before the field answered the tap", up)
+                    then(rule.activity.window.decorView.findFocus(), connection)
+                    answered = true
+                }
+            }
+        }
+    }
+
+    /** A touch on [view] at ([x], [y]) in its window, on the main thread. */
+    private fun touch(view: View, x: Float, y: Float) {
+        val at = SystemClock.uptimeMillis()
+        for ((action, time) in listOf(MotionEvent.ACTION_DOWN to at, MotionEvent.ACTION_UP to at + 50)) {
+            val event = MotionEvent.obtain(at, time, action, x, y, 0)
+            view.dispatchTouchEvent(event)
+            event.recycle()
+        }
+    }
 
     @Test
     fun the_content_takes_the_placeholders_place() {
@@ -279,6 +337,87 @@ class OneEntranceOnTheEmulatorTest : EmulatorTest() {
             assertTrue("the results are gone", shown("Harbour Lights"))
             SystemClock.sleep(800)
             screenshot("search-from-home")
+        }
+    }
+
+    @Test
+    fun the_words_stay_selected_whatever_the_keyboard_does_as_it_opens() {
+        FakeServer(ROUTES).use { server ->
+            signIn(server)
+            searchHarb()
+            // The keyboard, opening, takes the word back as the one being typed, the cursor at its end.
+            tapSearchThen { _, keyboard ->
+                keyboard.setComposingRegion(0, 4)
+                keyboard.setSelection(4, 4)
+            }
+            until("the keyboard does not open") { keyboardShown() && focused() }
+            SystemClock.sleep(800)
+            idle()
+            assertEquals("the words typed are not selected", TextRange(0, 4), selection())
+            assertEquals("the words typed are lost", "harb", words())
+            rule.onNodeWithTag("search-field").performTextInput("q")
+            until("a letter typed does not replace the words") { words() == "q" }
+            SystemClock.sleep(800)
+            screenshot("letter-typed")
+        }
+    }
+
+    @Test
+    fun what_the_viewer_does_as_the_keyboard_opens_wins() {
+        FakeServer(ROUTES).use { server ->
+            signIn(server)
+            searchHarb()
+
+            // A letter typed before the keyboard is there, then the keyboard's own idea of the field.
+            tapSearchThen { _, keyboard ->
+                keyboard.commitText("q", 1)
+                keyboard.setComposingRegion(0, 1)
+                keyboard.setSelection(1, 1)
+            }
+            until("the keyboard does not open") { keyboardShown() }
+            SystemClock.sleep(800)
+            idle()
+            assertEquals("the letter typed is undone", "q", words())
+            assertEquals("the letter typed is selected again", TextRange(1), selection())
+
+            rule.onNodeWithTag("search-field").performTextClearance()
+            rule.onNodeWithTag("search-field").performTextInput("harb")
+            until("the search finds nothing") { shown("Harbour Lights") }
+            keyboardDown()
+
+            // The cursor put after the word by a touch before the keyboard is there, then the
+            // keyboard takes the word back as the one being typed: the cursor stays where the
+            // viewer put it, the words not selected again.
+            val field = bounds("search-field")
+            tapSearchThen { view, _ -> touch(view, field.left + field.width * 0.6f, field.center.y) }
+            // The touch's gesture runs on the test's clock too: frame by frame until it moved the cursor.
+            var moved = false
+            var frames = 0
+            while (!moved) {
+                assertTrue("a touch on the field does not move the cursor", frames++ < 60)
+                rule.mainClock.advanceTimeByFrame()
+                rule.runOnUiThread {
+                    val keyboard = connection() ?: error("the field has no input session")
+                    if (keyboard.getSelectedText(0) == null) {
+                        val up = ViewCompat.getRootWindowInsets(rule.activity.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+                        assertFalse("the keyboard is there before the touch was answered", up)
+                        keyboard.setComposingRegion(0, 4)
+                        moved = true
+                    }
+                }
+            }
+            until("the keyboard does not open") { keyboardShown() }
+            SystemClock.sleep(800)
+            idle()
+            assertEquals("the cursor the viewer moved is undone", TextRange(4), selection())
+
+            // The keyboard up, the cursor moved: nothing selects the words again.
+            rule.runOnUiThread { connection()?.setSelection(2, 2) ?: error("the field has no input session") }
+            SystemClock.sleep(800)
+            idle()
+            assertEquals("the words are selected again later", TextRange(2), selection())
+            assertEquals("the words typed are lost", "harb", words())
+            screenshot("cursor-moved")
         }
     }
 

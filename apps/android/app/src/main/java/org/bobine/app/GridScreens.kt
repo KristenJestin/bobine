@@ -6,7 +6,11 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.draw.drawBehind
@@ -39,6 +43,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -86,6 +91,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import org.bobine.core.Card
 
 // A library, a row's See all, the search: grids of posters.
@@ -477,6 +484,7 @@ internal fun CardsScreen(model: RowModel, grid: LazyGridState, open: (Page) -> U
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SearchScreen(model: SearchModel, grid: LazyGridState, open: (Page) -> Unit, back: (() -> Unit)?, keyboard: Int = 0) {
     val focus = remember { FocusRequester() }
@@ -485,14 +493,27 @@ internal fun SearchScreen(model: SearchModel, grid: LazyGridState, open: (Page) 
     var field by remember { mutableStateOf(TextFieldValue(model.query, TextRange(model.query.length))) }
     if (field.text != model.query) field = TextFieldValue(model.query, TextRange(model.query.length))
     LaunchedEffect(Unit) { model.refreshElsewhere() }
+    // The field keeps its input session while the keyboard is away: the keyboard, opening on it,
+    // may put back its own idea of the field, the word being typed and the cursor at its end
+    // (#317). Until it is up, a change that keeps the words keeps them selected; what the viewer
+    // does (a letter, a touch on the field) ends it.
+    var selecting by remember { mutableStateOf(false) }
+    val ime = WindowInsets.ime
+    val imeTarget = WindowInsets.imeAnimationTarget
+    val density = LocalDensity.current
     // Each tap on Search in the bar (#300), shown or not: the field, the keyboard, the words
     // typed before selected. Not on the way back from a title, nor at a turn of the screen.
     LaunchedEffect(keyboard) {
         if (keyboard > model.keyboardAnswered) {
             model.keyboardAnswered = keyboard
             field = field.copy(selection = TextRange(0, field.text.length))
+            selecting = true
             focus.requestFocus()
             keys?.show()
+            withTimeoutOrNull(3_000) {
+                snapshotFlow { ime.getBottom(density).let { it > 0 && it == imeTarget.getBottom(density) } }.first { it }
+            }
+            selecting = false
         }
     }
     // The results end above the keyboard.
@@ -507,10 +528,20 @@ internal fun SearchScreen(model: SearchModel, grid: LazyGridState, open: (Page) 
                 value = field,
                 onValueChange = {
                     val typed = it.text != model.query
-                    field = it
+                    if (typed) selecting = false
+                    field = if (selecting) it.copy(selection = TextRange(0, it.text.length), composition = null) else it
                     if (typed) model.type(it.text)
                 },
-                modifier = Modifier.weight(1f).focusRequester(focus).testTag("search-field"),
+                modifier = Modifier
+                    .weight(1f)
+                    .focusRequester(focus)
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            selecting = false
+                        }
+                    }
+                    .testTag("search-field"),
                 placeholder = { Text("Films and series", color = Muted) },
                 leadingIcon = { Icon(Icons.Search, contentDescription = null, tint = Muted) },
                 trailingIcon = {
