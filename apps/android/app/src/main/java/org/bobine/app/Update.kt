@@ -774,7 +774,8 @@ class UpdateModel(
     }
 
     /** Whether a film is open: the update downloaded meanwhile waits for it to be closed. */
-    private var filmOpen = false
+    var filmOpen = false
+        private set
 
     /** A film opened ([open]) or closed; closed, the update that waited for it goes to the installer. */
     fun watching(open: Boolean) {
@@ -918,6 +919,12 @@ object Updates {
             if (front != null) it.resumed()
             if (watching) it.watching(true)
         }
+    }
+
+    /** Not yet (#343). */
+    @Synchronized
+    internal fun given(model: UpdateModel?) {
+        this.model = model
     }
 
     /** A film opened ([open]) or closed in the app: an update waits for it to be closed. */
@@ -1112,7 +1119,7 @@ private fun UpdateBox(state: UpdateState, padding: PaddingValues, progress: Floa
     }
 }
 
-private fun updateTitle(state: UpdateState): String = when (state) {
+internal fun updateTitle(state: UpdateState): String = when (state) {
     UpdateState.Hidden, UpdateState.Checking -> "Looking for a new version…"
     is UpdateState.UpToDate -> "Bobine is up to date"
     is UpdateState.CheckFailed -> "Could not look for a new version"
@@ -1153,3 +1160,16 @@ private val Cross: ImageVector = ImageVector.Builder("cross", 24.dp, 24.dp, 24f,
         fill = SolidColor(Color.Black),
     )
 }.build()
+
+// Not yet (#343).
+internal fun onHome(state: UpdateState): Boolean = state !is UpdateState.Hidden
+
+internal fun updateRoom(shown: Boolean, height: androidx.compose.ui.unit.Dp): androidx.compose.ui.unit.Dp = 0.dp
+
+internal fun shown(version: AppVersion): String = version.toString()
+
+internal fun dismissable(state: UpdateState): Boolean = true
+
+internal fun reelArc(state: UpdateState, progress: Float): Float = 250f
+
+internal fun turns(state: UpdateState, animations: Boolean): Boolean = false
