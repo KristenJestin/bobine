@@ -218,8 +218,11 @@ class SearchModel(
     /** Where the results are scrolled: kept while a title opened from them is on top. */
     val grid = LazyGridState()
 
-    /** The keyboard opens with the search, once: not again on the way back from a title. */
-    var keyboardAsked = false
+    /**
+     * The last tap on Search in the bar ([Places.searches]) whose keyboard opened: not again on the
+     * way back from a title (#300).
+     */
+    var keyboardAnswered = 0
 
     fun type(text: String) {
         query = text

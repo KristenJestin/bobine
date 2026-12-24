@@ -26,6 +26,10 @@ class Places<T>(start: Place = Place.Home, private val pageOf: (T) -> Page, priv
     var tops by mutableIntStateOf(0)
         private set
 
+    /** Raised by each tap on Search in the bar: its field takes the keyboard (#300). */
+    var searches by mutableIntStateOf(0)
+        private set
+
     private val stacks = mutableMapOf<Place, BackStack<T>>()
 
     /** The pages of [place], made the first time it is asked. */
@@ -44,6 +48,7 @@ class Places<T>(start: Place = Place.Home, private val pageOf: (T) -> Page, priv
 
     /** A tap in the bar: another place shows as it was left; the current one goes back to its first page, then to its top. */
     fun tap(place: Place) {
+        if (place == Place.Search) searches++
         if (place != current) {
             current = place
             return

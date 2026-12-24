@@ -1,6 +1,5 @@
 package org.bobine.app
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -35,9 +34,9 @@ import org.bobine.core.PersonPage
 internal fun PersonScreen(model: PersonModel, page: Page.Person, grid: LazyGridState, open: (Page) -> Unit, back: () -> Unit) {
     Column(Modifier.fillMaxSize().background(Ink)) {
         Bar("", back)
-        AnimatedContent(model.state, contentKey = { it.javaClass }, label = "person") { state ->
+        Arriving(model.state) { state ->
             when (state) {
-                Load.Loading -> Column { Face(page); LoadingGrid() }
+                Load.Loading -> Column { Face(page); LoadingGrid(heading = true) }
                 is Load.Failed -> Column { Face(page); Failure(state) { model.load() } }
                 is Load.Ready -> Titles(page, state.value, grid, open)
             }
@@ -68,7 +67,7 @@ private fun Titles(page: Page.Person, titles: PersonPage, grid: LazyGridState, o
 private fun LazyGridScope.shelf(heading: String, cards: List<Card>, open: (Page) -> Unit) {
     if (cards.isEmpty()) return
     item(key = "heading-$heading", span = { GridItemSpan(maxLineSpan) }) {
-        Text(heading, color = Cream, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
+        ShelfHeading(heading)
     }
     items(cards, key = { "$heading-${it.key}" }) { card -> PosterCard(card) { open(card.page()) } }
 }

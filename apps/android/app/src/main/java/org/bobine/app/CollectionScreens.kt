@@ -1,6 +1,5 @@
 package org.bobine.app
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -90,9 +89,9 @@ internal fun films(count: Int): String = if (count == 1) "1 film" else "$count f
 
 @Composable
 internal fun CollectionScreen(model: CollectionModel, page: Page.Collection, scroll: ScrollState, open: (Page) -> Unit, back: () -> Unit) {
-    AnimatedContent(model.state, contentKey = { it.javaClass }, label = "collection", modifier = Modifier.fillMaxSize().background(Ink)) { state ->
+    Arriving(model.state, Modifier.fillMaxSize().background(Ink)) { state ->
         when (state) {
-            Load.Loading -> Column { Bar(page.name, back); LoadingGrid() }
+            Load.Loading -> TitlePlaceholder(back, page.name, Modifier.aspectRatio(16f / 10f))
             is Load.Failed -> Column { Bar(page.name, back); Failure(state) { model.load() } }
             is Load.Ready -> CollectionBody(state.value, scroll, open, back)
         }

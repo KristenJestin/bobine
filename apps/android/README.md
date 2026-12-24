@@ -25,6 +25,11 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     film, a series, the search), each sliding over the one it came from; `Models` holds what each
     page asks of the core and shows, tested against the fake core (`BrowseTest`). The core answers
     records (ids, titles, image keys), never the token or an address.
+  - A page enters once (#300): it shows its placeholders, in the shape of what comes, only once it
+    waited 400 ms, longer than its slide; its content then takes their place in a short
+    cross-fade over them, nothing growing or sliding (`Arriving`, `Placeholders` in `Pieces`). Each
+    tap on Search in the bar focuses the field and opens the keyboard, the words typed selected
+    (`Places.searches`); Back from a title and a turn of the screen leave it closed.
   - The bottom bar (#238, `PlacesBar`, `Places`): Home, Search and Favorites, each place
     with its own back stack and scroll, kept in the saved state (`PlacesTest`). A second tap on the
     current place goes back to its first page, then to its top; Back from a place's first page goes
