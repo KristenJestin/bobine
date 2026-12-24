@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Nothing to draw: the start screen's icon on Android 12 and later (#313). -->
+<color xmlns:android="http://schemas.android.com/apk/res/android" android:color="@android:color/transparent" />

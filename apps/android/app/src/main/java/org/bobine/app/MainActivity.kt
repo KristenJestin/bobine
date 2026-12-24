@@ -84,6 +84,14 @@ class MainActivity : ComponentActivity() {
         tapped = EpisodesTap.opening(intent, savedInstanceState)
         // Rebuilt by the system, the activity gets its first intent again: the pages kept stay.
         downloadsTapped = savedInstanceState == null && DownloadsTap.opens(intent)
+        // The logo draws itself at a start from the icon only (#313).
+        val logo = StartLogo.plays(
+            rebuilt = savedInstanceState != null,
+            launcher = intent?.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER),
+            tapped = tapped != null || downloadsTapped,
+            film = intent?.data != null,
+            animations = StartLogo.animations(),
+        )
         setContent {
             BobineTheme {
                 App(
@@ -93,6 +101,7 @@ class MainActivity : ComponentActivity() {
                     onTapped = { tapped = null },
                     downloadsTap = downloadsTapped,
                     onDownloadsTapped = { downloadsTapped = false },
+                    logo = logo,
                 )
             }
         }
@@ -146,7 +155,11 @@ fun App(
     /** A notification of the downloads tapped, until the browser opened them ([onDownloadsTapped]). */
     downloadsTap: Boolean = false,
     onDownloadsTapped: () -> Unit = {},
+    /** The logo draws itself over the page loading under it, then takes its place there (#313). */
+    logo: Boolean = false,
 ) {
+    val startLogo = remember { if (logo) StartLogoState() else null }
+    val logoOver = startLogo == null || startLogo.over
     var playing by rememberSaveable { mutableStateOf(start) }
     var fromServer by remember { mutableStateOf<PlayRequest?>(null) }
     var played by remember { mutableIntStateOf(0) }
@@ -162,14 +175,15 @@ fun App(
     val askToNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     // A queue left waiting (signed out, its work ended) starts again once signed in.
     LaunchedEffect(signedIn) {
-        if (signedIn) {
-            EpisodeChecks.start(context)
-            if (NotificationQuestion.shouldAsk(context)) {
-                NotificationQuestion.asked(context)
-                askToNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
-        }
+        if (signedIn) EpisodeChecks.start(context)
         if (signedIn && downloads != null) Downloading.startIfQueued(context, downloads)
+    }
+    // The system's question waits for the logo's end (#313).
+    LaunchedEffect(signedIn, logoOver) {
+        if (signedIn && logoOver && NotificationQuestion.shouldAsk(context)) {
+            NotificationQuestion.asked(context)
+            askToNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
     // The watched downloads past their days go at each start, the server there or not (#299).
     val inside = gate is Gate.SignedIn
@@ -193,9 +207,14 @@ fun App(
         // A file opened before anyone signed in plays alone: the sign-in's field would take the keyboard.
         if (film == null || gate is Gate.SignedIn) {
             // The title playing is not removed under the viewer from its page (#298).
-            CompositionLocalProvider(LocalPlaying provides fromServer?.item) {
+            CompositionLocalProvider(LocalPlaying provides fromServer?.item, LocalStartLogo provides startLogo) {
                 Gates(core, downloads, gate, { gate = it }, scope, onOpenFile = { picker.launch(arrayOf("video/*")) }, onPlay = { fromServer = it }, played = played, tap = tap, onTapped = onTapped, downloadsTap = downloadsTap, onDownloadsTapped = onDownloadsTapped)
             }
+        }
+        if (startLogo != null && !logoOver) {
+            StartLogoOver(startLogo)
+            // Back skips it: registered again after each new page's own Back, so it comes first.
+            key(gate::class) { BackHandler { startLogo.over = true } }
         }
         val request = fromServer
         if (film != null) {
