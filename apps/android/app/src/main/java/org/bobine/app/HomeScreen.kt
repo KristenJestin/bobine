@@ -51,7 +51,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -145,8 +144,9 @@ internal fun HomeScreen(
             when (shown) {
                 Load.Loading -> LoadingRows(waited, featuredTop, top) { TopRow(title = false, menu) }
                 is Load.Failed -> Failure(shown) { model.load() }
-                is Load.Ready -> PullToRefreshBox(
-                    isRefreshing = model.pulled,
+                is Load.Ready -> HomePull(
+                    pulled = model.pulled,
+                    underBars = featuredTop,
                     onRefresh = { model.refresh(pull = true) },
                     modifier = Modifier.fillMaxSize(),
                 ) {

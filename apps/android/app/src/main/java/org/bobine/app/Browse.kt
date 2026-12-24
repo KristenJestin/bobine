@@ -440,12 +440,19 @@ private fun Pages(
  * ([onDownloads], when the phone keeps some); [asking] while the start waits for it.
  */
 @Composable
-private fun Unreachable(asking: Boolean, onRetry: (() -> Unit)?, onDownloads: (() -> Unit)?) {
+internal fun Unreachable(asking: Boolean, onRetry: (() -> Unit)?, onDownloads: (() -> Unit)?) {
+    // The mark waits while the server is asked, and is lost once it is known gone (#346); asked
+    // again after, the ball climbs back first.
+    val animations = StartLogo.animations()
+    var lost by remember { mutableStateOf(false) }
+    LaunchedEffect(asking) { if (!asking) lost = true }
+    val seconds = reelSeconds(animations, asking, until = unreachableMoves(asking))
     Column(
         Modifier.fillMaxSize().statusBarsPadding().padding(24.dp).testTag("unreachable"),
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        Reel({ unreachablePose(asking, lost, seconds.floatValue.takeIf { animations }) }, 56.dp, Modifier.testTag("unreachable-mark"))
         Text(
             if (asking) "Connecting to the server…" else "The server cannot be reached.",
             color = Cream,

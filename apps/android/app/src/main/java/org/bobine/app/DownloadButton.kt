@@ -15,11 +15,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.compositionLocalOf
@@ -284,28 +284,53 @@ internal fun DownloadWhy(model: DownloadButtonModel, modifier: Modifier = Modifi
 }
 
 /**
- * What the Download button shows before its word: the download icon, then a ring that fills as the
- * file comes, then the arrow in a disc once it is on the phone ([downloadMark]).
+ * What the Download button shows before its word: the download icon, then the mark as the file
+ * comes, its arc the progress and a hole lit at each third (#346); once on the phone the holes jump
+ * once, then the arrow in a disc ([downloadMark]).
  */
 @Composable
 private fun DownloadMark(row: DownloadRow?, ink: Color = Cream) {
-    val progress by animateFloatAsState(row?.progress ?: 0f, label = "download-progress")
+    val progress = animateFloatAsState(row?.progress ?: 0f, label = "download-progress")
+    val state = row?.state
+    val animations = StartLogo.animations()
+    // Whether it was coming while shown: only then does its end jump.
+    val seen = remember { Came() }
+    var jumping by remember { mutableStateOf(false) }
+    val done = state == DownloadState.Done
+    LaunchedEffect(done) {
+        if (!done) return@LaunchedEffect
+        if (seen.coming && animations) {
+            jumping = true
+            delay((END_S * 1000).toLong())
+        }
+        seen.coming = false
+        jumping = false
+    }
+    SideEffect { if (!done) seen.coming = state == DownloadState.Queued || state == DownloadState.Downloading }
+    val ending = done && animations && (jumping || seen.coming)
+    val moving = ending || downloadMoves(state, offline = false, animations)
+    val seconds = reelSeconds(moving, ending)
     Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
-        Crossfade(row?.state?.let { it::class }, label = "download-mark") { state ->
-            when (state) {
-                DownloadState.Done::class -> Icon(downloadMark(DownloadState.Done), contentDescription = null, tint = ink, modifier = Modifier.size(20.dp))
-                DownloadState.Queued::class, DownloadState.Downloading::class -> CircularProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier.size(18.dp),
-                    color = Cream,
-                    trackColor = Line,
-                    strokeWidth = 2.5.dp,
-                    gapSize = 0.dp,
+        Crossfade(downloadShows(state, ending), label = "download-mark") { shows ->
+            when (shows) {
+                DownloadShows.ON_PHONE -> Icon(downloadMark(DownloadState.Done), contentDescription = null, tint = ink, modifier = Modifier.size(20.dp))
+                DownloadShows.MARK -> Reel(
+                    {
+                        val at = seconds.floatValue.takeIf { moving }
+                        if (ending) endPose(at ?: END_S) else downloadPose(state ?: DownloadState.Queued, progress.value, at)
+                    },
+                    20.dp,
+                    Modifier.testTag("download-mark"),
                 )
-                else -> Icon(Icons.Download, contentDescription = null, tint = ink, modifier = Modifier.size(20.dp))
+                DownloadShows.ARROW -> Icon(Icons.Download, contentDescription = null, tint = ink, modifier = Modifier.size(20.dp))
             }
         }
     }
+}
+
+/** Whether a download's mark was coming while shown. */
+private class Came {
+    var coming = false
 }
 
 /**

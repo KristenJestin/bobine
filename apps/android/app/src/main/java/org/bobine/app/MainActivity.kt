@@ -23,8 +23,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -402,7 +401,10 @@ private fun SigningOut() {
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        CircularProgressIndicator(color = Cream, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
+        // The mark waits (#346), still with the phone's animations off.
+        val animations = StartLogo.animations()
+        val seconds = reelSeconds(animations)
+        Reel({ if (animations) waitingPose(seconds.floatValue) else ReelPose() }, 56.dp, Modifier.testTag("signing-out-mark"))
         Text("Signing out…", color = Muted, fontSize = 14.sp)
     }
 }

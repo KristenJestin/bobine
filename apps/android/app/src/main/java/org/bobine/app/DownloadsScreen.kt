@@ -6,10 +6,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -41,7 +39,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -365,8 +362,11 @@ private fun DownloadRow.stuck(): Boolean = when (val state = state) {
 
 @Composable
 private fun DownloadLine(row: DownloadRow, model: DownloadsModel, offline: Boolean, onPlay: (String) -> Unit, modifier: Modifier) {
-    val progress by animateFloatAsState(row.progress, label = "progress")
+    val progress = animateFloatAsState(row.progress, label = "progress")
     val coming = row.state != DownloadState.Done
+    // Only the row downloading now moves its holes (#346); the others are still, their arc where it stopped.
+    val moving = downloadMoves(row.state, offline, StartLogo.animations())
+    val seconds = reelSeconds(moving)
     Row(
         modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(enabled = row.playable) { model.open(row.id) }
             .padding(vertical = 8.dp).testTag("download:${row.id}"),
@@ -388,6 +388,13 @@ private fun DownloadLine(row: DownloadRow, model: DownloadsModel, offline: Boole
                 label = "state-ink",
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                AnimatedVisibility(coming, enter = fadeIn(), exit = fadeOut()) {
+                    Reel(
+                        { downloadPose(row.state, progress.value, seconds.floatValue.takeIf { moving }) },
+                        28.dp,
+                        Modifier.padding(end = 4.dp).testTag("download-mark:${row.id}"),
+                    )
+                }
                 AnimatedVisibility(!coming && row.playable, enter = fadeIn(), exit = fadeOut()) {
                     Icon(downloadMark(DownloadState.Done), contentDescription = null, tint = Cream, modifier = Modifier.size(14.dp))
                 }
@@ -395,16 +402,6 @@ private fun DownloadLine(row: DownloadRow, model: DownloadsModel, offline: Boole
             }
             model.leaving[row.id]?.let { days ->
                 Text(removedIn(days), color = Muted, fontSize = 12.sp, maxLines = 1, modifier = Modifier.testTag("leaving:${row.id}"))
-            }
-            AnimatedVisibility(coming, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-                LinearProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(3.dp).clip(CircleShape),
-                    color = Cream,
-                    trackColor = Line,
-                    gapSize = 0.dp,
-                    drawStopIndicator = {},
-                )
             }
         }
         Spacer(Modifier.width(4.dp))

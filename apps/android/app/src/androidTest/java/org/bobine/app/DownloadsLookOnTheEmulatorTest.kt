@@ -112,6 +112,126 @@ class DownloadsLookOnTheEmulatorTest : EmulatorTest() {
     }
 
     @Test
+    fun a_title_downloads_its_arc_follows_a_hole_at_each_third_then_the_sign_of_a_title_on_the_phone() {
+        instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        FakeServer(ROUTES).use { server ->
+            signInTo(server)
+            val shown = Shown(context.cacheDir)
+            appWith(shown)
+            waitFor("home")
+            rule.onAllNodes(hasText(TITLE)).onFirst().performClick()
+            waitFor("download", "Download")
+            rule.onNodeWithTag("download").performClick()
+            waitFor("download", "Queued")
+            // The ring that filled is the mark now (#346), its arc the progress.
+            rule.waitUntil(30_000) { marked("download-mark") }
+            for ((step, received) in listOf("20" to 280_000_000L, "50" to 700_000_000L, "75" to 1_050_000_000L)) {
+                shown.set(FILM, DownloadState.Downloading, received)
+                waitFor("download", "$step%")
+                SystemClock.sleep(600)
+                screenshot("coming-$step")
+            }
+            shown.set(FILM, DownloadState.Done, received = SIZE)
+            waitFor("download", "Downloaded")
+            rule.waitUntil(10_000) { !marked("download-mark") }
+            SystemClock.sleep(600)
+            screenshot("on-the-phone")
+        }
+    }
+
+    @Test
+    fun only_the_row_downloading_now_moves_its_holes() {
+        val shown = Shown(context.cacheDir).apply { fourStates() }
+        // The marks move here: the clock is driven by hand, the screen never waited idle while they do.
+        StartLogo.animations = { true }
+        rule.mainClock.autoAdvance = false
+        rule.runOnUiThread {
+            rule.activity.setContent {
+                BobineTheme {
+                    Box(Modifier.fillMaxSize().background(Ink)) {
+                        val scope = rememberCoroutineScope()
+                        val model = remember { DownloadsModel(shown, scope) {} }
+                        DownloadsScreen(model, offline = false, onBack = null, onRetry = null)
+                    }
+                }
+            }
+        }
+        val ids = listOf(FILM_2, FILM, EPISODE_1, EPISODE_2)
+        val until = SystemClock.uptimeMillis() + 30_000
+        while (!ids.all { marked("download-mark:$it") }) {
+            assertTrue("a row coming shows no mark", SystemClock.uptimeMillis() < until)
+            rule.mainClock.advanceTimeByFrame()
+            SystemClock.sleep(50)
+        }
+        rule.mainClock.advanceTimeBy(1_000)
+        val marks = ids.associateWith { rule.onNodeWithTag("download-mark:$it", useUnmergedTree = true).fetchSemanticsNode().boundsInWindow }
+        // Five frames 150 ms apart: a notch is 0.85 s, its holes turning over its first 0.47 s.
+        val shots = (0 until 5).map { at ->
+            if (at > 0) rule.mainClock.advanceTimeBy(150)
+            SystemClock.sleep(400)
+            (instrumentation.uiAutomation.takeScreenshot() ?: error("no screenshot")).also { save(it, "frame-$at") }
+        }
+        val moved = marks.mapValues { (_, area) -> shots.zipWithNext().any { (a, b) -> differ(a, b, area) } }
+        assertTrue("the row downloading does not move its holes", moved.getValue(FILM_2))
+        listOf(FILM, EPISODE_1, EPISODE_2).forEach { assertFalse("a row not downloading moves: $it", moved.getValue(it)) }
+        rule.runOnUiThread { rule.activity.setContent {} }
+        rule.mainClock.advanceTimeByFrame()
+    }
+
+    @Test
+    fun the_rows_coming_are_whole_on_a_narrow_phone_with_the_largest_font() {
+        val shown = Shown(context.cacheDir).apply { fourStates() }
+        rule.runOnUiThread {
+            rule.activity.setContent {
+                val density = androidx.compose.ui.platform.LocalDensity.current
+                BobineTheme {
+                    Box(Modifier.fillMaxSize().background(Ink)) {
+                        Box(Modifier.width(NARROW.dp).fillMaxHeight()) {
+                            androidx.compose.runtime.CompositionLocalProvider(
+                                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, 2f),
+                            ) {
+                                val scope = rememberCoroutineScope()
+                                val model = remember { DownloadsModel(shown, scope) {} }
+                                DownloadsScreen(model, offline = false, onBack = null, onRetry = null)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        rule.waitUntil(30_000) { marked("download-mark:$FILM_2") }
+        SystemClock.sleep(1_000)
+        screenshot("narrow-largest-font")
+        val width = with(rule.density) { NARROW.dp.toPx() }
+        listOf("download-mark:$FILM_2", "pause:$FILM_2", "remove:$FILM_2").forEach { tag ->
+            val node = rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            assertTrue("$tag is cut: $node in $width", node.left >= 0f && node.right <= width + 0.5f && node.width > 1f)
+        }
+        val row = rule.onNodeWithTag("download:$FILM_2").fetchSemanticsNode().boundsInRoot
+        val mark = rule.onNodeWithTag("download-mark:$FILM_2", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("the mark leaves its row: $mark in $row", mark.top >= row.top - 0.5f && mark.bottom <= row.bottom + 0.5f)
+    }
+
+    @org.junit.After
+    fun still() {
+        StartLogo.animations = { false }
+        rule.mainClock.autoAdvance = true
+    }
+
+    /** Whether a mark tagged [tag] is there: a row's or a button's, merged into what is pressed. */
+    private fun marked(tag: String) = rule.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+
+    /** Whether a pixel of [area] changed from [a] to [b]. */
+    private fun differ(a: Bitmap, b: Bitmap, area: androidx.compose.ui.geometry.Rect): Boolean {
+        for (y in area.top.toInt().coerceAtLeast(0) until area.bottom.toInt().coerceAtMost(minOf(a.height, b.height))) {
+            for (x in area.left.toInt().coerceAtLeast(0) until area.right.toInt().coerceAtMost(minOf(a.width, b.width))) {
+                if (a.getPixel(x, y) != b.getPixel(x, y)) return true
+            }
+        }
+        return false
+    }
+
+    @Test
     fun the_downloads_page_shows_a_film_and_a_series_online_and_offline() {
         FakeServer(ROUTES).use { server ->
             signInTo(server)
@@ -273,6 +393,16 @@ class DownloadsLookOnTheEmulatorTest : EmulatorTest() {
             rows += line(FILM_2, "Lone Wolves of the Northern Coast", "2019", DownloadState.Downloading, 588_000_000, wolves)
             rows += line(EPISODE_1, "Ahoy", "S1 · E1", DownloadState.Done, SIZE, tides, series = 1 to 1, watched = true)
             rows += line(EPISODE_2, "Low Water", "S1 · E2", DownloadState.Paused("Paused"), 210_000_000, tides, series = 1 to 2)
+        }
+
+        /** One row coming, one queued, one paused, one failed. */
+        fun fourStates() {
+            val wolves = image("look-wolves.png", 300, 450, Color.rgb(110, 82, 70))
+            val tides = image("look-tides.png", 300, 450, Color.rgb(64, 104, 88))
+            rows += line(FILM_2, "Lone Wolves of the Northern Coast", "2019", DownloadState.Downloading, 588_000_000, wolves)
+            rows += line(FILM, TITLE, "2024", DownloadState.Queued, 0, null)
+            rows += line(EPISODE_1, "Ahoy", "S1 · E1", DownloadState.Paused("Paused"), 980_000_000, tides, series = 1 to 1)
+            rows += line(EPISODE_2, "Low Water", "S1 · E2", DownloadState.Failed("The server stopped answering"), 210_000_000, tides, series = 1 to 2)
         }
 
         fun set(id: String, state: DownloadState, received: Long) {
