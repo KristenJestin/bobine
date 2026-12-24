@@ -20,11 +20,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -42,6 +38,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -86,14 +83,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
@@ -203,6 +203,8 @@ sealed interface PlayerSource {
         /** Played through a playlist: its end offers [after], the title after it, and nothing after the last. */
         val inPlaylist: Boolean = false,
         val after: NextEpisode? = null,
+        /** The mark already showed while the server was asked: the opening shows it at once. */
+        val markAtOnce: Boolean = false,
     ) : PlayerSource
 }
 
@@ -579,12 +581,44 @@ private fun Player(source: PlayerSource, onClose: () -> Unit) {
                     )
                 },
         )
+        // Until the first picture is drawn at the surface's size, the title over black: nothing mpv
+        // draws before it (a picture drawn upright, stretched while the phone turns, #253) is seen.
+        // `playback-restart` says mpv plays; a picture that came without it still shows after a few
+        // seconds. Once the film showed, a change of the surface's size shows black, not a stretched
+        // picture, until mpv draws at the new size.
+        val ready = eachStream(
+            state,
+            onLoaded = {
+                if (server != null && source is PlayerSource.Server) runCatching { withContext(Dispatchers.IO) { playback.addServerSubtitles() } }
+            },
+            onReady = { if (server?.choosing != true) changing = false },
+        )
+        // A size mpv never reports as the surface's (a phone of its own, a return while paused)
+        // never hides the film for good.
+        var sizeWaited by remember { mutableStateOf(false) }
+        LaunchedEffect(ready, state.drawnAtSurfaceSize) {
+            sizeWaited = false
+            if (ready && !state.drawnAtSurfaceSize) {
+                delay(FIRST_PICTURE_WAIT_MS)
+                sizeWaited = true
+            }
+        }
+        var revealed by remember { mutableStateOf(false) }
+        // A change of quality keeps the last picture, the turning mark over it.
+        val hidden = if (changing) Cover.None else cover(ready, state.drawnAtSurfaceSize, revealed, sizeWaited)
+        LaunchedEffect(hidden) { if (hidden == Cover.None) revealed = true }
         SkipMark(skipShown, skippedForward)
+        // The film waiting for the network (#345): never with another mark on the screen.
+        val opening = hidden != Cover.None
+        val waiting = rememberNetworkWait(state.buffering, state.cacheFilling, allowed = !opening && !changing && failure == null)
+        val inButton = controls && !inSmallWindow
+        if (waiting != null) NetworkWaitMark(waiting, inButton = inButton, small = inSmallWindow)
         if (!inSmallWindow) AnimatedVisibility(controls, enter = fadeIn(CONTROLS_IN), exit = fadeOut(CONTROLS_OUT)) {
             Controls(
                 title = title,
                 line = line,
                 state = state,
+                waiting = waiting?.pose,
                 playback = playback,
                 marks = server?.marked.orEmpty().map { it.start to it.end },
                 thumbs = thumbs,
@@ -649,9 +683,13 @@ private fun Player(source: PlayerSource, onClose: () -> Unit) {
             }
             next?.takeUnless { inSmallWindow }?.let { episode ->
                 val counted = left
+                // Full, it empties over the count, still while another mark moves or the phone's animations are off.
+                val still = waiting != null || !StartLogo.animations()
+                val clock = reelClock(counted != null && !still)
                 Offer(
                     if (counted == null) "Next: ${episode.label}" else "Next: ${episode.label} in $counted",
                     offers,
+                    mark = counted?.let { { clock.floatValue.let { countdownPose(upNext.share() ?: 0f, still) } } },
                     onDismiss = counted?.let {
                         {
                             upNext.cancel()
@@ -718,41 +756,26 @@ private fun Player(source: PlayerSource, onClose: () -> Unit) {
             )
         }
 
-        // Until the first picture is drawn at the surface's size, the title over black: nothing mpv
-        // draws before it (a picture drawn upright, stretched while the phone turns, #253) is seen.
-        // `playback-restart` says mpv plays; a picture that came without it still shows after a few
-        // seconds. Once the film showed, a change of the surface's size shows black, not a stretched
-        // picture, until mpv draws at the new size.
-        val ready = eachStream(
-            state,
-            onLoaded = {
-                if (server != null && source is PlayerSource.Server) runCatching { withContext(Dispatchers.IO) { playback.addServerSubtitles() } }
-            },
-            onReady = { if (server?.choosing != true) changing = false },
-        )
-        // A size mpv never reports as the surface's (a phone of its own, a return while paused)
-        // never hides the film for good.
-        var sizeWaited by remember { mutableStateOf(false) }
-        LaunchedEffect(ready, state.drawnAtSurfaceSize) {
-            sizeWaited = false
-            if (ready && !state.drawnAtSurfaceSize) {
-                delay(FIRST_PICTURE_WAIT_MS)
-                sizeWaited = true
-            }
-        }
-        var revealed by remember { mutableStateOf(false) }
-        // A change of quality keeps the last picture, the turning mark over it.
-        val hidden = if (changing) Cover.None else cover(ready, state.drawnAtSurfaceSize, revealed, sizeWaited)
-        LaunchedEffect(hidden) { if (hidden == Cover.None) revealed = true }
         AnimatedVisibility(hidden == Cover.Black && failure == null, enter = fadeIn(tween(0)), exit = fadeOut(tween(150))) {
             Box(Modifier.fillMaxSize().background(Color.Black))
         }
-        AnimatedVisibility(hidden == Cover.Opening && failure == null, enter = fadeIn(tween(0)), exit = fadeOut(tween(300))) {
-            PlayerLoading(title, onBack = close)
+        // Each opening of a stream (the first, and the film going on with another mpv) has its own steps.
+        var openings by remember { mutableIntStateOf(0) }
+        LaunchedEffect(hidden == Cover.Opening) { if (hidden == Cover.Opening) openings++ }
+        if (failure == null) {
+            key(openings) {
+                OpeningCover(
+                    opened = hidden != Cover.Opening,
+                    // The server gave the playback before this screen opened: the first step is done.
+                    steps = if (state.loaded) 2 else 1,
+                    title = title,
+                    onBack = close,
+                    small = inSmallWindow,
+                    markAtOnce = (source as? PlayerSource.Server)?.markAtOnce == true,
+                )
+            }
         }
-        if (changing && failure == null) {
-            Box(Modifier.fillMaxSize().testTag("quality-changing"), contentAlignment = Alignment.Center) { Spinner() }
-        }
+        if (changing && failure == null) QualityMark()
         AnimatedVisibility(failure != null, enter = fadeIn(tween(250)), exit = fadeOut(tween(0))) {
             val remove = (source as? PlayerSource.Server)?.onRemove?.takeIf { failure == CANNOT_PLAY_DOWNLOAD }
             val retry = (source as? PlayerSource.Server)?.onRetry?.takeIf { failure == UNREACHABLE }
@@ -801,27 +824,61 @@ fun eachStream(state: PlayerState, onLoaded: suspend () -> Unit, onReady: () -> 
     return ready
 }
 
-/** Over black while a film opens: the turning mark, the title under it, and a way back. */
+/**
+ * Over black while a film opens: the mark ([pose], once [markShown]), the title under it, and a way
+ * back; in the [small] window the mark alone, as big as fits. A screen reader hears "Loading" and
+ * the title once; the mark is silent. [ending]: the circle opens ([OpeningCover]), which draws the
+ * black and the mark itself; the title fades, and a touch reaches the picture. [onMark]: where the
+ * mark's middle is in the window, and its half size, in pixels.
+ */
 @Composable
-fun PlayerLoading(title: String?, onBack: () -> Unit) {
-    Box(
+internal fun PlayerLoading(
+    title: String?,
+    onBack: () -> Unit,
+    pose: () -> ReelPose = { ReelPose() },
+    markShown: Boolean = true,
+    small: Boolean = false,
+    ending: (() -> OpeningEnd)? = null,
+    onMark: (Offset, Float) -> Unit = { _, _ -> },
+) {
+    BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .background(Color.Black)
-            // What is under it waits: a touch here reaches nothing.
-            .pointerInput(Unit) { detectTapGestures {} }
+            .then(
+                if (ending != null) Modifier
+                // What is under it waits: a touch here reaches nothing.
+                else Modifier.background(Color.Black).pointerInput(Unit) { detectTapGestures {} },
+            )
             .testTag("player-loading"),
     ) {
-        RoundIcon(Icons.Back, "Back", Modifier.align(Alignment.TopStart).windowInsetsPadding(safe).padding(12.dp), onClick = onBack)
+        val size = markSize(small, maxWidth, maxHeight)
+        if (!small && ending == null) {
+            RoundIcon(Icons.Back, "Back", Modifier.align(Alignment.TopStart).windowInsetsPadding(safe).padding(12.dp), onClick = onBack)
+        }
         Column(
-            Modifier.align(Alignment.Center).padding(horizontal = 48.dp),
+            Modifier
+                .align(Alignment.Center)
+                .padding(horizontal = 48.dp)
+                .clearAndSetSemantics {
+                    contentDescription = listOfNotNull("Loading", title?.takeIf { !small && it.isNotEmpty() }).joinToString(", ")
+                    liveRegion = LiveRegionMode.Polite
+                },
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            Spinner()
-            if (!title.isNullOrEmpty()) {
+            Box(
+                Modifier.size(size).onGloballyPositioned {
+                    val bounds = it.boundsInRoot()
+                    onMark(bounds.center, bounds.width / 2)
+                },
+            ) {
+                // Drawn by the circle while it opens.
+                if (markShown && ending == null) Reel(pose, size, Modifier.testTag("opening-mark"))
+            }
+            if (markShown && !small && !title.isNullOrEmpty()) {
                 Text(
                     title,
+                    Modifier.graphicsLayer { alpha = ending?.invoke()?.words ?: 1f },
                     color = Cream,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -854,6 +911,7 @@ fun PlayerError(why: String, onBack: () -> Unit, onRemove: (() -> Unit)? = null,
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
+            // The server lost: the ball falls and swings, still at last; not for the other errors.
             Text(why, color = Cream, fontSize = 16.sp, textAlign = TextAlign.Center)
             // The way out of the error first, filled; Back beside it, the quiet one. Alone, Back is the main action.
             val main = onRetry?.let { Triple("Try again", "error-retry", it) } ?: onRemove?.let { Triple("Remove", "error-remove", it) }
@@ -892,6 +950,8 @@ private fun Controls(
     title: String,
     line: String?,
     state: PlayerState,
+    /** The film waits for the network: the middle button carries the mark. */
+    waiting: (() -> ReelPose)?,
     playback: Playback,
     marks: List<Pair<Double, Double>>,
     thumbs: Thumbs?,
@@ -972,7 +1032,7 @@ private fun Controls(
                         onTouch()
                         playback.skipBy(-SKIP_SECONDS)
                     }
-                    PlayPause(state.paused) {
+                    PlayPause(state.paused, waiting) {
                         onTouch()
                         playback.togglePause()
                     }
@@ -1329,20 +1389,27 @@ private fun SkipButton(text: String, label: String, onClick: () -> Unit) {
     ) { Text(text, color = Cream, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
 }
 
-/** Near white, round: pause while the film plays, play while it is paused. */
+/**
+ * Near white, round: pause while the film plays, play while it is paused. While the film waits for
+ * the network it carries the mark ([waiting]) on a dark ground, and still pauses.
+ */
 @Composable
-private fun PlayPause(paused: Boolean, onClick: () -> Unit) {
+internal fun PlayPause(paused: Boolean, waiting: (() -> ReelPose)? = null, onClick: () -> Unit) {
     Box(
         Modifier
             .size(64.dp)
             .clip(CircleShape)
-            .background(Cream)
+            .then(if (waiting != null) Modifier.background(PanelGround).border(1.dp, Line, CircleShape) else Modifier.background(Cream))
             .clickable(onClick = onClick)
             .testTag("play-pause")
             .semantics { contentDescription = if (paused) "Play" else "Pause" },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(if (paused) Icons.Play else Icons.Pause, contentDescription = null, tint = Ink, modifier = Modifier.size(30.dp))
+        if (waiting != null) {
+            Reel(waiting, 40.dp, Modifier.testTag("play-pause-mark"))
+        } else {
+            Icon(if (paused) Icons.Play else Icons.Pause, contentDescription = null, tint = Ink, modifier = Modifier.size(30.dp))
+        }
     }
 }
 
@@ -1384,18 +1451,6 @@ private fun Gauge(icon: ImageVector, level: Float, modifier: Modifier) {
         Icon(icon, contentDescription = null, tint = Cream, modifier = Modifier.size(20.dp))
         Box(Modifier.width(6.dp).height(120.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.25f))) {
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(level.coerceIn(0f, 1f)).background(Cream))
-        }
-    }
-}
-
-/** The desktop's turning mark. */
-@Composable
-private fun Spinner() {
-    val turning = rememberInfiniteTransition(label = "loading")
-    val angle by turning.animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "turn")
-    Canvas(Modifier.size(40.dp)) {
-        rotate(angle) {
-            drawArc(Cream, startAngle = 0f, sweepAngle = 280f, useCenter = false, style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round))
         }
     }
 }
@@ -1453,7 +1508,7 @@ private suspend fun PointerInputScope.pictureGestures(
  * beside it that refuses it.
  */
 @Composable
-private fun Offer(label: String, modifier: Modifier, onDismiss: (() -> Unit)? = null, onClick: () -> Unit) {
+internal fun Offer(label: String, modifier: Modifier, onDismiss: (() -> Unit)? = null, mark: (() -> ReelPose)? = null, onClick: () -> Unit) {
     Row(
         modifier.windowInsetsPadding(safe).padding(end = 24.dp, bottom = 24.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1466,10 +1521,14 @@ private fun Offer(label: String, modifier: Modifier, onDismiss: (() -> Unit)? = 
                 .background(PanelGround)
                 .border(1.dp, Line, CircleShape)
                 .clickable(onClick = onClick)
-                .padding(horizontal = 20.dp)
+                .padding(start = if (mark != null) 14.dp else 20.dp, end = 20.dp)
                 .testTag("offer"),
             contentAlignment = Alignment.Center,
-        ) { Text(label, color = Cream, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(label, color = Cream, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
         if (onDismiss != null) {
             Box(
                 Modifier

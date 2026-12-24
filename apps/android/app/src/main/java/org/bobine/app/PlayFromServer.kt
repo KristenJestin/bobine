@@ -112,6 +112,8 @@ private fun OpenAndPlay(
 ) {
     val context = LocalContext.current
     var opening by remember { mutableStateOf<Opening>(Opening.Asking) }
+    // The mark showed while the server was asked: the player's opening goes on with it, no black between.
+    var markShown by remember { mutableStateOf(false) }
     LaunchedEffect(request) {
         val opened = runCatching {
             withContext(Dispatchers.IO) {
@@ -147,6 +149,7 @@ private fun OpenAndPlay(
                 onSignedOut = { onSignedOut(SIGNED_OUT) },
                 inPlaylist = request.playlist != null,
                 after = request.afterThis(),
+                markAtOnce = markShown,
             ),
             onClose,
         )
@@ -156,7 +159,8 @@ private fun OpenAndPlay(
         }
         Opening.Asking -> {
             BackHandler(onBack = onClose)
-            PlayerLoading(title = null, onBack = onClose)
+            // The first step, the server's answer, is what it waits for.
+            OpeningCover(opened = false, steps = 0, title = null, onBack = onClose, onMark = { markShown = true })
         }
     }
 }

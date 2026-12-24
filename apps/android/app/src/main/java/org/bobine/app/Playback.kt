@@ -39,6 +39,8 @@ data class PlayerState(
     val positionKnown: Boolean = false,
     /** mpv waits for the network (`paused-for-cache`). */
     val buffering: Boolean = false,
+    /** How full mpv's cache is for it to go on, 0 to 100 (`cache-buffering-state`). */
+    val cacheFilling: Long = 0,
     /** The film reached its end (`eof-reached`). */
     val ended: Boolean = false,
     /** The file ended before it loaded: it does not play. */
@@ -71,7 +73,7 @@ data class PlayerState(
 
 /** What hides mpv's surface. */
 enum class Cover {
-    /** The title and the turning mark over black: the film is opening. */
+    /** The title and the mark over black, its steps lit as the film opens. */
     Opening,
 
     /** Black, for the moment mpv takes to draw at the surface's new size. */
