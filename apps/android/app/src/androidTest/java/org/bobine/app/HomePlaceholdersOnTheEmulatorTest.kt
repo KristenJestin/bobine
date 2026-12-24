@@ -32,6 +32,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
@@ -121,8 +122,13 @@ class HomePlaceholdersOnTheEmulatorTest : EmulatorTest() {
     /** How many times the app was opened in this test. */
     private var opened = 0
 
-    /** The app opened again, signed in: its Home made anew, [narrow] 360 dp wide with the largest font. */
+    /**
+     * The app opened again, signed in, with no Home kept: its Home made anew, [narrow] 360 dp wide
+     * with the largest font. A Home kept by the start before shows at once (#324), so only a start
+     * with nothing kept shows the placeholders.
+     */
     private fun reopen(narrow: Boolean = false) {
+        File(rule.activity.filesDir, "home.json").delete()
         val round = ++opened
         rule.runOnUiThread {
             rule.activity.setContent {
