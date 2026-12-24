@@ -59,7 +59,6 @@ class UpdateTest {
         folder,
         scope,
         Dispatchers.Unconfined,
-        reopenAfterMs = 0,
     ) { now }.apply {
         // In front, as the app is when its card is used.
         resumed()
