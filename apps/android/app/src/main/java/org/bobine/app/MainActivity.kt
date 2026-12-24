@@ -81,6 +81,8 @@ class MainActivity : ComponentActivity() {
         // is left, and killed, in the middle of one.
         Syncing.start(this)
         lifecycle.addObserver(SyncOnLeaving(applicationContext))
+        // The installer's page opens from this activity, while it is in front (#321).
+        lifecycle.addObserver(Updates.follow(this))
         tapped = EpisodesTap.opening(intent, savedInstanceState)
         // Rebuilt by the system, the activity gets its first intent again: the pages kept stay.
         downloadsTapped = savedInstanceState == null && DownloadsTap.opens(intent)
