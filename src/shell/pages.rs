@@ -3858,8 +3858,9 @@ mod tests {
 
     #[gpui_kit::test]
     fn a_favorite_shows_a_filled_heart_on_its_page(cx: &mut gpui_kit::TestAppContext) {
+        type Open = fn(&mut Shell, &mut Context<Shell>);
         let (_server, window) = signed_in_window(cx);
-        let pages: [(&'static str, fn(&mut Shell, &mut Context<Shell>)); 2] = [
+        let pages: [(&'static str, Open); 2] = [
             ("film-list", |shell, cx| {
                 shell.open_film(ItemId("film-2".into()), cx)
             }),
