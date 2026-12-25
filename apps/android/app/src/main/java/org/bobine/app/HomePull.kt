@@ -1,5 +1,6 @@
 package org.bobine.app
 
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.WindowInsets
@@ -15,6 +16,8 @@ import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -24,15 +27,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
 /**
  * The Home's pull to refresh (#346): Material's own (its distance, its threshold, its nested
  * scrolling), the mark in place of its disc and the page moving down with the finger. [pulled]
- * while the Home is asked again; the mark then ends and goes up with the page. [underBars]: the
- * page starts under the status bar (the featured picture on top), so it goes down by the top inset
- * too, and the mark waits whole below the bar and the camera's cutout.
+ * while the Home is asked again. Let go, the mark goes on in one movement until it ends (#359),
+ * the page held down under it, then both go up. Material is told the refresh is over as soon as
+ * the Home answers: the new rows show under the mark, the page scrolls, and a new pull is taken.
+ * [underBars]: the page starts under the status bar (the featured picture on top), so it goes down
+ * by the top inset too, and the mark waits whole below the bar and the camera's cutout.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -40,49 +44,54 @@ internal fun HomePull(pulled: Boolean, underBars: Boolean, onRefresh: () -> Unit
     val state = rememberPullToRefreshState()
     val animations = StartLogo.animations()
     var phase by remember { mutableStateOf(PullPhase.Pulling) }
-    LaunchedEffect(pulled) {
-        if (pulled) {
-            phase = PullPhase.Waiting
-        } else if (phase == PullPhase.Waiting) {
-            // The end shows where the mark waited: the page goes up after it.
-            if (animations) {
-                phase = PullPhase.Ending
-                delay((END_S * 1000).toLong())
-            }
-            phase = PullPhase.Leaving
-        }
+    // Each let go asks the Home once; it and the answer are times on the mark's clock.
+    var pulls by remember { mutableIntStateOf(0) }
+    var letGo by remember { mutableFloatStateOf(0f) }
+    var answered by remember { mutableStateOf<Float?>(null) }
+    // Down from the let go until the mark ended, as a share of the pull: Material's own goes back
+    // to nothing as soon as the Home answers.
+    var held by remember { mutableFloatStateOf(0f) }
+    val seconds = reelSeconds(animations && phase != PullPhase.Pulling)
+    LaunchedEffect(pulls, pulled) {
+        if (phase != PullPhase.Releasing || pulled) return@LaunchedEffect
+        val answer = seconds.floatValue - letGo
+        answered = answer
+        snapshotFlow { released(seconds.floatValue - letGo, answer, animations) }.first { it }
+        phase = PullPhase.Leaving
+        if (animations) animate(held, 0f) { value, _ -> held = value } else held = 0f
+        phase = PullPhase.Pulling
     }
-    LaunchedEffect(phase) {
-        if (phase == PullPhase.Leaving) {
-            snapshotFlow { state.distanceFraction }.first { it <= 0f }
-            phase = PullPhase.Pulling
-        }
-    }
-    val moving = animations && (phase == PullPhase.Waiting || phase == PullPhase.Ending)
-    val seconds = reelSeconds(moving, phase)
+    val shown = { pullShown(state.distanceFraction, held) }
     val threshold = PullToRefreshDefaults.PositionalThreshold
     // The status bar or the cutout, the larger: Material's distance stays, the page goes further.
     val inset = if (underBars) WindowInsets.statusBars.union(WindowInsets.displayCutout).asPaddingValues().calculateTopPadding() else 0.dp
     PullToRefreshBox(
-        isRefreshing = pulled || phase == PullPhase.Ending,
-        onRefresh = onRefresh,
+        isRefreshing = pulled,
+        onRefresh = {
+            letGo = seconds.floatValue
+            answered = null
+            held = 1f
+            phase = PullPhase.Releasing
+            pulls++
+            onRefresh()
+        },
         modifier = modifier,
         state = state,
         indicator = {
             // In the room the page leaves below the inset, its middle halfway down.
             Reel(
-                { pullPose(state.distanceFraction, phase, seconds.floatValue.takeIf { moving }) },
+                { pullPose(shown(), phase, seconds.floatValue - letGo, answered, animations) },
                 MARK,
                 Modifier.align(Alignment.TopCenter).graphicsLayer {
-                    val scale = pullScale(state.distanceFraction, phase)
+                    val scale = pullScale(shown(), phase)
                     scaleX = scale
                     scaleY = scale
-                    translationY = pullMarkTop(state.distanceFraction, threshold.toPx(), inset.toPx(), MARK.toPx())
+                    translationY = pullMarkTop(shown(), threshold.toPx(), inset.toPx(), MARK.toPx())
                 }.testTag("pull-mark"),
             )
         },
     ) {
-        Box(Modifier.fillMaxSize().graphicsLayer { translationY = pullShift(state.distanceFraction, threshold.toPx(), inset.toPx()) }, content = content)
+        Box(Modifier.fillMaxSize().graphicsLayer { translationY = pullShift(shown(), threshold.toPx(), inset.toPx()) }, content = content)
     }
 }
 

@@ -50,14 +50,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -1143,14 +1141,7 @@ private fun UpdateRow(state: UpdateState, model: UpdateModel, modifier: Modifier
     // The mark moves while it downloads and installs, its time read in the drawing only; never
     // with the animations off.
     val moving = moves(state, StartLogo.animations())
-    val clock = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(moving) {
-        clock.floatValue = 0f
-        if (moving) {
-            val first = withFrameNanos { it }
-            while (true) withFrameNanos { clock.floatValue = (it - first) / 1e9f }
-        }
-    }
+    val clock = reelSeconds(moving)
     Column(modifier.padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = if (cross) 4.dp else 14.dp).testTag("update")) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Reel({ stripPose(state, model.progress, clock.floatValue.takeIf { moving }) }, 34.dp, Modifier.testTag("update-mark"))
