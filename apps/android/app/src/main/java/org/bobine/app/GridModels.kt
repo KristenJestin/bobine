@@ -1,5 +1,6 @@
 package org.bobine.app
 
+import android.content.SharedPreferences
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -37,6 +38,10 @@ object LibraryAsks {
         kept[library.id] = ask.copy(letter = null)
     }
 
+    fun use(preferences: SharedPreferences) {}
+
+    fun closed() = kept.clear()
+
     /** Forgets every library's: a test starts from nothing. */
     fun forget() = kept.clear()
 
@@ -49,6 +54,8 @@ object LibraryAsks {
         page.newest -> LibraryAsk(sort = LibrarySort.Added)
         else -> kept[page.library.id] ?: LibraryAsk()
     }
+
+    const val NAME = "library-sorts"
 }
 
 /**
