@@ -740,14 +740,8 @@ fn show_screen(
                                         CONTINUE_WATCHING, DOWNLOADED, FEATURED, HomeLayout,
                                         NEXT_UP,
                                     };
-                                    let order = [
-                                        FEATURED,
-                                        NEXT_UP,
-                                        CONTINUE_WATCHING,
-                                        DOWNLOADED,
-                                        "library:films",
-                                        "library:series",
-                                    ];
+                                    // The libraries' rows follow, in the server's order.
+                                    let order = [FEATURED, NEXT_UP, CONTINUE_WATCHING, DOWNLOADED];
                                     let layout = HomeLayout {
                                         order: order.map(String::from).into(),
                                         hidden: [FEATURED.to_string()].into(),
