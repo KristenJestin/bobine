@@ -293,8 +293,11 @@ class TidyPagesOnTheEmulatorTest : EmulatorTest() {
 
                 narrowWithTheLargestFont()
                 openTidewaterFromItsLibrary()
-                assertTrue("the episodes to come never showed with the largest font", waitForTag("upcoming"))
-                runCatching { rule.onNodeWithTag("series").performScrollToNode(hasTestTag("upcoming")) }
+                // Under the fold with this font: the page draws them only once it is scrolled to them.
+                assertTrue(
+                    "the episodes to come never showed with the largest font",
+                    waitUntil { runCatching { rule.onNodeWithTag("series").performScrollToNode(hasTestTag("upcoming")) }.isSuccess },
+                )
                 assertTrue("a line is missing with the largest font: ${lines().size}", waitUntil { lines().size == 3 })
                 SystemClock.sleep(800)
                 screenshot("upcoming-large")
