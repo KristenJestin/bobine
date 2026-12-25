@@ -12,7 +12,7 @@
 //! `bobine --screen login|home|home-rows|home-list-resume|home-list-next|home-list-latest|home-list-empty|library|detail|
 //! detail-rows|detail-cast|playing|series|series-page|series-upcoming|series-rows|up-next|collections|collection-page|
 //! my-list|my-list-empty|lists|playlist|film-list|series-list|discover|request|seasons|seerr-collection|similar|settings-seerr|settings-seerr-long|stats|stats-played|downloads [--films N]
-//! [--media FILE] [--segments SECONDS] [--direct-fails] [--trailer] [--image-delay-ms N] [--photos-fail-once] [--scenario detail-play|menu|scroll|select|panel|blackout|search|search-slow|search-keys|help|ring|ring-wheel|tools|tools-keys|home-rotate|home-hover|home-jump|home-scroll|home-lists|home-play|home-poster-hover|grid-poster-hover|card-corner|playlist-menu|cast-hover|genre-hover|episode-hover|skip|settings|settings-screen|long-tracks|segment-marks|stats-scroll]
+//! [--media FILE] [--segments SECONDS] [--direct-fails] [--trailer] [--image-delay-ms N] [--photos-fail-once] [--scenario detail-play|menu|scroll|select|panel|blackout|search|search-slow|search-keys|help|ring|ring-wheel|tools|tools-keys|home-rotate|home-hover|home-jump|home-scroll|home-lists|home-play|home-poster-hover|grid-poster-hover|series-poster-hover|card-corner|playlist-menu|cast-hover|genre-hover|episode-hover|skip|settings|settings-screen|long-tracks|segment-marks|stats-scroll]
 //! [--stats plugin|played] [--no-gpu] [--search-delay-ms N] [--favourite-delay-ms N] [--logout-delay-ms N] [--favourite-fails] [--slower N] [--shapes] --quit-at S`
 //!
 //! A scenario sends clicks, keys and scroll events to the window as the compositor would, at set
@@ -559,10 +559,16 @@ fn show_screen(
     let home_rows = wants(&["home-rows"]);
     let to_stats = wants(&["stats", "stats-played"]);
     // The watchlist's screens (#339): the playlist "Watchlist" chosen, one of its titles watched
-    // two days ago, so that it leaves in five.
+    // two days ago, so that it leaves in five. The series' grid too: its first row shows a poster
+    // with no mark, one with the heart, one with the bookmark and one with both (#363).
     let to_watchlist = wants(&["watchlist"]);
     let to_settings = wants(&["settings-watchlist"]);
-    if wants(&["watchlist-home", "watchlist", "settings-watchlist"]) {
+    if wants(&[
+        "watchlist-home",
+        "watchlist",
+        "settings-watchlist",
+        "series",
+    ]) {
         let two_days_ago = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |since| since.as_secs())
@@ -1407,8 +1413,9 @@ impl Acts {
                 (3.0, "the pointer over a poster", Hover(At(281., 600.))),
                 (6.0, "the pointer leaves it", Hover(Bottom)),
             ],
-            // The same over the second poster of the Films grid (`--screen library`).
-            "grid-poster-hover" => vec![
+            // The same over the second poster of the Films grid (`--screen library`), or of the
+            // Series grid (`--screen series`), whose heart and bookmark give way to the buttons.
+            "grid-poster-hover" | "series-poster-hover" => vec![
                 (0.0, "", Hover(Bottom)),
                 (1.0, "the pointer over a poster", Hover(At(290., 300.))),
                 (3.0, "the pointer leaves it", Hover(Bottom)),

@@ -22,6 +22,8 @@ pub const DELAY: &str = "Remove watched titles";
 pub const NONE: &str = "None";
 /// What the window says when the server did not take a choice of the settings.
 pub const NOT_SAVED: &str = "The watchlist could not be changed.";
+/// What a screen reader says of a poster's bookmark, as the phone does.
+pub const IN_WATCHLIST: &str = "In your watchlist";
 /// `24 to watch`; nothing left, as the phone says it.
 pub fn to_watch(count: usize) -> String {
     match count {
@@ -71,6 +73,12 @@ pub fn fan(shown: &Shown) -> Vec<&bobine::provider::ImageRef> {
         .filter_map(|listed| listed.poster.as_ref())
         .take(3)
         .collect()
+}
+
+/// Whether `title` is in the watchlist as last read: to watch, or watched and not gone yet.
+pub fn holds(shown: &Shown, title: &ItemId) -> bool {
+    (shown.to_watch.iter()).any(|listed| &listed.id == title)
+        || (shown.watched.iter()).any(|watched| &watched.listed.id == title)
 }
 
 /// `title` put back to watch at once, before the server answers: out of the watched, at the

@@ -3,7 +3,9 @@
 //! the window says so, like the "My list" button of a page. The posters hold the titles as the
 //! server listed them: what changed since is kept here, by title, and drawn over them, so that
 //! no row or grid is read again for it. A list the server gave after a change has the last word:
-//! the change shown takes what it says, over the lists kept from before as well.
+//! the change shown takes what it says, over the lists kept from before as well. The watchlist's
+//! presses, from a page or a poster's menu, are kept here too, until the watchlist is read again:
+//! a poster's bookmark draws from them.
 
 use std::collections::HashMap;
 
@@ -47,6 +49,9 @@ struct Mark {
 #[derive(Debug, Default)]
 pub struct Marks {
     changed: HashMap<(ItemId, Action), Mark>,
+    /// What the watchlist's presses made of a title since the watchlist was read, and when, on
+    /// the clock of `Marks::stamp`.
+    watchlist: HashMap<ItemId, (bool, u64)>,
     /// Goes up at each change: a list asked at a later time is newer than the change.
     clock: u64,
 }
@@ -165,16 +170,21 @@ impl Marks {
         }
     }
 
-    #[cfg(test)]
-    pub fn in_watchlist(&self, _item: &ItemId, held: bool) -> bool {
-        held
+    /// Whether `item` shows in the watchlist, `held` being what its last read says.
+    pub fn in_watchlist(&self, item: &ItemId, held: bool) -> bool {
+        self.watchlist.get(item).map_or(held, |(on, _)| *on)
     }
 
-    #[cfg(test)]
-    pub fn follow_watchlist(&mut self, _item: &ItemId, _now: bool) {}
+    /// A press of the watchlist's button, or the server's answer to one: `item` is `now` in it.
+    pub fn follow_watchlist(&mut self, item: &ItemId, now: bool) {
+        let at = self.tick();
+        self.watchlist.insert(item.clone(), (now, at));
+    }
 
-    #[cfg(test)]
-    pub fn heard_watchlist(&mut self, _asked: u64) {}
+    /// The watchlist asked at `asked` was read: it says what the presses before it made.
+    pub fn heard_watchlist(&mut self, asked: u64) {
+        self.watchlist.retain(|_, (_, at)| *at > asked);
+    }
 
     fn tick(&mut self) -> u64 {
         self.clock += 1;

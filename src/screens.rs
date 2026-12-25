@@ -40,7 +40,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 
-use bobine::provider::{Film, Series};
+use bobine::provider::{Favourite, Film, ItemId, Series};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, Context, Div, ElementId, FontWeight, IntoElement, ObjectFit, RenderImage,
@@ -56,6 +56,7 @@ use crate::poster_actions::Marks;
 use crate::series_page;
 use crate::shell::Shell;
 use crate::theme;
+use crate::watchlist::Shown;
 
 /// The widest a row of a list or an episode may be: past it, a title and its buttons would be a
 /// whole screen apart.
@@ -170,18 +171,112 @@ enum Corner {
     Count(String),
 }
 
-/// The heart and the bookmark of a poster (#363).
-#[cfg(test)]
-#[derive(Clone, Copy)]
+/// The heart of a favourite and the bookmark of a title of the watchlist (#363), in the bottom
+/// right corner of a poster's picture: the rating is top left, the other corner's mark top right,
+/// and the bottom left is kept for a mark to come.
+#[derive(Clone, Copy, Default)]
 struct Pins {
     heart: bool,
     bookmark: bool,
 }
 
-#[cfg(test)]
+/// Between a poster's bottom and its pins: above its progress line when it has one.
+const PINS_BOTTOM: f32 = 8.;
+const PINS_OVER_PROGRESS: f32 = 16.;
+
 impl Pins {
+    /// The pins of the poster `id`, showing `level` of the way as the poster's other marks do;
+    /// `raised` above a progress line.
+    fn corner(self, id: &ElementId, raised: bool, level: f32) -> Option<Div> {
+        if !(self.heart || self.bookmark) || level <= 0. {
+            return None;
+        }
+        // A small dark disc, filled as the rating is, around a light icon.
+        let disc = |name: IconName| {
+            div()
+                .size(px(22.))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(rgba(0x09090acc))
+                .child(icon(name, 12.))
+        };
+        Some(
+            div()
+                .absolute()
+                .right(px(8.))
+                .bottom(px(if raised {
+                    PINS_OVER_PROGRESS
+                } else {
+                    PINS_BOTTOM
+                }))
+                .flex()
+                .gap(px(4.))
+                .opacity(level)
+                .when(self.bookmark, |pins| {
+                    pins.child(
+                        disc(IconName::Bookmark)
+                            .debug_selector(|| format!("bookmark-mark {id}"))
+                            .text_color(theme::text()),
+                    )
+                })
+                .when(self.heart, |pins| {
+                    // The colour of "Favorite" pressed.
+                    pins.child(
+                        disc(IconName::Heart)
+                            .debug_selector(|| format!("heart-mark {id}"))
+                            .text_color(theme::accent()),
+                    )
+                }),
+        )
+    }
+
+    /// The card's name for assistive technology, with what its pins say after it, as the
+    /// phone's do.
     fn said(self, label: Option<SharedString>) -> Option<SharedString> {
-        label.filter(|_| !self.heart && !self.bookmark)
+        label.map(|label| {
+            let mut said = label.to_string();
+            if self.heart {
+                said.push_str(", Favorite");
+            }
+            if self.bookmark {
+                said.push_str(", ");
+                said.push_str(crate::watchlist::IN_WATCHLIST);
+            }
+            said.into()
+        })
+    }
+}
+
+/// What the posters of a page know of their titles beyond what their lists say: the presses
+/// since, and the watchlist as last read. Nothing here is asked of the server.
+#[derive(Clone, Copy)]
+struct Known<'a> {
+    marks: &'a Marks,
+    /// None while the watchlist is not known yet, or none is chosen: no bookmark then.
+    watchlist: Option<&'a Shown>,
+    /// A favourite shows its heart: not on a page of favourites, where every title has it.
+    hearts: bool,
+}
+
+impl<'a> Known<'a> {
+    fn of(shell: &'a Shell, hearts: bool) -> Self {
+        Self {
+            marks: &shell.marks,
+            watchlist: shell.watchlist_view.shown.as_ref(),
+            hearts,
+        }
+    }
+
+    /// The pins of `item`, `favourite` as its heart button shows it now.
+    fn pins(self, item: &ItemId, favourite: bool) -> Pins {
+        Pins {
+            heart: self.hearts && favourite,
+            bookmark: self.watchlist.is_some_and(|shown| {
+                (self.marks).in_watchlist(item, crate::watchlist::holds(shown, item))
+            }),
+        }
     }
 }
 
@@ -197,6 +292,7 @@ struct Look {
     outlined: bool,
     /// How far the viewer went, over the foot of the poster.
     progress: Option<f32>,
+    pins: Pins,
     title: String,
     caption: String,
 }
@@ -222,11 +318,13 @@ impl Look {
                 )
                 .children(self.progress.map(|fraction| {
                     div()
+                        .debug_selector(|| format!("progress-mark {}", self.name))
                         .absolute()
                         .left(px(8.))
                         .bottom(px(8.))
                         .child(progress_bar(fraction, width - 20.))
                 }))
+                .children((self.pins).corner(&self.name, self.progress.is_some(), marks))
                 .children(layer),
             )
             .child(poster_caption(self.title.clone(), self.caption.clone()))
@@ -261,6 +359,7 @@ fn film_look(
         width,
         outlined,
         progress,
+        pins: Pins::default(),
         title: film.title.clone(),
         caption: caption.join(" · "),
     }
@@ -291,6 +390,7 @@ fn series_look(
         width,
         outlined: false,
         progress: None,
+        pins: Pins::default(),
         title: series.title.clone(),
         caption: series_page::card_detail(series, fresh).unwrap_or_default(),
     }
@@ -308,7 +408,7 @@ fn card_name(a11y: bool, heading: &str, detail: Option<&str>) -> Option<SharedSt
 /// The card of a film poster: a click opens the film, its layer plays it, puts it in the list
 /// and marks it watched. `a11y`: see `card_name`.
 fn film_offer(
-    marks: &Marks,
+    known: Known,
     film: &Film,
     image: Option<Arc<RenderImage>>,
     width: f32,
@@ -316,37 +416,41 @@ fn film_offer(
     with_progress: bool,
     a11y: bool,
 ) -> Offer {
-    let quick = Quick::new(marks, &film.id, false, film.favourite, film.watched);
-    let progress = with_progress.then(|| marks.progress(film)).flatten();
-    let look = film_look(
-        film,
-        image.clone(),
-        width,
-        name,
-        false,
-        progress,
-        quick.watched.now,
-    );
+    let quick = Quick::new(known.marks, &film.id, false, film.favourite, film.watched);
+    let progress = with_progress.then(|| known.marks.progress(film)).flatten();
+    let pins = known.pins(&film.id, quick.my_list.now);
+    let look = Look {
+        pins,
+        ..film_look(
+            film,
+            image.clone(),
+            width,
+            name,
+            false,
+            progress,
+            quick.watched.now,
+        )
+    };
     Offer {
         open: Open::Film(film.id.clone()),
         image,
         play: Play::Target(PlayTarget::Film(film.id.clone())),
         quick: Some(quick),
         draw: Rc::new(move |layer, marks| look.draw(Some(layer), marks)),
-        label: card_name(
+        label: pins.said(card_name(
             a11y,
             &film.title,
             film.year.map(|year| year.to_string()).as_deref(),
-        ),
+        )),
     }
 }
 
 /// The card of a series poster: a click opens the series (on its new season, for a card of
 /// one), its layer plays its next episode, puts it in the list and marks all of it watched. A
 /// card of a new season, or of a lone episode, does not know whether its series is in the list
-/// or watched: it has no button for them. `a11y`: see `card_name`.
+/// or watched: it has no button for them, nor a heart. `a11y`: see `card_name`.
 fn series_offer(
-    marks: &Marks,
+    known: Known,
     series: &Series,
     image: Option<Arc<RenderImage>>,
     width: f32,
@@ -357,9 +461,14 @@ fn series_offer(
     let quick = series
         .favourite
         .zip(series.watched)
-        .map(|(in_list, watched)| Quick::new(marks, &series.id, true, in_list, watched));
+        .map(|(in_list, watched)| Quick::new(known.marks, &series.id, true, in_list, watched));
     let watched = quick.as_ref().is_some_and(|quick| quick.watched.now);
-    let look = series_look(series, image.clone(), width, name, watched, fresh);
+    let favourite = quick.as_ref().is_some_and(|quick| quick.my_list.now);
+    let pins = known.pins(&series.id, favourite);
+    let look = Look {
+        pins,
+        ..series_look(series, image.clone(), width, name, watched, fresh)
+    };
     Offer {
         image,
         open: Open::Series(
@@ -369,7 +478,11 @@ fn series_offer(
         play: Play::Target(PlayTarget::Series(series.id.clone())),
         quick,
         draw: Rc::new(move |layer, marks| look.draw(Some(layer), marks)),
-        label: card_name(a11y, &series.title, series_page::years(series).as_deref()),
+        label: pins.said(card_name(
+            a11y,
+            &series.title,
+            series_page::years(series).as_deref(),
+        )),
     }
 }
 
@@ -390,6 +503,18 @@ fn card(shell: &mut Shell, id: ElementId, offer: Offer, cx: &mut Context<Shell>)
     div().id(node).flex_none().child(view)
 }
 
+/// How a film poster is drawn.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Poster {
+    Plain,
+    /// The film of the page, in its collection, which opens nothing.
+    Outlined,
+    /// With how far the viewer went, over its foot.
+    Started,
+    /// On a page of favourites, where every title has the heart: none shows it.
+    Favourite,
+}
+
 /// A film poster; `outlined`: the film of the page, in its collection, which opens nothing.
 fn poster(
     shell: &mut Shell,
@@ -399,7 +524,12 @@ fn poster(
     outlined: bool,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
-    film_card(shell, film, width, id, outlined, false, cx)
+    let kind = if outlined {
+        Poster::Outlined
+    } else {
+        Poster::Plain
+    };
+    film_card(shell, film, width, id, kind, cx)
 }
 
 /// A film with, over the foot of its poster, how far the viewer went when it is started.
@@ -410,7 +540,24 @@ fn started_poster(
     id: impl Into<ElementId>,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
-    film_card(shell, film, width, id, false, true, cx)
+    film_card(shell, film, width, id, Poster::Started, cx)
+}
+
+/// A favourite as a poster of a page of favourites: no heart, every title there has it.
+fn favourite_poster(
+    shell: &mut Shell,
+    favourite: &Favourite,
+    width: f32,
+    (film, series): (&'static str, &'static str),
+    at: usize,
+    cx: &mut Context<Shell>,
+) -> Stateful<Div> {
+    match favourite {
+        Favourite::Film(item) => film_card(shell, item, width, (film, at), Poster::Favourite, cx),
+        Favourite::Series(item) => {
+            series_card_of(shell, item, width, false, false, (series, at), cx)
+        }
+    }
 }
 
 fn film_card(
@@ -418,20 +565,27 @@ fn film_card(
     film: &Film,
     width: f32,
     id: impl Into<ElementId>,
-    outlined: bool,
-    with_progress: bool,
+    kind: Poster,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
     let image = shell.image(film.poster.as_ref(), images::POSTER, cx);
     let id = id.into();
-    if outlined {
+    if kind == Poster::Outlined {
         // It opens nothing and plays nothing.
-        let progress = with_progress.then(|| shell.marks.progress(film)).flatten();
-        let look = film_look(film, image, width, &id, true, progress, film.watched);
+        let look = film_look(film, image, width, &id, true, None, film.watched);
         return div().id(id).flex_none().child(look.draw(None, 1.));
     }
     let a11y = shell.a11y;
-    let offer = film_offer(&shell.marks, film, image, width, &id, with_progress, a11y);
+    let known = Known::of(shell, kind != Poster::Favourite);
+    let offer = film_offer(
+        known,
+        film,
+        image,
+        width,
+        &id,
+        kind == Poster::Started,
+        a11y,
+    );
     card(shell, id, offer, cx)
 }
 
@@ -454,9 +608,30 @@ fn series_card(
     id: impl Into<ElementId>,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
+    series_card_of(shell, series, width, fresh, true, id, cx)
+}
+
+/// A series poster; `hearts`: false on a page of favourites, where every title has it.
+fn series_card_of(
+    shell: &mut Shell,
+    series: &Series,
+    width: f32,
+    fresh: bool,
+    hearts: bool,
+    id: impl Into<ElementId>,
+    cx: &mut Context<Shell>,
+) -> Stateful<Div> {
     let image = shell.image(series.poster.as_ref(), images::POSTER, cx);
     let id = id.into();
-    let offer = series_offer(&shell.marks, series, image, width, &id, fresh, shell.a11y);
+    let offer = series_offer(
+        Known::of(shell, hearts),
+        series,
+        image,
+        width,
+        &id,
+        fresh,
+        shell.a11y,
+    );
     card(shell, id, offer, cx)
 }
 

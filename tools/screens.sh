@@ -59,6 +59,7 @@ scenarios=(
   "home-lists home 9.75 2.45 8.75"
   "home-poster-hover home-rows 6.25 4.25"
   "grid-poster-hover library 3.75 2.25"
+  "series-poster-hover series 3.75 2.25"
   "cast-hover detail-cast 3.75 2.25"
   "episode-hover series-page 3.75 2.25"
   "playlist-menu detail 3.75 2.35"

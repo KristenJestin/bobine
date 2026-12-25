@@ -17,7 +17,7 @@ use gpui_kit::{
 use super::card::{Offer, Open, Play, Quick};
 use super::film_detail::{EDGE, ROW_POSTER};
 use super::library::GRID_TOP;
-use super::{Corner, Look, card, card_name, note, picture, row_heading};
+use super::{Corner, Look, Pins, card, card_name, note, picture, row_heading};
 use crate::grid::MARGIN;
 use crate::home_page::{self, PlayTarget};
 use crate::icons::{IconName, icon};
@@ -285,7 +285,8 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
 /// A title to watch: its poster, its name, and its episodes left or its year. A click opens its
 /// page, its play button plays it, and its corner holds the buttons of every poster: "Add to
 /// playlist" is the way to take it out of the watchlist. A series' episode does not say whether
-/// the series is a favorite: its heart starts off.
+/// the series is a favorite: its heart starts off. Every title here is in the watchlist: none
+/// shows the bookmark.
 fn poster_offer(
     marks: &Marks,
     listed: &Listed,
@@ -305,6 +306,10 @@ fn poster_offer(
             Quick::new(marks, &listed.id, true, false, false),
         ),
     };
+    let pins = Pins {
+        heart: quick.my_list.now,
+        bookmark: false,
+    };
     let look = Look {
         name: name.clone(),
         image: image.clone(),
@@ -313,6 +318,7 @@ fn poster_offer(
         width: ROW_POSTER,
         outlined: false,
         progress: home_page::progress(&listed.title),
+        pins,
         title: title.clone(),
         caption: caption.clone(),
     };
@@ -322,7 +328,7 @@ fn poster_offer(
         play: Play::Target(PlayTarget::of(&listed.title)),
         quick: Some(quick),
         draw: Rc::new(move |layer, marks| look.draw(Some(layer), marks)),
-        label: card_name(a11y, &title, Some(caption.as_str())),
+        label: pins.said(card_name(a11y, &title, Some(caption.as_str()))),
     }
 }
 
