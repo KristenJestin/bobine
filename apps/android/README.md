@@ -286,7 +286,8 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
   It generates the films the tests play with ffmpeg (invented, in `app/build/emulator-media`, the
   test APK's assets), boots an x86_64 emulator (API 34, `google_apis`, decoding in software), runs
   the instrumentation tests of `app/src/androidTest`, and keeps their screenshots as the run's
-  artifact `android-screens` (`screens/<test>-<step>.png`, with `instrument.txt` and `logcat.txt`).
+  artifacts (`screens/<test>-<step>.png`, with `instrument.txt` and `logcat.txt`). Two emulators
+  run side by side, each with half of the suite (`HALF`): `android-screens-0` and `-1`.
   Up to three failed tests run again, each alone (`again.txt`): one that then passes is a flake, said
   in a warning on the run, and the job stays green.
 

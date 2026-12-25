@@ -6,7 +6,7 @@
 # report, copied to $OUT:
 #   $OUT/screens/<test>-<step>.png, $OUT/instrument.txt, $OUT/logcat.txt, and $OUT/again.txt for
 #   the failed tests run again alone
-#   OUT=<folder> apps/android/emulator.sh
+#   OUT=<folder> [HALF=0|1] apps/android/emulator.sh   # HALF: that half of the suite only
 set -euo pipefail
 started=$SECONDS
 android=$(pwd)/apps/android
@@ -163,7 +163,9 @@ step "the instrumentation tests"
 "$adb" install -r "$android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk" >/dev/null
 "$adb" logcat -c
 set +e
-timeout 2700 "$adb" shell am instrument -w -r org.bobine.app.test/androidx.test.runner.AndroidJUnitRunner \
+half=()
+[ -z "${HALF:-}" ] || half=(-e numShards 2 -e shardIndex "$HALF")
+timeout 2700 "$adb" shell am instrument -w -r "${half[@]}" org.bobine.app.test/androidx.test.runner.AndroidJUnitRunner \
   >"$out/instrument.txt" 2>&1
 status=$?
 set -e
