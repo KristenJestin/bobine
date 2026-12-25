@@ -1076,7 +1076,12 @@ mod tests {
         let mut shown = crate::motion::Presence::new(crate::motion::quick());
         assert!(shown.follow(card.episode().copied(), start).is_some());
         card.cancel();
-        let later = start + Duration::from_secs(1);
+        let cancelled = start + Duration::from_secs(1);
+        assert!(
+            shown.follow(card.episode().copied(), cancelled).is_some(),
+            "the card went without fading"
+        );
+        let later = cancelled + Duration::from_secs(1);
         assert!(shown.follow(card.episode().copied(), later).is_none());
         assert!(!shown.moving(later), "a card gone asks for frames");
     }
