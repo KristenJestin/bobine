@@ -169,6 +169,14 @@ impl<T: Listed> LibraryPage<T> {
         true
     }
 
+    /// The library became known: it opens in `sort`, the one kept for it, before its first page
+    /// is asked. Its alphabet bar is already there when that is by title, as on a page sorted by
+    /// title coming back.
+    pub fn open_in(&mut self, sort: Sort) {
+        self.tools.sort = sort;
+        self.letters = Fade::starting_at(motion::quick(), self.tools.letters_shown());
+    }
+
     /// The server counted `index` titles before a letter, for the list asked under `epoch`: the
     /// grid goes there, unless the list has changed since. A list still on its way is waited
     /// for: its size is not known yet.
@@ -1034,6 +1042,13 @@ impl Shell {
                     _ => None,
                 };
                 *shell.library_of(kind) = Some(loaded);
+                if let Some(library) = &library {
+                    let sort = shell.kept_sort(library);
+                    match kind {
+                        LibraryKind::Series => shell.series.open_in(sort),
+                        _ => shell.library.open_in(sort),
+                    }
+                }
                 match kind {
                     LibraryKind::Series => shell.ask_series(0..1, cx),
                     _ => shell.ask_films(0..1, cx),
@@ -1149,12 +1164,53 @@ impl Shell {
             Screen::Series => self.series.change(change),
             _ => false,
         };
+        if changed {
+            self.keep_sort(screen);
+        }
         if changed && screen == Screen::Series {
             self.ask_series(0..1, cx);
         } else if changed {
             self.ask_films(0..1, cx);
         }
         cx.notify();
+    }
+
+    /// The sort kept for `library` by the account signed in; the default when none is.
+    fn kept_sort(&self, library: &ItemId) -> Sort {
+        let account = self.account();
+        let kept = account.and_then(|account| self.settings.library_sorts.get(&account));
+        (kept.and_then(|sorts| sorts.get(&library.0)).copied()).unwrap_or_default()
+    }
+
+    /// The tools of the library on `screen` changed: when its sort is not the one kept, the
+    /// viewer sorted it, and the account opens it in that order at the next start. A filter alone
+    /// writes nothing; the default is not written, only a sort that differs from it.
+    fn keep_sort(&mut self, screen: Screen) {
+        let (library, sort) = match screen {
+            Screen::Library => (&self.library.library, self.library.tools.sort),
+            _ => (&self.series.library, self.series.tools.sort),
+        };
+        let (Some(Loadable::Ready(library)), Some(account)) = (library, self.account()) else {
+            return;
+        };
+        let library = library.clone();
+        if sort == self.kept_sort(&library) {
+            return;
+        }
+        let sorts = self
+            .settings
+            .library_sorts
+            .entry(account.clone())
+            .or_default();
+        if sort == Sort::default() {
+            sorts.remove(&library.0);
+        } else {
+            sorts.insert(library.0, sort);
+        }
+        if sorts.is_empty() {
+            self.settings.library_sorts.remove(&account);
+        }
+        self.keep_settings();
     }
 
     /// "Retry", when the first page of the list was given up: it is asked again.

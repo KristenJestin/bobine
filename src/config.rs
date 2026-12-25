@@ -62,7 +62,7 @@ pub struct Settings {
     pub home_layouts: BTreeMap<String, HomeLayout>,
     /// For each account (`<server id>/<user id>`), each library's sort by the library's id
     /// (#398); a library never sorted, or put back to the default, has none. A table too.
-    #[serde(skip)]
+    #[serde(serialize_with = "sort_words", deserialize_with = "readable_sorts")]
     pub library_sorts: BTreeMap<String, BTreeMap<String, Sort>>,
 }
 
@@ -77,6 +77,58 @@ fn readable_layouts<'de, D: serde::Deserializer<'de>>(
     Ok(table
         .into_iter()
         .filter_map(|(account, layout)| Some((account, HomeLayout::deserialize(layout).ok()?)))
+        .collect())
+}
+
+/// The word a sort is kept by: its own, not the label the viewer reads, which may change.
+fn sort_word(sort: Sort) -> &'static str {
+    match sort {
+        Sort::Added => "added",
+        Sort::Title => "title",
+        Sort::Year => "year",
+        Sort::Rating => "rating",
+    }
+}
+
+fn sort_words<S: serde::Serializer>(
+    sorts: &BTreeMap<String, BTreeMap<String, Sort>>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    let words: BTreeMap<&str, BTreeMap<&str, &str>> = sorts
+        .iter()
+        .map(|(account, libraries)| {
+            let libraries = (libraries.iter())
+                .map(|(library, sort)| (library.as_str(), sort_word(*sort)))
+                .collect();
+            (account.as_str(), libraries)
+        })
+        .collect();
+    words.serialize(serializer)
+}
+
+/// The sorts the file holds, each library's read alone: one that cannot be read is left out,
+/// and the rest of the file still counts.
+fn readable_sorts<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<BTreeMap<String, BTreeMap<String, Sort>>, D::Error> {
+    let toml::Value::Table(accounts) = toml::Value::deserialize(deserializer)? else {
+        return Ok(BTreeMap::new());
+    };
+    Ok(accounts
+        .into_iter()
+        .filter_map(|(account, libraries)| {
+            let toml::Value::Table(libraries) = libraries else {
+                return None;
+            };
+            let sorts = (libraries.into_iter())
+                .filter_map(|(library, word)| {
+                    let sort = (Sort::ALL.into_iter())
+                        .find(|sort| word.as_str() == Some(sort_word(*sort)))?;
+                    Some((library, sort))
+                })
+                .collect();
+            Some((account, sorts))
+        })
         .collect())
 }
 
