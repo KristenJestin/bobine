@@ -354,7 +354,7 @@ private fun SlotGrid(
         // By place: a poster that comes twice while the library changes never breaks the grid.
         items(slots.size, key = { it }) { at ->
             val card = slots[at]
-            if (card != null) PosterCard(card) { open(card.page()) } else EmptyPoster()
+            if (card != null) PosterCard(card, kinds = false) { open(card.page()) } else EmptyPoster()
         }
         item(span = { GridItemSpan(maxLineSpan) }) { footer() }
     }

@@ -92,9 +92,10 @@ import org.bobine.core.Opens
 
 /**
  * A poster with its title and caption under it, how far it was watched, a favourite's heart
- * unless the page says no [hearts] (#327), and the watchlist's bookmark unless it says no
- * [bookmarks] (#358). A tap opens its page; a long press its actions ([PosterSheet]), where the
- * browser marks titles.
+ * unless the page says no [hearts] (#327), the watchlist's bookmark unless it says no
+ * [bookmarks] (#358), and whether it is a movie or a series unless it says no [kinds] (#385): a
+ * library's page, where every poster is of one kind. A tap opens its page; a long press its
+ * actions ([PosterSheet]), where the browser marks titles.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -103,6 +104,7 @@ internal fun PosterCard(
     modifier: Modifier = Modifier,
     hearts: Boolean = true,
     bookmarks: Boolean = true,
+    kinds: Boolean = true,
     /** The watchlist's page (#338): its long press takes the title out of it. */
     onRemoveFromWatchlist: (() -> Unit)? = null,
     onOpen: () -> Unit,
@@ -125,7 +127,10 @@ internal fun PosterCard(
     ) {
         ServerImage(card.poster, Images.POSTER, Modifier.fillMaxSize())
         if (card.poster == null) Initial(card.title)
-        marks.progress(card)?.let { Progress(it, Modifier.align(Alignment.BottomCenter).padding(8.dp)) }
+        val progress = marks.progress(card)
+        progress?.let { Progress(it, Modifier.align(Alignment.BottomCenter).padding(8.dp).testTag("poster-progress")) }
+        // An episode's card stands for its series, which it opens.
+        if (kinds) KindMark(movie = card.opens == Opens.Film, raised = progress != null, Modifier.align(Alignment.BottomStart))
         PictureMarks(heart = hearts && marks.favourite(card), bookmark = bookmarks && marks.inWatchlist(card), Modifier.align(Alignment.TopEnd))
     }
 }
@@ -201,6 +206,28 @@ internal fun PictureMarks(heart: Boolean, bookmark: Boolean, modifier: Modifier 
 private fun PictureMark(icon: ImageVector, said: String, tag: String) {
     Box(Modifier.size(22.dp).clip(CircleShape).background(Ink.copy(alpha = 0.8f)).testTag(tag), contentAlignment = Alignment.Center) {
         Icon(icon, contentDescription = said, tint = Cream, modifier = Modifier.size(12.dp))
+    }
+}
+
+/**
+ * Whether a title is a movie or a series (#385), at the bottom left of its picture: a strip of film
+ * or a television, cream on the marks' dark ground. [raised] above the progress line a poster draws
+ * 8 dp from its bottom, 3 dp high, with 4 dp between them: both stay whole. A screen reader says
+ * `Movie` or `TV show` with the title, unless the card already says its kind in words ([said]).
+ */
+@Composable
+internal fun KindMark(movie: Boolean, raised: Boolean, modifier: Modifier = Modifier, said: Boolean = true) {
+    Box(
+        modifier.padding(start = 6.dp, bottom = if (raised) 15.dp else 6.dp).size(22.dp).clip(RoundedCornerShape(6.dp))
+            .background(Ink.copy(alpha = 0.8f)).testTag(if (movie) "kind-movie" else "kind-series"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            if (movie) Icons.Movie else Icons.Television,
+            contentDescription = if (!said) null else if (movie) "Movie" else "TV show",
+            tint = Cream,
+            modifier = Modifier.size(13.dp),
+        )
     }
 }
 

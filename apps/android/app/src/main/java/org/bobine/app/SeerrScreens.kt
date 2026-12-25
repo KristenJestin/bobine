@@ -59,6 +59,8 @@ internal fun SeerrPoster(card: SeerrCard, modifier: Modifier = Modifier, label: 
             ServerImage(tmdbPicture(card.poster), Images.POSTER, Modifier.fillMaxSize())
             if (card.poster == null) Initial(card.title)
             label?.let { StatusPill(it, Modifier.align(Alignment.TopStart).padding(6.dp)) }
+            // Its caption says `Film` or `Series` already: the mark is not said again.
+            KindMark(movie = card.kind == SeerrKind.Movie, raised = false, Modifier.align(Alignment.BottomStart), said = false)
         }
         Text(card.title, color = Cream, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(card.caption, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
