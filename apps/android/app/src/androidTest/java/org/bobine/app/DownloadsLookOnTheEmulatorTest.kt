@@ -260,6 +260,25 @@ class DownloadsLookOnTheEmulatorTest : EmulatorTest() {
     }
 
     @Test
+    fun no_server_no_similar_titles_on_a_downloaded_titles_page() {
+        FakeServer(ROUTES).use { server ->
+            signInTo(server)
+            val shown = Shown(context.cacheDir).apply { fill() }
+            shown.answers = false
+            appWith(shown)
+            waitFor("offline")
+            waitFor("download:$FILM")
+            rule.onNodeWithTag("download:$FILM").performClick()
+            waitFor("downloaded-title")
+            waitFor("downloaded-play")
+            assertFalse(
+                "a downloaded title's page with no server shows similar titles",
+                rule.onAllNodes(hasTestTag("similar")).fetchSemanticsNodes().isNotEmpty() || rule.onAllNodes(hasText("Similar titles")).fetchSemanticsNodes().isNotEmpty(),
+            )
+        }
+    }
+
+    @Test
     fun a_downloaded_titles_page_is_a_films_page() {
         FakeServer(ROUTES).use { server ->
             signInTo(server)

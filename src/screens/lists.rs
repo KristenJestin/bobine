@@ -16,7 +16,7 @@ use super::film_detail::ROW_POSTER;
 use super::home::suggestion_row;
 use super::home_list::{empty_page, page_under_the_bar};
 use super::library::heading;
-use super::{Corner, note, poster, poster_caption, poster_image, row_heading, series_poster};
+use super::{Corner, favourite_poster, note, poster_caption, poster_image, row_heading};
 use crate::grid::{self, GAP, MARGIN};
 use crate::home_page;
 use crate::icons::{IconName, icon};
@@ -108,16 +108,9 @@ pub fn render_my_list(
                 let Some(Loadable::Ready(items)) = &shell.my_list.items else {
                     return None;
                 };
-                Some(match items.get(index)?.clone() {
-                    Favourite::Film(film) => {
-                        poster(shell, &film, width, ("list-film", index), false, cx)
-                            .into_any_element()
-                    }
-                    Favourite::Series(series) => {
-                        series_poster(shell, &series, width, ("list-series", index), cx)
-                            .into_any_element()
-                    }
-                })
+                let favourite = items.get(index)?.clone();
+                let ids = ("list-film", "list-series");
+                Some(favourite_poster(shell, &favourite, width, ids, index, cx).into_any_element())
             },
         },
         window,
@@ -175,15 +168,9 @@ pub fn render_lists(
             let posters: Vec<AnyElement> = items
                 .iter()
                 .enumerate()
-                .map(|(at, favourite)| match favourite {
-                    Favourite::Film(film) => {
-                        poster(shell, film, ROW_POSTER, ("lists-film", at), false, cx)
-                            .into_any_element()
-                    }
-                    Favourite::Series(series) => {
-                        series_poster(shell, series, ROW_POSTER, ("lists-series", at), cx)
-                            .into_any_element()
-                    }
+                .map(|(at, favourite)| {
+                    let ids = ("lists-film", "lists-series");
+                    favourite_poster(shell, favourite, ROW_POSTER, ids, at, cx).into_any_element()
                 })
                 .collect();
             div()
