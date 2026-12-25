@@ -18,6 +18,7 @@ use crate::grid::MARGIN;
 use crate::icons::{IconName, icon};
 use crate::images;
 use crate::motion::{self, Glide};
+use crate::reel::Pose;
 use crate::shell::Shell;
 use crate::theme;
 
@@ -41,6 +42,18 @@ fn percent(download: &Download) -> u64 {
         Some(size) if size > 0 => (download.received.min(size) * 100 / size).min(99),
         _ => 0,
     }
+}
+
+fn shows_mark(_state: &State) -> bool {
+    false
+}
+
+fn mark_moves(_state: &State, _offline: bool) -> bool {
+    false
+}
+
+fn download_pose(_share: f32, _seconds: Option<f32>) -> Pose {
+    Pose::default()
 }
 
 /// `1.4 GB`, `350 MB`.
@@ -670,6 +683,52 @@ mod tests {
         assert_eq!(state_text(&at(State::Done), None), "Downloaded");
         assert_eq!(bytes(18_400_000_000), "18.4 GB");
         assert_eq!(bytes(350_000_000), "350 MB");
+    }
+
+    #[test]
+    fn a_line_coming_carries_the_mark_its_arc_the_progress() {
+        assert!(shows_mark(&State::Queued), "a line queued has no mark");
+        assert!(
+            shows_mark(&State::Downloading),
+            "a line downloading has no mark"
+        );
+        assert!(!shows_mark(&State::Done), "a line downloaded keeps a mark");
+        assert!(
+            !shows_mark(&State::Paused(Halt::Asked)),
+            "a line paused has a mark"
+        );
+        let coming = download_pose(0.75, Some(0.85 * 0.6));
+        assert!(
+            (coming.sweep - 270.).abs() < 0.01,
+            "the arc is not the progress: {coming:?}"
+        );
+        assert!(
+            coming.holes_alpha[1] > 0.99,
+            "two thirds lit no hole: {coming:?}"
+        );
+        assert!(
+            coming.holes_turn > 0.,
+            "the holes of a download coming do not turn"
+        );
+        let still = download_pose(0.5, None);
+        assert!(
+            (still.sweep - 180.).abs() < 0.01,
+            "the still arc is not the progress"
+        );
+        assert_eq!(still.holes_turn, 0., "a still mark turned");
+    }
+
+    #[test]
+    fn only_the_line_downloading_moves_and_never_with_no_server() {
+        assert!(
+            mark_moves(&State::Downloading, false),
+            "the line downloading is still"
+        );
+        assert!(
+            !mark_moves(&State::Downloading, true),
+            "a line moves with no server"
+        );
+        assert!(!mark_moves(&State::Queued, false), "a line queued moves");
     }
 
     #[test]

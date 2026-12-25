@@ -19,6 +19,7 @@ use gpui_kit::{
 };
 
 use crate::motion;
+use crate::reel::OPENING_END;
 
 /// A title's picture where a page drew it: the way into the player grows from it.
 #[derive(Clone)]
@@ -142,6 +143,18 @@ impl<P> Curtain<P> {
             lost: false,
             picture,
         }
+    }
+
+    pub fn still_marks(&mut self) {}
+
+    pub fn set_failed(&mut self, _failed: bool) {}
+
+    pub fn marked(&self, _now: Instant) -> bool {
+        false
+    }
+
+    pub fn circling(&self) -> bool {
+        false
     }
 
     pub fn way(&self) -> Way {
@@ -325,9 +338,18 @@ mod tests {
     }
 
     #[test]
-    fn a_first_frame_after_the_end_is_awaited_under_the_cover_then_faded_into() {
+    fn with_animations_reduced_a_late_first_frame_is_awaited_under_a_still_mark_then_faded_into() {
         let start = Instant::now();
         let mut curtain = opening(start);
+        curtain.still_marks();
+        assert!(
+            curtain.moving(start + 390 * MS),
+            "the still mark is not drawn once"
+        );
+        assert!(
+            curtain.marked(start + 500 * MS),
+            "a late film shows no mark"
+        );
         let grown = curtain.at(start + 400 * MS);
         assert_eq!((grown.grown, grown.page, grown.player), (1., 0., 1.));
         assert_eq!(grown.cover, 1., "the cover holds while the video is late");
@@ -340,6 +362,98 @@ mod tests {
         let end = start + 2000 * MS + motion::quick();
         assert_eq!(curtain.at(end).cover, 0.);
         assert!(curtain.over(end));
+    }
+
+    #[test]
+    fn a_film_ready_within_400_ms_shows_no_mark() {
+        let start = Instant::now();
+        let mut curtain = opening(start);
+        assert!(
+            !curtain.marked(start + 400 * MS),
+            "the mark came within 400 ms"
+        );
+        curtain.first_frame(start + 390 * MS);
+        assert!(
+            !curtain.marked(start + 2000 * MS),
+            "a film ready in time showed the mark"
+        );
+        assert!(!curtain.circling(), "a film ready in time opened a circle");
+        // Today's fade.
+        assert_eq!(curtain.at(start + 390 * MS + motion::quick()).cover, 0.);
+        assert!(curtain.over(start + 390 * MS + motion::quick()));
+    }
+
+    #[test]
+    fn a_film_opening_slowly_shows_the_mark_then_a_circle_opens_on_it() {
+        let start = Instant::now();
+        let mut curtain = opening(start);
+        curtain.draw(start);
+        assert!(curtain.marked(start + 401 * MS), "no mark after 400 ms");
+        assert!(
+            curtain.moving(start + 1500 * MS),
+            "the mark waiting does not move"
+        );
+        assert!(
+            !curtain.animating(start + 1500 * MS),
+            "the mark waiting holds the player back from its steps"
+        );
+        let ready = start + 2000 * MS;
+        curtain.first_frame(ready);
+        assert!(curtain.circling(), "no circle after the mark");
+        assert_eq!(
+            curtain.at(ready + 100 * MS).cover,
+            1.,
+            "the cover fades instead of opening a circle"
+        );
+        assert!(!curtain.over(ready + 800 * MS), "the circle was cut short");
+        assert!(curtain.moving(ready + 800 * MS));
+        assert!(
+            curtain.over(ready + OPENING_END),
+            "the circle is not over in 850 ms"
+        );
+    }
+
+    #[test]
+    fn a_film_that_failed_opening_shows_no_mark_and_asks_no_frame() {
+        let start = Instant::now();
+        let mut curtain = opening(start);
+        curtain.set_failed(true);
+        assert!(
+            !curtain.marked(start + 1000 * MS),
+            "a mark waits for a film that failed"
+        );
+        assert!(
+            !curtain.moving(start + 1000 * MS),
+            "a mark waiting for nothing moves"
+        );
+        // The server's conversion is tried: the mark comes back.
+        curtain.set_failed(false);
+        assert!(curtain.marked(start + 1000 * MS));
+    }
+
+    #[test]
+    fn nothing_asks_for_a_frame_once_the_way_in_is_over() {
+        let start = Instant::now();
+        let mut curtain = opening(start);
+        let (mut asked, mut after) = (0, 0);
+        for frame in 0..400 {
+            let now = start + 16 * frame * MS;
+            if now >= start + 2000 * MS && curtain.waiting() {
+                curtain.first_frame(now);
+            }
+            if curtain.moving(now) {
+                asked += 1;
+                if curtain.over(now) {
+                    after += 1;
+                }
+            }
+        }
+        assert!(
+            asked > 150,
+            "the mark asked {asked} frames over its wait and its end"
+        );
+        assert_eq!(after, 0, "frames asked once it was over");
+        assert!(!curtain.moving(start + 7000 * MS));
     }
 
     #[test]
