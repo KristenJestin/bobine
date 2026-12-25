@@ -84,6 +84,8 @@ icons! {
     Trash => "trash",
     Bookmark => "bookmark-simple",
     Heart => "heart",
+    Movie => "film-strip",
+    Television => "television-simple",
 }
 
 /// The asset source of the window: the icons above and nothing else.

@@ -2,6 +2,7 @@
 //! the series, as posters.
 
 use bobine::provider::SeriesHit;
+use bobine::requests::MediaKind;
 use gpui_kit::prelude::*;
 use std::rc::Rc;
 
@@ -13,7 +14,10 @@ use gpui_kit::{
 };
 
 use super::card::{Offer, Open, Play, Quick};
-use super::{UNDER_POSTER, card, note, picture, poster, poster_caption, row_heading, shapes};
+use super::{
+    UNDER_POSTER, card, card_name, kind_mark, mixed_poster, note, picture, poster_caption,
+    row_heading, shapes, with_kind,
+};
 use crate::film_page;
 use crate::home_page::PlayTarget;
 use crate::images;
@@ -85,7 +89,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                     .iter()
                     .enumerate()
                     .map(|(index, film)| {
-                        poster(shell, film, POSTER, ("person-film", index), false, cx)
+                        mixed_poster(shell, film, POSTER, ("person-film", index), cx)
                             .into_any_element()
                     })
                     .collect();
@@ -223,8 +227,19 @@ fn series_card(
         series.title.clone(),
         series.year.map(|year| year.to_string()).unwrap_or_default(),
     );
+    let id: gpui_kit::ElementId = ("person-series", index).into();
+    // Beside the person's movies, it says it is a series, in words as in its mark.
+    let label = with_kind(
+        Some(MediaKind::Tv),
+        card_name(
+            shell.a11y,
+            &title,
+            (!year.is_empty()).then_some(year.as_str()),
+        ),
+    );
+    let name = id.clone();
     let shown = image.clone();
-    let draw = move |layer: Stateful<Div>, _: f32| {
+    let draw = move |layer: Stateful<Div>, marks: f32| {
         div()
             .w(px(POSTER))
             .flex()
@@ -239,6 +254,7 @@ fn series_card(
                     .overflow_hidden()
                     .bg(theme::panel())
                     .children(picture(image.clone(), theme::RADIUS))
+                    .children(kind_mark(Some(MediaKind::Tv), &name, false, marks))
                     .child(layer),
             )
             .child(poster_caption(title.clone(), year.clone()))
@@ -253,9 +269,9 @@ fn series_card(
             .zip(series.watched)
             .map(|(in_list, watched)| Quick::new(&shell.marks, &series.id, true, in_list, watched)),
         draw: Rc::new(draw),
-        label: None,
+        label,
     };
-    card(shell, ("person-series", index).into(), offer, cx)
+    card(shell, id, offer, cx)
 }
 
 #[cfg(test)]

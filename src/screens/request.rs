@@ -174,7 +174,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         let cards = similar
             .iter()
             .enumerate()
-            .map(|(at, title)| card(shell, title, ("similar", at), None, cx))
+            .map(|(at, title)| card(shell, title, ("similar", at), None, false, cx))
             .collect();
         rows.push(row("Similar titles", None, cards, &similar_scroll).into_any_element());
     }

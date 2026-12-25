@@ -88,7 +88,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                             .library_page_of(request.title.kind, request.title.tmdb)
                             .is_some();
                         let label = discover::my_request_label(request, in_library);
-                        card(shell, &request.title, ("mine", at), Some(label), cx)
+                        card(shell, &request.title, ("mine", at), Some(label), true, cx)
                     })
                     .collect();
                 body.push(row("My requests", None, cards, &scrolls[0]).into_any_element());
@@ -105,7 +105,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                     let cards = titles
                         .iter()
                         .enumerate()
-                        .map(|(index, found)| card(shell, found, (title, index), None, cx))
+                        .map(|(index, found)| card(shell, found, (title, index), None, true, cx))
                         .collect();
                     body.push(row(title, None, cards, &scrolls[at + 1]).into_any_element());
                 }
@@ -183,7 +183,7 @@ fn results_grid(
                 found
                     .iter()
                     .enumerate()
-                    .map(|(at, title)| card(shell, title, ("result", at), None, cx)),
+                    .map(|(at, title)| card(shell, title, ("result", at), None, true, cx)),
             )
             .into_any_element(),
     };
@@ -210,7 +210,8 @@ pub(super) fn similar_row(
     let cards = titles
         .iter()
         .enumerate()
-        .map(|(at, title)| card(shell, title, ("not-in-library", at), None, cx))
+        // Every title is of the kind of the page above it: none says its kind.
+        .map(|(at, title)| card(shell, title, ("not-in-library", at), None, false, cx))
         .collect();
     Some(
         div()
@@ -251,16 +252,19 @@ pub(super) fn status_pill(label: impl Into<SharedString>) -> Div {
 
 /// A title of the request server as a poster: its pill top left, its name and year under it. A
 /// click opens its library page when the library holds it, else its request page. `said`: the
-/// pill to wear instead of the title's own (a request's status).
+/// pill to wear instead of the title's own (a request's status). `kinds`: whether it wears the
+/// mark of its kind bottom left, as the library's posters do where movies and series mix; its
+/// caption and its name say the kind already.
 pub(super) fn card(
     shell: &mut Shell,
     title: &Discovered,
     id: (impl Into<SharedString>, usize),
     said: Option<String>,
+    kinds: bool,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
     let (name, index) = id;
-    let name: SharedString = name.into();
+    let id = ElementId::NamedInteger(name.into(), index as u64);
     let width = ROW_POSTER;
     let image = shell.tmdb_image(title.poster.as_ref(), images::POSTER, cx);
     let in_library = shell.library_page_of(title.kind, title.tmdb).is_some();
@@ -280,7 +284,9 @@ pub(super) fn card(
         .then(|| SharedString::from(format!("{}, {caption}", title.title)));
     let heading = title.title.clone();
     let shown = image.clone();
-    let draw = move |layer: Stateful<Div>, _: f32| {
+    let marked = kinds.then_some(kind);
+    let card_id = id.clone();
+    let draw = move |layer: Stateful<Div>, marks: f32| {
         let selector = selector.clone();
         div()
             .debug_selector(move || selector.clone())
@@ -306,6 +312,7 @@ pub(super) fn card(
                             .left(px(8.))
                             .child(status_pill(label))
                     }))
+                    .children(super::kind_mark(marked, &card_id, false, marks))
                     .child(layer),
             )
             .child(super::poster_caption(heading.clone(), caption.clone()))
@@ -318,7 +325,6 @@ pub(super) fn card(
         draw: Rc::new(draw),
         label: named,
     };
-    let id = ElementId::NamedInteger(name, index as u64);
     let node = super::card_node(&id, &offer.open);
     let view = shell.card(&id, offer, cx);
     div().id(node).flex_none().child(view)

@@ -20,7 +20,8 @@ use super::card::{Offer, Open, Play};
 use super::film_detail::{EDGE, ROW_POSTER, hero_frame, logo_over_title, meta_line};
 use super::{
     CAPTION_DETAIL, CAPTION_GAP, CAPTION_TITLE, UNDER_POSTER, UNDER_WIDE, caption_height,
-    caption_text, card, note, picture, poster, progress_bar, row_heading, series_card, shapes,
+    caption_text, card, mixed_poster, note, picture, progress_bar, row_heading, series_card,
+    shapes,
 };
 use crate::grid::Grid;
 use crate::hero::{self, Headline};
@@ -1165,7 +1166,7 @@ fn poster_card(
             .into_any_element();
     }
     match title {
-        Title::Film(film) => poster(shell, film, ROW_POSTER, id, false, cx).into_any_element(),
+        Title::Film(film) => mixed_poster(shell, film, ROW_POSTER, id, cx).into_any_element(),
         Title::Series(series) => {
             // `fresh`: a row of Recently added.
             series_card(shell, series, ROW_POSTER, fresh, id, cx).into_any_element()

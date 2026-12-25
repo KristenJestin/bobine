@@ -124,7 +124,7 @@ fn film_card(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
-    let card = card(shell, film, ("collection-film", at), None, cx);
+    let card = card(shell, film, ("collection-film", at), None, true, cx);
     let Some(picker) = picker.filter(|picker| picker.is_offered(film.tmdb)) else {
         return card;
     };
