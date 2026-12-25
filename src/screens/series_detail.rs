@@ -889,6 +889,11 @@ fn bring_into_view(
     window.refresh();
 }
 
+#[cfg(test)]
+fn countdown_pose(_left: f32, _seconds: Option<f32>) -> crate::reel::Pose {
+    crate::reel::Pose::default()
+}
+
 /// "Next episode", bottom right over the series page: the still, the episode, the seconds
 /// left with a bar that empties, "Play" and "Cancel". Fades in and out.
 pub fn up_next_card(
@@ -1018,6 +1023,46 @@ mod tests {
             )
             .size_full()
         }
+    }
+
+    #[test]
+    fn the_countdown_mark_is_full_at_ten_seconds_empty_at_zero_and_goes_with_the_card() {
+        use std::time::Duration;
+
+        let start = Instant::now();
+        let mut card = series_page::UpNext::default();
+        card.start("episode 5", (1, ItemId("series-1".into())), start);
+        let at =
+            |gone: u64| countdown_pose(card.fraction_left(start + Duration::from_secs(gone)), None);
+        assert_eq!(at(0).sweep, 360., "not full at ten seconds");
+        assert!(
+            (at(5).sweep - 180.).abs() < 0.01,
+            "not half at five: {:?}",
+            at(5)
+        );
+        assert_eq!(
+            at(5).holes_alpha,
+            crate::reel::lit(0.5),
+            "the holes not lit by it"
+        );
+        assert_eq!(at(10).sweep, 0., "not empty at zero");
+        assert_eq!(
+            at(10).holes_alpha,
+            crate::reel::lit(0.),
+            "a hole lit at zero"
+        );
+        assert_eq!(
+            countdown_pose(0.5, Some(1.2)),
+            crate::reel::filling_pose(1.2, 0.5),
+            "the counting mark does not move as a download's"
+        );
+        // Cancelled, the card fades out with its mark, then nothing is drawn.
+        let mut shown = crate::motion::Presence::new(crate::motion::quick());
+        assert!(shown.follow(card.episode().copied(), start).is_some());
+        card.cancel();
+        let later = start + Duration::from_secs(1);
+        assert!(shown.follow(card.episode().copied(), later).is_none());
+        assert!(!shown.moving(later), "a card gone asks for frames");
     }
 
     #[gpui_kit::test]

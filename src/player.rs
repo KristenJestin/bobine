@@ -176,6 +176,8 @@ pub enum PlayerEvent {
     FirstFrame,
     /// The stream waits for data to fill its cache (`true`), or has it again and plays on.
     Buffering(bool),
+    /// How far the cache filled while the stream waits, 0 to 1: the wait is over at 1.
+    Filling(f32),
     /// Seconds from the start.
     Position(f64),
     Duration(f64),

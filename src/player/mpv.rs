@@ -352,6 +352,9 @@ impl<C: MpvClient> Player for MpvPlayer<C> {
                         .client
                         .get("paused-for-cache")
                         .map(|waiting| PlayerEvent::Buffering(waiting == "yes")),
+                    "cache-buffering-state" => self
+                        .number("cache-buffering-state")
+                        .map(|percent| PlayerEvent::Filling(percent as f32 / 100.)),
                     _ => Some(PlayerEvent::Tracks(
                         tracks::from_mpv(|name| self.client.get(name))
                             .into_iter()
@@ -1038,6 +1041,28 @@ mod tests {
             .insert("paused-for-cache".into(), "no".into());
         push(&player, &[changed("paused-for-cache")]);
         assert_eq!(player.events(), [PlayerEvent::Buffering(false)]);
+    }
+
+    #[test]
+    fn the_cache_filling_is_told_by_cache_buffering_state() {
+        assert!(
+            OBSERVED.contains(&"cache-buffering-state"),
+            "mpv is not asked how far the cache filled: {OBSERVED:?}"
+        );
+        let mpv = FakeMpv::with(
+            &[("cache-buffering-state", "40")],
+            &[changed("cache-buffering-state")],
+        );
+        let mut player = MpvPlayer::new(mpv);
+        assert_eq!(player.events(), [PlayerEvent::Filling(0.4)]);
+        // mpv cannot say: nothing is told.
+        player
+            .client()
+            .properties
+            .borrow_mut()
+            .remove("cache-buffering-state");
+        push(&player, &[changed("cache-buffering-state")]);
+        assert_eq!(player.events(), []);
     }
 
     fn push(player: &MpvPlayer<FakeMpv>, events: &[MpvEvent]) {

@@ -623,6 +623,7 @@ impl Session {
                     self.first_frame_at.get_or_insert(now);
                 }
                 PlayerEvent::Buffering(waiting) => self.buffering = waiting,
+                PlayerEvent::Filling(_) => {}
                 // The film plays; a refused subtitle is simply not in the panel.
                 PlayerEvent::SubtitleFailed(_) => {}
             }
