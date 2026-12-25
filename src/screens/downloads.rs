@@ -18,6 +18,7 @@ use crate::grid::MARGIN;
 use crate::icons::{IconName, icon};
 use crate::images;
 use crate::motion::{self, Glide};
+use crate::reel::{self, Pose};
 use crate::shell::Shell;
 use crate::theme;
 
@@ -25,6 +26,8 @@ use crate::theme;
 const LINE: f32 = 96.;
 const POSTER_WIDTH: f32 = 54.;
 const BAR_WIDTH: f32 = 220.;
+/// The mark a line carries while its download comes.
+const MARK: f32 = 28.;
 
 /// What the film page's and an episode's button says: Download, how much has come, Downloaded.
 pub fn button_label(download: Option<&Download>) -> String {
@@ -40,6 +43,24 @@ fn percent(download: &Download) -> u64 {
     match download.manifest.size {
         Some(size) if size > 0 => (download.received.min(size) * 100 / size).min(99),
         _ => 0,
+    }
+}
+
+/// Whether a line carries the mark: its download is queued or coming.
+fn shows_mark(state: &State) -> bool {
+    matches!(state, State::Queued | State::Downloading)
+}
+
+/// Whether its mark moves: only while its download comes, never with no server (nothing comes).
+fn mark_moves(state: &State, offline: bool) -> bool {
+    !offline && matches!(state, State::Downloading)
+}
+
+/// A line's mark, its arc the `share` that came, at `seconds` (none: still).
+fn download_pose(share: f32, seconds: Option<f32>) -> Pose {
+    match seconds {
+        Some(seconds) => reel::filling_pose(seconds, share),
+        None => reel::filled_pose(share),
     }
 }
 
@@ -334,6 +355,19 @@ fn line(
         window.request_animation_frame();
     }
     let shown = bar.value(now);
+    let mark = shows_mark(state).then(|| {
+        // The window's clock gives the seconds to one mark: a second line coming waits still.
+        let moves = mark_moves(state, shell.is_offline()) && gone.is_none();
+        let seconds = if moves {
+            shell.reel.seconds(&format!("download {id}"), now)
+        } else {
+            None
+        };
+        if seconds.is_some() {
+            window.request_animation_frame();
+        }
+        reel::mark(&download_pose(shown, seconds), MARK)
+    });
     // The line's name and state for assistive technology, built only while it listens.
     let named = window.is_a11y_active().then(|| {
         let name = match &year {
@@ -513,6 +547,7 @@ fn line(
                     }
                 })),
         )
+        .children(mark)
         .child(div().flex_none().flex().gap(px(8.)).children(buttons));
 
     match gone {
@@ -670,6 +705,52 @@ mod tests {
         assert_eq!(state_text(&at(State::Done), None), "Downloaded");
         assert_eq!(bytes(18_400_000_000), "18.4 GB");
         assert_eq!(bytes(350_000_000), "350 MB");
+    }
+
+    #[test]
+    fn a_line_coming_carries_the_mark_its_arc_the_progress() {
+        assert!(shows_mark(&State::Queued), "a line queued has no mark");
+        assert!(
+            shows_mark(&State::Downloading),
+            "a line downloading has no mark"
+        );
+        assert!(!shows_mark(&State::Done), "a line downloaded keeps a mark");
+        assert!(
+            !shows_mark(&State::Paused(Halt::Asked)),
+            "a line paused has a mark"
+        );
+        let coming = download_pose(0.75, Some(0.85 * 0.6));
+        assert!(
+            (coming.sweep - 270.).abs() < 0.01,
+            "the arc is not the progress: {coming:?}"
+        );
+        assert!(
+            coming.holes_alpha[1] > 0.99,
+            "two thirds lit no hole: {coming:?}"
+        );
+        assert!(
+            coming.holes_turn > 0.,
+            "the holes of a download coming do not turn"
+        );
+        let still = download_pose(0.5, None);
+        assert!(
+            (still.sweep - 180.).abs() < 0.01,
+            "the still arc is not the progress"
+        );
+        assert_eq!(still.holes_turn, 0., "a still mark turned");
+    }
+
+    #[test]
+    fn only_the_line_downloading_moves_and_never_with_no_server() {
+        assert!(
+            mark_moves(&State::Downloading, false),
+            "the line downloading is still"
+        );
+        assert!(
+            !mark_moves(&State::Downloading, true),
+            "a line moves with no server"
+        );
+        assert!(!mark_moves(&State::Queued, false), "a line queued moves");
     }
 
     #[test]

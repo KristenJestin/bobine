@@ -42,6 +42,13 @@ narrow_screens=(login home library detail series-page settings-seerr downloads s
 # and narrow: `<screen>-shape.png`.
 shape_screens=(home library detail series-page)
 
+# The mark (#361), each screen at set times after its page showed: <screen> <quit-at> <captures...>
+marks=(
+  "opening-one 4 1.5 3.5"
+  "opening-two 6 5.5"
+  "home-lost 6 0.6 4.6"
+)
+
 scenarios=(
   "account library 10.75 1.05 10.15"
   "menu detail 4.25 1.15 3.15"
@@ -206,6 +213,11 @@ done
 for line in "${scenarios[@]}"; do
   read -r scenario screen quit captures <<< "$line"
   run "$scenario" "$quit" "$captures" --screen "$screen" --scenario "$scenario"
+done
+
+for line in "${marks[@]}"; do
+  read -r screen quit captures <<< "$line"
+  run "$screen" "$quit" "$captures" --screen "$screen"
 done
 
 swaymsg output HEADLESS-1 resolution "$narrow" > /dev/null

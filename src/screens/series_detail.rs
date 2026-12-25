@@ -521,7 +521,7 @@ fn episode_row(
     // anywhere on the row, the picture included, plays.
     let progress = film_page::progress(item);
     let image = still.clone();
-    let draw = move |layer: Stateful<Div>| {
+    let draw = move |layer: Stateful<Div>, _: f32| {
         div()
             .relative()
             .flex_none()

@@ -455,6 +455,8 @@ pub struct DetailPage {
     /// What went wrong with the last button.
     pub error: Option<&'static str>,
     pub busy: bool,
+    /// Where the last play asked starts: Try again asks it again.
+    pub played: Option<From>,
 }
 
 impl ListPage for DetailPage {
@@ -490,6 +492,7 @@ impl DetailPage {
             gesture: Default::default(),
             error: None,
             busy: false,
+            played: None,
         }
     }
 
@@ -1595,7 +1598,9 @@ impl Shell {
         };
         let origin = Origin::Film(depth, page.id.clone());
         page.busy = true;
-        page.error = None;
+        page.played = Some(from);
+        // The server lost stays said, its mark climbing back, until the play is answered.
+        page.error = page.error.filter(|said| *said == start::UNREACHABLE);
         let quality = self.settings.default_quality.for_player();
         let asked = plan.clone();
         let downloads = self.downloads.store.clone();
@@ -1746,9 +1751,15 @@ impl Shell {
             }
         };
         *busy = false;
-        if error.is_some() {
+        if error.is_some() || *shown == Some(start::UNREACHABLE) {
             *shown = error;
         }
+    }
+
+    /// Try again, on a film page whose play found no server: the same play is asked again.
+    pub fn play_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let from = (self.details.last()).and_then(|page| page.played);
+        self.play_film(from.unwrap_or(From::Resume), window, cx);
     }
 
     /// The server opened the playback: the player starts. `next`: the episode after, for the

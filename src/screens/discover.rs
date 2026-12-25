@@ -280,7 +280,7 @@ pub(super) fn card(
         .then(|| SharedString::from(format!("{}, {caption}", title.title)));
     let heading = title.title.clone();
     let shown = image.clone();
-    let draw = move |layer: Stateful<Div>| {
+    let draw = move |layer: Stateful<Div>, _: f32| {
         let selector = selector.clone();
         div()
             .debug_selector(move || selector.clone())

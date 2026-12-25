@@ -60,6 +60,8 @@ pub fn empty(_cx: &mut Context<Shell>) -> impl IntoElement {
 
 /// How much of the controls and of the panel shows, from 0 to 1: they fade in and out.
 pub struct Shown {
+    /// The way in covers the video, and carries the opening's mark: no spinner of its own.
+    pub opening: bool,
     pub controls: f32,
     pub panel: f32,
     /// The skip button and how much of it shows.
@@ -180,7 +182,7 @@ pub fn render(
                 super::skip::button(button, level, shown.controls, window, cx)
             }));
     let (mut outside, mut panel, mut menu) = (outside, panel, menu);
-    for overlay in overlays(session.loading()) {
+    for overlay in overlays(session.loading() && !shown.opening) {
         root = match overlay {
             Overlay::Spinner => root.child(spinner()),
             Overlay::Outside => root.children(outside.take()),

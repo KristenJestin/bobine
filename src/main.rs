@@ -32,6 +32,7 @@ mod notify;
 mod player;
 mod playlists;
 mod poster_actions;
+mod reel;
 mod ring;
 mod screens;
 mod scroll;

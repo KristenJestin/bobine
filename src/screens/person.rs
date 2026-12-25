@@ -224,7 +224,7 @@ fn series_card(
         series.year.map(|year| year.to_string()).unwrap_or_default(),
     );
     let shown = image.clone();
-    let draw = move |layer: Stateful<Div>| {
+    let draw = move |layer: Stateful<Div>, _: f32| {
         div()
             .w(px(POSTER))
             .flex()
