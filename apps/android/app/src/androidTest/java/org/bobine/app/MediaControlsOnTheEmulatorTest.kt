@@ -54,17 +54,18 @@ class MediaControlsOnTheEmulatorTest : EmulatorTest() {
     }
 
     /**
-     * A film paused in the small window, then the small window made larger (a double tap on it):
-     * mpv drew its still picture once as the size changed, into the buffer of the size before, and
-     * the picture stayed shrunk in a corner until the film played again (#349).
+     * A film that ended in the small window, then the small window made larger (a double tap on
+     * it): mpv drew its last picture once as the size changed, into the buffer of the size before,
+     * and nothing drew it again: the picture stayed shrunk in a corner (#349).
      */
     @Test
-    fun a_film_paused_in_the_small_window_made_larger_shows_its_ratio() {
+    fun a_film_ended_in_the_small_window_made_larger_shows_its_ratio() {
         openFilm(FILM_4X3)
         waitForSubtitle(SubtitleInk.Yellow, "playing")
         leaveWithTimeToPlay()
-        session().transportControls.pause()
-        waitFor("the film did not pause in the small window", 5_000) { session().playbackState?.state == PlaybackState.STATE_PAUSED }
+        waitFor("the twenty-second film did not end in the small window", 30_000) {
+            session().playbackState?.state != PlaybackState.STATE_PLAYING
+        }
         settle()
         val small = surfaceArea() ?: throw AssertionError("no SurfaceView in the small window")
         doubleTapOnTheScreen(small.exactCenterX(), small.exactCenterY())
@@ -73,7 +74,7 @@ class MediaControlsOnTheEmulatorTest : EmulatorTest() {
         }
         settle()
         assertThePictureShowsTheFilmsRatio("larger small window")
-        screenshot("paused-larger")
+        screenshot("ended-larger")
     }
 
     /** Two taps at [x], [y] of the screen, as fast as a finger's double tap: the small window is the system's. */
@@ -101,6 +102,9 @@ class MediaControlsOnTheEmulatorTest : EmulatorTest() {
             rule.onNode(hasContentDescription("Back 10 seconds")).performClick()
             waitFor("Back 10 seconds did not move back from $at s", 10_000) { elapsed() < at }
         }
+        // On a slow emulator the film may have reached its end, where it stays paused.
+        if (session().playbackState?.state != PlaybackState.STATE_PLAYING) session().transportControls.play()
+        waitFor("the film does not play before the app is left", 5_000) { session().playbackState?.state == PlaybackState.STATE_PLAYING }
         home()
         waitFor("the film did not go into the small window when the app was left", 15_000) { inSmallWindow() }
     }
