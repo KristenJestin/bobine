@@ -9,6 +9,7 @@ use gpui_kit::{Context, Entity, Pixels, Point};
 
 use super::Shell;
 use super::WatchlistSettings;
+use super::edit_home::HomeRing;
 use super::pages::Loadable;
 use crate::chrome::ButtonBounds;
 use crate::config::Quality;
@@ -39,6 +40,9 @@ pub struct SettingsPage {
     pub watchlist: Option<Loadable<WatchlistSettings>>,
     /// The "New episodes" switch slides from one side to the other.
     pub episodes_switch: Fade,
+    /// Where the keyboard is in Edit Home, while it shows.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub home_ring: Option<HomeRing>,
 }
 
 impl SettingsPage {
@@ -53,6 +57,7 @@ impl SettingsPage {
             delay_button: Default::default(),
             watchlist: None,
             episodes_switch: Fade::starting_at(motion::quick(), notify_new_episodes),
+            home_ring: None,
         }
     }
 }

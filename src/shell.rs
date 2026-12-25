@@ -5,6 +5,7 @@ mod curtain;
 mod desktop;
 mod discover;
 mod downloads;
+mod edit_home;
 mod episodes;
 mod home;
 mod keys;
