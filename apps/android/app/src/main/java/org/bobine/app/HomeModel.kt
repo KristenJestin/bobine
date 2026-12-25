@@ -316,6 +316,8 @@ class HomeModel(
         watchlist = null
         lateWatchlist = null
         watchlistComing = chosen
+        // Another playlist's titles are not this one's: no bookmark until it is read (#358).
+        marks?.let { it.heardWatchlist(it.stamp(), null) }
         if (chosen) readWatchlist(again = true)
     }
 
@@ -334,9 +336,12 @@ class HomeModel(
             readingWatchlist?.cancel()
         }
         readingWatchlist = scope.launch {
+            val at = marks?.stamp() ?: 0L
             when (val read = loaded(io) { core.watchlist() }) {
                 is Load.Ready -> {
                     val page = read.value
+                    // The bookmarks are on the posters, over them: they move nothing, and come at once (#358).
+                    marks?.heardWatchlist(at, page)
                     when {
                         page == null -> {
                             watchlist = null
@@ -410,6 +415,7 @@ class HomeModel(
                 listed = kept.myList
                 playlists = kept.playlists
                 watchlist = kept.watchlist
+                marks?.let { it.heardWatchlist(it.stamp(), kept.watchlist) }
                 state = Load.Ready(kept.home)
                 refresh()
                 return@launch

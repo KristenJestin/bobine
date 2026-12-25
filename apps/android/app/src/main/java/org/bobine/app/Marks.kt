@@ -15,6 +15,7 @@ import org.bobine.core.BobineCore
 import org.bobine.core.Card
 import org.bobine.core.EpisodeRow
 import org.bobine.core.FilmPage
+import org.bobine.core.Opens
 import org.bobine.core.PlaylistLine
 import org.bobine.core.WatchlistPage
 
@@ -56,8 +57,33 @@ class Marks(
     var said by mutableStateOf<Said?>(null)
         private set
 
-    /** A stub for the tests of #358: the watchlist read is not heard yet. */
-    fun heardWatchlist(asked: Long, page: WatchlistPage?) {}
+    /**
+     * The films and series of the watchlist (#358), as last read with what was pressed here since,
+     * as the core keeps them: the posters' bookmarks. Null while unknown, and with none chosen.
+     */
+    var watchlist by mutableStateOf<Set<String>?>(null)
+        private set
+
+    /**
+     * The watchlist read at [asked] holds [page]'s titles; null, none is chosen, or which is not
+     * known yet. A press the server took after it was asked may not be in it: it stays.
+     */
+    fun heardWatchlist(asked: Long, page: WatchlistPage?) {
+        val ids = page?.let { (it.toWatch + it.watched).mapTo(HashSet<String>()) { card -> card.id } }
+        if (ids != null) {
+            for ((key, change) in changed) {
+                if (key.mark != Mark.Watchlist || change.pending || change.refused || change.at <= asked) continue
+                if (change.on) ids += key.id else ids -= key.id
+            }
+        }
+        watchlist = ids
+    }
+
+    /** The watchlist's page took [id] out of it, and the server agreed: its bookmark leaves too. */
+    fun leftWatchlist(id: String) {
+        changed[Key(id, Mark.Watchlist)] = Change(on = false, before = true, pending = false, at = ++clock)
+        watchlist = watchlist?.minus(id)
+    }
 
     /** Whether [id] shows [mark], [listed] being what its list or page says. */
     fun shown(id: String, mark: Mark, listed: Boolean): Boolean = changed[Key(id, mark)]?.on ?: listed
@@ -144,6 +170,8 @@ class Marks(
         keys.forEach { key ->
             val change = changed[key] ?: return@forEach
             changed[key] = change.copy(on = if (taken) change.on else change.before, pending = false, at = at, refused = !taken)
+            // Taken, it is the watchlist's now, when a list later says nothing of the press.
+            if (taken && key.mark == Mark.Watchlist) watchlist = watchlist?.let { if (change.on) it + key.id else it - key.id }
         }
         if (!taken) said = Said(FAILED, (said?.count ?: 0) + 1)
     }
@@ -192,11 +220,20 @@ fun Marks?.favourite(line: PlaylistLine): Boolean = line.favourite?.let { favour
 
 private fun Marks?.favourite(id: String, listed: Boolean): Boolean = this?.shown(id, Mark.MyList, listed) ?: listed
 
-/** A stub for the tests of #358: no bookmark yet. */
-fun Marks?.inWatchlist(card: Card): Boolean = false
+/**
+ * Whether [card] shows its bookmark (#358): a film or a series of the watchlist, as last read or as
+ * a press here made it until the server answers; never an episode's card, which stands for its
+ * series, and none while the watchlist is not known or none is chosen.
+ */
+fun Marks?.inWatchlist(card: Card): Boolean = card.key == card.id && inWatchlist(card.id)
 
-/** A stub for the tests of #358: no bookmark yet. */
-fun Marks?.inWatchlist(line: PlaylistLine): Boolean = false
+/** Whether a playlist's [line] shows its bookmark (#358): a film only, an episode never. */
+fun Marks?.inWatchlist(line: PlaylistLine): Boolean = line.opens == Opens.Film && inWatchlist(line.id)
+
+private fun Marks?.inWatchlist(id: String): Boolean {
+    val held = this?.watchlist ?: return false
+    return shown(id, Mark.Watchlist, id in held)
+}
 
 /** How far [card] shows watched: the bar on its poster, Resume in its sheet. */
 fun Marks?.progress(card: Card): Float? = progress(card.key, card.progress)

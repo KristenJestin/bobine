@@ -331,7 +331,8 @@ private fun Episode(episode: EpisodeRow, next: Boolean, watched: Boolean, favour
             Box(Modifier.width(STILL_WIDTH).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).border(1.dp, if (next) Cream else Line, RoundedCornerShape(8.dp))) {
                 ServerImage(episode.still, Images.STILL, Modifier.fillMaxSize())
                 progress?.let { Progress(it, Modifier.align(Alignment.BottomCenter).padding(6.dp)) }
-                if (favourite) FavoriteHeart(Modifier.align(Alignment.TopEnd))
+                // An episode is never in the watchlist: its series is (#358).
+                PictureMarks(heart = favourite, bookmark = false, Modifier.align(Alignment.TopEnd))
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
