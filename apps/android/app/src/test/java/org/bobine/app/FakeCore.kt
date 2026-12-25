@@ -354,10 +354,15 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
 
     override fun keptHome(): KeptHome? = kept
 
+    /** When set, the Home fails with these words: a server that drops for a moment. */
+    @Volatile
+    var homeFails: String? = null
+
     override fun home(): Home {
         asked += "home"
         homeGate?.await(10, TimeUnit.SECONDS)
         signedIn()
+        homeFails?.let { throw CoreException(it) }
         return Home(
             // A title marked either way starts over: it leaves Continue watching, as on the server.
             continueWatching = listOf(HARBOUR_STARTED, LOW_WATER).filterNot { it.key in watchedNow }.map(::listed),

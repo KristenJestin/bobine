@@ -92,6 +92,17 @@ class BrowseTest {
     }
 
     @Test
+    fun a_failed_refresh_ends_the_same_way() {
+        val model = HomeModel(core, scope, io)
+        model.load()
+        val shown = homeRows(ready(model.state))
+        core.homeFails = "The server did not answer."
+        model.refresh(pull = true)
+        assertFalse("the pull's mark ends as with an answer", model.pulled)
+        assertEquals("the page keeps what it showed", shown, homeRows(ready(model.state)))
+    }
+
+    @Test
     fun the_film_page_shows_what_the_player_left() {
         val model = FilmModel(core, "f1", scope, io)
         model.load()

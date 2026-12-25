@@ -18,10 +18,10 @@ use gpui_kit::{
 use super::card::{Offer, Open, Play};
 use super::film_detail::{
     EDGE, MenuState, ROW_POSTER, SERIES_TRAILER, TEXT_WIDTH, cast_row, chips_row, facts_line,
-    heading, hero_frame, hero_text_under, list_button, row, trailer_button,
+    heading, hero_frame, hero_shape, hero_text_under, list_button, row, trailer_button,
 };
 use super::{
-    CONTENT_WIDTH, card, centered, note, picture, progress_bar, row_heading, series_poster,
+    CONTENT_WIDTH, card, centered, note, picture, progress_bar, row_heading, series_poster, shapes,
 };
 use crate::film_page::{self, Choices};
 use crate::icons::{IconName, icon};
@@ -37,7 +37,7 @@ use crate::trailer;
 /// How far under the top of the window an episode a notification opened lands: clear of the bar.
 const IN_VIEW_TOP: f32 = 96.;
 
-const STILL_WIDTH: f32 = 190.;
+pub(super) const STILL_WIDTH: f32 = 190.;
 const STILL_HEIGHT: f32 = 107.;
 const CARD_WIDTH: f32 = 360.;
 
@@ -46,9 +46,9 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         return centered().into_any_element();
     };
     let detail = match &page.detail {
-        Loadable::Ready(detail) => detail.clone(),
+        Loadable::Ready(detail) if !shell.shapes.held() => detail.clone(),
         Loadable::Failed(why) => return centered().child(note(*why)).into_any_element(),
-        Loadable::Loading => return centered().child(note("Loading…")).into_any_element(),
+        _ => return shape(shell, window, cx).into_any_element(),
     };
     let now = Instant::now();
     let open = page.menus.open();
@@ -115,6 +115,65 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .into_any_element()
 }
 
+/// How tall a series' header is in a window of this height.
+pub(super) fn hero_height(window_height: f32) -> f32 {
+    (window_height * 0.62).clamp(440., 680.)
+}
+
+/// The page's shape while the series is on its way: its header, the seasons' tabs and a few
+/// episodes, where `seasons` and `episode_row` put them.
+fn shape(shell: &mut Shell, window: &Window, cx: &Context<Shell>) -> impl IntoElement {
+    let level = shell.shapes.wait(cx.background_executor().now());
+    let height = f32::from(window.viewport_size().height);
+    let episode = || {
+        div()
+            .flex()
+            .items_center()
+            .gap(px(18.))
+            .p(px(10.))
+            .child(
+                shapes::block(STILL_WIDTH, STILL_HEIGHT, theme::RADIUS)
+                    .debug_selector(|| "shape-still".into()),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .child(shapes::text_line(220., 14., 20.))
+                    .child(shapes::text_line(TEXT_WIDTH, 13., 19.))
+                    .child(shapes::text_line(TEXT_WIDTH * 0.6, 13., 19.)),
+            )
+    };
+    shapes::frame(level)
+        .overflow_hidden()
+        .child(hero_shape(hero_height(height), 3))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(18.))
+                .px(px(EDGE))
+                .pt(px(8.))
+                .max_w(px(CONTENT_WIDTH + 2. * EDGE))
+                .child(shapes::heading())
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(6.))
+                        .children((0..3).map(|_| shapes::block(96., 32., 16.))),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(6.))
+                        .children((0..3).map(|_| episode())),
+                ),
+        )
+}
+
 /// What the page shows, read once per frame.
 struct Shown {
     seasons: Vec<Season>,
@@ -159,7 +218,7 @@ fn hero(
 ) -> Div {
     let series = &detail.series;
     let backdrop = shell.image(series.backdrop.as_ref(), images::BACKDROP, cx);
-    let height = (window_height * 0.62).clamp(440., 680.);
+    let height = hero_height(window_height);
     let play = shown.next.clone().map(|next| {
         let label = series_page::play_label(&next);
         theme::primary_button("series-play", Some(IconName::Play), label, window, cx)

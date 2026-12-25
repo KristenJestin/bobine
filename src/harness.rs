@@ -13,7 +13,7 @@
 //! detail-rows|detail-cast|playing|series|series-page|series-rows|up-next|collections|collection-page|
 //! my-list|my-list-empty|lists|playlist|film-list|series-list|discover|request|seasons|seerr-collection|similar|settings-seerr|settings-seerr-long|stats|stats-played|downloads [--films N]
 //! [--media FILE] [--segments SECONDS] [--direct-fails] [--trailer] [--image-delay-ms N] [--photos-fail-once] [--scenario detail-play|menu|scroll|select|panel|blackout|search|search-slow|search-keys|help|ring|ring-wheel|tools|tools-keys|home-rotate|home-hover|home-jump|home-scroll|home-lists|home-play|home-poster-hover|grid-poster-hover|card-corner|playlist-menu|cast-hover|genre-hover|episode-hover|skip|settings|settings-screen|long-tracks|segment-marks|stats-scroll]
-//! [--stats plugin|played] [--no-gpu] [--search-delay-ms N] [--favourite-delay-ms N] [--logout-delay-ms N] [--favourite-fails] [--slower N] --quit-at S`
+//! [--stats plugin|played] [--no-gpu] [--search-delay-ms N] [--favourite-delay-ms N] [--logout-delay-ms N] [--favourite-fails] [--slower N] [--shapes] --quit-at S`
 //!
 //! A scenario sends clicks, keys and scroll events to the window as the compositor would, at set
 //! times, and prints what they did (`MENU`, `SCROLL`, `SELECT`, `PANEL` lines) and the frame times
@@ -25,6 +25,8 @@
 //! The mark (#361): `--screen opening-one` and `opening-two` play the film from its page, the way
 //! in held on its first step or its second; `--screen home-lost` is the Home with no server and
 //! nothing downloaded.
+//!
+//! `--shapes` holds every page on its shape, as while it waits for its content.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -105,6 +107,8 @@ struct Args {
     stats: Option<bobine::provider::HistorySource>,
     /// The machine has no graphics card (CI): mpv tries no hardware decoding.
     no_gpu: bool,
+    /// Every page shows its shape, as while it waits for its content.
+    shapes: bool,
 }
 
 fn parse(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, String> {
@@ -163,6 +167,7 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, String>
             "--photos-fail-once" => parsed.photos_fail_once = true,
             "--direct-fails" => parsed.direct_fails = true,
             "--trailer" => parsed.trailer = true,
+            "--shapes" => parsed.shapes = true,
             "--stats" => {
                 use bobine::provider::HistorySource;
                 parsed.stats = match args.next().as_deref() {
@@ -361,6 +366,9 @@ impl Harness {
             shell.without_desktop();
             // Its invented history is dated from a fixed now: the stats are counted on it too.
             shell.clock = || bobine::provider::LocalTime::from_unix(crate::fake::NOW);
+            if args.shapes {
+                shell.shapes.hold();
+            }
         });
         match args.screen.clone() {
             Some(screen) => {

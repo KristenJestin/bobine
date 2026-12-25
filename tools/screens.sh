@@ -37,6 +37,9 @@ screens=(
 )
 # Also photographed in a narrow window.
 narrow_screens=(login home library detail series-page settings-seerr downloads)
+# Also photographed held on their shape, as while they wait for their content (`--shapes`), wide
+# and narrow: `<screen>-shape.png`.
+shape_screens=(home library detail series-page)
 
 # The mark (#361), each screen at set times after its page showed: <screen> <quit-at> <captures...>
 marks=(
@@ -202,6 +205,10 @@ for screen in "${screens[@]}"; do
   esac
 done
 
+for screen in "${shape_screens[@]}"; do
+  run "$screen-shape" 3 2 --screen "$screen" --shapes
+done
+
 for line in "${scenarios[@]}"; do
   read -r scenario screen quit captures <<< "$line"
   run "$scenario" "$quit" "$captures" --screen "$screen" --scenario "$scenario"
@@ -215,6 +222,9 @@ done
 swaymsg output HEADLESS-1 resolution "$narrow" > /dev/null
 for screen in "${narrow_screens[@]}"; do
   run "$screen-narrow" 3 2 --screen "$screen"
+done
+for screen in "${shape_screens[@]}"; do
+  run "$screen-shape-narrow" 3 2 --screen "$screen" --shapes
 done
 
 took=$(awk -v s="$started" -v n="$(now)" 'BEGIN { printf "%d", n - s }')

@@ -76,6 +76,7 @@ use crate::reports::{self, Reporting};
 use crate::ring::Ring;
 use crate::screens;
 use crate::series_page::{self, Next, UpNext};
+use crate::shapes::Shapes;
 use crate::theme;
 use crate::video::Rect;
 use crate::video::blackout::{self, layer::Screens};
@@ -300,6 +301,8 @@ pub struct Shell {
     /// new page in, forwards (deeper) or backwards.
     page: (Screen, usize),
     page_turns: u64,
+    /// The shape of the page while it waits for its content.
+    pub shapes: Shapes,
     turned_forward: bool,
     /// The window's size at the last draw: a chip menu does not follow its chip when it changes.
     viewport: Size<Pixels>,
@@ -549,6 +552,8 @@ impl Shell {
             image_wake: None,
             page: (Screen::Login, 0),
             page_turns: 0,
+            // The desktop does not say whether its animations are reduced: the shapes breathe.
+            shapes: Shapes::new(false),
             turned_forward: true,
             viewport: Size::default(),
             curtain: None,
@@ -605,6 +610,33 @@ impl Shell {
         self.notifier = None;
         self.episode_checks = None;
         self.notification_clicks = None;
+    }
+
+    /// The page `screen`, or its shape while it waits for its content; its content fades in
+    /// when it takes the place of a shape that was seen.
+    fn page_body(
+        &mut self,
+        screen: Screen,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        self.shapes.begin(self.page);
+        let body = screens::render(self, screen, window, cx);
+        // The executor's clock, which the tests drive.
+        let now = cx.background_executor().now();
+        let shown = self.shapes.end(now);
+        if self.shapes.moving(now) {
+            window.request_animation_frame();
+        }
+        if shown >= 1. {
+            return body;
+        }
+        div()
+            .size_full()
+            .relative()
+            .opacity(shown)
+            .child(body)
+            .into_any_element()
     }
 
     /// A frame was drawn: the page and its header are two views of one frame, which count once.
@@ -1407,7 +1439,7 @@ impl Render for Shell {
                     .aria_label(screen.name())
                     .size_full()
                     .relative()
-                    .child(screens::render(self, screen, window, cx))
+                    .child(self.page_body(screen, window, cx))
                     .with_animation(
                         ("page-turn", turns as usize),
                         Animation::new(motion::page()).with_easing(motion::ease_out),

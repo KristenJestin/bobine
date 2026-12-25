@@ -20,6 +20,7 @@ pub mod search;
 mod seerr_collection;
 mod series_detail;
 pub mod settings;
+mod shapes;
 pub mod skip;
 pub mod stats;
 mod watchlist;

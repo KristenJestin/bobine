@@ -38,6 +38,7 @@ mod scroll;
 mod search;
 mod secret_field;
 mod series_page;
+mod shapes;
 mod shell;
 mod start;
 mod stats;

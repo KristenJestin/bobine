@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -18,7 +17,6 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -45,23 +43,6 @@ import kotlinx.coroutines.delay
 /** The mark's size in the player, and beside the next episode's words. */
 internal val PLAYER_MARK = 56.dp
 internal val OFFER_MARK = 24.dp
-
-/**
- * Seconds of a mark's movement, counted each frame while [moving], kept when it stops. Read it in
- * the drawing only: a frame then redraws the mark and composes nothing.
- */
-@Composable
-internal fun reelClock(moving: Boolean): MutableFloatState {
-    val clock = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(moving) {
-        if (moving) {
-            val from = clock.floatValue
-            val first = withFrameNanos { it }
-            while (true) withFrameNanos { clock.floatValue = from + (it - first) / 1e9f }
-        }
-    }
-    return clock
-}
 
 /** The mark's size in a [small] window of [width] by [height]: the mark alone, as big as fits. */
 internal fun markSize(small: Boolean, width: Dp, height: Dp): Dp = if (small) min(PLAYER_MARK, min(width, height) * 0.4f) else PLAYER_MARK
@@ -121,7 +102,7 @@ internal fun OpeningCover(
     // The circle opens only over a mark that showed: a film ready sooner fades in as today.
     val circle = remember(opened) { opened && animations && markShown }
     var over by remember { mutableStateOf(false) }
-    val clock = reelClock(animations && !over)
+    val clock = reelSeconds(animations && !over)
     val done = remember { mutableStateListOf<Float?>().apply { repeat(OPENING_STEPS) { add(if (it < steps) 0f else null) } } }
     val reached = if (opened) OPENING_STEPS else steps
     LaunchedEffect(reached) {
@@ -195,7 +176,7 @@ internal fun rememberNetworkWait(buffering: Boolean, percent: Long, allowed: Boo
     val wait = remember { NetworkWait() }
     var shown by remember { mutableStateOf(false) }
     var going by remember { mutableStateOf(false) }
-    val clock = reelClock(animations && (shown || going))
+    val clock = reelSeconds(animations && (shown || going))
     val filling = remember { mutableFloatStateOf(0f) }
     val shownAt = remember { mutableFloatStateOf(0f) }
     val goneAt = remember { mutableStateOf<Float?>(null) }
@@ -267,7 +248,7 @@ internal fun networkMarkPose(filling: Float, goneFor: Float?, shownFor: Float, s
 @Composable
 internal fun QualityMark() {
     val animations = StartLogo.animations()
-    val clock = reelClock(animations)
+    val clock = reelSeconds(animations)
     Box(Modifier.fillMaxSize().testTag("quality-changing"), contentAlignment = Alignment.Center) {
         Reel({ if (animations) waitingPose(clock.floatValue) else ReelPose() }, PLAYER_MARK)
     }
@@ -278,7 +259,7 @@ internal fun QualityMark() {
 internal fun LostMark() {
     val animations = StartLogo.animations()
     var swinging by remember { mutableStateOf(animations) }
-    val clock = reelClock(swinging)
+    val clock = reelSeconds(swinging)
     LaunchedEffect(Unit) {
         if (swinging) {
             delay((LOST_STILL_S * 1000).toLong())
