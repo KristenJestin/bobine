@@ -101,6 +101,7 @@ impl Shell {
         }
         self.watchlist_view.reading = true;
         let now = (self.watch_now)();
+        let stamp = self.marks.stamp();
         let reading = session.clone();
         self.work(
             cx,
@@ -113,6 +114,10 @@ impl Shell {
                     .is_some_and(|current| Arc::ptr_eq(current, &session))
                 {
                     return;
+                }
+                // What it holds now is the posters' bookmarks, over the presses made before it.
+                if read.is_ok() {
+                    shell.marks.heard_watchlist(stamp);
                 }
                 let view = &mut shell.watchlist_view;
                 view.reading = false;
@@ -273,6 +278,9 @@ impl Shell {
         let Some(wanted) = button.as_mut().and_then(Toggle::press) else {
             return;
         };
+        // The posters of the title show it too, at once.
+        self.marks.follow_watchlist(&item, wanted);
+        let pressed = item.clone();
         let now = (self.watch_now)();
         cx.notify();
         self.work(
@@ -285,6 +293,9 @@ impl Shell {
                 }
             },
             move |shell, answer, cx| {
+                shell
+                    .marks
+                    .follow_watchlist(&pressed, if answer.is_ok() { wanted } else { !wanted });
                 if let Some(toggle) = shell
                     .watchlist_button(generation)
                     .and_then(|button| button.as_mut())
@@ -315,6 +326,9 @@ impl Shell {
             menu.picker.watched,
             menu.generation,
         );
+        // The posters of the title show it too, at once.
+        self.marks.follow_watchlist(&item, wanted);
+        let pressed = item.clone();
         let now = (self.watch_now)();
         cx.notify();
         self.work(
@@ -327,6 +341,9 @@ impl Shell {
                 }
             },
             move |shell, answer, cx| {
+                shell
+                    .marks
+                    .follow_watchlist(&pressed, if answer.is_ok() { wanted } else { !wanted });
                 if let Some(menu) = shell
                     .playlist_menu
                     .as_mut()

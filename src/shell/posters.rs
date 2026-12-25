@@ -1049,4 +1049,303 @@ mod tests {
         let after = cx.read(|cx| shell.read(cx).cards.find(&id).unwrap().entity_id());
         assert_ne!(before, after, "the old card was kept");
     }
+
+    /// The playlist "Watchlist" chosen as the watchlist: film-0, film-1, series-1 and series-2
+    /// are in it, and series-1 is a favourite too.
+    fn choose_watchlist(state: &mut crate::fake::State) {
+        state.preferences.insert(
+            bobine_core::watchlist::PLAYLIST_KEY.into(),
+            "playlist-watchlist".into(),
+        );
+    }
+
+    /// The cards drawn whose id holds `name`, in order.
+    fn cards_named(
+        window: &WindowHandle<Shell>,
+        cx: &mut VisualTestContext,
+        name: &str,
+    ) -> Vec<ElementId> {
+        let shell = window.root(cx).unwrap();
+        let mut found: Vec<ElementId> = cx.read(|cx| {
+            let cards = &shell.read(cx).cards;
+            (cards.ids().into_iter())
+                .filter(|id| id.to_string().contains(name))
+                .filter(|id| cards.offer(id).is_some())
+                .collect()
+        });
+        found.sort_by_key(|id| id.to_string());
+        found
+    }
+
+    /// The first card whose id holds `name` that stands for the title `item`.
+    fn card_of(
+        window: &WindowHandle<Shell>,
+        cx: &mut VisualTestContext,
+        name: &str,
+        item: &str,
+    ) -> ElementId {
+        let shell = window.root(cx).unwrap();
+        let cards = cards_named(window, cx, name);
+        cx.read(|cx| {
+            let shell = shell.read(cx);
+            cards.into_iter().find(|id| {
+                let quick = shell.cards.offer(id).and_then(|offer| offer.quick);
+                quick.is_some_and(|quick| quick.item.0 == item)
+            })
+        })
+        .unwrap_or_else(|| panic!("no card {name} of {item}"))
+    }
+
+    fn drawn(cx: &mut VisualTestContext, what: &str, id: &ElementId) -> bool {
+        bounds_of(cx, what, id).is_some()
+    }
+
+    #[gpui_kit::test]
+    fn a_poster_at_rest_shows_a_heart_on_a_favourite_a_bookmark_on_a_title_of_the_watchlist_and_both_when_both(
+        cx: &mut TestAppContext,
+    ) {
+        let (_, window, cx) = home_with(cx, choose_watchlist);
+        let heart = card_of(&window, cx, "home-poster", "film-2");
+        let bookmark = card_of(&window, cx, "home-poster", "film-1");
+        let both = card_of(&window, cx, "home-poster", "series-1");
+        let none = card_of(&window, cx, "home-poster", "film-3");
+
+        assert!(
+            drawn(cx, "heart-mark", &heart),
+            "a favourite shows no heart"
+        );
+        assert!(
+            !drawn(cx, "bookmark-mark", &heart),
+            "a title out of the watchlist shows a bookmark"
+        );
+        assert!(
+            drawn(cx, "bookmark-mark", &bookmark),
+            "a title of the watchlist shows no bookmark"
+        );
+        assert!(
+            !drawn(cx, "heart-mark", &bookmark),
+            "a title that is no favourite shows a heart"
+        );
+        for what in ["heart-mark", "bookmark-mark"] {
+            assert!(
+                !drawn(cx, what, &none),
+                "{what} on a title neither a favourite nor in the watchlist"
+            );
+        }
+
+        // Both, small, in the bottom right corner, the bookmark at the heart's left, clear of
+        // the rating top left.
+        let picture = bounds(cx, "card-hover", &both);
+        let heart = bounds(cx, "heart-mark", &both);
+        let bookmark = bounds(cx, "bookmark-mark", &both);
+        assert!(
+            heart.right() <= picture.right()
+                && heart.left() > picture.center().x
+                && heart.top() > picture.center().y,
+            "the heart is not in the bottom right corner: {heart:?} in {picture:?}"
+        );
+        assert!(
+            bookmark.right() <= heart.left() && bookmark.top() > picture.center().y,
+            "the bookmark is not at the heart's left: {bookmark:?}, {heart:?}"
+        );
+        assert!(heart.size.width < px(30.), "the heart is not small");
+        assert!(bounds(cx, "rating-mark", &both).bottom() < bookmark.top());
+    }
+
+    #[gpui_kit::test]
+    fn under_the_pointer_the_buttons_take_the_place_of_the_heart_and_the_bookmark(
+        cx: &mut TestAppContext,
+    ) {
+        let (_, window, cx) = home_with(cx, choose_watchlist);
+        let id = card_of(&window, cx, "home-poster", "series-1");
+        let before = (
+            bounds_of(cx, "heart-mark", &id),
+            bounds_of(cx, "bookmark-mark", &id),
+        );
+        assert!(
+            before.0.is_some() && before.1.is_some(),
+            "a favourite of the watchlist shows no heart and no bookmark at rest"
+        );
+
+        hover(cx, &id);
+        faded(cx);
+
+        for button in ["card-my-list", "card-watched", "card-playlist"] {
+            assert!(drawn(cx, button, &id), "{button} is not there");
+        }
+        for what in ["heart-mark", "bookmark-mark"] {
+            assert!(
+                !drawn(cx, what, &id),
+                "{what} is still drawn under the pointer"
+            );
+        }
+
+        leave(cx);
+        assert_eq!(
+            (
+                bounds_of(cx, "heart-mark", &id),
+                bounds_of(cx, "bookmark-mark", &id)
+            ),
+            before,
+            "the heart and the bookmark are not back where they were"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn no_heart_on_the_favorites_and_no_bookmark_on_the_watchlist(cx: &mut TestAppContext) {
+        let (_, window, cx) = home_with(cx, choose_watchlist);
+
+        // The Favorites, and the row of them on the Lists: every title there is a favourite.
+        window
+            .update(cx, |shell, _, cx| shell.open_favorites(cx))
+            .unwrap();
+        cx.run_until_parked();
+        let favorites = [
+            cards_named(&window, cx, "list-film"),
+            cards_named(&window, cx, "list-series"),
+        ]
+        .concat();
+        assert!(!favorites.is_empty(), "the favorites were not drawn");
+        for id in &favorites {
+            assert!(
+                !drawn(cx, "heart-mark", id),
+                "a heart on the favorites: {id}"
+            );
+        }
+        let series = card_of(&window, cx, "list-series", "series-1");
+        assert!(
+            drawn(cx, "bookmark-mark", &series),
+            "a favourite of the watchlist shows no bookmark on the favorites"
+        );
+        window
+            .update(cx, |shell, _, cx| shell.select(NavEntry::MyList, cx))
+            .unwrap();
+        cx.run_until_parked();
+        let row = [
+            cards_named(&window, cx, "lists-film"),
+            cards_named(&window, cx, "lists-series"),
+        ]
+        .concat();
+        assert!(!row.is_empty(), "the row of favorites was not drawn");
+        for id in &row {
+            assert!(
+                !drawn(cx, "heart-mark", id),
+                "a heart on the favorites' row: {id}"
+            );
+        }
+
+        // The watchlist's page: every title there is in it.
+        window
+            .update(cx, |shell, _, cx| shell.open_watchlist(cx))
+            .unwrap();
+        cx.run_until_parked();
+        let posters = cards_named(&window, cx, "watchlist-poster");
+        assert!(
+            !posters.is_empty(),
+            "the watchlist's posters were not drawn"
+        );
+        for id in &posters {
+            assert!(
+                !drawn(cx, "bookmark-mark", id),
+                "a bookmark on the watchlist: {id}"
+            );
+        }
+    }
+
+    #[gpui_kit::test]
+    fn a_poster_with_a_progress_line_keeps_its_marks_above_it(cx: &mut TestAppContext) {
+        // film-0 is started, in the watchlist, and made a favourite.
+        let (_, window, cx) = home_with(cx, |state| {
+            choose_watchlist(state);
+            let film = ItemId("film-0".into());
+            state.films[0].favourite = true;
+            state.favourites.push(film);
+        });
+        window
+            .update(cx, |shell, _, cx| shell.open_watchlist(cx))
+            .unwrap();
+        cx.run_until_parked();
+        let id = card_of(&window, cx, "watchlist-poster", "film-0");
+        assert!(
+            drawn(cx, "heart-mark", &id),
+            "a favourite shows no heart on the watchlist"
+        );
+        let progress = bounds(cx, "progress-mark", &id);
+        let heart = bounds(cx, "heart-mark", &id);
+        assert!(
+            heart.bottom() <= progress.top(),
+            "the heart is over the progress line: {heart:?}, {progress:?}"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn with_no_watchlist_chosen_no_poster_shows_a_bookmark(cx: &mut TestAppContext) {
+        let (_, window, cx) = home(cx);
+        for item in ["film-0", "film-1", "series-1", "series-2"] {
+            let id = card_of(&window, cx, "home-poster", item);
+            assert!(
+                !drawn(cx, "bookmark-mark", &id),
+                "{item} shows a bookmark with no watchlist chosen"
+            );
+        }
+        // The heart does not wait for a watchlist.
+        let id = card_of(&window, cx, "home-poster", "series-1");
+        assert!(drawn(cx, "heart-mark", &id), "a favourite shows no heart");
+    }
+
+    /// The poster's menu of `item` opened, its watchlist's line pressed, and the menu closed.
+    fn press_watchlist_line(window: &WindowHandle<Shell>, cx: &mut VisualTestContext, item: &str) {
+        let item = ItemId(item.into());
+        window
+            .update(cx, |shell, _, cx| {
+                shell.open_playlist_menu(item, false, false, None, cx)
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, _, cx| shell.toggle_menu_watchlist(cx))
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, _, cx| shell.close_playlist_menu(cx))
+            .unwrap();
+        cx.run_until_parked();
+        faded(cx);
+    }
+
+    #[gpui_kit::test]
+    fn each_mark_follows_a_press_at_once_and_comes_back_if_the_server_refuses(
+        cx: &mut TestAppContext,
+    ) {
+        let (server, window, cx) = home_with(cx, choose_watchlist);
+        let id = card_of(&window, cx, "home-poster", "film-3");
+
+        // The heart, from the poster's "Favorite".
+        click(cx, "card-my-list", &id);
+        leave(cx);
+        assert!(
+            drawn(cx, "heart-mark", &id),
+            "the heart did not come with the press"
+        );
+        server.state.lock().unwrap().favourite_fails = true;
+        click(cx, "card-my-list", &id);
+        leave(cx);
+        assert!(
+            drawn(cx, "heart-mark", &id),
+            "the heart did not come back once the server refused"
+        );
+
+        // The bookmark, from the watchlist's line of the poster's menu.
+        press_watchlist_line(&window, cx, "film-3");
+        assert!(
+            drawn(cx, "bookmark-mark", &id),
+            "the bookmark did not come with the press"
+        );
+        server.state.lock().unwrap().playlist_refusal = Some(ProviderError::Forbidden);
+        press_watchlist_line(&window, cx, "film-3");
+        assert!(
+            drawn(cx, "bookmark-mark", &id),
+            "the bookmark did not come back once the server refused"
+        );
+    }
 }
