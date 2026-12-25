@@ -83,6 +83,7 @@ icons! {
     Download => "download-simple",
     Trash => "trash",
     Bookmark => "bookmark-simple",
+    Heart => "heart",
 }
 
 /// The asset source of the window: the icons above and nothing else.

@@ -3,7 +3,9 @@
 //! the window says so, like the "My list" button of a page. The posters hold the titles as the
 //! server listed them: what changed since is kept here, by title, and drawn over them, so that
 //! no row or grid is read again for it. A list the server gave after a change has the last word:
-//! the change shown takes what it says, over the lists kept from before as well.
+//! the change shown takes what it says, over the lists kept from before as well. The watchlist's
+//! presses, from a page or a poster's menu, are kept here too, until the watchlist is read again:
+//! a poster's bookmark draws from them.
 
 use std::collections::HashMap;
 
@@ -47,6 +49,9 @@ struct Mark {
 #[derive(Debug, Default)]
 pub struct Marks {
     changed: HashMap<(ItemId, Action), Mark>,
+    /// What the watchlist's presses made of a title since the watchlist was read, and when, on
+    /// the clock of `Marks::stamp`.
+    watchlist: HashMap<ItemId, (bool, u64)>,
     /// Goes up at each change: a list asked at a later time is newer than the change.
     clock: u64,
 }
@@ -163,6 +168,22 @@ impl Marks {
                 self.heard(asked, item, Action::Watched, watched);
             }
         }
+    }
+
+    /// Whether `item` shows in the watchlist, `held` being what its last read says.
+    pub fn in_watchlist(&self, item: &ItemId, held: bool) -> bool {
+        self.watchlist.get(item).map_or(held, |(on, _)| *on)
+    }
+
+    /// A press of the watchlist's button, or the server's answer to one: `item` is `now` in it.
+    pub fn follow_watchlist(&mut self, item: &ItemId, now: bool) {
+        let at = self.tick();
+        self.watchlist.insert(item.clone(), (now, at));
+    }
+
+    /// The watchlist asked at `asked` was read: it says what the presses before it made.
+    pub fn heard_watchlist(&mut self, asked: u64) {
+        self.watchlist.retain(|_, (_, at)| *at > asked);
     }
 
     fn tick(&mut self) -> u64 {
@@ -437,6 +458,42 @@ mod tests {
         let asked = marks.stamp();
         marks.heard(asked, &film(), Action::MyList, false);
         assert!(marks.shown(&film(), Action::MyList, false));
+    }
+
+    #[test]
+    fn a_watchlist_press_shows_at_once_and_a_refusal_puts_it_back() {
+        let mut marks = Marks::default();
+        assert!(!marks.in_watchlist(&film(), false));
+        // Pressed: in it, before the server answers.
+        marks.follow_watchlist(&film(), true);
+        assert!(
+            marks.in_watchlist(&film(), false),
+            "the press does not show at once"
+        );
+        // Refused: out of it again.
+        marks.follow_watchlist(&film(), false);
+        assert!(
+            !marks.in_watchlist(&film(), false),
+            "the refusal did not put it back"
+        );
+    }
+
+    #[test]
+    fn a_watchlist_read_asked_before_a_press_keeps_it_and_one_asked_after_has_the_last_word() {
+        let mut marks = Marks::default();
+        let before = marks.stamp();
+        marks.follow_watchlist(&film(), true);
+        marks.heard_watchlist(before);
+        assert!(
+            marks.in_watchlist(&film(), false),
+            "a read asked before the press undid it"
+        );
+        let after = marks.stamp();
+        marks.heard_watchlist(after);
+        assert!(
+            !marks.in_watchlist(&film(), false),
+            "a read asked after the press did not take over"
+        );
     }
 
     #[test]
