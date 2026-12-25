@@ -17,7 +17,7 @@ use gpui_kit::{
     anchored, canvas, deferred, div, img, linear_color_stop, linear_gradient, point, px, rgb, rgba,
 };
 
-use super::{centered, note, picture, poster, progress_bar, row_heading};
+use super::{centered, note, picture, poster, progress_bar, row_heading, shapes};
 use crate::favourite;
 use crate::film_page::{self, Choices, Fact, From};
 use crate::hero;
@@ -73,10 +73,26 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     let Some(page) = shell.details.last() else {
         return centered().into_any_element();
     };
-    let (detail, choices) = match (&page.detail, &page.choices) {
-        (Loadable::Ready(detail), Some(choices)) => (detail.clone(), choices.clone()),
+    let ready = match (&page.detail, &page.choices) {
+        (Loadable::Ready(detail), Some(choices)) => Some((detail.clone(), choices.clone())),
         (Loadable::Failed(why), _) => return centered().child(note(*why)).into_any_element(),
-        _ => return centered().child(note("Loading…")).into_any_element(),
+        _ => None,
+    };
+    let Some((detail, choices)) = ready.filter(|_| !shell.shapes.held()) else {
+        let level = shell.shapes.wait(cx.background_executor().now());
+        let height = f32::from(window.viewport_size().height);
+        return shapes::frame(level)
+            .overflow_hidden()
+            .child(hero_shape(hero_height(height), 3))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(40.))
+                    .pt(px(12.))
+                    .child(posters_row_shape(f32::from(window.viewport_size().width))),
+            )
+            .into_any_element();
     };
     let now = Instant::now();
     let page = shell.details.last_mut().expect("the page read above");
@@ -198,7 +214,7 @@ fn hero(
 ) -> Div {
     let film = &detail.film;
     let backdrop = shell.image(film.backdrop.as_ref(), images::BACKDROP, cx);
-    let height = (window_height * 0.86).clamp(560., 900.);
+    let height = hero_height(window_height);
 
     let play = theme::primary_button(
         "film-play",
@@ -483,6 +499,58 @@ pub(super) fn trailer_button(
     theme::ghost_button(id, Some(IconName::PlayCircle), "Trailer", window, cx)
         .opacity(fade.level(now))
         .on_click(cx.listener(|shell, _, window, cx| shell.play_trailer(window, cx)))
+}
+
+/// How tall a film's header is in a window of this height.
+pub(super) fn hero_height(window_height: f32) -> f32 {
+    (window_height * 0.86).clamp(560., 900.)
+}
+
+/// The shape of a film or series header `height` tall while its page waits: the backdrop's
+/// room, then the title, the facts, `overview` lines of synopsis and the buttons, where
+/// `hero_text_under` puts them.
+pub(super) fn hero_shape(height: f32, overview: usize) -> Div {
+    let text = hero_text_under(shapes::text_line(TEXT_WIDTH * 0.6, 44., 50.))
+        .child(shapes::text_line(TEXT_WIDTH * 0.45, 13., 18.))
+        .children((0..overview).map(|line| {
+            let width = if line + 1 == overview { 0.6 } else { 1. };
+            shapes::text_line(TEXT_WIDTH * width, 15., 23.)
+        }))
+        .child(
+            div()
+                .flex()
+                .gap(px(10.))
+                .pt(px(6.))
+                .child(shapes::block(150., theme::BUTTON_HEIGHT, theme::RADIUS))
+                .child(shapes::block(130., theme::BUTTON_HEIGHT, theme::RADIUS))
+                .child(shapes::block(130., theme::BUTTON_HEIGHT, theme::RADIUS)),
+        );
+    div()
+        .debug_selector(|| "shape-hero".into())
+        .w_full()
+        .bg(shapes::ground())
+        .child(hero_frame(None, height).child(text))
+}
+
+/// The shape of a row of posters under a header, in a window `width` wide: its heading and the
+/// posters `row` lays out.
+fn posters_row_shape(width: f32) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(16.))
+        .child(div().px(px(EDGE)).child(shapes::heading()))
+        .child(
+            div()
+                .flex()
+                .gap(px(GAP))
+                .px(px(EDGE))
+                .overflow_hidden()
+                .children(
+                    (0..shapes::in_room(width - EDGE, ROW_POSTER, GAP))
+                        .map(|_| shapes::poster(ROW_POSTER)),
+                ),
+        )
 }
 
 /// The backdrop over the whole width, darkened towards the text and the page below.

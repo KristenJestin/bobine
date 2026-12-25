@@ -20,7 +20,7 @@ use super::card::{Offer, Open, Play};
 use super::film_detail::{EDGE, ROW_POSTER, hero_frame, logo_over_title, meta_line};
 use super::{
     CAPTION_DETAIL, CAPTION_GAP, CAPTION_TITLE, UNDER_POSTER, UNDER_WIDE, caption_height,
-    caption_text, card, note, picture, poster, progress_bar, row_heading, series_card,
+    caption_text, card, note, picture, poster, progress_bar, row_heading, series_card, shapes,
 };
 use crate::grid::Grid;
 use crate::hero::{self, Headline};
@@ -283,7 +283,7 @@ fn leaving_rows(
 }
 
 /// How tall the header is in a window of this height.
-fn hero_height(window_height: f32) -> f32 {
+pub(super) fn hero_height(window_height: f32) -> f32 {
     (window_height * 0.72).clamp(460., 760.)
 }
 
@@ -340,13 +340,23 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         ]
         .contains(&true);
     let leaving = leaving_rows(shell, width, window_height, window, cx);
-    // The rows before stay until they faded out: no "Loading…" over them.
+    // Nothing of the page is here yet: its shape. The rows before stay until they faded out.
+    let waits = !offline
+        && shown.is_empty()
+        && features == 0
+        && leaving.is_none()
+        && (loading || hero_wanted);
+    if waits || shell.shapes.held() {
+        let level = shell.shapes.wait(cx.background_executor().now());
+        return shape(level, width, window_height, hero_wanted).into_any_element();
+    }
     let empty = shown.is_empty() && !hero_wanted && leaving.is_none();
-    let status = match (empty, loading) {
-        (true, _) if offline => Some("Offline, and nothing is downloaded."),
-        (true, true) => Some("Loading…"),
-        (true, false) => Some("Nothing to show yet."),
-        _ => None,
+    let status = if !empty {
+        None
+    } else if offline {
+        Some("Offline, and nothing is downloaded.")
+    } else {
+        Some("Nothing to show yet.")
     };
 
     let header = if features > 0 {
@@ -380,6 +390,81 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                 .children(status.map(|status| div().px(px(EDGE)).child(note(status))))
                 .children(shown),
         )
+        .into_any_element()
+}
+
+/// The Home's shape while nothing of it is here: its header and the header's lines when one is
+/// on its way, a row of wide cards and rows of posters, at their sizes.
+fn shape(
+    level: Option<f32>,
+    width: f32,
+    window_height: f32,
+    hero_wanted: bool,
+) -> impl IntoElement {
+    let hero = hero_wanted.then(|| {
+        let text = div()
+            .absolute()
+            .left(px(HERO_INSET))
+            .bottom(px(TEXT_BOTTOM))
+            .w(px(HERO_TEXT_WIDTH))
+            .flex()
+            .flex_col()
+            .gap(px(14.))
+            .child(shapes::text_line(HERO_TEXT_WIDTH * 0.6, 44., 50.))
+            .child(shapes::text_line(HERO_TEXT_WIDTH * 0.4, 13., 18.))
+            .child(shapes::text_line(HERO_TEXT_WIDTH, 15., 23.))
+            .child(shapes::text_line(HERO_TEXT_WIDTH * 0.7, 15., 23.))
+            .child(
+                div()
+                    .flex()
+                    .gap(px(10.))
+                    .pt(px(6.))
+                    .child(shapes::block(150., theme::BUTTON_HEIGHT, theme::RADIUS))
+                    .child(shapes::block(130., theme::BUTTON_HEIGHT, theme::RADIUS)),
+            );
+        div()
+            .debug_selector(|| "shape-hero".into())
+            .w_full()
+            .bg(shapes::ground())
+            .child(hero_frame(None, hero_height(window_height)).child(text))
+    });
+    fn wide(card: f32) -> Div {
+        shapes::card(card, card * 9. / 16., UNDER_WIDE, WIDE_TITLE)
+    }
+    let row = |card: f32, body: f32, cards: fn(f32) -> Div| {
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(UNDER_HEADING))
+            .child(div().h(px(HEADING)).px(px(EDGE)).child(shapes::heading()))
+            .child(
+                div()
+                    .flex()
+                    .gap(px(GAP))
+                    .px(px(EDGE))
+                    .h(px(body))
+                    .overflow_hidden()
+                    .children((0..shapes::in_room(width - EDGE, card, GAP)).map(|_| cards(card))),
+            )
+    };
+    shapes::frame(level).overflow_hidden().children(hero).child(
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(BETWEEN_ROWS))
+            .pt(px(if hero_wanted { 12. } else { 104. }))
+            .child(row(WIDE, WIDE * 9. / 16. + WIDE_CAPTION, wide))
+            .child(row(
+                ROW_POSTER,
+                ROW_POSTER * 1.5 + POSTER_CAPTION,
+                shapes::poster,
+            ))
+            .child(row(
+                ROW_POSTER,
+                ROW_POSTER * 1.5 + POSTER_CAPTION,
+                shapes::poster,
+            )),
+    )
 }
 
 /// What went wrong, in a pill at the foot of the page.

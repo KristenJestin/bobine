@@ -5,10 +5,15 @@ use bobine::provider::SeriesHit;
 use gpui_kit::prelude::*;
 use std::rc::Rc;
 
-use gpui_kit::{Context, Div, FontWeight, IntoElement, Stateful, Window, div, px};
+use std::sync::Arc;
+
+use gpui_kit::{
+    AnyElement, Context, Div, FontWeight, IntoElement, RenderImage, ScrollHandle, Stateful, Window,
+    div, px,
+};
 
 use super::card::{Offer, Open, Play, Quick};
-use super::{UNDER_POSTER, card, note, picture, poster, poster_caption, row_heading};
+use super::{UNDER_POSTER, card, note, picture, poster, poster_caption, row_heading, shapes};
 use crate::film_page;
 use crate::home_page::PlayTarget;
 use crate::images;
@@ -20,18 +25,55 @@ const EDGE: f32 = 40.;
 const POSTER: f32 = 160.;
 const PHOTO: f32 = 88.;
 
-pub fn render(shell: &mut Shell, _: &mut Window, cx: &mut Context<Shell>) -> impl IntoElement {
+pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> impl IntoElement {
     let Some(page) = shell.people.last() else {
         return div().into_any_element();
     };
     let (name, photo_ref, scroll) = (page.name.clone(), page.photo.clone(), page.scroll.clone());
     let titles = match &page.titles {
-        Loadable::Ready(titles) => Ok(titles.clone()),
-        Loadable::Failed(why) => Err(*why),
-        Loadable::Loading => Err("Loading…"),
+        Loadable::Ready(titles) if !shell.shapes.held() => Some(Ok(titles.clone())),
+        Loadable::Failed(why) => Some(Err(*why)),
+        _ => None,
     };
     shell.scrolls.push(scroll.clone());
     let photo = shell.image(photo_ref.as_ref(), images::PHOTO, cx);
+    // The name and the photo are here already: only the titles wait.
+    let Some(titles) = titles else {
+        let level = shell.shapes.wait(cx.background_executor().now());
+        let width = f32::from(window.viewport_size().width);
+        let section = div()
+            .flex()
+            .flex_col()
+            .gap(px(16.))
+            .child(shapes::heading())
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_x(px(16.))
+                    .gap_y(px(24.))
+                    .children(
+                        (0..shapes::in_room(width - 2. * EDGE, POSTER, 16.))
+                            .map(|_| shapes::poster(POSTER)),
+                    ),
+            );
+        return page_of(
+            name,
+            photo,
+            &scroll,
+            Some(
+                shapes::text_line(120., 14., 20.)
+                    .opacity(level.unwrap_or(0.))
+                    .into_any_element(),
+            ),
+            vec![
+                shapes::frame(level)
+                    .h_auto()
+                    .child(section)
+                    .into_any_element(),
+            ],
+        );
+    };
 
     let (counts, body) = match titles {
         Ok(titles) => {
@@ -65,12 +107,33 @@ pub fn render(shell: &mut Shell, _: &mut Window, cx: &mut Context<Shell>) -> imp
         }
         Err(why) => (None, vec![div().child(note(why))]),
     };
+    let counts = counts.map(|counts| {
+        div()
+            .text_size(px(14.))
+            .text_color(theme::dim())
+            .child(counts)
+            .into_any_element()
+    });
+    let body = body
+        .into_iter()
+        .map(IntoElement::into_any_element)
+        .collect();
+    page_of(name, photo, &scroll, counts, body)
+}
 
+/// The page around its titles: the photo, the name and `counts` under it, then `body`.
+fn page_of(
+    name: String,
+    photo: Option<Arc<RenderImage>>,
+    scroll: &ScrollHandle,
+    counts: Option<AnyElement>,
+    body: Vec<AnyElement>,
+) -> AnyElement {
     div()
         .id("person-page")
         .size_full()
         .overflow_y_scroll()
-        .track_scroll(&scroll)
+        .track_scroll(scroll)
         .child(
             div()
                 .flex()
@@ -113,12 +176,7 @@ pub fn render(shell: &mut Shell, _: &mut Window, cx: &mut Context<Shell>) -> imp
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .child(name),
                                 )
-                                .children(counts.map(|counts| {
-                                    div()
-                                        .text_size(px(14.))
-                                        .text_color(theme::dim())
-                                        .child(counts)
-                                })),
+                                .children(counts),
                         ),
                 )
                 .children(body),

@@ -23,6 +23,8 @@ The artefact (kept 14 days) holds:
 - `<screen>.png`: each `--screen`, two seconds after its page showed (the harness's `PAGE shown`
   line: the page asked is current and drawn);
 - `<screen>-narrow.png`: the same in the narrow window;
+- `<screen>-shape.png` and `<screen>-shape-narrow.png`: the Home, a library, a film and a series
+  held on the shape they show while they wait for their content (`--shapes`);
 - `<scenario>-<seconds>s.png`: a scenario at set times after its page showed (or
   `<scenario>.png` when it has one capture);
 - `lines.txt`: the lines the harness printed (`FRAMES`, `PAGE`, `IMAGES`…) under each run, and
