@@ -32,11 +32,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -44,6 +46,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -51,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.bobine.core.EpisodeRow
@@ -120,6 +127,14 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
         AddToPlaylistSheet(listOf(series.title, episode.place(), episode.title).filter { it.isNotEmpty() }.joinToString(" · "), episode.id, series = false) {
             adding = null
         }
+    }
+    // The episodes to come take their place once nothing under them is on the screen with something
+    // above them (#355): what the viewer scrolled to never moves.
+    var upcoming by remember { mutableStateOf(model.upcoming) }
+    LaunchedEffect(model.upcoming) {
+        val answer = model.upcoming
+        snapshotFlow { holdsUpcoming(list.layoutInfo.visibleItemsInfo.map { it.key }, list.canScrollBackward) }.first { !it }
+        upcoming = answer
     }
     LazyColumn(
         state = list,
@@ -210,7 +225,12 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
                 }
             }
         }
-        if (series.cast.isNotEmpty()) item(key = "cast") { Section("Cast") { Cast(series.cast, open) } }
+        // Under the episodes once they are there, so that nothing above moves.
+        if (model.episodes is Load.Ready) {
+            val lines = upcomingLines(upcoming, series.seasons, model.season)
+            if (lines.isNotEmpty()) item(key = "upcoming") { Upcoming(lines) }
+        }
+        if (series.cast.isNotEmpty()) item(key = UNDER_UPCOMING) { Section("Cast") { Cast(series.cast, open) } }
     }
 }
 
@@ -223,6 +243,27 @@ private fun VersionChoice(episode: EpisodeRow, onChoose: (Version) -> Unit, onDi
     Sheet("Which version?", listOf(episode.place(), episode.title).filter { it.isNotEmpty() }.joinToString(" · "), "episode-versions", onDismiss) {
         episode.versions.forEach { version ->
             SheetLine(version.name, null, "episode-version") { onChoose(version) }
+        }
+    }
+}
+
+/**
+ * A season's episodes to come (#355): a small heading, then a line each, its words dim at the left
+ * and its day at the right; nothing to press. A screen reader hears one sentence a line.
+ */
+@Composable
+private fun Upcoming(lines: List<UpcomingLine>) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("upcoming"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Upcoming", color = Cream, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
+        lines.forEach { line ->
+            Row(
+                Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = line.said },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(line.words, color = Muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                line.day?.let { Text(it, color = Cream, fontSize = 12.sp) }
+            }
         }
     }
 }

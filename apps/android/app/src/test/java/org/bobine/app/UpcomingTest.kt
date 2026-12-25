@@ -134,10 +134,15 @@ class UpcomingTest {
 
     @Test
     fun the_answer_waits_while_what_is_under_it_is_on_the_screen() {
-        assertTrue("the cast on the screen under the episodes would move", holdsUpcoming(listOf("header", "seasons", "e1", "e2", UNDER_UPCOMING)))
-        assertTrue("the cast under the part itself would move", holdsUpcoming(listOf("e2", "upcoming", UNDER_UPCOMING)))
-        assertFalse("nothing under the part on the screen, yet it waits", holdsUpcoming(listOf("header", "seasons", "e1")))
-        assertFalse("the list keeps the cast in place when it is first, yet it waits", holdsUpcoming(listOf(UNDER_UPCOMING)))
+        assertTrue("the cast on the screen under the episodes would move", holdsUpcoming(listOf("header", "seasons", "e1", "e2", UNDER_UPCOMING), scrolled = true))
+        assertTrue("the cast under the part itself would move", holdsUpcoming(listOf("e2", "upcoming", UNDER_UPCOMING), scrolled = true))
+        assertFalse("nothing under the part on the screen, yet it waits", holdsUpcoming(listOf("header", "seasons", "e1"), scrolled = true))
+        assertFalse("the list keeps the cast in place when it is first, yet it waits", holdsUpcoming(listOf(UNDER_UPCOMING), scrolled = true))
+    }
+
+    @Test
+    fun a_short_season_whose_cast_is_on_the_screen_at_the_opening_does_not_wait() {
+        assertFalse("a short season would never show its episodes to come", holdsUpcoming(listOf("header", "seasons", "e1", "e2", UNDER_UPCOMING), scrolled = false))
     }
 
     @Test

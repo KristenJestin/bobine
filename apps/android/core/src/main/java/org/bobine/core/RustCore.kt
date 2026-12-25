@@ -174,7 +174,7 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
                 poster = poster?.picture(),
                 backdrop = backdrop?.picture(),
                 cast = cast.map { it.person() },
-                seasons = seasons.map { SeasonRow(it.id, it.name, it.unwatched.toInt(), it.episodes?.toInt()) },
+                seasons = seasons.map { SeasonRow(it.id, it.name, it.unwatched.toInt(), it.episodes?.toInt(), it.number?.toInt()) },
                 next = next?.episode(),
                 favourite = favourite,
                 trailer = trailer?.kept(),
@@ -184,6 +184,9 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
     }
 
     override fun episodes(series: String, season: String) = refused { core.episodes(series, season).map { it.episode() } }
+
+    override fun upcomingEpisodes(series: String) =
+        core.upcomingEpisodes(series).map { UpcomingEpisode(it.season.toInt(), it.number.toInt(), it.title, it.day) }
 
     override fun search(query: String) = refused { core.search(query).map { it.card() } }
 
@@ -507,6 +510,9 @@ class RefusedCore(private val why: String, private val afresh: () -> BobineCore)
     override fun series(id: String) = signedIn().series(id)
 
     override fun episodes(series: String, season: String) = signedIn().episodes(series, season)
+
+    /** Signed out, none: never an error. */
+    override fun upcomingEpisodes(series: String) = core?.upcomingEpisodes(series).orEmpty()
 
     override fun search(query: String) = signedIn().search(query)
 

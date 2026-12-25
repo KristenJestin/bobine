@@ -536,7 +536,7 @@ impl Core {
                     name: season.name,
                     unwatched: season.unwatched,
                     episodes: season.episodes,
-                    number: None,
+                    number: season.number,
                 })
                 .collect(),
             next: next.as_ref().map(episode_row),
