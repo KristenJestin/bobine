@@ -24,11 +24,12 @@ use super::{
 };
 use crate::grid::Grid;
 use crate::hero::{self, Headline};
+use crate::home_layout::{self, Row, Shape};
 use crate::home_page::{self, ListKind};
 use crate::icons::{IconName, icon};
 use crate::images;
 use crate::motion;
-use crate::shell::{Loadable, OfflineHome, Shell};
+use crate::shell::{LatestRow, Loadable, OfflineHome, Shell};
 use crate::theme;
 
 /// A card of a row of what was started, 16:9.
@@ -78,67 +79,105 @@ impl RowSpec {
     }
 }
 
-/// The rows to draw now, in order; the ones with nothing to show are left out. The titles are
-/// shared with the page, not copied: this runs at every frame.
-fn rows(shell: &Shell) -> Vec<RowSpec> {
+/// The Home as the viewer chose it (#375), for one draw.
+struct Laid {
+    /// The rows to draw, in order.
+    rows: Vec<RowSpec>,
+    /// Where the watchlist's tile goes among them: before the row of this number.
+    tile: Option<usize>,
+    /// The featured picture is shown.
+    header: bool,
+    /// The viewer hid every row of the Home, the libraries' known.
+    all_hidden: bool,
+}
+
+/// The rows to draw now, in the order the viewer chose; the ones hidden, or with nothing to
+/// show, are left out. The titles are shared with the page, not copied: this runs at every
+/// frame. Offline, the Home keeps its own rows.
+fn laid_out(shell: &Shell) -> Laid {
     if let Some(offline) = &shell.home.offline {
-        return offline_rows(offline);
+        return Laid {
+            rows: offline_rows(offline),
+            tile: None,
+            header: false,
+            all_hidden: false,
+        };
     }
-    let mut rows = Vec::new();
-    match &shell.home.resume {
-        Some(Loadable::Ready(titles)) if !titles.is_empty() => rows.push(RowSpec {
-            slot: 0,
-            list: ListKind::Resume,
-            caption: None,
-            body: Body::Wide(Rc::clone(titles)),
-        }),
-        Some(Loadable::Failed(why)) => rows.push(RowSpec {
-            slot: 0,
-            list: ListKind::Resume,
-            caption: None,
-            body: Body::Failed(why),
-        }),
-        _ => {}
-    }
-    if !shell.home.next_row.is_empty() {
-        rows.push(RowSpec {
-            slot: 1,
-            list: ListKind::NextUp,
-            caption: None,
-            body: Body::Wide(Rc::clone(&shell.home.next_row)),
-        });
-    }
-    if !shell.downloads.titles.is_empty() {
-        rows.push(RowSpec {
-            slot: 2,
-            list: ListKind::Downloaded,
-            caption: None,
-            body: Body::Posters(Rc::clone(&shell.downloads.titles)),
-        });
-    }
-    if let Some(Loadable::Ready(latest)) = &shell.home.latest {
-        for (at, row) in latest.iter().enumerate() {
-            let slot = 3 + at;
-            let list = ListKind::Latest(row.library.id.clone(), row.library.kind);
-            let caption = Some(row.library.name.clone());
-            match &row.titles {
-                Loadable::Ready(titles) if !titles.is_empty() => rows.push(RowSpec {
-                    slot,
-                    list,
-                    caption,
-                    body: Body::Posters(Rc::clone(titles)),
+    let latest: &[LatestRow] = match &shell.home.latest {
+        Some(Loadable::Ready(latest)) => latest,
+        _ => &[],
+    };
+    let slots = shell.home_slots();
+    let mut laid = Laid {
+        rows: Vec::new(),
+        tile: None,
+        header: false,
+        all_hidden: matches!(shell.home.latest, Some(Loadable::Ready(_)))
+            && slots.iter().all(|slot| !slot.shown),
+    };
+    let rows = &mut laid.rows;
+    for slot in slots.iter().filter(|slot| slot.shown) {
+        match slot.row {
+            Row::Featured => laid.header = true,
+            Row::Watchlist => laid.tile = Some(rows.len()),
+            Row::ContinueWatching => match &shell.home.resume {
+                Some(Loadable::Ready(titles)) if !titles.is_empty() => rows.push(RowSpec {
+                    slot: 0,
+                    list: ListKind::Resume,
+                    caption: None,
+                    body: Body::Wide(Rc::clone(titles)),
                 }),
-                Loadable::Failed(why) => rows.push(RowSpec {
-                    slot,
-                    list,
-                    caption,
+                Some(Loadable::Failed(why)) => rows.push(RowSpec {
+                    slot: 0,
+                    list: ListKind::Resume,
+                    caption: None,
                     body: Body::Failed(why),
                 }),
                 _ => {}
+            },
+            Row::NextUp if !shell.home.next_row.is_empty() => rows.push(RowSpec {
+                slot: 1,
+                list: ListKind::NextUp,
+                caption: None,
+                body: Body::Wide(Rc::clone(&shell.home.next_row)),
+            }),
+            Row::Downloaded if !shell.downloads.titles.is_empty() => rows.push(RowSpec {
+                slot: 2,
+                list: ListKind::Downloaded,
+                caption: None,
+                body: Body::Posters(Rc::clone(&shell.downloads.titles)),
+            }),
+            Row::NextUp | Row::Downloaded => {}
+            Row::Library(at) => {
+                let row = &latest[at];
+                // Its number is its library's place on the server, wherever the row is moved.
+                let slot = 3 + at;
+                let list = ListKind::Latest(row.library.id.clone(), row.library.kind);
+                let caption = Some(row.library.name.clone());
+                match &row.titles {
+                    Loadable::Ready(titles) if !titles.is_empty() => rows.push(RowSpec {
+                        slot,
+                        list,
+                        caption,
+                        body: Body::Posters(Rc::clone(titles)),
+                    }),
+                    Loadable::Failed(why) => rows.push(RowSpec {
+                        slot,
+                        list,
+                        caption,
+                        body: Body::Failed(why),
+                    }),
+                    _ => {}
+                }
             }
         }
     }
-    rows
+    laid
+}
+
+/// The rows to draw now, in order.
+fn rows(shell: &Shell) -> Vec<RowSpec> {
+    laid_out(shell).rows
 }
 
 /// The rows of the Home offline: where the viewer stopped, then the films and the series
@@ -188,7 +227,7 @@ pub struct Leaving {
 impl Leaving {
     /// What the Home shows now, fading out from `now`; `None` when it shows no row.
     pub fn of(shell: &Shell, now: Instant) -> Option<Self> {
-        let rows = rows(shell);
+        let Laid { rows, header, .. } = laid_out(shell);
         if rows.is_empty() {
             return None;
         }
@@ -204,7 +243,7 @@ impl Leaving {
         Some(Self {
             rows,
             scrolls,
-            under_header: !shell.home.featured().is_empty() && shell.home.offline.is_none(),
+            under_header: header && !shell.home.featured().is_empty(),
             since: now,
         })
     }
@@ -288,33 +327,44 @@ pub(super) fn hero_height(window_height: f32) -> f32 {
 }
 
 pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> impl IntoElement {
-    // The header's time runs while this is drawn.
-    shell.start_hero_ticker(window, cx);
-    shell.ask_hero_images(cx);
+    let Laid {
+        rows: specs,
+        tile,
+        header,
+        all_hidden,
+    } = laid_out(shell);
+    // The header's time runs while it is drawn.
+    if header {
+        shell.start_hero_ticker(window, cx);
+        shell.ask_hero_images(cx);
+    }
     let viewport = window.viewport_size();
     let (width, window_height) = (f32::from(viewport.width), f32::from(viewport.height));
     let hero_height = hero_height(window_height);
-    let features = shell.home.featured().len();
+    // A header hidden is a header with nothing to show.
+    let features = if header {
+        shell.home.featured().len()
+    } else {
+        0
+    };
     let offline = shell.home.offline.is_some();
-    let hero_wanted =
-        !offline && (features > 0 || matches!(shell.home.features, Some(Loadable::Loading)));
+    let hero_wanted = !offline
+        && header
+        && (features > 0 || matches!(shell.home.features, Some(Loadable::Loading)));
     // Under the pill bar when there is no header.
     let top = if hero_wanted { hero_height } else { 104. };
 
-    let specs = rows(shell);
     let scrolls = shell.home.rows_for(specs.len());
     shell.scrolls.push(shell.home.scroll.clone());
     shell.scrolls.extend(scrolls.iter().cloned());
     let scrolled = -f32::from(shell.home.scroll.offset().y);
     let mut y = top + 12.;
     let mut shown: Vec<AnyElement> = Vec::new();
-    // The watchlist's tile, under Continue watching, or first without it (#339).
-    let mut tile = !offline && shell.watchlist_view.shown.is_some();
+    // The watchlist's tile (#339), where the viewer put it: under Continue watching at first.
     for (index, (spec, scroll)) in specs.iter().zip(&scrolls).enumerate() {
-        if tile && spec.slot != 0 {
+        if tile == Some(index) {
             shown.push(super::watchlist::tile(shell, BETWEEN_ROWS, window, cx));
             y += super::watchlist::TILE_HEIGHT + BETWEEN_ROWS;
-            tile = false;
         }
         let near = home_page::row_in_view(y, spec.height(), scrolled, window_height);
         // A row comes in with a fade when its titles are here, instead of appearing at once.
@@ -329,7 +379,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         );
         y += spec.height() + BETWEEN_ROWS;
     }
-    if tile {
+    if tile.is_some_and(|at| at >= specs.len()) {
         shown.push(super::watchlist::tile(shell, BETWEEN_ROWS, window, cx));
     }
 
@@ -342,22 +392,32 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     let leaving = leaving_rows(shell, width, window_height, window, cx);
     // Nothing of the page is here yet: its shape. The rows before stay until they faded out.
     let waits = !offline
+        && !all_hidden
         && shown.is_empty()
         && features == 0
         && leaving.is_none()
         && (loading || hero_wanted);
     if waits || shell.shapes.held() {
         let level = shell.shapes.wait(cx.background_executor().now());
-        return shape(level, width, window_height, hero_wanted).into_any_element();
+        let rows = home_layout::shapes(shell.home_layout());
+        return shape(level, width, window_height, hero_wanted, &rows).into_any_element();
     }
     let empty = shown.is_empty() && !hero_wanted && leaving.is_none();
     let status = if !empty {
         None
     } else if offline {
         Some("Offline, and nothing is downloaded.")
+    } else if all_hidden {
+        Some("Every row of the Home is hidden.")
     } else {
         Some("Nothing to show yet.")
     };
+    // Not a blank page: the way back to the rows.
+    let edit = (empty && all_hidden).then(|| {
+        theme::ghost_button("home-edit", None, "Edit Home", window, cx)
+            .debug_selector(|| "home-edit".into())
+            .on_click(cx.listener(|shell, _, _, cx| shell.open_settings(cx)))
+    });
 
     let header = if features > 0 {
         Some(shell.hero_view.clone().into_any_element())
@@ -387,19 +447,32 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                 .gap(px(BETWEEN_ROWS))
                 .pt(px(if hero_wanted { 12. } else { 104. }))
                 .pb(px(64.))
-                .children(status.map(|status| div().px(px(EDGE)).child(note(status))))
+                .children(status.map(|status| {
+                    div()
+                        .when(all_hidden, |line| {
+                            line.debug_selector(|| "home-every-row-hidden".into())
+                        })
+                        .px(px(EDGE))
+                        .flex()
+                        .flex_col()
+                        .items_start()
+                        .gap(px(16.))
+                        .child(note(status))
+                        .children(edit)
+                }))
                 .children(shown),
         )
         .into_any_element()
 }
 
 /// The Home's shape while nothing of it is here: its header and the header's lines when one is
-/// on its way, a row of wide cards and rows of posters, at their sizes.
+/// on its way, and its `rows` of wide cards and of posters, at their sizes, in their order.
 fn shape(
     level: Option<f32>,
     width: f32,
     window_height: f32,
     hero_wanted: bool,
+    rows: &[Shape],
 ) -> impl IntoElement {
     let hero = hero_wanted.then(|| {
         let text = div()
@@ -453,17 +526,14 @@ fn shape(
             .flex_col()
             .gap(px(BETWEEN_ROWS))
             .pt(px(if hero_wanted { 12. } else { 104. }))
-            .child(row(WIDE, WIDE * 9. / 16. + WIDE_CAPTION, wide))
-            .child(row(
-                ROW_POSTER,
-                ROW_POSTER * 1.5 + POSTER_CAPTION,
-                shapes::poster,
-            ))
-            .child(row(
-                ROW_POSTER,
-                ROW_POSTER * 1.5 + POSTER_CAPTION,
-                shapes::poster,
-            )),
+            .children(rows.iter().map(|shape| match shape {
+                Shape::Wide => row(WIDE, WIDE * 9. / 16. + WIDE_CAPTION, wide),
+                Shape::Posters => row(
+                    ROW_POSTER,
+                    ROW_POSTER * 1.5 + POSTER_CAPTION,
+                    shapes::poster,
+                ),
+            })),
     )
 }
 
@@ -984,8 +1054,13 @@ fn titles_row(
         }
     };
     let named = spec.list.heading();
+    let caption = spec.caption.as_deref();
     div()
-        .debug_selector(move || format!("home-row {named}"))
+        .debug_selector(move || match caption {
+            // The rows of the libraries share their heading.
+            Some(caption) => format!("home-row {named} {caption}"),
+            None => format!("home-row {named}"),
+        })
         .flex()
         .flex_col()
         .gap(px(UNDER_HEADING))

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use bobine::provider::{ServerInfo, TokenStore};
 use gpui_kit::prelude::*;
-use gpui_kit::{Context, Entity, Pixels, Point};
+use gpui_kit::{Context, Entity, Pixels, Point, ScrollHandle};
 
 use super::Shell;
 use super::WatchlistSettings;
@@ -41,8 +41,10 @@ pub struct SettingsPage {
     /// The "New episodes" switch slides from one side to the other.
     pub episodes_switch: Fade,
     /// Where the keyboard is in Edit Home, while it shows.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub home_ring: Option<HomeRing>,
+    /// Where Edit Home was drawn, and the page that scrolls it into view.
+    pub home_drawn: ButtonBounds,
+    pub scroll: ScrollHandle,
 }
 
 impl SettingsPage {
@@ -58,6 +60,8 @@ impl SettingsPage {
             watchlist: None,
             episodes_switch: Fade::starting_at(motion::quick(), notify_new_episodes),
             home_ring: None,
+            home_drawn: Default::default(),
+            scroll: ScrollHandle::new(),
         }
     }
 }
@@ -81,6 +85,7 @@ impl Shell {
         }
         self.forward.clear();
         self.navigator.open(Screen::Settings);
+        self.settings_page.home_ring = None;
         self.load_watchlist_settings(cx);
         cx.notify();
     }

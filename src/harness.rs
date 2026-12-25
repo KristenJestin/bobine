@@ -11,7 +11,7 @@
 //!
 //! `bobine --screen login|home|home-rows|home-list-resume|home-list-next|home-list-latest|home-list-empty|library|detail|
 //! detail-rows|detail-cast|playing|series|series-page|series-rows|up-next|collections|collection-page|
-//! my-list|my-list-empty|lists|playlist|film-list|series-list|discover|request|seasons|seerr-collection|similar|settings-seerr|settings-seerr-long|stats|stats-played|downloads [--films N]
+//! my-list|my-list-empty|lists|playlist|film-list|series-list|discover|request|seasons|seerr-collection|similar|settings-seerr|settings-seerr-long|settings-home|home-edited|stats|stats-played|downloads [--films N]
 //! [--media FILE] [--segments SECONDS] [--direct-fails] [--trailer] [--image-delay-ms N] [--photos-fail-once] [--scenario detail-play|menu|scroll|select|panel|blackout|search|search-slow|search-keys|help|ring|ring-wheel|tools|tools-keys|home-rotate|home-hover|home-jump|home-scroll|home-lists|home-play|home-poster-hover|grid-poster-hover|card-corner|playlist-menu|cast-hover|genre-hover|episode-hover|skip|settings|settings-screen|long-tracks|segment-marks|stats-scroll]
 //! [--stats plugin|played] [--no-gpu] [--search-delay-ms N] [--favourite-delay-ms N] [--logout-delay-ms N] [--favourite-fails] [--slower N] [--shapes] --quit-at S`
 //!
@@ -455,9 +455,9 @@ fn page_of(screen: &str) -> Option<Screen> {
         "settings-seerr" | "settings-seerr-long" => Screen::Settings,
         "stats" | "stats-played" => Screen::Stats,
         "downloads" => Screen::Downloads,
-        "watchlist-home" => Screen::Home,
+        "watchlist-home" | "home-edited" => Screen::Home,
         "watchlist" => Screen::Watchlist,
-        "settings-watchlist" => Screen::Settings,
+        "settings-watchlist" | "settings-home" => Screen::Settings,
         _ => return None,
     })
 }
@@ -544,8 +544,16 @@ fn show_screen(
     // The watchlist's screens (#339): the playlist "Watchlist" chosen, one of its titles watched
     // two days ago, so that it leaves in five.
     let to_watchlist = wants(&["watchlist"]);
-    let to_settings = wants(&["settings-watchlist"]);
-    if wants(&["watchlist-home", "watchlist", "settings-watchlist"]) {
+    // Edit Home (#375): its section in the Settings, with the watchlist's tile among the rows.
+    let to_settings = wants(&["settings-watchlist", "settings-home"]);
+    // The Home with the featured picture hidden and two rows moved.
+    let home_edited = wants(&["home-edited"]);
+    if wants(&[
+        "watchlist-home",
+        "watchlist",
+        "settings-watchlist",
+        "settings-home",
+    ]) {
         let two_days_ago = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |since| since.as_secs())
@@ -697,6 +705,25 @@ fn show_screen(
                                 if to_settings {
                                     shell.open_settings(cx);
                                 }
+                                if home_edited && let Some(account) = shell.account() {
+                                    use crate::home_layout::{
+                                        CONTINUE_WATCHING, DOWNLOADED, FEATURED, HomeLayout,
+                                        NEXT_UP,
+                                    };
+                                    let order = [
+                                        FEATURED,
+                                        NEXT_UP,
+                                        CONTINUE_WATCHING,
+                                        DOWNLOADED,
+                                        "library:films",
+                                        "library:series",
+                                    ];
+                                    let layout = HomeLayout {
+                                        order: order.map(String::from).into(),
+                                        hidden: [FEATURED.to_string()].into(),
+                                    };
+                                    shell.settings.home_layouts.insert(account, layout);
+                                }
                                 true
                             }
                             2 if elapsed >= 3. => {
@@ -726,6 +753,12 @@ fn show_screen(
                                 // The watchlist's tile, under Continue watching, in view.
                                 if screen == "watchlist-home" {
                                     shell.home.scroll.set_offset(point(px(0.), px(-480.)));
+                                }
+                                // Edit Home, at the foot of the Settings, in view.
+                                if screen == "settings-home" {
+                                    let page = &shell.settings_page.scroll;
+                                    let bottom = page.max_offset().y;
+                                    page.set_offset(point(px(0.), -bottom));
                                 }
                                 if home_rows {
                                     let bottom = shell.home.scroll.max_offset().y;

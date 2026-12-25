@@ -34,9 +34,10 @@ screens=(
   collections collection-page my-list my-list-empty lists playlist film-list series-list
   discover request seasons seerr-collection similar settings-seerr settings-seerr-long
   stats stats-played downloads home-offline watchlist-home watchlist settings-watchlist
+  settings-home home-edited
 )
 # Also photographed in a narrow window.
-narrow_screens=(login home library detail series-page settings-seerr downloads)
+narrow_screens=(login home library detail series-page settings-seerr downloads settings-home)
 # Also photographed held on their shape, as while they wait for their content (`--shapes`), wide
 # and narrow: `<screen>-shape.png`.
 shape_screens=(home library detail series-page)

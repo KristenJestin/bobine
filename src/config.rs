@@ -57,8 +57,22 @@ pub struct Settings {
     pub new_episodes_seen: BTreeMap<String, EpisodesSeen>,
     /// For each account (`<server id>/<user id>`), the Home's rows as the viewer chose them
     /// (#375); an account that never chose has none. A table too.
-    #[serde(skip)]
+    #[serde(deserialize_with = "readable_layouts")]
     pub home_layouts: BTreeMap<String, HomeLayout>,
+}
+
+/// The Home layouts the file holds, each account's read alone: one that cannot be read is left
+/// out, and the rest of the file still counts.
+fn readable_layouts<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<BTreeMap<String, HomeLayout>, D::Error> {
+    let toml::Value::Table(table) = toml::Value::deserialize(deserializer)? else {
+        return Ok(BTreeMap::new());
+    };
+    Ok(table
+        .into_iter()
+        .filter_map(|(account, layout)| Some((account, HomeLayout::deserialize(layout).ok()?)))
+        .collect())
 }
 
 impl Default for Settings {

@@ -1,13 +1,18 @@
 //! Edit Home (#375): the Home's rows the viewer shows and orders, kept for the account signed in
 //! in the settings, and the keyboard's way through their list on the Settings screen.
-#![cfg_attr(not(test), allow(dead_code))]
 
-use gpui_kit::Context;
+use gpui_kit::{Context, point, px};
 
 use super::Shell;
-use crate::home_layout::{HomeLayout, Slot};
+use super::pages::Loadable;
+use crate::home_layout::{self, HomeLayout, Slot};
 use crate::ring::Direction;
 
+/// The room the pill bar takes at the top of the window: Edit Home scrolled into view goes under
+/// it.
+const UNDER_BAR: f32 = 104.;
+
+/// A control of a line of Edit Home, from left to right.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HomeControl {
     Up,
@@ -15,26 +20,157 @@ pub enum HomeControl {
     Switch,
 }
 
+/// Where the keyboard is in Edit Home: on Reset, over the list, or on a control of the line of
+/// the `n`th row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HomeRing {
     Reset,
     Row(usize, HomeControl),
 }
 
-fn step(_ring: Option<HomeRing>, _direction: Direction, _rows: usize) -> HomeRing {
-    HomeRing::Reset
+/// Where an arrow takes the ring from `ring`, over a list of `rows` lines. The first arrow shows
+/// it on Reset, at the top. The featured picture's line, the first, has only its switch.
+fn step(ring: Option<HomeRing>, direction: Direction, rows: usize) -> HomeRing {
+    use Direction::{Down, Left, Right, Up};
+    use HomeControl as C;
+    let next = match (ring, direction) {
+        (None, _) | (Some(HomeRing::Reset), Up | Left | Right) => HomeRing::Reset,
+        (Some(HomeRing::Reset), Down) => HomeRing::Row(0, C::Switch),
+        (Some(HomeRing::Row(0, _)), Up) => HomeRing::Reset,
+        (Some(HomeRing::Row(at, control)), Up) => HomeRing::Row(at - 1, control),
+        (Some(HomeRing::Row(at, control)), Down) => {
+            HomeRing::Row((at + 1).min(rows.saturating_sub(1)), control)
+        }
+        (Some(HomeRing::Row(at, control)), Left) => HomeRing::Row(
+            at,
+            match control {
+                C::Switch => C::Down,
+                C::Down | C::Up => C::Up,
+            },
+        ),
+        (Some(HomeRing::Row(at, control)), Right) => HomeRing::Row(
+            at,
+            match control {
+                C::Up => C::Down,
+                C::Down | C::Switch => C::Switch,
+            },
+        ),
+    };
+    match next {
+        HomeRing::Row(0, _) => HomeRing::Row(0, C::Switch),
+        other => other,
+    }
 }
 
 impl Shell {
+    /// The libraries the Home has a row for, by id, in the server's order.
+    pub fn home_libraries(&self) -> Vec<&str> {
+        match &self.home.latest {
+            Some(Loadable::Ready(rows)) => {
+                (rows.iter()).map(|row| row.library.id.0.as_str()).collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// Their names, in the same order.
+    pub fn home_library_names(&self) -> Vec<&str> {
+        match &self.home.latest {
+            Some(Loadable::Ready(rows)) => {
+                (rows.iter()).map(|row| row.library.name.as_str()).collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// What the account signed in chose for its Home; none when it never did.
     pub fn home_layout(&self) -> Option<&HomeLayout> {
-        None
+        self.settings.home_layouts.get(&self.account()?)
     }
 
+    /// The Home's rows in their order, whether each shows: what the Home draws and Edit Home
+    /// lists.
     pub fn home_slots(&self) -> Vec<Slot> {
-        Vec::new()
+        let watchlist = self.watchlist_view.shown.is_some();
+        home_layout::slots(self.home_layout(), &self.home_libraries(), watchlist)
     }
 
-    pub fn toggle_home_row(&mut self, _at: usize, _cx: &mut Context<Self>) {}
+    /// The switch of the `at`th row: the Home shows it, or no longer does.
+    pub fn toggle_home_row(&mut self, at: usize, cx: &mut Context<Self>) {
+        let mut slots = self.home_slots();
+        let Some(slot) = slots.get_mut(at) else {
+            return;
+        };
+        slot.shown = !slot.shown;
+        self.keep_home(&slots, cx);
+    }
+
+    /// An arrow of the `at`th row: it goes one place up or down.
+    pub fn move_home_row(&mut self, at: usize, up: bool, cx: &mut Context<Self>) {
+        let slots = self.home_slots();
+        if home_layout::can_move(&slots, at, up) {
+            self.keep_home(&home_layout::moved(&slots, at, up), cx);
+        }
+    }
+
+    /// Reset: the account's choice is forgotten, and its Home is today's again.
+    pub fn reset_home(&mut self, cx: &mut Context<Self>) {
+        if let Some(account) = self.account() {
+            self.settings.home_layouts.remove(&account);
+            self.keep_settings();
+        }
+        cx.notify();
+    }
+
+    fn keep_home(&mut self, slots: &[Slot], cx: &mut Context<Self>) {
+        let Some(account) = self.account() else {
+            return;
+        };
+        let layout = home_layout::layout(slots, &self.home_libraries(), self.home_layout());
+        self.settings.home_layouts.insert(account, layout);
+        self.keep_settings();
+        cx.notify();
+    }
+
+    /// An arrow on the Settings screen: the ring goes through Edit Home, and the page brings
+    /// it whole into a window `window_height` high when it can.
+    pub(super) fn ring_edit_home(
+        &mut self,
+        direction: Direction,
+        window_height: f32,
+        cx: &mut Context<Self>,
+    ) {
+        let rows = self.home_slots().len();
+        let page = &mut self.settings_page;
+        page.home_ring = Some(step(page.home_ring, direction, rows));
+        if let Some(drawn) = page.home_drawn.get() {
+            let (top, bottom) = (f32::from(drawn.top()), f32::from(drawn.bottom()));
+            if top < UNDER_BAR || bottom > window_height {
+                let (offset, max) = (page.scroll.offset(), page.scroll.max_offset());
+                let y = (f32::from(offset.y) - (top - UNDER_BAR)).clamp(-f32::from(max.y), 0.);
+                page.scroll.set_offset(point(offset.x, px(y)));
+            }
+        }
+        cx.notify();
+    }
+
+    /// Enter on the Settings screen: what a click on the control the ring is on does. An arrow
+    /// pressed takes the ring with its row, so that Enter again moves it on.
+    pub(super) fn press_edit_home(&mut self, cx: &mut Context<Self>) {
+        match self.settings_page.home_ring {
+            None => {}
+            Some(HomeRing::Reset) => self.reset_home(cx),
+            Some(HomeRing::Row(at, HomeControl::Switch)) => self.toggle_home_row(at, cx),
+            Some(HomeRing::Row(at, control)) => {
+                let up = control == HomeControl::Up;
+                if home_layout::can_move(&self.home_slots(), at, up) {
+                    self.move_home_row(at, up, cx);
+                    let to = if up { at - 1 } else { at + 1 };
+                    self.settings_page.home_ring = Some(HomeRing::Row(to, control));
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]
