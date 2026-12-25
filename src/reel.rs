@@ -1,5 +1,7 @@
 //! Bobine's mark as the desktop's loading (#361): its poses and its drawing, still to come.
 
+#![allow(dead_code, reason = "a stub for the tests")]
+
 use std::time::{Duration, Instant};
 
 use gpui_kit::Rgba;

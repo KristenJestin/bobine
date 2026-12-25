@@ -19,6 +19,7 @@ use gpui_kit::{
 };
 
 use crate::motion;
+#[allow(unused_imports, reason = "a stub for the tests")]
 use crate::reel::OPENING_END;
 
 /// A title's picture where a page drew it: the way into the player grows from it.
