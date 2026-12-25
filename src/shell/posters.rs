@@ -698,6 +698,124 @@ mod tests {
         }
     }
 
+    /// The window drawn once the card's fade is over: it runs on the real clock.
+    fn faded(cx: &mut VisualTestContext) {
+        std::thread::sleep(crate::motion::quick());
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+
+    /// The pointer away from every card, once their fades are over.
+    fn leave(cx: &mut VisualTestContext) {
+        cx.simulate_mouse_move(point(px(5.), px(5.)), None, Modifiers::none());
+        cx.run_until_parked();
+        faded(cx);
+    }
+
+    #[gpui_kit::test]
+    fn the_pointer_over_a_poster_with_a_rating_hides_the_rating_once_the_buttons_are_there(
+        cx: &mut TestAppContext,
+    ) {
+        let (_, window, cx) = home(cx);
+        let (id, _) = poster(&window, cx, |_| true);
+        assert!(
+            bounds_of(cx, "rating-mark", &id).is_some(),
+            "the poster shows no rating"
+        );
+
+        hover(cx, &id);
+        faded(cx);
+
+        for button in ["card-my-list", "card-watched", "card-playlist"] {
+            assert!(
+                bounds_of(cx, button, &id).is_some(),
+                "{button} is not there"
+            );
+        }
+        assert!(
+            bounds_of(cx, "rating-mark", &id).is_none(),
+            "the rating is still drawn under the corner's buttons"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn the_pointer_leaving_a_poster_brings_its_rating_back_as_it_was(cx: &mut TestAppContext) {
+        let (_, window, cx) = home(cx);
+        let (id, _) = poster(&window, cx, |_| true);
+        let before = bounds(cx, "rating-mark", &id);
+        hover(cx, &id);
+        faded(cx);
+
+        leave(cx);
+
+        assert_eq!(
+            bounds_of(cx, "rating-mark", &id),
+            Some(before),
+            "the rating is not back where it was"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn a_poster_without_buttons_keeps_its_rating_under_the_pointer(cx: &mut TestAppContext) {
+        let (_, _, cx, id, _) = home_with_a_new_season(cx);
+        let before = bounds(cx, "rating-mark", &id);
+
+        hover(cx, &id);
+        faded(cx);
+
+        assert!(bounds_of(cx, "card-my-list", &id).is_none());
+        assert_eq!(
+            bounds_of(cx, "rating-mark", &id),
+            Some(before),
+            "the rating of a poster without buttons went away under the pointer"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn the_mark_of_the_other_corner_is_never_seen_under_a_button(cx: &mut TestAppContext) {
+        let (server, window, cx) = home(cx);
+        // A film marked watched, the pointer still over it: its check.
+        let (film, _) = poster(&window, cx, film_with_resume(&server));
+        click(cx, "card-watched", &film);
+        faded(cx);
+        assert!(
+            bounds_of(cx, "watched-mark", &film).is_none(),
+            "the check is drawn under the corner's buttons"
+        );
+        leave(cx);
+        assert!(
+            bounds_of(cx, "watched-mark", &film).is_some(),
+            "the check is not back once the pointer left"
+        );
+
+        // A series with episodes left: their count.
+        let shell = window.root(cx).unwrap();
+        let mut series: Vec<ElementId> = cx.read(|cx| {
+            let cards = &shell.read(cx).cards;
+            (cards.ids().into_iter())
+                .filter(|id| id.to_string().contains("home-poster"))
+                .filter(|id| cards.offer(id).is_some_and(|offer| offer.quick.is_some()))
+                .collect()
+        });
+        series.sort_by_key(|id| id.to_string());
+        let series = (series.into_iter())
+            .find(|id| bounds_of(cx, "count-mark", id).is_some())
+            .expect("a series poster with episodes left");
+        let before = bounds(cx, "count-mark", &series);
+        hover(cx, &series);
+        faded(cx);
+        assert!(
+            bounds_of(cx, "count-mark", &series).is_none(),
+            "the count of episodes left is drawn under the corner's buttons"
+        );
+        leave(cx);
+        assert_eq!(
+            bounds_of(cx, "count-mark", &series),
+            Some(before),
+            "the count is not back where it was"
+        );
+    }
+
     #[gpui_kit::test]
     fn a_mark_then_a_refresh_with_another_server_truth_shows_the_servers_value(
         cx: &mut TestAppContext,

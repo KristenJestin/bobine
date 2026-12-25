@@ -117,8 +117,9 @@ impl Quick {
     }
 }
 
-/// Draws the card around the layer the pointer brings, which goes over its picture.
-pub type Draw = Rc<dyn Fn(Stateful<Div>) -> Div>;
+/// Draws the card around the layer the pointer brings, which goes over its picture, with its
+/// marks showing as much as the second argument says: 1 in full, 0 not at all.
+pub type Draw = Rc<dyn Fn(Stateful<Div>, f32) -> Div>;
 
 /// What the card shows and offers, given by the shell at each of its draws.
 #[derive(Clone)]
@@ -344,6 +345,14 @@ impl Render for Card {
         // and let the pointer through to the card.
         let unseen = !self.fade.visible(now);
         let shown = !unseen || window.is_a11y_active();
+        // On a narrow poster the corner's buttons would cover its marks: they give way as the
+        // buttons come. They follow the fade, not the buttons, which assistive technology keeps
+        // there unseen.
+        let marks = if offer.quick.is_some() {
+            1. - level
+        } else {
+            1.
+        };
         let play = (shown && !matches!(offer.play, Play::Nothing))
             .then(|| self.play_button(offer.play, unseen, window, cx));
         let quick = (offer.quick)
@@ -375,7 +384,7 @@ impl Render for Card {
             });
         let shell = self.shell.clone();
         let open = offer.open;
-        (offer.draw)(layer)
+        (offer.draw)(layer, marks)
             .id("card")
             .when_some(offer.label, |card, label| {
                 card.role(Role::Link).aria_label(label)

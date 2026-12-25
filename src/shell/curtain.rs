@@ -11,7 +11,11 @@ use gpui_kit::{
 use super::Shell;
 use crate::curtain::{Curtain, PAGE, Picture, Way, back, between, in_sight};
 use crate::navigation::Screen;
+use crate::reel::{self, HOLE_SHARE, OPENING_STEPS};
 use crate::{screens, theme};
+
+/// The mark's size over the way in, as in the player on the phone.
+const MARK: f32 = 56.;
 
 /// While the way in waits for the video's first frame, the player is asked this often: the cover
 /// goes the frame after the video's first.
@@ -30,7 +34,14 @@ impl Shell {
     /// The player opens over the page `from`: the way in starts, unless this playback follows
     /// the one that just ended.
     pub(super) fn open_curtain(&mut self, from: Screen, seamless: bool) {
-        self.curtain = (!seamless).then(|| Curtain::opening(None, Instant::now()));
+        let reduced = self.reel.reduced();
+        self.curtain = (!seamless).then(|| {
+            let mut curtain = Curtain::opening(None, Instant::now());
+            if reduced {
+                curtain.still_marks();
+            }
+            curtain
+        });
         if !seamless {
             self.note_curtain("opening");
         }
@@ -118,6 +129,30 @@ impl Shell {
         slow && (self.curtain.as_ref()).is_some_and(|c| c.animating(Instant::now()))
     }
 
+    /// The harness holds the way in before its first frame (`--screen opening-one`,
+    /// `opening-two`), to photograph its mark at a step.
+    pub(super) fn first_frame_held(&self) -> bool {
+        #[cfg(feature = "harness")]
+        return self
+            .harness_steps
+            .is_some_and(|steps| steps < OPENING_STEPS);
+        #[cfg(not(feature = "harness"))]
+        false
+    }
+
+    /// When each step of the opening was done, in seconds of the way in: the server gave the
+    /// playback before the player opened, then the file is loaded, then its first frame is there.
+    fn opening_steps(&self, curtain: &Curtain<Picture>) -> [Option<f32>; OPENING_STEPS] {
+        let loaded = (self.playback.as_ref()).and_then(|playback| playback.session.loaded_at());
+        #[cfg(feature = "harness")]
+        let loaded = loaded.filter(|_| self.harness_steps.is_none_or(|steps| steps >= 2));
+        [
+            Some(0.),
+            loaded.map(|at| curtain.seconds(at)),
+            curtain.shown_at().map(|at| curtain.seconds(at)),
+        ]
+    }
+
     /// How long the player's ticker waits before it asks again.
     pub(super) fn tick_every(&self) -> Duration {
         if self.curtain.as_ref().is_some_and(Curtain::waiting) {
@@ -136,9 +171,13 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Option<Cover> {
         let now = Instant::now();
-        let shown =
-            (self.playback.as_ref()).is_some_and(|playback| playback.session.picture_shown());
+        let shown = (self.playback.as_ref())
+            .is_some_and(|playback| playback.session.picture_shown())
+            && !self.first_frame_held();
+        let failed =
+            (self.playback.as_ref()).is_some_and(|playback| playback.session.error().is_some());
         let curtain = self.curtain.as_mut()?;
+        curtain.set_failed(failed);
         if shown && curtain.waiting() {
             curtain.first_frame(now);
             self.note_curtain("first frame");
@@ -158,27 +197,86 @@ impl Shell {
         let whole = Bounds::new(point(px(0.), px(0.)), window.viewport_size());
         match curtain.way() {
             Way::Opening => {
+                let curtain = self.curtain.as_ref()?;
                 let picture = curtain.picture.as_ref().map(|picture| {
                     let at = between(picture.bounds, whole, frame.grown);
                     drawn_at(picture, at)
+                });
+                let done = self.opening_steps(curtain);
+                let seconds = curtain.seconds(now);
+                let circle = curtain
+                    .shown_at()
+                    .filter(|_| curtain.circling())
+                    .map(|ready| {
+                        let since_ready = now.saturating_duration_since(ready).as_secs_f32();
+                        reel::opening_end(seconds, since_ready, &done)
+                    });
+                let mark = (circle.is_none() && curtain.marked(now)).then(|| {
+                    let pose = if self.reel.reduced() {
+                        reel::opening_still(done.iter().flatten().count())
+                    } else {
+                        reel::opening_pose(seconds, &done)
+                    };
+                    centred(reel::mark(&pose, MARK))
                 });
                 // The page stays where it was, fading out under the player coming in.
                 let from = self.curtain_from;
                 let page = (frame.page > 0. && from != Screen::Login)
                     .then(|| screens::render(self, from, window, cx));
-                let element = div()
-                    .id("curtain")
-                    .absolute()
-                    .inset_0()
-                    .bg(theme::background())
-                    .opacity(frame.cover)
-                    .children(picture)
-                    .children(
-                        page.map(|page| div().absolute().inset_0().opacity(frame.page).child(page)),
-                    )
-                    // What is left of the page answers nothing.
-                    .child(div().absolute().inset_0().occlude())
-                    .into_any_element();
+                let page =
+                    page.map(|page| div().absolute().inset_0().opacity(frame.page).child(page));
+                let element = match circle {
+                    Some(end) => {
+                        let (width, height) =
+                            (f32::from(whole.size.width), f32::from(whole.size.height));
+                        let reach = (width / 2.).hypot(height / 2.);
+                        let radius = reel::opening_mark_radius(end.open, MARK / 2., reach);
+                        let hole = if end.open > 0. {
+                            radius * HOLE_SHARE
+                        } else {
+                            0.
+                        };
+                        // A little past the window's corners, a hole in its middle: the video
+                        // shows through it, under the window.
+                        let outer = reach + 2.;
+                        let cover = div()
+                            .absolute()
+                            .left(px(width / 2. - outer))
+                            .top(px(height / 2. - outer))
+                            .size(px(2. * outer))
+                            .rounded_full()
+                            .border(px(outer - hole))
+                            .border_color(theme::background());
+                        div()
+                            .id("curtain")
+                            .absolute()
+                            .inset_0()
+                            .child(cover)
+                            .child(
+                                div()
+                                    .absolute()
+                                    .inset_0()
+                                    .opacity(end.going)
+                                    .children(picture),
+                            )
+                            .children(page)
+                            .child(centred(reel::mark(&end.pose, 2. * radius)))
+                            .child(div().absolute().inset_0().occlude())
+                            .into_any_element()
+                    }
+                    None => div()
+                        .id("curtain")
+                        .absolute()
+                        .inset_0()
+                        .bg(theme::background())
+                        .opacity(frame.cover)
+                        .children(picture)
+                        .children(page)
+                        .children(mark)
+                        // What is left of the page answers nothing.
+                        .child(div().absolute().inset_0().occlude())
+                        .into_any_element(),
+                };
                 Some(Cover {
                     element,
                     player: frame.player,
@@ -204,6 +302,17 @@ impl Shell {
             }
         }
     }
+}
+
+/// `element` in the middle of the window.
+fn centred(element: gpui_kit::Div) -> gpui_kit::Div {
+    div()
+        .absolute()
+        .inset_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(element)
 }
 
 /// `picture` filling `at`, cut as the page cuts it.

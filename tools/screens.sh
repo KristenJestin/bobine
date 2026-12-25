@@ -30,16 +30,24 @@ narrow=960x810
 
 screens=(
   login home home-rows home-list-resume home-list-next home-list-latest home-list-empty
-  library detail detail-rows detail-cast playing series series-page series-rows up-next
+  library detail detail-rows detail-cast playing series series-page series-upcoming series-rows
+  up-next
   collections collection-page my-list my-list-empty lists playlist film-list series-list
   discover request seasons seerr-collection similar settings-seerr settings-seerr-long
   stats stats-played downloads home-offline watchlist-home watchlist settings-watchlist
 )
 # Also photographed in a narrow window.
-narrow_screens=(login home library detail series-page settings-seerr downloads)
+narrow_screens=(login home library detail series-page series-upcoming settings-seerr downloads)
 # Also photographed held on their shape, as while they wait for their content (`--shapes`), wide
 # and narrow: `<screen>-shape.png`.
 shape_screens=(home library detail series-page)
+
+# The mark (#361), each screen at set times after its page showed: <screen> <quit-at> <captures...>
+marks=(
+  "opening-one 4 1.5 3.5"
+  "opening-two 6 5.5"
+  "home-lost 6 0.6 4.6"
+)
 
 scenarios=(
   "account library 10.75 1.05 10.15"
@@ -205,6 +213,11 @@ done
 for line in "${scenarios[@]}"; do
   read -r scenario screen quit captures <<< "$line"
   run "$scenario" "$quit" "$captures" --screen "$screen" --scenario "$scenario"
+done
+
+for line in "${marks[@]}"; do
+  read -r screen quit captures <<< "$line"
+  run "$screen" "$quit" "$captures" --screen "$screen"
 done
 
 swaymsg output HEADLESS-1 resolution "$narrow" > /dev/null

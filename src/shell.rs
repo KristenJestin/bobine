@@ -71,6 +71,7 @@ use crate::player::segments::{Button, Label, offered};
 use crate::player::session::{Session, WindowRequest};
 use crate::player::{Media, Player};
 use crate::poster_actions::Marks;
+use crate::reel::Reeling;
 use crate::reports::{self, Reporting};
 use crate::ring::Ring;
 use crate::screens;
@@ -265,6 +266,8 @@ pub struct Shell {
     /// The highlight of each entry of the pill bar eases from one section to the next.
     nav_pills: [Fade; NavEntry::ALL.len()],
     pub images: Images,
+    /// The window's one clock for the marks of its pages (#361).
+    pub reel: Reeling,
     /// The pictures read from the downloads while offline, perhaps at another width than drawn:
     /// read again from the server once it answers.
     read_offline: Vec<crate::images::Key>,
@@ -319,6 +322,10 @@ pub struct Shell {
     /// When each way into the player or out of it started, met the video and was over.
     #[cfg(feature = "harness")]
     pub curtain_marks: std::cell::RefCell<Vec<(&'static str, Instant)>>,
+    /// The steps the way in shows at most, its first frame held until they are all there: the
+    /// harness photographs its mark at one step and at two.
+    #[cfg(feature = "harness")]
+    pub harness_steps: Option<usize>,
     /// When the shell and its header were drawn: the tests and the harness tell from them whether
     /// the whole window is built again while only the header moves.
     #[cfg(any(test, feature = "harness"))]
@@ -521,6 +528,9 @@ impl Shell {
             fake_player: None,
             nav_pills: [Fade::new(motion::quick()); NavEntry::ALL.len()],
             images: Images::default(),
+            // The desktop does not know yet whether the system asks for less movement: the marks
+            // move. `Reeling::new(true)` draws them still.
+            reel: Reeling::new(false),
             read_offline: Vec::new(),
             cards: Default::default(),
             ring: Ring::default(),
@@ -556,6 +566,8 @@ impl Shell {
             frames: Default::default(),
             #[cfg(feature = "harness")]
             curtain_marks: Default::default(),
+            #[cfg(feature = "harness")]
+            harness_steps: None,
             #[cfg(any(test, feature = "harness"))]
             draws: Default::default(),
             mpv_options: Vec::new(),
@@ -932,6 +944,7 @@ impl Shell {
         let now = Instant::now();
         let ended = playback.session.update(now);
         let shown = playback.session.first_frame_at().is_some() || playback.session.picture_shown();
+        let shown = shown && !self.first_frame_held();
         if shown && let Some(curtain) = self.curtain.as_mut().filter(|c| c.waiting()) {
             curtain.first_frame(now);
             self.note_curtain("first frame");
@@ -1164,6 +1177,7 @@ impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.images.new_frame();
         self.cards.new_frame();
+        self.reel.new_frame();
         self.a11y = window.is_a11y_active();
         self.scrolls.clear();
         if window.viewport_size() != self.viewport {
@@ -1394,6 +1408,8 @@ impl Render for Shell {
                         window.request_animation_frame();
                     }
                     let shown = screens::player::Shown {
+                        opening: (self.curtain.as_ref())
+                            .is_some_and(|curtain| curtain.way() == crate::curtain::Way::Opening),
                         controls: playback.controls_fade.level(now),
                         panel: playback.panel_fade.level(now),
                         preview,

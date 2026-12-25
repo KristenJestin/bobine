@@ -8,6 +8,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use bobine::provider::{Episode, ItemId, ProviderError, Season, SeriesDetail};
+use bobine_core::upcoming::{self, Upcoming};
 use gpui_kit::{Bounds, Context, Pixels, ScrollHandle, ScrollWheelEvent, Task, Window};
 
 use super::pages::{Chip, Loadable, Origin, route_wheel};
@@ -60,6 +61,10 @@ pub struct SeriesPage {
     /// The episode a notification opened the page for, until the page has scrolled to it, and
     /// the frames waited for the page to be laid out.
     pub in_view: Rc<RefCell<Option<(ItemId, u8)>>>,
+    /// The episodes to come: none until they come, kept through a change of season.
+    pub upcoming: Vec<Upcoming>,
+    /// Where their part was last drawn: what is under it keeps its place when it grows.
+    pub upcoming_drawn: Rc<Cell<Option<Bounds<Pixels>>>>,
 }
 
 impl ListPage for SeriesPage {
@@ -129,6 +134,8 @@ impl Shell {
             busy: false,
             refreshes: Refreshes::default(),
             in_view: Rc::default(),
+            upcoming: Vec::new(),
+            upcoming_drawn: Rc::default(),
         });
         self.navigator.open(Screen::SeriesDetail);
         self.load_series(self.series_pages.len() - 1, true, None, cx);
@@ -239,7 +246,28 @@ impl Shell {
                 page.episodes
                     .retain(|season, _| Some(season) == shown.as_ref());
                 shell.load_episodes(depth, true, cx);
+                shell.load_upcoming(depth, generation, cx);
                 shell.load_similar(bobine::requests::MediaKind::Tv, tmdb, cx);
+            },
+        );
+    }
+
+    /// The episodes to come, asked once the page shows, which never waits for them: nothing shows
+    /// until they come, and a failure is none.
+    fn load_upcoming(&mut self, depth: usize, generation: u64, cx: &mut Context<Self>) {
+        let Some(page) = self.series_pages.get(depth) else {
+            return;
+        };
+        let series = page.id.clone();
+        let seerr = self.seerr_client();
+        let today = series_page::today((self.clock)());
+        self.ask(
+            cx,
+            move |server| upcoming::upcoming(server, seerr.as_deref(), &series, today),
+            move |shell, upcoming, _| {
+                if let Some(page) = shell.series_numbered(depth, generation) {
+                    page.upcoming = upcoming;
+                }
             },
         );
     }

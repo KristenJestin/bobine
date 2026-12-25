@@ -289,6 +289,17 @@ impl Shell {
         self.offline.is_some()
     }
 
+    /// The server is being tried again: the page's mark climbs back while it is asked.
+    pub fn asking_server(&self) -> bool {
+        self.offline.as_ref().is_some_and(|offline| offline.trying)
+    }
+
+    /// Try again: the server is tried now, not at the next retry.
+    pub fn try_server_again(&mut self, cx: &mut Context<Self>) {
+        self.retry(cx);
+        cx.notify();
+    }
+
     /// The session's server, unless it cannot be reached: nothing is asked of it then.
     pub(super) fn reachable(&self) -> Option<Arc<dyn MediaServer>> {
         self.server.clone().filter(|_| self.offline.is_none())
@@ -893,6 +904,29 @@ mod tests {
         assert!(
             visual.debug_bounds("episode-watched 0").is_none(),
             "an episode's check needs the server too"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn offline_a_series_page_asks_no_episodes_to_come(cx: &mut TestAppContext) {
+        let (server, window, _dir) = offline_start(cx);
+        server.state.lock().unwrap().upcoming = vec![bobine_core::upcoming::Dated {
+            season: Some(2),
+            number: Some(7),
+            title: Some("Slack Water".into()),
+            day: bobine_core::upcoming::Day::parse("2026-10-20"),
+            held: false,
+        }];
+        window
+            .update(cx, |shell, _, cx| shell.open_series(item(SERIES), cx))
+            .unwrap();
+        let mut visual = drawn(&window, cx);
+        assert!(visual.debug_bounds("episode 0").is_some());
+        assert!(visual.debug_bounds("upcoming").is_none());
+        assert!(
+            !server.asked().contains(&"upcoming"),
+            "nothing asked: {:?}",
+            server.asked()
         );
     }
 

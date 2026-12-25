@@ -279,6 +279,7 @@ fn titles(
                                 Corner::Nothing,
                                 ROW_POSTER,
                                 false,
+                                1.,
                             )
                             .children(layer),
                         )
@@ -304,7 +305,7 @@ fn titles(
                 image: shown,
                 play: Play::Target(play),
                 quick: None,
-                draw: Rc::new(move |layer| draw(Some(layer))),
+                draw: Rc::new(move |layer, _: f32| draw(Some(layer))),
                 label,
             };
             super::card(shell, name, offer, cx).into_any_element()
