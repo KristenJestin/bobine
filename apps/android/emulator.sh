@@ -169,15 +169,23 @@ timeout 2700 "$adb" shell am instrument -w -r "${half[@]}" org.bobine.app.test/a
   >"$out/instrument.txt" 2>&1
 status=$?
 set -e
+# An emulator that died takes every later adb call with it, which waits for a device for ever: said
+# at once, with the test it was on and its own last words.
+sleep 2
+if ! kill -0 "$emulator_pid" 2>/dev/null; then
+  echo "::error::the emulator died during $(tr -d '\r' <"$out/instrument.txt" | sed -n 's/^INSTRUMENTATION_STATUS: test=//p' | tail -1)"
+  tail -40 "$out/emulator.log"
+  exit 1
+fi
 # A test that hangs: where every thread of the app was, Java and native, in the artefact.
 if [ "$status" -eq 124 ]; then
   echo "::error::the tests did not finish in 45 minutes: the app's threads are in stacks.txt"
-  "$adb" root >/dev/null 2>&1 && "$adb" wait-for-device
-  pid=$("$adb" shell pidof org.bobine.app | tr -d '\r')
-  { "$adb" shell debuggerd -j "$pid"; "$adb" shell debuggerd -b "$pid"; } >"$out/stacks.txt" 2>&1 || true
+  timeout 60 "$adb" root >/dev/null 2>&1 && timeout 60 "$adb" wait-for-device || true
+  pid=$(timeout 60 "$adb" shell pidof org.bobine.app | tr -d '\r') || true
+  { timeout 60 "$adb" shell debuggerd -j "$pid"; timeout 60 "$adb" shell debuggerd -b "$pid"; } >"$out/stacks.txt" 2>&1 || true
 fi
-"$adb" logcat -d >"$out/logcat.txt" 2>&1 || true
-"$adb" pull /sdcard/Android/data/org.bobine.app/files/screens "$out/" >/dev/null 2>&1 ||
+timeout 120 "$adb" logcat -d >"$out/logcat.txt" 2>&1 || true
+timeout 300 "$adb" pull /sdcard/Android/data/org.bobine.app/files/screens "$out/" >/dev/null 2>&1 ||
   echo "::warning::no screenshot to pull"
 grep -E 'INSTRUMENTATION_STATUS: (test|stack)=|OK \(|FAILURES|Tests run|INSTRUMENTATION_CODE|shortMsg' \
   "$out/instrument.txt" | tail -80
