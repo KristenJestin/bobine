@@ -38,7 +38,7 @@ screens=(
   settings-home home-edited
 )
 # Also photographed in a narrow window.
-narrow_screens=(login home library detail series-page series-upcoming settings-seerr downloads settings-home)
+narrow_screens=(login home library detail detail-rows series-page series-upcoming settings-seerr downloads home-offline settings-home)
 # Also photographed held on their shape, as while they wait for their content (`--shapes`), wide
 # and narrow: `<screen>-shape.png`.
 shape_screens=(home library detail series-page)

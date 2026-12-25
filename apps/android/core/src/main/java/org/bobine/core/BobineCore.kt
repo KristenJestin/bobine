@@ -62,6 +62,13 @@ interface BobineCore {
     /** The episodes of one season, in order. */
     fun episodes(series: String, season: String): List<EpisodeRow>
 
+    /**
+     * The episodes to come of [series] (#355): the rest of the season under way and the first of
+     * the next one, at most. None when nothing is known, signed out or the server fails: never an
+     * error.
+     */
+    fun upcomingEpisodes(series: String): List<UpcomingEpisode> = emptyList()
+
     /** The films and series whose title holds [query]. */
     fun search(query: String): List<Card>
 

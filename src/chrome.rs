@@ -1,5 +1,5 @@
-//! What frames the screens: the floating pill bar over every screen but the player, and the
-//! back link of the detail pages under it.
+//! What frames the screens: three capsules floating at the top of every screen but the player:
+//! Back on the pages that lead back, the pages, and the tools.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -8,7 +8,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{
     Bounds, Context, Div, FontWeight, IntoElement, MouseButton, MouseDownEvent, Pixels, Point,
     Rgba, Role, SharedString, Stateful, Window, anchored, canvas, deferred, div, linear_color_stop,
-    linear_gradient, point, px, rgb, rgba,
+    linear_gradient, point, px, rgb, rgba, size,
 };
 
 use crate::brand;
@@ -46,19 +46,67 @@ const MENU_WIDTH: f32 = 240.;
 pub const MENU_HEADER: f32 = 44.;
 /// The rule between the header and the choices, with its margins.
 pub const MENU_RULE: f32 = 13.;
-/// Under the pill bar, which ends 60 px down.
-pub const BACK_LINK_TOP: f32 = 76.;
+/// How high each capsule is, and how far from the window's top it floats: they end 70 px down.
+const CAPSULE: f32 = 52.;
+const CAPSULE_TOP: f32 = 18.;
+/// Between two capsules.
+const CAPSULE_GAP: f32 = 9.;
+/// The least room between a capsule and the window's side.
+const SIDE_ROOM: f32 = 16.;
+/// A tool's round button, and the account's circle.
+const TOOL: f32 = 38.;
+const AVATAR: f32 = 30.;
+/// Dark glass: dark enough to read over a bright picture, since nothing behind it is blurred.
+const GLASS: u32 = 0x141319ec;
+/// The thin light edge of a capsule: white, 10 %.
+const EDGE: u32 = 0xffffff1a;
+/// How far right of its place Back's arrow starts as it comes in.
+const BACK_SLIDE: f32 = 14.;
+/// How far left the arrow moves under the pointer.
+const BACK_NUDGE: f32 = 3.;
 
-/// Where the account menu goes and how tall it is: under the button, its right edge on the
-/// button's (the button is at the bar's end), and above it when there is no room below.
+/// Where the account menu goes and how tall it is: under the capsule its button is in, its right
+/// edge on the button's (the button is at the bar's end), and above it when there is no room
+/// below.
 pub fn account_menu_place(
     button: Bounds<Pixels>,
     lines: usize,
     window_height: f32,
 ) -> (Point<Pixels>, f32) {
     let wanted = menu::height(lines) + MENU_HEADER + MENU_RULE;
-    let (at, height) = menu::place(button, wanted, window_height);
+    // From the capsule's edges, not the smaller button's: the menu never covers the bar.
+    let inset = px((CAPSULE - AVATAR) / 2.);
+    let capsule = Bounds::new(
+        point(button.left(), button.top() - inset),
+        size(button.size.width, px(CAPSULE)),
+    );
+    let (at, height) = menu::place(capsule, wanted, window_height);
     (point(button.right() - px(MENU_WIDTH), at.y), height)
+}
+
+/// The padding on each side of a page's entry, in a window `width` wide: the full 15 px from
+/// 1040 px, down to 6 px at 640 px. The entries get closer first, so that the capsules stay whole.
+fn entry_side(width: f32) -> f32 {
+    let room = ((width - 640.) / (1040. - 640.)).clamp(0., 1.);
+    6. + 9. * room
+}
+
+/// The letter the account button shows for `user`; none for an empty name.
+fn initial(user: &str) -> Option<String> {
+    let first = user.trim_start().chars().next()?;
+    Some(first.to_uppercase().collect())
+}
+
+/// How Back stands, `shown` of the way in: its circle's diameter, and how far right of its place
+/// its arrow is. With the animations reduced, it only fades.
+fn back_pose(shown: f32, moves: bool) -> (f32, f32) {
+    if !moves {
+        return (CAPSULE, 0.);
+    }
+    (
+        CAPSULE * (1. - 0.4 * (1. - shown)),
+        BACK_SLIDE * (1. - shown),
+    )
 }
 
 /// The fill of an entry of the bar: clear, then the brand's coral as it becomes the section.
@@ -85,28 +133,62 @@ fn entry_rest(entry: NavEntry, offline: Option<f32>) -> Rgba {
     }
 }
 
-/// Centred at the top, over the screen, in the same place on every screen; the search field opens
-/// the palette, the account button the menu to sign out. `highlight` is how much each entry
-/// shows as the section of the page, from 0 to 1: it eases from one to the next. `offline`: how
-/// much the "Offline" pill shows; `server_down`: whether the window is offline now, the pill
-/// still fading out once it is not.
-pub fn pill_bar(
-    highlight: [f32; NavEntry::ALL.len()],
-    account: Option<AccountView>,
-    discover: bool,
-    offline: Option<f32>,
-    server_down: bool,
-    window: &mut Window,
-    cx: &mut Context<Shell>,
-) -> impl IntoElement {
+/// Back as the bar draws it this frame.
+pub struct BackView {
+    /// Where it leads, for its description: kept while it leaves.
+    pub label: &'static str,
+    /// How much of it shows, from 0 to 1.
+    pub shown: f32,
+    /// The page leads back: leaving, it answers nothing.
+    pub live: bool,
+    /// The animations are not reduced: it grows and its arrow slides.
+    pub moves: bool,
+}
+
+/// What the top bar shows this frame. `highlight` is how much each entry shows as the section of
+/// the page, from 0 to 1: it eases from one to the next. `offline`: how much the "Offline" pill
+/// shows; `server_down`: whether the window is offline now, the pill still fading out once it is
+/// not.
+pub struct TopBar {
+    pub highlight: [f32; NavEntry::ALL.len()],
+    pub back: Option<BackView>,
+    pub account: Option<AccountView>,
+    pub discover: bool,
+    pub offline: Option<f32>,
+    pub server_down: bool,
+}
+
+/// A capsule of dark glass, fully round, that keeps the pointer from the page under it.
+fn capsule(element: Stateful<Div>) -> Stateful<Div> {
+    element
+        .h(px(CAPSULE))
+        .flex_none()
+        .flex()
+        .items_center()
+        .rounded_full()
+        .border_1()
+        .border_color(rgba(EDGE))
+        .shadow_lg()
+        .occlude()
+}
+
+/// Centred at the top, over the screen, in the same place on every screen: Back, the pages, then
+/// the tools (the search, the downloads and the account).
+pub fn top_bar(bar: TopBar, window: &mut Window, cx: &mut Context<Shell>) -> impl IntoElement {
+    let TopBar {
+        highlight,
+        back,
+        account,
+        discover,
+        offline,
+        server_down,
+    } = bar;
+    let side = entry_side(f32::from(window.viewport_size().width));
     // Discover is there only while a request server is configured.
-    let shown = NavEntry::BAR
+    let shown = NavEntry::PAGES
         .into_iter()
         .filter(move |entry| discover || *entry != NavEntry::Discover)
-        .map(|entry| {
-            let index = NavEntry::ALL.iter().position(|e| *e == entry);
-            (index.expect("every entry of the bar is in ALL"), entry)
-        });
+        .map(|entry| (entry_index(entry), entry));
     let entries = shown.map(|(index, entry)| {
         let level = highlight[index];
         // Offline, only what the downloads hold can open; back online, all do while the pill
@@ -119,21 +201,16 @@ pub fn pill_bar(
             .role(Role::Tab)
             .aria_label(entry.label())
             .aria_selected(level > 0.5)
-            .px(px(12.))
-            .py(px(8.))
-            .rounded(px(theme::RADIUS))
-            .text_size(px(13.))
+            .h(px(36.))
+            .px(px(side))
+            .flex()
+            .items_center()
+            .rounded_full()
+            .text_size(px(14.))
+            .font_weight(FontWeight::MEDIUM)
             .text_color(nav_text(rest, level))
             .bg(nav_fill(level))
-            // Downloads is its arrow: the bar keeps its width in a narrow window.
-            .map(|item| match entry {
-                NavEntry::Downloads => item
-                    .px(px(9.))
-                    .flex()
-                    .items_center()
-                    .child(icon(IconName::Download, 15.)),
-                _ => item.child(entry.label()),
-            });
+            .child(entry.label());
         if live {
             item.cursor_pointer()
                 .on_click(cx.listener(move |app, _, _, cx| app.select(entry, cx)))
@@ -141,40 +218,150 @@ pub fn pill_bar(
             item
         }
     });
+    let pages = capsule(div().id("pill-bar"))
+        .role(Role::Navigation)
+        .debug_selector(|| "pill-bar".into())
+        .bg(rgba(GLASS))
+        .gap(px(2.))
+        .pl(px(13.))
+        .pr(px(8.))
+        .child(brand::mark(30., window, cx).mr(px(7.)))
+        .children(entries);
 
+    let downloads = NavEntry::Downloads;
+    let lit = highlight[entry_index(downloads)];
+    let tools = capsule(div().id("tool-bar"))
+        .role(Role::Toolbar)
+        .aria_label("Tools")
+        .debug_selector(|| "tool-bar".into())
+        .bg(rgba(GLASS))
+        .gap(px(2.))
+        .pl(px(7.))
+        .pr(px(11.))
+        .children(offline.map(|shown| offline_pill(shown).mr(px(4.))))
+        .child(
+            tool("nav-search", 0., window, cx)
+                .aria_label("Search")
+                .aria_keyshortcuts("Ctrl+K")
+                .on_click(cx.listener(|app, _, window, cx| {
+                    app.open_search(window, cx);
+                }))
+                .child(icon(IconName::Search, 18.)),
+        )
+        .child(
+            tool("nav Downloads", lit, window, cx)
+                .aria_label(downloads.label())
+                .on_click(cx.listener(move |app, _, _, cx| app.select(downloads, cx)))
+                .child(icon(IconName::Download, 19.)),
+        )
+        .children(account.map(|account| account_button(account, window, cx).ml(px(4.))));
+
+    // The pages and the tools are centred together. Room for Back is kept at their left whether
+    // it shows or not, so that nothing jumps from one page to the next in a narrow window.
     div()
         .absolute()
-        .top(px(16.))
+        .top(px(CAPSULE_TOP))
         .left_0()
         .right_0()
         .flex()
-        .justify_center()
+        .child(div().flex_1().min_w(px(SIDE_ROOM + CAPSULE + CAPSULE_GAP)))
         .child(
             div()
-                .id("pill-bar")
-                .role(Role::Navigation)
-                .debug_selector(|| "pill-bar".into())
+                .relative()
+                .flex_none()
                 .flex()
-                .items_center()
-                .gap(px(4.))
-                .p(px(5.))
-                .rounded(px(theme::RADIUS_LARGE))
-                .border_1()
-                .border_color(theme::line())
-                // A click on the bar never reaches what is under it.
-                .occlude()
-                // Opaque enough to read over a hero image: there is no blur behind it.
-                .bg(rgba(0x141416ec))
-                .child(brand::mark(32., window, cx).mr(px(6.)))
-                .children(entries)
-                .children(offline.map(offline_pill))
-                .child(search_field(window, cx))
-                .children(account.map(|account| account_button(account, window, cx))),
+                .gap(px(CAPSULE_GAP))
+                .children(back.map(|back| back_button(back, window, cx)))
+                .child(pages)
+                .child(tools),
         )
+        .child(div().flex_1().min_w(px(SIDE_ROOM)))
+}
+
+fn entry_index(entry: NavEntry) -> usize {
+    let index = NavEntry::ALL.iter().position(|e| *e == entry);
+    index.expect("every entry of the bar is in ALL")
+}
+
+/// A round button of the tools, that lights up under the pointer; `lit` of the way to the coral
+/// of the page shown.
+fn tool(id: &'static str, lit: f32, window: &mut Window, cx: &mut Context<Shell>) -> Stateful<Div> {
+    let shades = theme::Shades {
+        rest: nav_fill(lit),
+        hover: motion::mix(theme::line(), theme::brand(), lit),
+        press: motion::mix(rgb(0x2e2e33), theme::brand(), lit),
+    };
+    theme::eased(id, shades, window, cx)
+        .debug_selector(move || id.into())
+        .role(Role::Button)
+        .size(px(TOOL))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .text_color(nav_text(theme::muted(), lit))
+        .cursor_pointer()
+        .when(lit <= 0., |tool| {
+            tool.hover(|style| style.text_color(theme::text()))
+        })
+}
+
+/// Back, a round button left of the pages, `shown` of the way in: its circle grows as it fades
+/// in, anchored on the pages' side, and its arrow slides in from the right. It is placed from the
+/// pages' capsule, out of the layout that centres them, so that it moves nothing.
+fn back_button(back: BackView, window: &mut Window, cx: &mut Context<Shell>) -> Div {
+    let (side, slide) = back_pose(back.shown, back.moves);
+    let shades = theme::Shades {
+        rest: rgba(GLASS),
+        hover: rgba(0x2a2930f0),
+        press: rgba(0x34333af0),
+    };
+    let button = theme::eased("back-link", shades, window, cx)
+        .debug_selector(|| "back-link".into())
+        .role(Role::Button)
+        .aria_label("Back")
+        .aria_description(back.label)
+        .group("back-link")
+        .absolute()
+        .right_0()
+        .top(px((CAPSULE - side) / 2.))
+        .size(px(side))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .border_1()
+        .border_color(rgba(EDGE))
+        .shadow_lg()
+        .opacity(back.shown)
+        .text_color(theme::muted())
+        .child(
+            div()
+                .relative()
+                .left(px(slide))
+                .group_hover("back-link", |style| style.left(px(slide - BACK_NUDGE)))
+                .child(icon(IconName::ArrowLeft, 20.)),
+        )
+        .when(back.live, |button| {
+            button
+                .occlude()
+                .cursor_pointer()
+                .hover(|style| style.text_color(theme::text()))
+                .on_click(cx.listener(|app, _, _, cx| {
+                    app.go_back(cx);
+                }))
+        });
+    div()
+        .absolute()
+        .top_0()
+        .left(px(-(CAPSULE + CAPSULE_GAP)))
+        .size(px(CAPSULE))
+        .child(button)
 }
 
 /// "Offline", while the server cannot be reached, `shown` of the way in.
-fn offline_pill(shown: f32) -> impl IntoElement {
+fn offline_pill(shown: f32) -> Stateful<Div> {
     div()
         .id("offline-pill")
         .role(Role::Status)
@@ -195,38 +382,35 @@ fn offline_pill(shown: f32) -> impl IntoElement {
         .child("Offline")
 }
 
-/// The user's avatar, filled; a click opens their menu under it.
-fn account_button(
-    account: AccountView,
-    window: &mut Window,
-    cx: &mut Context<Shell>,
-) -> impl IntoElement {
+/// The first letter of the user's name in a neutral circle (coral says only where the viewer
+/// is); a click opens their menu under it.
+fn account_button(account: AccountView, window: &mut Window, cx: &mut Context<Shell>) -> Div {
     let drawn = account.bounds.clone();
     let shades = theme::Shades {
-        rest: rgba(0xffffff00),
-        hover: theme::line(),
-        press: rgb(0x2e2e33),
+        rest: rgba(0xffffff1f),
+        hover: rgba(0xffffff33),
+        press: rgba(0xffffff14),
     };
     let button = theme::eased("nav-account", shades, window, cx)
         .debug_selector(|| "nav-account".into())
         .role(Role::Button)
         .aria_label("Account")
         .aria_expanded(account.open)
-        .size(px(32.))
+        .size(px(AVATAR))
         .flex_none()
         .flex()
         .items_center()
         .justify_center()
         .rounded_full()
-        .text_color(if account.open {
-            theme::text()
-        } else {
-            theme::muted()
-        })
+        .text_size(px(13.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(theme::text())
         .cursor_pointer()
-        .hover(|style| style.text_color(theme::text()))
         .on_click(cx.listener(|shell, _, _, cx| shell.toggle_account_menu(cx)))
-        .child(icon(IconName::UserCircle, 22.));
+        .child(match initial(&account.user) {
+            Some(letter) => div().child(letter),
+            None => icon(IconName::UserCircle, 22.),
+        });
     let under = account.bounds.get().zip(account.shown);
     div()
         .relative()
@@ -371,42 +555,6 @@ fn menu_line(
         .child(label)
 }
 
-/// Opens the search palette, like Ctrl+K.
-fn search_field(window: &mut Window, cx: &mut Context<Shell>) -> Stateful<Div> {
-    theme::eased("nav-search", theme::Shades::line(), window, cx)
-        .role(Role::Button)
-        .aria_label("Search")
-        .aria_keyshortcuts("Ctrl+K")
-        .ml(px(6.))
-        .flex()
-        .items_center()
-        .gap(px(10.))
-        .py(px(6.))
-        .pl(px(10.))
-        .pr(px(8.))
-        .rounded(px(theme::RADIUS))
-        .border_1()
-        .border_color(theme::line())
-        .text_size(px(13.))
-        .text_color(theme::muted())
-        .cursor_pointer()
-        .on_click(cx.listener(|app, _, window, cx| {
-            app.open_search(window, cx);
-        }))
-        .child(icon(IconName::Search, 14.))
-        .child("Search")
-        .child(
-            div()
-                .px(px(6.))
-                .py(px(1.))
-                .rounded(px(5.))
-                .bg(theme::line())
-                .text_size(px(11.))
-                .text_color(theme::muted())
-                .child("Ctrl K"),
-        )
-}
-
 /// Darkens the top of a backdrop a little, so that the bar over it stays readable.
 pub fn bar_fade() -> Div {
     div()
@@ -425,50 +573,10 @@ pub fn bar_fade() -> Div {
 /// How far down the shade behind the bar goes.
 const BAR_FADE: f32 = 140.;
 
-/// Top left of a detail page, under the pill bar: an arrow and `Movies`. `scrolled` is the
-/// page's scroll offset (zero or less): the link goes with the page.
-pub fn back_link(
-    label: &'static str,
-    scrolled: f32,
-    window: &mut Window,
-    cx: &mut Context<Shell>,
-) -> Stateful<Div> {
-    // Readable over a page scrolled under it.
-    let shades = theme::Shades {
-        rest: rgba(0x09090acc),
-        hover: theme::line(),
-        press: rgb(0x2e2e33),
-    };
-    theme::eased("back-link", shades, window, cx)
-        .debug_selector(|| "back-link".into())
-        .role(Role::Button)
-        .aria_label("Back")
-        .aria_description(label)
-        .flex()
-        .items_center()
-        .gap(px(6.))
-        .absolute()
-        .top(px(BACK_LINK_TOP + scrolled))
-        .left(px(40.))
-        .px(px(10.))
-        .py(px(6.))
-        .rounded(px(theme::RADIUS))
-        .text_size(px(14.))
-        .text_color(theme::muted())
-        .cursor_pointer()
-        .hover(|style| style.text_color(theme::text()))
-        .on_click(cx.listener(|app, _, _, cx| {
-            app.go_back(cx);
-        }))
-        .child(icon(IconName::ArrowLeft, 16.))
-        .child(label)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::menu::Menus;
-    use gpui_kit::size;
 
     #[test]
     fn the_active_pill_is_coral_with_text_that_reads_on_it() {
@@ -494,14 +602,51 @@ mod tests {
         assert_eq!(entry_rest(NavEntry::Downloads, Some(1.)), theme::muted());
     }
 
-    fn button_at(top: f32) -> Bounds<Pixels> {
-        Bounds::new(point(px(900.), px(top)), size(px(32.), px(32.)))
+    #[test]
+    fn the_entries_get_closer_in_a_narrow_window_before_anything_overflows() {
+        assert_eq!(entry_side(1898.), 15., "the mockup's window");
+        assert_eq!(entry_side(1440.), 15.);
+        assert_eq!(entry_side(640.), 6., "as close as they get");
+        assert_eq!(entry_side(480.), 6., "never closer");
+        let at_960 = entry_side(960.);
+        assert!(6. < at_960 && at_960 < 15., "{at_960}");
+        let widths = [640., 700., 800., 900., 960., 1000., 1040., 1200.];
+        let sides = widths.map(entry_side);
+        assert!(sides.windows(2).all(|w| w[0] <= w[1]), "{sides:?}");
     }
 
     #[test]
-    fn the_account_menu_opens_under_its_button_with_the_same_right_edge() {
-        let (at, height) = account_menu_place(button_at(16.), 2, 810.);
-        assert_eq!(at, point(px(932. - MENU_WIDTH), px(54.)));
+    fn the_account_shows_the_first_letter_of_the_users_name() {
+        assert_eq!(initial("ada").as_deref(), Some("A"));
+        assert_eq!(initial("Élodie").as_deref(), Some("É"));
+        assert_eq!(
+            initial(" bob").as_deref(),
+            Some("B"),
+            "spaces are not a letter"
+        );
+        assert_eq!(initial(""), None, "no name: the icon stays");
+    }
+
+    #[test]
+    fn back_grows_as_it_comes_its_arrow_sliding_in_from_the_right() {
+        let (small, right) = back_pose(0., true);
+        let (half, nearer) = back_pose(0.5, true);
+        assert!(small < half && half < CAPSULE, "{small} {half}");
+        assert!(right > nearer && nearer > 0., "{right} {nearer}");
+        assert_eq!(back_pose(1., true), (CAPSULE, 0.), "whole once in");
+        // With the animations reduced, it only fades.
+        assert_eq!(back_pose(0., false), (CAPSULE, 0.));
+    }
+
+    fn button_at(top: f32) -> Bounds<Pixels> {
+        Bounds::new(point(px(900.), px(top)), size(px(AVATAR), px(AVATAR)))
+    }
+
+    #[test]
+    fn the_account_menu_opens_under_the_capsule_with_its_buttons_right_edge() {
+        let button = CAPSULE_TOP + (CAPSULE - AVATAR) / 2.;
+        let (at, height) = account_menu_place(button_at(button), 2, 810.);
+        assert_eq!(at, point(px(930. - MENU_WIDTH), px(76.)));
         assert_eq!(height, menu::height(2) + MENU_HEADER + MENU_RULE);
     }
 

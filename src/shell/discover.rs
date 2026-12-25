@@ -1476,6 +1476,53 @@ pub(super) mod tests {
     }
 
     #[gpui_kit::test]
+    fn a_title_of_discover_wears_its_kind(cx: &mut TestAppContext) {
+        let seerr = FakeSeerr::default();
+        let window = on_discover(&seerr, cx);
+        let trending: Vec<(gpui_kit::ElementId, MediaKind)> = window
+            .update(cx, |shell, _, _| {
+                let mut found: Vec<_> = (shell.cards.ids().into_iter())
+                    .filter(|id| id.to_string().starts_with("Trending-"))
+                    .filter_map(|id| match shell.cards.offer(&id)?.open {
+                        crate::screens::Open::Discovered(kind, _) => Some((id, kind)),
+                        _ => None,
+                    })
+                    .collect();
+                found.sort_by_key(|(id, _)| id.to_string());
+                found
+            })
+            .unwrap();
+        let of = |wanted: MediaKind| {
+            (trending.iter())
+                .find(|(_, kind)| *kind == wanted)
+                .map(|(id, _)| id.clone())
+                .unwrap_or_else(|| panic!("no {wanted:?} in Trending"))
+        };
+        let (movie, series) = (of(MediaKind::Movie), of(MediaKind::Tv));
+        let mut visual = drawn(&window, cx);
+        let mut has = |what: &str, id: &gpui_kit::ElementId| {
+            let selector: &'static str = Box::leak(format!("{what} {id}").into_boxed_str());
+            visual.debug_bounds(selector).is_some()
+        };
+        assert!(
+            has("movie-mark", &movie),
+            "a movie of Discover wears no movie mark"
+        );
+        assert!(
+            !has("series-mark", &movie),
+            "a movie of Discover wears a series mark"
+        );
+        assert!(
+            has("series-mark", &series),
+            "a series of Discover wears no series mark"
+        );
+        assert!(
+            !has("movie-mark", &series),
+            "a series of Discover wears a movie mark"
+        );
+    }
+
+    #[gpui_kit::test]
     fn the_rows_load(cx: &mut TestAppContext) {
         let seerr = FakeSeerr::default();
         let window = on_discover(&seerr, cx);

@@ -336,6 +336,8 @@ fn a_series_page_holds_its_seasons_and_the_episode_to_watch_next() {
     assert_eq!(seasons, ["Season 1", "Season 2"]);
     let counts: Vec<Option<u32>> = series.seasons.iter().map(|s| s.episodes).collect();
     assert_eq!(counts, [Some(10), Some(7)]);
+    let numbers: Vec<Option<u32>> = series.seasons.iter().map(|s| s.number).collect();
+    assert_eq!(numbers, [Some(1), Some(2)], "the seasons' numbers are lost");
     let next = series.next.expect("no next episode");
     assert_eq!((next.id.as_str(), next.season.as_str()), (EPISODE, SEASON));
     assert_eq!(next.title, "Low Water");

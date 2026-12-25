@@ -191,7 +191,12 @@ data class SeasonRow(
     val unwatched: Int,
     /** How many episodes it holds, when the server said (#283). */
     val episodes: Int? = null,
+    /** Its number, when the server said: its episodes to come are found by it (#355). */
+    val number: Int? = null,
 )
+
+/** An episode to come of a series (#355), its day in words: `Today`, `Friday`, `14 January`. */
+data class UpcomingEpisode(val season: Int, val number: Int, val title: String?, val day: String)
 
 data class EpisodeRow(
     val id: String,

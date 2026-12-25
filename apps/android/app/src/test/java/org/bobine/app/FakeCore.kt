@@ -38,6 +38,7 @@ import org.bobine.core.SeasonRow
 import org.bobine.core.SeriesPage
 import org.bobine.core.Shelf
 import org.bobine.core.Track
+import org.bobine.core.UpcomingEpisode
 import org.bobine.core.Version
 import org.bobine.core.WatchDelay
 import org.bobine.core.WatchlistChoices
@@ -490,7 +491,7 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
             poster = Picture(id, PictureKind.Primary, "poster-tw"),
             backdrop = null,
             cast = emptyList(),
-            seasons = listOf(SeasonRow(SEASON_1, "Season 1", 0), SeasonRow(SEASON_2, "Season 2", 2)),
+            seasons = listOf(SeasonRow(SEASON_1, "Season 1", 0, number = 1), SeasonRow(SEASON_2, "Season 2", 2, number = 2)),
             next = if (seriesWatched) null else EPISODES.getValue(SEASON_2).first(),
             favourite = id in favourites,
             again = if (seriesWatched) EPISODES.getValue(SEASON_1).first() else null,
@@ -507,6 +508,15 @@ class FakeCore(private val tokens: SealedTokens) : BobineCore {
         return EPISODES[season].orEmpty().map { episode ->
             (watchedNow[episode.id]?.let { episode.copy(watched = it, progress = null) } ?: episode).copy(favourite = episode.id in favourites)
         }
+    }
+
+    /** The episodes to come of the series, as the core says them (#355): none by default. */
+    @Volatile
+    var upcoming: List<UpcomingEpisode> = emptyList()
+
+    override fun upcomingEpisodes(series: String): List<UpcomingEpisode> {
+        asked += "upcoming $series"
+        return upcoming
     }
 
     override fun search(query: String): List<Card> {
