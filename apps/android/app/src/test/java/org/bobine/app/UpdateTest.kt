@@ -77,11 +77,11 @@ class UpdateTest {
     @Test
     fun a_newer_beta_is_offered_to_a_beta_not_to_a_release() {
         val listing = listing(release("v0.3.0-beta.44"), release("v0.2.0"), release("v0.3.0-beta.43"))
-        assertEquals("a beta is offered the next beta", v("0.3.0-beta.44"), newestOf(v(BETA_43), listing)?.version)
-        assertNull("a release is offered no beta", newestOf(v("0.2.0"), listing))
+        assertEquals("a beta is offered the next beta", v("0.3.0-beta.44"), newestOf(v(BETA_43), listing, betas = true)?.version)
+        assertNull("a release is offered no beta", newestOf(v("0.2.0"), listing, betas = false))
         val released = listing(release("v0.3.0-beta.44"), release("v0.3.0"), release("v0.2.0"))
-        assertEquals("a release is offered the next release", v("0.3.0"), newestOf(v("0.2.0"), released)?.version)
-        assertEquals("a beta is offered the release of its version", v("0.3.0"), newestOf(v(BETA_43), released)?.version)
+        assertEquals("a release is offered the next release", v("0.3.0"), newestOf(v("0.2.0"), released, betas = false)?.version)
+        assertEquals("a beta is offered the release of its version", v("0.3.0"), newestOf(v(BETA_43), released, betas = true)?.version)
 
         github.listing = listing
         val beta = model()
@@ -101,27 +101,31 @@ class UpdateTest {
         assertTrue(v("0.10.0") > v("0.9.0"))
         assertEquals(0, v("0.3.0-beta.10").compareTo(v("0.3.0-beta.10")))
         val listing = listing(release("v0.3.0-beta.9"), release("v0.3.0-beta.10"), release("v0.3.0-beta.8"))
-        assertEquals(v("0.3.0-beta.10"), newestOf(v("0.3.0-beta.2"), listing)?.version)
+        assertEquals(v("0.3.0-beta.10"), newestOf(v("0.3.0-beta.2"), listing, betas = true)?.version)
     }
 
     @Test
     fun an_alpha_is_never_offered_and_never_looks() {
         val listing = listing(release("v0.4.0-alpha.feat-46-packages.4"), release("v0.3.0-beta.44"))
-        assertEquals(v("0.3.0-beta.44"), newestOf(v(BETA_43), listing)?.version)
-        assertNull("an alpha's build follows nothing", newestOf(v("0.3.0-alpha.feat-46-packages.1"), listing))
-        assertNull("a local build follows nothing", newestOf(v("0.0.0-local"), listing))
-        assertNull("a tag that is no version is passed over", newestOf(v(BETA_43), listing(release("sources-libmpv-1.0.0"))))
+        assertEquals(v("0.3.0-beta.44"), newestOf(v(BETA_43), listing, betas = true)?.version)
+        assertNull("an alpha's build follows nothing", newestOf(v("0.3.0-alpha.feat-46-packages.1"), listing, betas = true))
+        assertNull("a local build follows nothing", newestOf(v("0.0.0-local"), listing, betas = true))
+        assertNull("a tag that is no version is passed over", newestOf(v(BETA_43), listing(release("sources-libmpv-1.0.0")), betas = true))
+        // #387, scenario 8: the switch on changes nothing for them.
+        assertFalse("an alpha's build follows a beta", follows(v("0.3.0-alpha.feat-46-packages.1"), v("0.3.0-beta.44"), betas = true))
+        assertFalse("a local build follows a release", follows(v("0.0.0-local"), v("0.3.0"), betas = true))
+        assertFalse("an alpha is offered", follows(v(BETA_43), v("0.4.0-alpha.feat-46-packages.4"), betas = true))
     }
 
     @Test
     fun a_release_without_an_apk_is_not_offered() {
         val listing = listing(release("v0.3.0-beta.45", apk = false), release("v0.3.0-beta.44"))
-        assertEquals("the last one with its APK", v("0.3.0-beta.44"), newestOf(v(BETA_43), listing)?.version)
-        assertNull(newestOf(v(BETA_43), listing(release("v0.3.0-beta.44", apk = false))))
-        assertNull("a draft is not offered", newestOf(v(BETA_43), listing(release("v0.3.0-beta.44", draft = true))))
+        assertEquals("the last one with its APK", v("0.3.0-beta.44"), newestOf(v(BETA_43), listing, betas = true)?.version)
+        assertNull(newestOf(v(BETA_43), listing(release("v0.3.0-beta.44", apk = false)), betas = true))
+        assertNull("a draft is not offered", newestOf(v(BETA_43), listing(release("v0.3.0-beta.44", draft = true)), betas = true))
         assertNull(
             "an APK served elsewhere than GitHub is not offered",
-            newestOf(v(BETA_43), listing(release("v0.3.0-beta.44", url = "https://example.org/bobine-0.3.0-beta.44.apk"))),
+            newestOf(v(BETA_43), listing(release("v0.3.0-beta.44", url = "https://example.org/bobine-0.3.0-beta.44.apk")), betas = true),
         )
     }
 
@@ -791,6 +795,202 @@ class UpdateTest {
         assertNull(memory.replacing)
     }
 
+    // #387: Get the betas, a switch of the Settings.
+
+    @Test
+    fun a_release_never_touched_is_not_offered_the_betas() {
+        github.listing = listing(release("v0.3.1-beta.2"), release("v0.3.0"))
+        val model = model("0.2.0")
+        assertFalse("the switch is on for a release never touched", model.betas)
+        model.start()
+        assertEquals("a release is offered the next release, not the beta", v("0.3.0"), offered(model))
+        assertNull("an answer was written for a release never touched", memory.betas)
+    }
+
+    @Test
+    fun a_beta_never_touched_is_offered_the_betas_and_the_releases() {
+        github.listing = listing(release("v0.3.0-beta.44"), release("v0.2.0"))
+        val model = model()
+        assertTrue("the switch is off for a beta never touched", model.betas)
+        model.start()
+        assertEquals("a beta is not offered the next beta", v("0.3.0-beta.44"), offered(model))
+        assertEquals("a beta does not keep its answer at its start", true, memory.betas)
+        val released = listing(release("v0.3.0"), release("v0.3.0-beta.44"))
+        assertEquals("a beta is not offered its release", v("0.3.0"), newestOf(v(BETA_43), released, betas = true)?.version)
+    }
+
+    @Test
+    fun a_beta_replaced_by_its_release_still_gets_the_betas() {
+        github.listing = listing(release("v0.3.0"), release("v0.3.0-beta.43"))
+        model().start()
+
+        now += CHECK_EVERY_MS
+        github.listing = listing(release("v0.3.1-beta.1"), release("v0.3.0"))
+        val released = model("0.3.0")
+        assertTrue("the release that replaced a beta has the switch off", released.betas)
+        released.start()
+        assertEquals("the next beta is not offered", v("0.3.1-beta.1"), offered(released))
+    }
+
+    @Test
+    fun a_release_turned_on_looks_at_once_and_offers_the_newest_beta() {
+        github.listing = listing(release("v0.3.0"))
+        val model = model("0.3.0")
+        model.start()
+        assertEquals(UpdateState.Hidden, model.state)
+        assertEquals(1, github.listings)
+
+        now += 60_000
+        github.listing = listing(release("v0.3.1-beta.2"), release("v0.3.1-beta.1"), release("v0.3.0"))
+        model.changeBetas(true)
+        assertTrue("the switch did not turn on", model.betas)
+        assertEquals("the answer is not kept", true, memory.betas)
+        assertEquals("turned on, it did not look at once", 2, github.listings)
+        assertEquals("the newest beta is not offered", v("0.3.1-beta.2"), offered(model))
+    }
+
+    @Test
+    fun turned_on_it_shows_what_it_finds_even_a_version_hidden_with_the_cross() {
+        github.listing = listing(release("v0.3.1-beta.1"), release("v0.3.0"))
+        val model = model("0.3.0")
+        model.changeBetas(true)
+        assertEquals(v("0.3.1-beta.1"), offered(model))
+        model.dismiss()
+        model.changeBetas(false)
+        assertEquals(UpdateState.Hidden, model.state)
+        model.changeBetas(true)
+        assertEquals("asked by the switch, the version hidden is not shown", v("0.3.1-beta.1"), offered(model))
+    }
+
+    @Test
+    fun a_beta_turned_off_is_no_longer_offered_a_beta_found_but_the_next_release() {
+        github.listing = listing(release("v0.3.0-beta.44"))
+        val model = model()
+        model.start()
+        assertEquals(v("0.3.0-beta.44"), offered(model))
+        model.changeBetas(false)
+        assertFalse("the switch did not turn off", model.betas)
+        assertEquals("the answer is not kept", false, memory.betas)
+        assertEquals("turned off, the beta found is still offered", UpdateState.Hidden, model.state)
+
+        now += 60_000
+        val again = model()
+        again.start()
+        assertEquals("the beta found is offered again at a start", UpdateState.Hidden, again.state)
+
+        now += CHECK_EVERY_MS
+        github.listing = listing(release("v0.3.1-beta.1"), release("v0.3.0"), release("v0.3.0-beta.44"))
+        val later = model()
+        later.start()
+        assertEquals("the next release is not offered", v("0.3.0"), offered(later))
+    }
+
+    @Test
+    fun turned_off_on_a_beta_the_older_release_out_is_never_offered() {
+        assertNull("a version below the beta installed", newestOf(v(BETA_43), listing(release("v0.2.0")), betas = false))
+        github.listing = listing(release("v0.3.0-beta.42"), release("v0.2.0"))
+        val model = model()
+        model.changeBetas(false)
+        model.check()
+        assertEquals("a version below the beta installed", UpdateState.UpToDate(v(BETA_43)), model.state)
+
+        // Nor the one kept from an earlier look, at a start.
+        memory.offer = Release(v("0.2.0"), Asset("https://github.com/KristenJestin/bobine/releases/download/v0.2.0/bobine-0.2.0.apk", APK.size.toLong()))
+        val again = model()
+        again.start()
+        assertEquals("the older release kept is offered at a start", UpdateState.Hidden, again.state)
+    }
+
+    @Test
+    fun the_answer_is_kept_at_the_next_start_and_after_an_update() {
+        model("0.3.0").changeBetas(true)
+        assertTrue("not kept at the next start", model("0.3.0").betas)
+        assertTrue("not kept after an update", model("0.3.1").betas)
+
+        model("0.3.1").changeBetas(false)
+        assertFalse("turned off, not kept", model("0.3.1").betas)
+        val beta = model()
+        beta.start()
+        assertFalse("a beta's start overwrote the answer", beta.betas)
+        assertEquals(false, memory.betas)
+    }
+
+    @Test
+    fun turned_while_an_update_is_on_its_way_the_update_goes_on() {
+        installer.quiet = true
+        val model = offering()
+        val release = model.release()
+
+        // Downloading: turned off as the APK comes.
+        github.apk = {
+            val whole = ByteArrayInputStream(APK)
+            object : InputStream() {
+                var turned = false
+
+                override fun read(): Int {
+                    if (!turned) {
+                        turned = true
+                        model.changeBetas(false)
+                    }
+                    return whole.read()
+                }
+            }
+        }
+        model.watching(true)
+        model.update()
+        assertFalse(model.betas)
+        assertEquals("turned off while it downloaded, the download was cut", UpdateState.Waiting(release), model.state)
+
+        // Ready: turned on, nothing is looked for, and the film closed, it installs.
+        val looks = github.listings
+        model.changeBetas(true)
+        assertEquals("turned on while it waited, the update was cut", UpdateState.Waiting(release), model.state)
+        model.watching(false)
+        assertEquals(UpdateState.Installing(release, quiet = true), model.state)
+        assertEquals(1, installs.size)
+
+        // Installing: turned off, still installing.
+        model.changeBetas(false)
+        assertEquals("turned off while it installed, the installation was cut", UpdateState.Installing(release, quiet = true), model.state)
+        assertEquals("a look was made while the update was on its way", looks, github.listings)
+
+        // The next look follows the answer.
+        model.outcome(installer.session, InstallOutcome.Cancelled)
+        model.check()
+        assertEquals("the next look offers a beta, the switch off", UpdateState.UpToDate(v(BETA_43)), model.state)
+    }
+
+    @Test
+    fun the_last_answer_decides_what_a_look_under_way_shows() {
+        github.listing = listing(release("v0.3.1-beta.2"), release("v0.3.0"))
+        lateinit var model: UpdateModel
+        github.during = { model.changeBetas(false) }
+        model = model()
+        model.start()
+        assertEquals("turned off as it looked at a start, a beta is offered", v("0.3.0"), offered(model))
+
+        github.during = { model.changeBetas(true) }
+        model.check()
+        assertEquals("turned on as it looked, the beta is not offered", v("0.3.1-beta.2"), offered(model))
+
+        github.during = {
+            model.changeBetas(false)
+            model.changeBetas(true)
+        }
+        model.check()
+        assertEquals("turned off then on as it looked: on decides", v("0.3.1-beta.2"), offered(model))
+        assertTrue(model.betas)
+
+        github.during = {
+            model.changeBetas(false)
+            model.changeBetas(true)
+            model.changeBetas(false)
+        }
+        model.check()
+        assertEquals("turned off, on, off as it looked: off decides", v("0.3.0"), offered(model))
+        assertEquals(false, memory.betas)
+    }
+
     private val notifications get() = shadowOf(context.getSystemService(NotificationManager::class.java)).allNotifications
 
     /** A model that offers beta 44, its APK whole, Bobine's and newer, and allowed to install. */
@@ -815,6 +1015,9 @@ class UpdateTest {
 
         /** The asset is gone: GitHub answers 404 for it. */
         var assetGone = false
+
+        /** What happens while GitHub reads the list of releases, once. */
+        var during: () -> Unit = {}
         val asked = mutableListOf<String>()
         val agents = mutableSetOf<String>()
         val listings get() = asked.count { it == RELEASES_URL }
@@ -822,6 +1025,11 @@ class UpdateTest {
         override fun get(url: URL, userAgent: String, accept: String): Reply {
             asked += url.toString()
             agents += userAgent
+            if (url.toString() == RELEASES_URL) {
+                val once = during
+                during = {}
+                once()
+            }
             return when (url.toString()) {
                 RELEASES_URL -> listing?.let { Reply(200, null, ByteArrayInputStream(it.toByteArray())) } ?: Reply(500, null, empty())
                 DOWNLOAD_URL -> Reply(302, redirect, empty())

@@ -164,6 +164,8 @@ data class AppVersion(val major: Int, val minor: Int, val patch: Int, val pre: L
 fun follows(installed: AppVersion, candidate: AppVersion): Boolean =
     installed.looks && candidate.looks && (candidate.stable || !installed.stable)
 
+fun follows(installed: AppVersion, candidate: AppVersion, betas: Boolean): Boolean = follows(installed, candidate)
+
 /** The APK a release carries: where GitHub serves it, and its size in bytes. */
 data class Asset(val url: String, val size: Long)
 
@@ -189,6 +191,8 @@ fun newestOf(installed: AppVersion, listing: String): Release? {
     }
     return best
 }
+
+fun newestOf(installed: AppVersion, listing: String, betas: Boolean): Release? = newestOf(installed, listing)
 
 private fun apkOf(release: JSONObject, version: AppVersion): Asset? {
     val assets = release.optJSONArray("assets") ?: return null
@@ -552,6 +556,10 @@ class UpdateMemory(private val preferences: SharedPreferences) {
             preferences.edit().apply { if (value == null) remove(REPLACING) else putString(REPLACING, value.toString()) }.commit()
         }
 
+    var betas: Boolean?
+        get() = null
+        set(value) {}
+
     companion object {
         const val NAME = "update"
         private const val REPLACING = "replacing"
@@ -643,6 +651,10 @@ class UpdateModel(
     /** How much of the APK came, 0 to 1, while it downloads. */
     var progress by mutableFloatStateOf(0f)
         private set
+
+    val betas: Boolean get() = false
+
+    fun changeBetas(on: Boolean) {}
 
     private var job: Job? = null
 
