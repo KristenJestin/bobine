@@ -480,7 +480,13 @@ fn poster_image(
             rgba(0x00000000)
         })
         .children(picture(image, theme::RADIUS))
-        .children(rating.map(|rating| badge(rating).absolute().top(px(8.)).left(px(8.))))
+        .children(rating.map(|rating| {
+            badge(rating)
+                .debug_selector(|| format!("rating-mark {id}"))
+                .absolute()
+                .top(px(8.))
+                .left(px(8.))
+        }))
         .children(match corner {
             Corner::Nothing => None,
             Corner::Watched => Some(
@@ -490,6 +496,7 @@ fn poster_image(
             ),
             Corner::Count(count) => Some(
                 round(div())
+                    .debug_selector(|| format!("count-mark {id}"))
                     .px(px(7.))
                     .text_size(px(12.))
                     .font_weight(FontWeight::BOLD)
