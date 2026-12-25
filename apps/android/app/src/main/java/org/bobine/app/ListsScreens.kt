@@ -369,7 +369,7 @@ private fun PlaylistRow(line: PlaylistLine, modifier: Modifier, onOpen: () -> Un
             ServerImage(line.picture, Images.STILL, Modifier.fillMaxSize())
             if (line.picture == null) Initial(line.title)
             LocalMarks.current.progress(line)?.let { Progress(it, Modifier.align(Alignment.BottomCenter).padding(6.dp)) }
-            if (LocalMarks.current.favourite(line)) FavoriteHeart(Modifier.align(Alignment.TopEnd))
+            PictureMarks(heart = LocalMarks.current.favourite(line), bookmark = LocalMarks.current.inWatchlist(line), Modifier.align(Alignment.TopEnd))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(line.title, color = Cream, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)

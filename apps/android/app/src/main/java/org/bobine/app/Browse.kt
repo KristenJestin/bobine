@@ -180,7 +180,7 @@ private fun model(
     Page.Lists -> ListsModel(core, scope, marks = marks, choice = listsChoice).apply { load() }
     is Page.Playlist -> PlaylistModel(core, page.id, page.name, scope).apply { load() }
     Page.Playlists -> PlaylistsModel(core, scope, choice = listsChoice).apply { load() }
-    Page.Watchlist -> WatchlistModel(core, scope).apply { load() }
+    Page.Watchlist -> WatchlistModel(core, scope, marks = marks).apply { load() }
     is Page.Person -> PersonModel(core, page.id, scope, marks = marks).apply { load() }
     Page.Collections -> CollectionsModel(core, scope).apply { load() }
     is Page.Collection -> CollectionModel(core, page.id, scope, marks = marks).apply { load() }

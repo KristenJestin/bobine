@@ -70,6 +70,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -85,9 +86,10 @@ import kotlinx.coroutines.delay
 import org.bobine.core.Opens
 
 /**
- * A poster with its title and caption under it, how far it was watched, and a favourite's heart
- * unless the page says no [hearts] (#327). A tap opens its page; a long press its actions
- * ([PosterSheet]), where the browser marks titles.
+ * A poster with its title and caption under it, how far it was watched, a favourite's heart
+ * unless the page says no [hearts] (#327), and the watchlist's bookmark unless it says no
+ * [bookmarks] (#358). A tap opens its page; a long press its actions ([PosterSheet]), where the
+ * browser marks titles.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -95,6 +97,7 @@ internal fun PosterCard(
     card: Card,
     modifier: Modifier = Modifier,
     hearts: Boolean = true,
+    bookmarks: Boolean = true,
     /** The watchlist's page (#338): its long press takes the title out of it. */
     onRemoveFromWatchlist: (() -> Unit)? = null,
     onOpen: () -> Unit,
@@ -118,7 +121,7 @@ internal fun PosterCard(
         ServerImage(card.poster, Images.POSTER, Modifier.fillMaxSize())
         if (card.poster == null) Initial(card.title)
         marks.progress(card)?.let { Progress(it, Modifier.align(Alignment.BottomCenter).padding(8.dp)) }
-        if (hearts && marks.favourite(card)) FavoriteHeart(Modifier.align(Alignment.TopEnd))
+        PictureMarks(heart = hearts && marks.favourite(card), bookmark = bookmarks && marks.inWatchlist(card), Modifier.align(Alignment.TopEnd))
     }
 }
 
@@ -175,16 +178,24 @@ private fun CardLine(text: String?, size: TextUnit, weight: FontWeight?, color: 
 }
 
 /**
- * A favourite's mark on its picture (#327): a small cream heart on a dark disc, at the top right.
- * A screen reader says `Favorite` with the title it is drawn on.
+ * A title's marks on its picture, at the top right, each a small cream mark on a dark disc: a
+ * favourite's heart (#327) in the corner, the watchlist's bookmark (#358) at its left, or alone in
+ * the corner. Drawn over the picture, a mark that comes late moves nothing. A screen reader says
+ * `Favorite` and [IN_WATCHLIST_SAID] with the title it is drawn on.
  */
 @Composable
-internal fun FavoriteHeart(modifier: Modifier = Modifier) {
-    Box(
-        modifier.padding(6.dp).size(22.dp).clip(CircleShape).background(Ink.copy(alpha = 0.8f)).testTag("heart"),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(Icons.Heart, contentDescription = "Favorite", tint = Cream, modifier = Modifier.size(12.dp))
+internal fun PictureMarks(heart: Boolean, bookmark: Boolean, modifier: Modifier = Modifier) {
+    if (!heart && !bookmark) return
+    Row(modifier.padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (bookmark) PictureMark(Icons.Bookmark, IN_WATCHLIST_SAID, "bookmark")
+        if (heart) PictureMark(Icons.Heart, "Favorite", "heart")
+    }
+}
+
+@Composable
+private fun PictureMark(icon: ImageVector, said: String, tag: String) {
+    Box(Modifier.size(22.dp).clip(CircleShape).background(Ink.copy(alpha = 0.8f)).testTag(tag), contentAlignment = Alignment.Center) {
+        Icon(icon, contentDescription = said, tint = Cream, modifier = Modifier.size(12.dp))
     }
 }
 

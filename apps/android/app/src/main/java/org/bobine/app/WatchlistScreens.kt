@@ -215,6 +215,7 @@ internal fun WatchlistScreen(model: WatchlistModel, list: LazyListState, open: (
                                         PosterCard(
                                             card,
                                             Modifier.weight(1f).testTag("watchlist-poster-${card.id}"),
+                                            bookmarks = WATCHLIST_BOOKMARKS,
                                             onRemoveFromWatchlist = { model.remove(card) },
                                         ) { open(card.page()) }
                                     }
