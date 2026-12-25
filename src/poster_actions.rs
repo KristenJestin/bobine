@@ -165,6 +165,17 @@ impl Marks {
         }
     }
 
+    #[cfg(test)]
+    pub fn in_watchlist(&self, _item: &ItemId, held: bool) -> bool {
+        held
+    }
+
+    #[cfg(test)]
+    pub fn follow_watchlist(&mut self, _item: &ItemId, _now: bool) {}
+
+    #[cfg(test)]
+    pub fn heard_watchlist(&mut self, _asked: u64) {}
+
     fn tick(&mut self) -> u64 {
         self.clock += 1;
         self.clock
@@ -437,6 +448,42 @@ mod tests {
         let asked = marks.stamp();
         marks.heard(asked, &film(), Action::MyList, false);
         assert!(marks.shown(&film(), Action::MyList, false));
+    }
+
+    #[test]
+    fn a_watchlist_press_shows_at_once_and_a_refusal_puts_it_back() {
+        let mut marks = Marks::default();
+        assert!(!marks.in_watchlist(&film(), false));
+        // Pressed: in it, before the server answers.
+        marks.follow_watchlist(&film(), true);
+        assert!(
+            marks.in_watchlist(&film(), false),
+            "the press does not show at once"
+        );
+        // Refused: out of it again.
+        marks.follow_watchlist(&film(), false);
+        assert!(
+            !marks.in_watchlist(&film(), false),
+            "the refusal did not put it back"
+        );
+    }
+
+    #[test]
+    fn a_watchlist_read_asked_before_a_press_keeps_it_and_one_asked_after_has_the_last_word() {
+        let mut marks = Marks::default();
+        let before = marks.stamp();
+        marks.follow_watchlist(&film(), true);
+        marks.heard_watchlist(before);
+        assert!(
+            marks.in_watchlist(&film(), false),
+            "a read asked before the press undid it"
+        );
+        let after = marks.stamp();
+        marks.heard_watchlist(after);
+        assert!(
+            !marks.in_watchlist(&film(), false),
+            "a read asked after the press did not take over"
+        );
     }
 
     #[test]

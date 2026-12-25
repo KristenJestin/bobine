@@ -170,6 +170,21 @@ enum Corner {
     Count(String),
 }
 
+/// The heart and the bookmark of a poster (#363).
+#[cfg(test)]
+#[derive(Clone, Copy)]
+struct Pins {
+    heart: bool,
+    bookmark: bool,
+}
+
+#[cfg(test)]
+impl Pins {
+    fn said(self, label: Option<SharedString>) -> Option<SharedString> {
+        label.filter(|_| !self.heart && !self.bookmark)
+    }
+}
+
 /// A poster as it is drawn, read out of its title once per draw of the page.
 #[derive(Clone)]
 struct Look {
@@ -608,6 +623,34 @@ mod tests {
         assert_ne!(
             node("film-a"),
             card_node(&other, &Open::Film(ItemId("film-a".into())))
+        );
+    }
+
+    #[test]
+    fn the_heart_and_the_bookmark_are_read_out_with_the_title() {
+        let name = || card_name(true, "Station Nord", Some("2023"));
+        let said = |heart, bookmark| Pins { heart, bookmark }.said(name());
+        assert_eq!(
+            said(true, true).as_deref(),
+            Some("Station Nord, 2023, Favorite, In your watchlist")
+        );
+        assert_eq!(
+            said(true, false).as_deref(),
+            Some("Station Nord, 2023, Favorite")
+        );
+        assert_eq!(
+            said(false, true).as_deref(),
+            Some("Station Nord, 2023, In your watchlist")
+        );
+        assert_eq!(said(false, false).as_deref(), Some("Station Nord, 2023"));
+        // Nothing is said while no assistive technology listens.
+        assert_eq!(
+            Pins {
+                heart: true,
+                bookmark: true
+            }
+            .said(card_name(false, "Station Nord", None)),
+            None
         );
     }
 
