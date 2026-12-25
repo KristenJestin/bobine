@@ -4299,4 +4299,354 @@ mod tests {
             );
         }
     }
+
+    /// A shell started on `server`, its settings at `path` (#398).
+    fn started_on(
+        server: &FakeServer,
+        path: &std::path::Path,
+        cx: &mut gpui_kit::TestAppContext,
+    ) -> gpui_kit::WindowHandle<Shell> {
+        let connector: Arc<dyn bobine::provider::Connector> = Arc::new(server.clone());
+        let path = path.to_path_buf();
+        let window = cx.add_window(|_, cx| {
+            crate::keys::bind(cx);
+            Shell::new(
+                None,
+                Box::new(move || Ok(connector)),
+                Some(path),
+                Arc::new(crate::fake::MemoryKeyring::default()),
+                cx,
+            )
+        });
+        cx.run_until_parked();
+        // What the Home asked is not the library's.
+        server.state.lock().unwrap().record.library_queries.clear();
+        window
+    }
+
+    /// The library of `entry` shown, as its pill opens it.
+    fn show(
+        window: &gpui_kit::WindowHandle<Shell>,
+        entry: NavEntry,
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        window
+            .update(cx, |shell, _, cx| shell.select(entry, cx))
+            .unwrap();
+        cx.run_until_parked();
+    }
+
+    /// `sort` chosen in the sort menu of the library shown.
+    fn sort_by(
+        window: &gpui_kit::WindowHandle<Shell>,
+        sort: Sort,
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        let index = Sort::ALL.iter().position(|s| *s == sort).unwrap() as i32;
+        window
+            .update(cx, |shell, _, cx| shell.pick(Tool::Sort, Some(index), cx))
+            .unwrap();
+        cx.run_until_parked();
+    }
+
+    fn tools_of(
+        window: &gpui_kit::WindowHandle<Shell>,
+        entry: NavEntry,
+        cx: &mut gpui_kit::TestAppContext,
+    ) -> Tools {
+        window
+            .read_with(cx, |shell, _| match entry {
+                NavEntry::Series => shell.series.tools.clone(),
+                _ => shell.library.tools.clone(),
+            })
+            .unwrap()
+    }
+
+    /// The pages of a library the server was asked for, letters' counts aside.
+    fn pages_asked(server: &FakeServer) -> Vec<FilmQuery> {
+        let state = server.state.lock().unwrap();
+        (state.record.library_queries.iter())
+            .filter(|query| query.before.is_none())
+            .cloned()
+            .collect()
+    }
+
+    /// Every page asked was in `sort`'s order, and under no filter; at least the first was asked.
+    fn all_asked_in(server: &FakeServer, sort: Sort) {
+        let asked = pages_asked(server);
+        assert!(!asked.is_empty(), "no page of the library was asked");
+        let (order, descending) = sort.order();
+        for query in &asked {
+            assert_eq!(
+                (query.sort, query.descending),
+                (order, descending),
+                "a page was asked in another order than {sort:?}: {asked:?}"
+            );
+            assert_eq!(
+                query.filters,
+                bobine::provider::Filters::default(),
+                "{asked:?}"
+            );
+        }
+    }
+
+    #[gpui_kit::test]
+    fn a_library_sorted_by_title_opens_by_title_at_the_next_start(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bobine/settings.toml");
+        let first = started_on(&FakeServer::new(6, true), &path, cx);
+        show(&first, NavEntry::Films, cx);
+        sort_by(&first, Sort::Title, cx);
+
+        let server = FakeServer::new(6, true);
+        let again = started_on(&server, &path, cx);
+        show(&again, NavEntry::Films, cx);
+        assert_eq!(tools_of(&again, NavEntry::Films, cx).sort, Sort::Title);
+        all_asked_in(&server, Sort::Title);
+        let (level, moving) = again
+            .read_with(cx, |shell, _| {
+                let now = Instant::now();
+                (
+                    shell.library.letters.level(now),
+                    shell.library.letters.moving(now),
+                )
+            })
+            .unwrap();
+        assert_eq!(
+            (level, moving),
+            (1., false),
+            "the alphabet bar is there at once, without its entrance"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn a_library_never_sorted_opens_in_the_default_order(cx: &mut gpui_kit::TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bobine/settings.toml");
+        let first = started_on(&FakeServer::new(6, true), &path, cx);
+        show(&first, NavEntry::Films, cx);
+        sort_by(&first, Sort::Title, cx);
+
+        let server = FakeServer::new(6, true);
+        let again = started_on(&server, &path, cx);
+        show(&again, NavEntry::Series, cx);
+        assert_eq!(tools_of(&again, NavEntry::Series, cx), Tools::default());
+        all_asked_in(&server, Sort::default());
+    }
+
+    #[gpui_kit::test]
+    fn two_libraries_keep_each_their_own_sort(cx: &mut gpui_kit::TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bobine/settings.toml");
+        let first = started_on(&FakeServer::new(6, true), &path, cx);
+        show(&first, NavEntry::Films, cx);
+        sort_by(&first, Sort::Title, cx);
+        show(&first, NavEntry::Series, cx);
+        sort_by(&first, Sort::Rating, cx);
+        assert_eq!(
+            crate::config::Settings::read(&path)
+                .library_sorts
+                .get("server-1/user-1"),
+            Some(
+                &[
+                    (FILMS_LIBRARY.to_string(), Sort::Title),
+                    ("series".to_string(), Sort::Rating),
+                ]
+                .into()
+            ),
+            "each library's sort is kept by its id, for the account"
+        );
+
+        let again = started_on(&FakeServer::new(6, true), &path, cx);
+        show(&again, NavEntry::Films, cx);
+        show(&again, NavEntry::Series, cx);
+        assert_eq!(tools_of(&again, NavEntry::Films, cx).sort, Sort::Title);
+        assert_eq!(tools_of(&again, NavEntry::Series, cx).sort, Sort::Rating);
+    }
+
+    #[gpui_kit::test]
+    fn a_filter_is_gone_at_the_next_start_and_the_sort_stays(cx: &mut gpui_kit::TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bobine/settings.toml");
+        let first = started_on(&FakeServer::new(6, true), &path, cx);
+        show(&first, NavEntry::Films, cx);
+        first
+            .update(cx, |shell, _, cx| shell.toggle_unwatched(cx))
+            .unwrap();
+        cx.run_until_parked();
+        assert!(
+            crate::config::Settings::read(&path)
+                .library_sorts
+                .is_empty(),
+            "a filter alone keeps no sort"
+        );
+        sort_by(&first, Sort::Year, cx);
+        assert!(tools_of(&first, NavEntry::Films, cx).filters.unwatched);
+
+        let server = FakeServer::new(6, true);
+        let again = started_on(&server, &path, cx);
+        show(&again, NavEntry::Films, cx);
+        let tools = tools_of(&again, NavEntry::Films, cx);
+        assert_eq!(tools.sort, Sort::Year);
+        assert!(!tools.narrowed(), "the filter went with the program");
+        all_asked_in(&server, Sort::Year);
+    }
+
+    #[gpui_kit::test]
+    fn a_library_put_back_to_the_default_order_opens_in_it(cx: &mut gpui_kit::TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bobine/settings.toml");
+        let first = started_on(&FakeServer::new(6, true), &path, cx);
+        show(&first, NavEntry::Films, cx);
+        sort_by(&first, Sort::Title, cx);
+        assert!(
+            !crate::config::Settings::read(&path)
+                .library_sorts
+                .is_empty(),
+            "the sort by title was not kept"
+        );
+        sort_by(&first, Sort::default(), cx);
+
+        let server = FakeServer::new(6, true);
+        let again = started_on(&server, &path, cx);
+        show(&again, NavEntry::Films, cx);
+        assert_eq!(tools_of(&again, NavEntry::Films, cx).sort, Sort::default());
+        all_asked_in(&server, Sort::default());
+    }
+
+    #[gpui_kit::test]
+    fn two_accounts_each_keep_their_own_sorts(cx: &mut gpui_kit::TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bobine/settings.toml");
+        let first = started_on(&FakeServer::new(6, true), &path, cx);
+        show(&first, NavEntry::Films, cx);
+        sort_by(&first, Sort::Title, cx);
+
+        let other = started_on(&FakeServer::new(6, true).on_server("server-2"), &path, cx);
+        show(&other, NavEntry::Films, cx);
+        assert_eq!(
+            tools_of(&other, NavEntry::Films, cx).sort,
+            Sort::default(),
+            "the other account sorted nothing"
+        );
+        sort_by(&other, Sort::Rating, cx);
+
+        let again = started_on(&FakeServer::new(6, true), &path, cx);
+        show(&again, NavEntry::Films, cx);
+        assert_eq!(tools_of(&again, NavEntry::Films, cx).sort, Sort::Title);
+        let other = started_on(&FakeServer::new(6, true).on_server("server-2"), &path, cx);
+        show(&other, NavEntry::Films, cx);
+        assert_eq!(tools_of(&other, NavEntry::Films, cx).sort, Sort::Rating);
+    }
+
+    #[gpui_kit::test]
+    fn signed_out_and_in_as_someone_else_their_sorts_apply_and_back_its_own(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        fn sign_out_and_in_as(
+            window: &gpui_kit::WindowHandle<Shell>,
+            server: &FakeServer,
+            user_id: &str,
+            cx: &mut gpui_kit::TestAppContext,
+        ) {
+            use crate::fake::{PASSWORD, USER};
+            server.state.lock().unwrap().user_id = user_id.into();
+            window
+                .update(cx, |shell, window, cx| shell.sign_out(window, cx))
+                .unwrap();
+            cx.run_until_parked();
+            window
+                .update(cx, |shell, _, cx| {
+                    let form = shell.login.as_ref().expect("the login shows");
+                    form.user.update(cx, |field, cx| field.set_text(USER, cx));
+                    form.password
+                        .update(cx, |field, cx| field.set_text(PASSWORD, cx));
+                    shell.submit_login(cx);
+                })
+                .unwrap();
+            cx.run_until_parked();
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bobine/settings.toml");
+        let server = FakeServer::new(6, true);
+        let window = started_on(&server, &path, cx);
+        show(&window, NavEntry::Films, cx);
+        sort_by(&window, Sort::Title, cx);
+
+        sign_out_and_in_as(&window, &server, "user-2", cx);
+        show(&window, NavEntry::Films, cx);
+        assert_eq!(
+            tools_of(&window, NavEntry::Films, cx).sort,
+            Sort::default(),
+            "the other user sorted nothing"
+        );
+        sort_by(&window, Sort::Year, cx);
+
+        sign_out_and_in_as(&window, &server, "user-1", cx);
+        show(&window, NavEntry::Films, cx);
+        assert_eq!(tools_of(&window, NavEntry::Films, cx).sort, Sort::Title);
+        sign_out_and_in_as(&window, &server, "user-2", cx);
+        show(&window, NavEntry::Films, cx);
+        assert_eq!(tools_of(&window, NavEntry::Films, cx).sort, Sort::Year);
+    }
+
+    #[gpui_kit::test]
+    fn a_kept_sort_that_cannot_be_read_gives_the_default_order_and_the_rest_counts(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        std::fs::write(
+            &path,
+            format!(
+                "black_out_other_monitors = true\n\n[library_sorts.\"server-1/user-1\"]\n{FILMS_LIBRARY} = \"sideways\"\nseries = \"title\"\n"
+            ),
+        )
+        .unwrap();
+        let server = FakeServer::new(6, true);
+        let window = started_on(&server, &path, cx);
+        show(&window, NavEntry::Films, cx);
+        assert_eq!(tools_of(&window, NavEntry::Films, cx).sort, Sort::default());
+        all_asked_in(&server, Sort::default());
+        show(&window, NavEntry::Series, cx);
+        assert_eq!(
+            tools_of(&window, NavEntry::Series, cx).sort,
+            Sort::Title,
+            "the sort that can be read still counts"
+        );
+        let blackout = window
+            .read_with(cx, |shell, _| shell.settings.black_out_other_monitors)
+            .unwrap();
+        assert!(blackout, "the rest of the settings file still counts");
+    }
+
+    #[gpui_kit::test]
+    fn while_the_program_runs_a_library_comes_back_with_its_filters_and_its_sort(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bobine/settings.toml");
+        let server = FakeServer::new(6, true);
+        let window = started_on(&server, &path, cx);
+        show(&window, NavEntry::Films, cx);
+        sort_by(&window, Sort::Title, cx);
+        window
+            .update(cx, |shell, _, cx| shell.toggle_unwatched(cx))
+            .unwrap();
+        cx.run_until_parked();
+        let tools = tools_of(&window, NavEntry::Films, cx);
+        let asked = pages_asked(&server).len();
+
+        show(&window, NavEntry::Home, cx);
+        show(&window, NavEntry::Films, cx);
+        assert_eq!(tools_of(&window, NavEntry::Films, cx), tools);
+        assert!(tools.narrowed());
+        assert_eq!(
+            pages_asked(&server).len(),
+            asked,
+            "the list was asked again"
+        );
+    }
 }

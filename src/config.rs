@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 pub use bobine_core::episodes::EpisodesSeen;
 
 use crate::home_layout::HomeLayout;
+use crate::library_tools::Sort;
 
 /// `$XDG_CONFIG_HOME/bobine/account.toml`, else `~/.config/bobine/account.toml`. A relative
 /// `XDG_CONFIG_HOME` is ignored, as the XDG specification says.
@@ -59,6 +60,10 @@ pub struct Settings {
     /// (#375); an account that never chose has none. A table too.
     #[serde(deserialize_with = "readable_layouts")]
     pub home_layouts: BTreeMap<String, HomeLayout>,
+    /// For each account (`<server id>/<user id>`), each library's sort by the library's id
+    /// (#398); a library never sorted, or put back to the default, has none. A table too.
+    #[serde(skip)]
+    pub library_sorts: BTreeMap<String, BTreeMap<String, Sort>>,
 }
 
 /// The Home layouts the file holds, each account's read alone: one that cannot be read is left
@@ -84,6 +89,7 @@ impl Default for Settings {
             notify_new_episodes: true,
             new_episodes_seen: BTreeMap::new(),
             home_layouts: BTreeMap::new(),
+            library_sorts: BTreeMap::new(),
         }
     }
 }
@@ -360,6 +366,52 @@ mod tests {
     }
 
     #[test]
+    fn each_account_keeps_each_librarys_sort_by_a_word_of_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bobine/settings.toml");
+        let mut settings = Settings::default();
+        let first: BTreeMap<String, Sort> = [
+            ("library-1".to_string(), Sort::Title),
+            ("library-2".to_string(), Sort::Rating),
+        ]
+        .into();
+        let second: BTreeMap<String, Sort> = [("library-1".to_string(), Sort::Year)].into();
+        (settings.library_sorts).insert("server-1/user-1".into(), first.clone());
+        (settings.library_sorts).insert("server-2/user-1".into(), second.clone());
+        settings.save(&path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            text.contains("library-1 = \"title\""),
+            "the sort is not kept by its word:\n{text}"
+        );
+        let read = Settings::read(&path);
+        assert_eq!(read.library_sorts.get("server-1/user-1"), Some(&first));
+        assert_eq!(read.library_sorts.get("server-2/user-1"), Some(&second));
+    }
+
+    #[test]
+    fn a_kept_sort_that_cannot_be_read_leaves_the_rest_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        std::fs::write(
+            &path,
+            "black_out_other_monitors = true\n\n[library_sorts]\n\"server-2/user-1\" = 4\n\n[library_sorts.\"server-1/user-1\"]\nlibrary-1 = \"sideways\"\nlibrary-2 = 2\nlibrary-3 = \"year\"\n",
+        )
+        .unwrap();
+        let read = Settings::read(&path);
+        assert!(
+            read.black_out_other_monitors,
+            "the rest of the file still counts"
+        );
+        assert_eq!(read.library_sorts.get("server-2/user-1"), None);
+        assert_eq!(
+            read.library_sorts.get("server-1/user-1"),
+            Some(&[("library-3".to_string(), Sort::Year)].into()),
+            "only the sort that can be read is kept"
+        );
+    }
+
+    #[test]
     fn the_default_quality_is_the_original_file() {
         assert_eq!(Settings::default().default_quality, Quality::Original);
         let dir = tempfile::tempdir().unwrap();
@@ -390,6 +442,11 @@ mod tests {
                     order: vec!["featured".into(), "next-up".into()],
                     hidden: ["featured".to_string()].into(),
                 },
+            )]
+            .into(),
+            library_sorts: [(
+                "server-1/user-1".to_string(),
+                [("library-1".to_string(), Sort::Title)].into(),
             )]
             .into(),
         };
