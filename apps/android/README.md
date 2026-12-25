@@ -213,7 +213,11 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     From Android 12 the session asks for no window (#328, `UPDATE_PACKAGES_WITHOUT_USER_ACTION`),
     Android closing the app; a film open waits to be closed first. The version handed over is
     marked before the commit, and the new one, told it was replaced (`Replaced`), posts "Bobine is
-    up to date" once, when notifications are allowed (`UpdatedNotice`, channel Updates).
+    up to date" once, when notifications are allowed (`UpdatedNotice`, channel Updates). A release
+    is offered the releases, a beta the betas too; the Settings' Get the betas changes it (#387),
+    kept in `UpdateMemory` and never touched on for a beta, which writes it at its start so that
+    the release that replaces it still gets the next betas. Turned on, it looks at once; turned
+    off, a beta found is no longer offered. Never a version below the one installed.
   - The phone around the film (#235): `MediaControls` is what a focus change, unplugged headphones
     or a key do to the player (tested over the fake mpv); `PlayerMedia` takes the audio focus as a
     film's, hears the headphones go, and keeps Android's own `MediaSession` (title, line, the
