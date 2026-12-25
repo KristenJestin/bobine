@@ -500,7 +500,7 @@ impl Core {
             cast: detail.cast.iter().map(person).collect(),
             downloadable: detail.downloadable,
             trailer: trailer(&detail.trailers),
-            similar: Vec::new(),
+            similar: detail.similar.iter().map(card_of_film).collect(),
         })
     }
 
@@ -544,7 +544,7 @@ impl Core {
             next: next.as_ref().map(episode_row),
             again: again.as_ref().map(episode_row),
             trailer: trailer(&detail.trailers),
-            similar: Vec::new(),
+            similar: detail.similar.iter().map(card_of_series).collect(),
         })
     }
 

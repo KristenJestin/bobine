@@ -211,6 +211,8 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
             }
         }
         if (series.cast.isNotEmpty()) item(key = "cast") { Section("Cast") { Cast(series.cast, open) } }
+        // An item of its own, the last: composed only once it nears the screen, after a long season.
+        if (series.similar.isNotEmpty()) item(key = "similar") { SimilarTitles(series.similar, open) }
     }
 }
 
