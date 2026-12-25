@@ -25,6 +25,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayOutputStream
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -53,6 +54,10 @@ class BrowseOnTheEmulatorTest : EmulatorTest() {
 
     private fun tap(text: String) = rule.onAllNodes(hasText(text)).onFirst().performClick()
 
+    /** How many [mark]s are drawn inside what is tagged [inside] (#385): a card merges what it holds. */
+    private fun marks(mark: String, inside: String) =
+        rule.onAllNodes(hasTestTag(mark) and hasAnyAncestor(hasTestTag(inside)), useUnmergedTree = true).fetchSemanticsNodes().size
+
     private fun back() {
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         idle()
@@ -80,6 +85,10 @@ class BrowseOnTheEmulatorTest : EmulatorTest() {
             assertTrue("the Home shows no episode of Tidewater", scrolledTo("home", "S2 · E1 · 40m left"))
             assertTrue("the Home shows no Next up", scrolledTo("home", "Next up"))
             assertTrue("the Home shows no Recently added", scrolledTo("home", "Recently added in Films"))
+            // A row of one library still says each poster's kind (#385): the Home's rows look the same.
+            assertEquals("a film of the Home's rows shows no film mark", 1, marks("kind-movie", "poster-$AMBER"))
+            assertTrue("the Home shows no Recently added in Series", scrolledTo("home", "Recently added in Series"))
+            assertEquals("a series of the Home's rows shows no television mark", 1, marks("kind-series", "poster-$TIDEWATER"))
             val rows = screenshot("home-rows")
             runCatching { rule.onNodeWithTag("home").performScrollToIndex(0) }
 
@@ -87,6 +96,8 @@ class BrowseOnTheEmulatorTest : EmulatorTest() {
             val library = waitFor("Copper Sky")
             val grid = screenshotAfter("library", rows)
             assertTrue("the library shows no poster", library && shown("Amber Fields"))
+            // A library's page holds one kind: its posters say none (#385).
+            assertEquals("a library's page marks its posters' kind", 0, marks("kind-movie", "grid") + marks("kind-series", "grid"))
 
             if (library) tap("The Quiet Harbour")
             val film = waitFor("4K HDR10")
@@ -162,6 +173,8 @@ class BrowseOnTheEmulatorTest : EmulatorTest() {
             val found = waitFor("Harbour Lights")
             screenshotAfter("search", episodes)
             assertTrue("the search finds nothing", found)
+            assertTrue("the search's series shows no television mark", marks("kind-series", "grid") >= 1)
+            assertTrue("the search's film shows no film mark", marks("kind-movie", "grid") >= 1)
 
             val lines = server.requests.toList()
             assertTrue("no image was asked", lines.any { it.contains("/Images/") })

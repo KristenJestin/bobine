@@ -295,12 +295,15 @@ internal fun SimilarTitles(cards: List<Card>, open: (Page) -> Unit) {
     }
 }
 
-/** A page's row of posters, sideways: a tap opens the title's page, a long press its actions. */
+/**
+ * A page's row of posters, sideways: a tap opens the title's page, a long press its actions. All of
+ * the page's own kind, so none says it (#385).
+ */
 @Composable
 private fun PosterRow(cards: List<Card>, open: (Page) -> Unit) {
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         itemsOnce(cards, { it.key }) { card ->
-            PosterCard(card, Modifier.width(118.dp)) { open(card.page()) }
+            PosterCard(card, Modifier.width(118.dp), kinds = false) { open(card.page()) }
         }
     }
 }

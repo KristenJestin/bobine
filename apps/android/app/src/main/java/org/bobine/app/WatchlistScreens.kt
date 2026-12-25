@@ -60,6 +60,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.delay
 import org.bobine.core.Card
+import org.bobine.core.Opens
 import org.bobine.core.WatchDelay
 import org.bobine.core.WatchlistPage
 
@@ -268,6 +269,8 @@ private fun WatchedLine(card: Card, modifier: Modifier, onOpen: () -> Unit, onKe
         Box(Modifier.width(44.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(6.dp)).border(1.dp, Line, RoundedCornerShape(6.dp)).alpha(0.45f)) {
             ServerImage(card.poster, Images.POSTER / 2, Modifier.fillMaxSize())
             if (card.poster == null) Initial(card.title)
+            // Its line says when it leaves, not what it is (#385).
+            KindMark(movie = card.opens == Opens.Film, raised = false, Modifier.align(Alignment.BottomStart))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(card.title, color = Muted, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
