@@ -50,6 +50,7 @@ import org.bobine.app.HomeOrderOnTheEmulatorTest.Companion.SERIES_ROW
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -250,6 +251,9 @@ class HomePlaceholdersOnTheEmulatorTest : EmulatorTest() {
             val rows = listOf(Slots.CONTINUE_WATCHING, Slots.NEXT_UP)
             assertEquals("the first two rows of placeholders are not the Home's", rows, placeholderRows().take(2))
             val placed = rows.associateWith { firstCard(it, PLACEHOLDER_ROW, hasTestTag(PLACEHOLDER_CARD)) }
+            // The libraries' tiles (#384) come where their placeholders stood, as high.
+            val waitedTile = nodes(hasTestTag(PLACEHOLDER_TILE)).firstOrNull()?.boundsInRoot
+            assertNotNull("the libraries' placeholders are not tiles", waitedTile)
 
             release()
             until("the Home never came") { tagged("wide-$HARBOUR") && tagged("row-${Slots.NEXT_UP}") }
@@ -258,6 +262,11 @@ class HomePlaceholdersOnTheEmulatorTest : EmulatorTest() {
             idle()
             screenshotAfter("home", before)
             assertFalse("a placeholder stays under the Home", tagged(PLACEHOLDER_CARD))
+            val tile = rule.onNodeWithTag("library-Films").fetchSemanticsNode().boundsInRoot
+            assertTrue(
+                "the libraries' tiles do not come where their placeholders stood: $waitedTile, $tile",
+                waitedTile != null && abs(waitedTile.top - tile.top) <= 1f && abs(waitedTile.height - tile.height) <= 1f,
+            )
             val came = mapOf(
                 Slots.CONTINUE_WATCHING to firstCard(Slots.CONTINUE_WATCHING, "row-", hasTestTag("wide-$HARBOUR")),
                 Slots.NEXT_UP to firstCard(Slots.NEXT_UP, "row-", tagStarting("poster-")),
@@ -355,6 +364,7 @@ class HomePlaceholdersOnTheEmulatorTest : EmulatorTest() {
         const val PLACEHOLDER_POSTER = "home-placeholder-poster"
         const val PLACEHOLDER_WIDE = "home-placeholder-wide"
         const val FEATURED_PLACEHOLDER = "featured-placeholder"
+        const val PLACEHOLDER_TILE = "library-placeholder"
 
         /** A poster's width on the Home, and a wide card's. */
         const val POSTER_DP = 118
