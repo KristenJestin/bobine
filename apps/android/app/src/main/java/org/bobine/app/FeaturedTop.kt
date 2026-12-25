@@ -29,7 +29,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -138,20 +137,14 @@ internal fun FeaturedTop(
 /** The title's logo, once it is here; its name in text until then, and where there is none. */
 @Composable
 private fun Headline(title: Featured, height: Dp) {
-    val logo = title.logo
-    val images = LocalImages.current
-    val bitmap by produceState(logo?.let { images?.cached(it, Images.LOGO) }, logo) {
-        value = logo?.let { images?.cached(it, Images.LOGO) }
-        if (value == null && logo != null && images != null) value = images.load(logo, Images.LOGO)
-    }
-    val drawn = bitmap
+    val drawn = serverLogo(title.logo)
     if (drawn != null) {
         Image(
             drawn,
             contentDescription = title.title,
             contentScale = ContentScale.Fit,
             alignment = Alignment.CenterStart,
-            modifier = Modifier.widthIn(max = 280.dp).fillMaxWidth().height(height),
+            modifier = Modifier.widthIn(max = LOGO_WIDTH).fillMaxWidth().height(height),
         )
     } else {
         Text(

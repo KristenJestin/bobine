@@ -82,6 +82,9 @@ impl Shell {
                 shell.notify_ringed(cx);
                 cx.notify();
             }
+            if shell.settings_page.home_ring.take().is_some() {
+                cx.notify();
+            }
         }));
         let root = player::<PlayPause>(root, K::TogglePause, cx);
         let root = player::<SeekBack>(root, K::SeekBy(-SKIP_SECONDS), cx);
@@ -196,6 +199,12 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // The Settings hold no card: the arrows go through Edit Home.
+        if self.navigator.current() == Screen::Settings {
+            let height = f32::from(window.viewport_size().height);
+            self.ring_edit_home(direction, height, cx);
+            return;
+        }
         let cards: Vec<_> = self
             .cards
             .places()
@@ -319,6 +328,12 @@ impl Shell {
     /// Enter or P on the card the ring shows on: what a click on it, or on its play button,
     /// does. An episode's row plays either way.
     fn press_ringed(&mut self, play: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.navigator.current() == Screen::Settings {
+            if !play {
+                self.press_edit_home(cx);
+            }
+            return;
+        }
         let Some(id) = self.ring.shown_on().cloned() else {
             return;
         };

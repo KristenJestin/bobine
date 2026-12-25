@@ -267,6 +267,24 @@ fn a_library_gives_its_posters_a_page_at_a_time_by_title() {
 }
 
 #[test]
+fn a_film_and_a_series_page_carry_their_logo_when_the_server_has_one() {
+    let phone = signed_in();
+    let logo = |logo: Option<&Picture>| logo.map(|logo| (logo.kind, logo.tag.clone()));
+    let film = phone.core.film(FILM.into()).unwrap();
+    assert_eq!(
+        logo(film.logo.as_ref()),
+        Some((PictureKind::Logo, "logo-qh".to_string())),
+        "the film's page has no logo"
+    );
+    let series = phone.core.series(SERIES.into()).unwrap();
+    assert_eq!(
+        logo(series.logo.as_ref()),
+        Some((PictureKind::Logo, "logo-tw".to_string())),
+        "the series' page has no logo"
+    );
+}
+
+#[test]
 fn a_film_page_holds_its_versions_tracks_and_cast() {
     let phone = signed_in();
     let film = phone.core.film(FILM.into()).unwrap();
