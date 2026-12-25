@@ -493,7 +493,7 @@ impl Core {
             overview: detail.overview.clone(),
             poster: picture(film.poster.as_ref()),
             backdrop: picture(film.backdrop.as_ref()),
-            logo: None,
+            logo: picture(detail.logo.as_ref()),
             progress: progress(film),
             watched: film.watched,
             favourite: detail.favourite,
@@ -530,7 +530,7 @@ impl Core {
             overview: detail.overview.clone(),
             poster: picture(series.poster.as_ref()),
             backdrop: picture(series.backdrop.as_ref()),
-            logo: None,
+            logo: picture(detail.logo.as_ref()),
             cast: detail.cast.iter().map(person).collect(),
             favourite: detail.favourite,
             seasons: seasons

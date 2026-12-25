@@ -325,7 +325,7 @@ fn title(download: &Download, folder: &Path, play: Option<&OfflinePlay>) -> Down
                 overview: detail.overview.clone(),
                 poster: kept(&film.poster, images::POSTER),
                 backdrop: kept(&film.backdrop, images::BACKDROP),
-                logo: None,
+                logo: kept(&detail.logo, images::LOGO),
                 watched: watched(film, play),
             }
         }

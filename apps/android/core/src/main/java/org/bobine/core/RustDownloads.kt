@@ -80,7 +80,7 @@ class RustDownloads(private val coreOf: () -> RustCore?, private val folder: Fil
     override fun removeWatched(days: Int) = refused { downloader().removeWatched(days.coerceAtLeast(0).toUInt()).toInt() }
 
     override fun title(id: String) = refused {
-        downloader().title(id)?.let { DownloadedTitle(it.id, it.title, it.caption, it.overview, it.poster, it.backdrop, it.watched) }
+        downloader().title(id)?.let { DownloadedTitle(it.id, it.title, it.caption, it.overview, it.poster, it.backdrop, it.watched, it.logo) }
     }
 
     override fun toString() = "RustDownloads"

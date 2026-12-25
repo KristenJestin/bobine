@@ -16,6 +16,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,6 +24,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -68,12 +70,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -430,7 +436,10 @@ internal fun Modifier.statusBarShade(scrolled: () -> Boolean): Modifier {
 
 // A film's page and a series' page.
 
-/** The top of a title's page: its backdrop fading into the ground, back over it, its title, facts and [under] them. */
+/**
+ * The top of a title's page: its backdrop fading into the ground, back over it, its title (its
+ * [logo] when the server has one), facts and [under] them.
+ */
 @Composable
 internal fun Header(
     backdrop: org.bobine.core.Picture?,
@@ -439,16 +448,24 @@ internal fun Header(
     facts: String,
     rating: Float?,
     back: () -> Unit,
+    logo: org.bobine.core.Picture? = null,
     under: @Composable () -> Unit = {},
 ) {
-    TitleHeader(title, facts, rating, back, backdrop = { ServerImage(backdrop ?: poster, Images.BACKDROP, it) }, under = under)
+    TitleHeader(
+        title, facts, rating, back,
+        backdrop = { ServerImage(backdrop ?: poster, Images.BACKDROP, it) },
+        logo = serverLogo(logo),
+        withLogo = logo != null,
+        under = under,
+    )
 }
 
 /**
  * The top of a title's page, whatever holds its images (the server, or a download): the [backdrop]
  * large, fading into the ground, back over it; over its lower part the title, the facts ending
  * with the rating (`2014 · 2h 21m · PG-13 · ★ 6.6`), and [under] them (a film's genres). No
- * poster: the backdrop is the picture (#283).
+ * poster: the backdrop is the picture (#283). A title [withLogo] shows its [logo] in place of its
+ * name once it is here ([TitleName]).
  */
 @Composable
 internal fun TitleHeader(
@@ -457,6 +474,8 @@ internal fun TitleHeader(
     rating: Float?,
     back: () -> Unit,
     backdrop: @Composable (Modifier) -> Unit,
+    logo: ImageBitmap? = null,
+    withLogo: Boolean = false,
     under: @Composable () -> Unit = {},
 ) {
     val height = titleHeaderHeight()
@@ -471,7 +490,7 @@ internal fun TitleHeader(
             Modifier.align(Alignment.BottomStart).padding(top = 120.dp).padding(horizontal = 16.dp).padding(bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text(title, color = Cream, fontSize = 25.sp, fontWeight = FontWeight.Bold, lineHeight = 28.sp)
+            TitleName(title, logo, withLogo)
             if (line.isNotEmpty()) Text(line, color = Muted, fontSize = 13.sp, modifier = Modifier.testTag("facts"))
             under()
         }
@@ -487,11 +506,48 @@ internal fun titleHeaderHeight(): Dp {
 
 /**
  * The size a logo of [width] by [height] pixels is drawn at in [room] (its widest and its tallest,
- * in pixels): as large as fits, never larger than it is (a small picture blown up turns blurry),
- * never distorted (#373).
+ * in pixels): as large as fits, as on the Home, never distorted (#373).
  */
-internal fun logoFit(width: Int, height: Int, room: Size): Size =
-    Size(minOf(width.toFloat(), room.width), minOf(height.toFloat(), room.height))
+internal fun logoFit(width: Int, height: Int, room: Size): Size {
+    val scale = minOf(room.width / width, room.height / height)
+    return Size(width * scale, height * scale)
+}
+
+/** The most a title's logo takes of its page's height (#373): it never pushes the page down. */
+private val LOGO_HEIGHT = 88.dp
+
+/** The widest a title's logo is drawn: the same on the Home and on its page. */
+internal val LOGO_WIDTH = 280.dp
+
+/**
+ * A title's [name] in text, or its [logo] once it is here (#373), fitted ([logoFit]) at the bottom
+ * left, over the facts. A title [withLogo] keeps the logo's room from the start, so that nothing
+ * under it moves when the logo comes, or when it never does. The name stays laid out under the
+ * logo, only not drawn: TalkBack reads it, as the page's heading.
+ */
+@Composable
+private fun TitleName(name: String, logo: ImageBitmap?, withLogo: Boolean) {
+    BoxWithConstraints(if (withLogo) Modifier.heightIn(min = LOGO_HEIGHT) else Modifier, contentAlignment = Alignment.BottomStart) {
+        Text(
+            name,
+            color = Cream,
+            fontSize = 25.sp,
+            fontWeight = FontWeight.Bold,
+            lineHeight = 28.sp,
+            modifier = Modifier.semantics { heading() }.drawWithContent { if (logo == null) drawContent() },
+        )
+        if (logo != null) {
+            val density = LocalDensity.current
+            val fitted = with(density) { logoFit(logo.width, logo.height, Size(minOf(maxWidth, LOGO_WIDTH).toPx(), LOGO_HEIGHT.toPx())) }
+            Image(
+                logo,
+                contentDescription = null,
+                contentScale = ContentScale.FillBounds,
+                modifier = Modifier.size(with(density) { fitted.width.toDp() }, with(density) { fitted.height.toDp() }).testTag("title-logo"),
+            )
+        }
+    }
+}
 
 @Composable
 internal fun Paragraph(text: String, modifier: Modifier = Modifier) {
