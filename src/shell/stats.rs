@@ -436,6 +436,10 @@ mod tests {
         click(&mut visual, "nav-account");
         click(&mut visual, "account-stats");
         assert_eq!(screen(&window, cx), Screen::Stats);
+        // Back comes in with the page, by the real clock: measured once it is in place.
+        std::thread::sleep(crate::motion::curtain());
+        visual.update(|window, _| window.refresh());
+        visual.run_until_parked();
         let place = |visual: &mut VisualTestContext| {
             let back = visual.debug_bounds("back-link").expect("Back");
             f32::from(back.center().y)
@@ -473,6 +477,9 @@ mod tests {
         click(&mut visual, "nav-account");
         click(&mut visual, "account-stats");
         assert_eq!(screen(&window, cx), Screen::Stats);
+        std::thread::sleep(crate::motion::curtain());
+        visual.update(|window, _| window.refresh());
+        visual.run_until_parked();
         let back = visual.debug_bounds("back-link").expect("Back");
         let pages = visual.debug_bounds("pill-bar").expect("the pages");
         assert!(f32::from(back.left()) >= 0., "{back:?} inside the window");
