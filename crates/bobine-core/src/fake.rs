@@ -134,6 +134,8 @@ pub struct Record {
     pub plays: Vec<(ItemId, MediaSourceId)>,
     pub images: Vec<(ImageRef, u32)>,
     pub film_pages: Vec<ItemId>,
+    /// The pages of a library's films or series asked, letters' counts included, in order.
+    pub library_queries: Vec<FilmQuery>,
     /// The items whose title was asked, in order.
     pub titles: Vec<ItemId>,
     /// The queries searched, in the order they came.
@@ -1199,6 +1201,7 @@ impl MediaServer for FakeServer {
 
     fn films(&self, _: &ItemId, query: &FilmQuery) -> Result<Page<Film>, ProviderError> {
         self.knock("films")?;
+        self.state().record.library_queries.push(query.clone());
         let (items, total) = select(&self.state().films, query, |film| Facts {
             title: film.title.clone(),
             year: film.year,
@@ -1441,6 +1444,7 @@ impl MediaServer for FakeServer {
 
     fn series(&self, _: &ItemId, query: &FilmQuery) -> Result<Page<Series>, ProviderError> {
         self.knock("series")?;
+        self.state().record.library_queries.push(query.clone());
         let state = self.state();
         let counted: Vec<Series> = state
             .series
