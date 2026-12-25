@@ -26,6 +26,7 @@ use crate::requests::{
     ActingAs, Ask, CollectionParts, DiscoverRow, Discovered, MediaKind, MyRequest, RequestError,
     RequestServer, RequestStatus, ServerCheck, TitleDetail, TmdbId, TmdbImage,
 };
+use crate::upcoming::Dated;
 
 const TIMEOUT: Duration = Duration::from_secs(15);
 const IMAGE_TIMEOUT: Duration = Duration::from_secs(60);
@@ -380,6 +381,30 @@ impl RequestServer for SeerrClient {
             .into_iter()
             .filter_map(|result| result.discovered(Some(kind)))
             .collect())
+    }
+
+    /// `nextEpisodeToAir` of the series' details names the season under way; its episodes and
+    /// those of the season after it, when the details list one, come from `/tv/{id}/season/{n}`.
+    fn airing(&self, series: TmdbId) -> Result<Vec<Dated>, RequestError> {
+        let details: dto::Airing = self.get("series", &format!("/tv/{series}"), &[], None)?;
+        let Some(next) = details.next_episode_to_air else {
+            return Ok(Vec::new());
+        };
+        let under_way = next.season_number;
+        let mut dated = vec![next.dated()];
+        for season in [under_way, under_way + 1] {
+            if season > under_way && !details.seasons.iter().any(|s| s.season_number == season) {
+                break;
+            }
+            let read: dto::SeasonEpisodes = self.get(
+                "season",
+                &format!("/tv/{series}/season/{season}"),
+                &[],
+                None,
+            )?;
+            dated.extend(read.episodes.into_iter().map(dto::AiredEpisode::dated));
+        }
+        Ok(dated)
     }
 
     fn collection(&self, id: TmdbId) -> Result<CollectionParts, RequestError> {

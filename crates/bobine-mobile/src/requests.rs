@@ -562,7 +562,7 @@ impl Core {
 
     /// The client of the account's Seerr, made once from its address and its key; none while
     /// either is missing.
-    fn seerr(&self) -> Result<Option<Arc<dyn RequestServer>>, MobileError> {
+    pub(crate) fn seerr(&self) -> Result<Option<Arc<dyn RequestServer>>, MobileError> {
         let (account, viewer) = self.seerr_account()?;
         if let Some(connected) = lock(&self.seerr).as_ref()
             && connected.account == account

@@ -4,6 +4,7 @@ use crate::requests::{
     Availability, CastPerson, CollectionParts, CollectionRef, Discovered, Download, MediaKind,
     RequestStatus, SeasonOffer, TitleDetail, TmdbImage, year_of,
 };
+use crate::upcoming::{Dated, Day};
 use serde::Deserialize;
 use std::time::Duration;
 
@@ -343,6 +344,46 @@ pub struct TvSeason {
     pub name: String,
     #[serde(default)]
     pub episode_count: u32,
+}
+
+/// `/tv/{id}` as the episodes to come read it.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Airing {
+    pub next_episode_to_air: Option<AiredEpisode>,
+    #[serde(default)]
+    pub seasons: Vec<TvSeason>,
+}
+
+/// `/tv/{id}/season/{n}`: its episodes, TMDb's.
+#[derive(Deserialize)]
+pub struct SeasonEpisodes {
+    #[serde(default)]
+    pub episodes: Vec<AiredEpisode>,
+}
+
+/// An episode of TMDb, as Seerr gives it: `airDate` is a day, `2027-01-14`, or none.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiredEpisode {
+    pub season_number: u32,
+    pub episode_number: u32,
+    #[serde(default)]
+    pub name: String,
+    pub air_date: Option<String>,
+}
+
+impl AiredEpisode {
+    /// Never held: what the library holds is Jellyfin's to say.
+    pub fn dated(self) -> Dated {
+        Dated {
+            season: Some(self.season_number),
+            number: Some(self.episode_number),
+            title: Some(self.name).filter(|name| !name.is_empty()),
+            day: self.air_date.as_deref().and_then(Day::parse),
+            held: false,
+        }
+    }
 }
 
 /// `/movie/{id}` and `/tv/{id}`: a result, with more.

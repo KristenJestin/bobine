@@ -3,7 +3,9 @@
 //! episodes not aired yet as entries without a file (a metadata plugin makes them); Seerr when
 //! Jellyfin knows none. The rules ([`cut`]) are pure, with the viewer's day given.
 
-use crate::provider::{ItemId, MediaServer};
+use std::collections::HashSet;
+
+use crate::provider::{ItemId, LocalTime, MediaServer};
 use crate::requests::RequestServer;
 
 /// A day of the calendar, with no hour: neither source is trusted for one.
@@ -17,27 +19,52 @@ pub struct Day {
 impl Day {
     /// The viewer's day, on the local clock.
     pub fn today() -> Day {
+        let now = LocalTime::now();
         Day {
-            year: 1970,
-            month: 1,
-            day: 1,
+            year: now.year,
+            month: now.month,
+            day: now.day,
         }
     }
 
     /// The day a date starts with: `2027-01-14` of Seerr's `2027-01-14` and of Jellyfin's
     /// `2027-01-14T00:00:00.0000000Z`. What follows the day is not read.
-    pub fn parse(_text: &str) -> Option<Day> {
-        None
+    pub fn parse(text: &str) -> Option<Day> {
+        let bytes = text.as_bytes();
+        if bytes.len() < 10 || bytes[4] != b'-' || bytes[7] != b'-' {
+            return None;
+        }
+        let number = |range: std::ops::Range<usize>| -> Option<u32> {
+            let digits = text.get(range)?;
+            if !digits.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            digits.parse().ok()
+        };
+        let month = number(5..7)?;
+        let day = number(8..10)?;
+        ((1..=12).contains(&month) && (1..=31).contains(&day)).then_some(Day {
+            year: number(0..4)? as i32,
+            month,
+            day,
+        })
     }
 
-    /// How many days it is after 1 January 1970.
+    /// How many days it is after 1 January 1970: the civil calendar counted in eras of 400
+    /// years, from March, so that a leap day ends its year.
     pub fn number(self) -> i64 {
-        0
+        let month = i64::from(self.month);
+        let year = i64::from(self.year) - i64::from(month <= 2);
+        let era = year.div_euclid(400);
+        let of_era = year - era * 400;
+        let of_year = (153 * ((month + 9) % 12) + 2) / 5 + i64::from(self.day) - 1;
+        let of_era_days = of_era * 365 + of_era / 4 - of_era / 100 + of_year;
+        era * 146_097 + of_era_days - 719_468
     }
 
-    /// Its day of the week, from 0 for Monday to 6 for Sunday.
+    /// Its day of the week, from 0 for Monday to 6 for Sunday: 1 January 1970 was a Thursday.
     pub fn weekday(self) -> usize {
-        0
+        (self.number() + 3).rem_euclid(7) as usize
     }
 }
 
@@ -65,20 +92,83 @@ pub struct Upcoming {
 /// The episodes to come among those a source dates, in order: none the library holds (by its
 /// season and number, whatever its date), none without a day or before `today`, no special; the
 /// rest of the season under way and the first episode of the next one, at most.
-pub fn cut(_dated: Vec<Dated>, _today: Day) -> Vec<Upcoming> {
-    Vec::new()
+pub fn cut(dated: Vec<Dated>, today: Day) -> Vec<Upcoming> {
+    let held: HashSet<(Option<u32>, Option<u32>)> = (dated.iter())
+        .filter(|episode| episode.held)
+        .map(|episode| (episode.season, episode.number))
+        .collect();
+    let mut left: Vec<Upcoming> = dated
+        .into_iter()
+        .filter(|episode| !held.contains(&(episode.season, episode.number)))
+        .filter_map(|episode| {
+            Some(Upcoming {
+                season: episode.season.filter(|season| *season > 0)?,
+                number: episode.number?,
+                title: episode.title.filter(|title| !title.trim().is_empty()),
+                day: episode.day.filter(|day| *day >= today)?,
+            })
+        })
+        .collect();
+    left.sort_by_key(|episode| (episode.season, episode.number));
+    left.dedup_by_key(|episode| (episode.season, episode.number));
+    if let Some(under_way) = left.first().map(|episode| episode.season) {
+        let season = left.iter().take_while(|e| e.season == under_way).count();
+        left.truncate(season + 1);
+    }
+    left
 }
 
 /// The episodes to come of `series`: Jellyfin's, else, when Jellyfin knows none, those of
 /// `seerr` (none when it is not set up), found by the series' TMDb id. Nothing when neither knows
 /// any, or when they fail: never an error.
 pub fn upcoming(
-    _server: &dyn MediaServer,
-    _seerr: Option<&dyn RequestServer>,
-    _series: &ItemId,
-    _today: Day,
+    server: &dyn MediaServer,
+    seerr: Option<&dyn RequestServer>,
+    series: &ItemId,
+    today: Day,
 ) -> Vec<Upcoming> {
-    Vec::new()
+    let from_jellyfin = server
+        .upcoming(series)
+        .map(|dated| cut(dated, today))
+        .unwrap_or_default();
+    if !from_jellyfin.is_empty() {
+        return from_jellyfin;
+    }
+    seerr
+        .and_then(|seerr| from_seerr(server, seerr, series, today))
+        .unwrap_or_default()
+}
+
+/// Seerr's episodes to come, those the library holds left out: none when what it holds cannot be
+/// read, rather than one it holds.
+fn from_seerr(
+    server: &dyn MediaServer,
+    seerr: &dyn RequestServer,
+    series: &ItemId,
+    today: Day,
+) -> Option<Vec<Upcoming>> {
+    let tmdb = server.series_detail(series).ok()?.tmdb?;
+    let mut dated = seerr.airing(tmdb).ok()?;
+    if dated.is_empty() {
+        return Some(Vec::new());
+    }
+    let numbers: HashSet<u32> = dated.iter().filter_map(|episode| episode.season).collect();
+    let seasons = server.seasons(series).ok()?;
+    for season in seasons.iter().filter(|season| {
+        season
+            .number
+            .is_some_and(|number| numbers.contains(&number))
+    }) {
+        let held = server.episodes(series, &season.id).ok()?;
+        dated.extend(held.into_iter().map(|episode| Dated {
+            season: episode.season_number,
+            number: episode.number,
+            title: None,
+            day: None,
+            held: true,
+        }));
+    }
+    Some(cut(dated, today))
 }
 
 #[cfg(test)]

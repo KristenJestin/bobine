@@ -1,7 +1,6 @@
 //! The episodes to come of a series, for its page on the phone (#354): the core's rules
 //! (`bobine_core::upcoming`), the desktop's too, said in the phone's words.
 
-#[allow(unused_imports, reason = "a stub for the tests")]
 use bobine_core::provider::ItemId;
 use bobine_core::upcoming::{self, Day};
 
@@ -25,7 +24,19 @@ impl Core {
     /// waits for it: signed out, nothing known, or a server that fails, it is none, never an
     /// error.
     pub fn upcoming_episodes(&self, series: String) -> Vec<UpcomingEpisode> {
-        let _ = (series, Day::today, upcoming::cut, labels::day_said);
-        Vec::new()
+        let Ok(session) = self.signed_in() else {
+            return Vec::new();
+        };
+        let seerr = self.seerr().ok().flatten();
+        let today = Day::today();
+        upcoming::upcoming(session.as_ref(), seerr.as_deref(), &ItemId(series), today)
+            .into_iter()
+            .map(|episode| UpcomingEpisode {
+                season: episode.season,
+                number: episode.number,
+                title: episode.title,
+                day: labels::day_said(episode.day, today),
+            })
+            .collect()
     }
 }

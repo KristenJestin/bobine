@@ -242,6 +242,9 @@ fn subtitle_format(codec: Option<&str>) -> String {
     }
 }
 
+/// The most dated episodes of a series read: far more than the rest of a season and the next.
+const UPCOMING: u32 = 100;
+
 /// Titles of a person asked at once, and the most of them ever asked.
 const PERSON_TITLES_PAGE: usize = 100;
 const PERSON_TITLES_CAP: usize = 1000;
@@ -994,8 +997,22 @@ impl MediaServer for Jellyfin {
         Ok(found.items.into_iter().map(Item::episode).collect())
     }
 
-    fn upcoming(&self, _series: &ItemId) -> Result<Vec<Dated>, ProviderError> {
-        Ok(Vec::new())
+    /// `/Shows/Upcoming` takes the series as its parent, and lists the episodes without a file
+    /// whatever the user's "Display missing episodes": it filters on the premiere only, from the
+    /// day before (Jellyfin 10.10 and 10.11, `TvShowsController.GetUpcomingEpisodes`).
+    fn upcoming(&self, series: &ItemId) -> Result<Vec<Dated>, ProviderError> {
+        let found: QueryResult = self.http.get(
+            "upcoming episodes",
+            "/Shows/Upcoming",
+            &[
+                self.user(),
+                ("parentId", series.0.clone()),
+                ("limit", UPCOMING.to_string()),
+                ("enableImages", "false".into()),
+                ("enableUserData", "false".into()),
+            ],
+        )?;
+        Ok(found.items.into_iter().map(Item::dated).collect())
     }
 
     /// Not an item list: Jellyfin answers this one with a bare array. The episodes of a series
