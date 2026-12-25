@@ -1,6 +1,7 @@
 //! The episodes to come of a series, for its page on the phone (#354): the core's rules
 //! (`bobine_core::upcoming`), the desktop's too, said in the phone's words.
 
+#[allow(unused_imports, reason = "a stub for the tests")]
 use bobine_core::provider::ItemId;
 use bobine_core::upcoming::{self, Day};
 
