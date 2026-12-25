@@ -23,6 +23,8 @@ mod series;
 mod settings;
 mod skip;
 mod stats;
+#[cfg(test)]
+mod top_bar;
 mod trailer;
 mod watchlist;
 

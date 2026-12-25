@@ -420,19 +420,27 @@ mod tests {
         assert_eq!(source(&window, cx), Some(HistorySource::PlayedItems));
     }
 
+    fn offset(window: &WindowHandle<Shell>, cx: &mut TestAppContext) -> f32 {
+        window
+            .update(cx, |shell, _, _| {
+                f32::from(shell.stats_scrolls[0].offset().y)
+            })
+            .unwrap()
+    }
+
     #[gpui_kit::test]
-    fn the_back_link_scrolls_with_its_page(cx: &mut TestAppContext) {
+    fn back_stays_in_place_and_answers_when_the_page_is_scrolled(cx: &mut TestAppContext) {
         let history = fake::watch_history(HistorySource::PlaybackReporting, NOW);
         let (_server, window) = start(history, cx);
         let mut visual = drawn(&window, cx);
         click(&mut visual, "nav-account");
         click(&mut visual, "account-stats");
         assert_eq!(screen(&window, cx), Screen::Stats);
-        let top = |visual: &mut VisualTestContext| {
-            let link = visual.debug_bounds("back-link").expect("the back link");
-            f32::from(link.top())
+        let place = |visual: &mut VisualTestContext| {
+            let back = visual.debug_bounds("back-link").expect("Back");
+            f32::from(back.center().y)
         };
-        let before = top(&mut visual);
+        let before = place(&mut visual);
         let by = window
             .update(cx, |shell, _, _| {
                 let page = &shell.stats_scrolls[0];
@@ -444,54 +452,76 @@ mod tests {
         assert!(by > 0., "the stats page is taller than the window");
         visual.update(|window, _| window.refresh());
         visual.run_until_parked();
-        assert_eq!(before - top(&mut visual), by, "it went up with the page");
+        assert_eq!(
+            place(&mut visual),
+            before,
+            "Back did not go up with the page"
+        );
+        click(&mut visual, "back-link");
+        assert_ne!(screen(&window, cx), Screen::Stats, "Back answered");
     }
 
-    /// On a narrow window the bar reaches over the link's place: scrolled up under the bar,
-    /// the link catches none of the bar's clicks.
+    /// On a narrow window Back keeps its own room, left of the pages: it covers no entry, and
+    /// every entry still answers.
     #[gpui_kit::test]
-    fn the_back_link_never_covers_the_top_bar(cx: &mut TestAppContext) {
+    fn in_a_narrow_window_back_never_covers_an_entry(cx: &mut TestAppContext) {
         let history = fake::watch_history(HistorySource::PlaybackReporting, NOW);
         let (_server, window) = start(history, cx);
         let mut visual = drawn(&window, cx);
         visual.simulate_resize(gpui_kit::size(gpui_kit::px(640.), gpui_kit::px(900.)));
         visual.run_until_parked();
-        click(&mut visual, "nav Lists");
-        let lists = screen(&window, cx);
         click(&mut visual, "nav-account");
         click(&mut visual, "account-stats");
         assert_eq!(screen(&window, cx), Screen::Stats);
-        let link = visual.debug_bounds("back-link").expect("the back link");
-        let bar = visual.debug_bounds("pill-bar").expect("the bar");
-        // Up by as much as puts the middle of the link on the middle of the bar.
-        let by = f32::from(link.center().y - bar.center().y);
-        window
-            .update(cx, |shell, _, _| {
-                let page = &shell.stats_scrolls[0];
-                assert!(
-                    f32::from(page.max_offset().y) >= by,
-                    "the page scrolls that far"
-                );
-                page.set_offset(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(-by)));
-            })
-            .unwrap();
-        visual.update(|window, _| window.refresh());
-        visual.run_until_parked();
-        let at = visual
-            .debug_bounds("back-link")
-            .expect("the back link")
-            .center();
+        let back = visual.debug_bounds("back-link").expect("Back");
+        let pages = visual.debug_bounds("pill-bar").expect("the pages");
+        assert!(f32::from(back.left()) >= 0., "{back:?} inside the window");
+        assert!(back.right() <= pages.left(), "{back:?} left of {pages:?}");
+        click(&mut visual, "nav Lists");
+        assert_eq!(screen(&window, cx), Screen::MyList, "the entry answered");
+    }
+
+    /// A wheel over a capsule never scrolls the page under it; between two capsules, it does.
+    #[gpui_kit::test]
+    fn a_capsule_keeps_the_pointer_from_the_page_and_the_gap_between_them_does_not(
+        cx: &mut TestAppContext,
+    ) {
+        let history = fake::watch_history(HistorySource::PlaybackReporting, NOW);
+        let (_server, window) = start(history, cx);
+        let mut visual = drawn(&window, cx);
+        click(&mut visual, "nav-account");
+        click(&mut visual, "account-stats");
+        assert_eq!(screen(&window, cx), Screen::Stats);
+        let pages = visual.debug_bounds("pill-bar").expect("the pages");
+        let tools = visual.debug_bounds("tool-bar").expect("the tools");
         assert!(
-            bar.contains(&at),
-            "the link is under the bar: {at:?} in {bar:?}"
+            pages.right() < tools.left(),
+            "{pages:?} apart from {tools:?}"
         );
-        visual.simulate_mouse_move(at, None, Modifiers::none());
-        visual.simulate_click(at, Modifiers::none());
-        visual.run_until_parked();
-        assert_ne!(
-            screen(&window, cx),
-            lists,
-            "the click went to the link over the bar"
+        let y = pages.center().y;
+        let wheel = |x: gpui_kit::Pixels, visual: &mut VisualTestContext| {
+            let at = gpui_kit::point(x, y);
+            visual.simulate_mouse_move(at, None, Modifiers::none());
+            visual.simulate_event(gpui_kit::ScrollWheelEvent {
+                position: at,
+                delta: gpui_kit::ScrollDelta::Lines(gpui_kit::point(0., -3.)),
+                modifiers: Modifiers::none(),
+                touch_phase: gpui_kit::TouchPhase::Moved,
+            });
+            visual.run_until_parked();
+        };
+        // In the pages' padding, left of the mark: on the capsule, over no entry.
+        wheel(pages.left() + gpui_kit::px(6.), &mut visual);
+        wheel(tools.right() - gpui_kit::px(4.), &mut visual);
+        assert_eq!(
+            offset(&window, cx),
+            0.,
+            "the page did not scroll under a capsule"
+        );
+        wheel((pages.right() + tools.left()) / 2., &mut visual);
+        assert!(
+            offset(&window, cx) < 0.,
+            "the page scrolled between the capsules"
         );
     }
 

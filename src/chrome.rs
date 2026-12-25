@@ -61,6 +61,16 @@ pub fn account_menu_place(
     (point(button.right() - px(MENU_WIDTH), at.y), height)
 }
 
+/// The padding on each side of a page's entry, in a window `width` wide.
+fn entry_side(_width: f32) -> f32 {
+    12.
+}
+
+/// The letter the account button shows for `user`.
+fn initial(_user: &str) -> Option<String> {
+    None
+}
+
 /// The fill of an entry of the bar: clear, then the brand's coral as it becomes the section.
 fn nav_fill(level: f32) -> Rgba {
     let clear = Rgba {
@@ -119,7 +129,7 @@ pub fn pill_bar(
             .role(Role::Tab)
             .aria_label(entry.label())
             .aria_selected(level > 0.5)
-            .px(px(12.))
+            .px(px(entry_side(f32::from(window.viewport_size().width))))
             .py(px(8.))
             .rounded(px(theme::RADIUS))
             .text_size(px(13.))
@@ -226,7 +236,10 @@ fn account_button(
         .cursor_pointer()
         .hover(|style| style.text_color(theme::text()))
         .on_click(cx.listener(|shell, _, _, cx| shell.toggle_account_menu(cx)))
-        .child(icon(IconName::UserCircle, 22.));
+        .child(match initial(&account.user) {
+            Some(letter) => div().child(letter),
+            None => icon(IconName::UserCircle, 22.),
+        });
     let under = account.bounds.get().zip(account.shown);
     div()
         .relative()
@@ -492,6 +505,31 @@ mod tests {
         }
         assert_eq!(entry_rest(NavEntry::Films, None), theme::muted());
         assert_eq!(entry_rest(NavEntry::Downloads, Some(1.)), theme::muted());
+    }
+
+    #[test]
+    fn the_entries_get_closer_in_a_narrow_window_before_anything_overflows() {
+        assert_eq!(entry_side(1898.), 15., "the mockup's window");
+        assert_eq!(entry_side(1440.), 15.);
+        assert_eq!(entry_side(640.), 6., "as close as they get");
+        assert_eq!(entry_side(480.), 6., "never closer");
+        let at_960 = entry_side(960.);
+        assert!(6. < at_960 && at_960 < 15., "{at_960}");
+        let widths = [640., 700., 800., 900., 960., 1000., 1040., 1200.];
+        let sides = widths.map(entry_side);
+        assert!(sides.windows(2).all(|w| w[0] <= w[1]), "{sides:?}");
+    }
+
+    #[test]
+    fn the_account_shows_the_first_letter_of_the_users_name() {
+        assert_eq!(initial("ada").as_deref(), Some("A"));
+        assert_eq!(initial("Élodie").as_deref(), Some("É"));
+        assert_eq!(
+            initial(" bob").as_deref(),
+            Some("B"),
+            "spaces are not a letter"
+        );
+        assert_eq!(initial(""), None, "no name: the icon stays");
     }
 
     fn button_at(top: f32) -> Bounds<Pixels> {
