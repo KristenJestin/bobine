@@ -156,6 +156,7 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
                 downloadable = downloadable,
                 favourite = favourite,
                 trailer = trailer?.kept(),
+                similar = similar.map { it.card() },
                 logo = logo?.picture(),
             )
         }
@@ -180,6 +181,7 @@ class RustCore(context: Context, tokens: SealedTokens) : BobineCore, ServerPlaye
                 favourite = favourite,
                 trailer = trailer?.kept(),
                 again = again?.episode(),
+                similar = similar.map { it.card() },
                 logo = logo?.picture(),
             )
         }

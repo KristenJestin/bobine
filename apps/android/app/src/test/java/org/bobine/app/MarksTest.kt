@@ -6,6 +6,9 @@ import java.util.concurrent.Executors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
+import org.bobine.core.BobineCore
+import org.bobine.core.Card
+import org.bobine.core.Opens
 import org.bobine.core.SealedTokens
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -118,6 +121,29 @@ class MarksTest {
         model.refresh()
         assertFalse(marks.shown("f1", Mark.MyList, ready(model.state).favourite))
     }
+
+    @Test
+    fun a_similar_titles_marks_follow_what_its_page_read_after_a_press() {
+        // The server says what it holds when the page is read: a film and a series suggested.
+        val suggesting = object : BobineCore by core {
+            override fun film(id: String) = core.film(id).copy(similar = listOf(suggested("f2", Opens.Film)))
+
+            override fun series(id: String) = core.series(id).copy(similar = listOf(suggested("s2", Opens.Series)))
+        }
+        val marks = Marks(core, scope, io)
+        // Made favourites here, then taken out elsewhere before the pages are read.
+        assertTrue(marks.toggleListed("f2", listed = false))
+        assertTrue(marks.toggleListed("s2", listed = false))
+        core.favourites -= setOf("f2", "s2")
+
+        val film = FilmModel(suggesting, "f1", scope, io, marks).apply { load() }
+        assertFalse("the film's similar title keeps the press made before its page was read", marks.favourite(ready(film.state).similar.single()))
+        val series = SeriesModel(suggesting, "s1", scope, io, marks).apply { load() }
+        assertFalse("the series' similar title keeps the press made before its page was read", marks.favourite(ready(series.state).similar.single()))
+    }
+
+    /** A title the server suggests, a favourite as the fake server holds it now. */
+    private fun suggested(id: String, opens: Opens) = Card(id, opens, id, "Suggested $id", null, null, null, favourite = id in core.favourites)
 
     @Test
     fun a_page_read_before_a_press_does_not_undo_it() {
