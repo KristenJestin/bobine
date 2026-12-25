@@ -35,6 +35,8 @@ pub const EPISODE: &str = "e0000000000000000000000000000021";
 pub const LATER_SEASON: &str = "5e000000000000000000000000000003";
 /// Its first episode.
 pub const LATER_SEASON_EPISODE: &str = "e0000000000000000000000000000031";
+/// The third episode of `SEASON`, not aired yet, when `State::unaired`.
+pub const UNAIRED: &str = "e0000000000000000000000000000023";
 /// The playlist that holds titles; the others hold none, or music.
 pub const PLAYLIST: &str = "p0000000000000000000000000000001";
 /// The id the server gives the playlist it makes.
@@ -244,6 +246,16 @@ pub struct State {
     /// The display preferences written, each record whole by its id and its client: `(id,
     /// client, record)`, the last write of each replacing the one before.
     pub display_preferences: Vec<(String, String, Value)>,
+    /// What `/Shows/Upcoming` lists for the series, as written: the episodes it dates from the
+    /// day before on, held or not.
+    pub upcoming: Vec<Value>,
+    /// `SEASON` holds a third episode not aired yet, `UNAIRED`: an entry without a file, as a
+    /// metadata plugin makes them. `/Shows/{id}/Episodes` lists it only to a user who shows
+    /// missing episodes, never with `IsMissing=false`; Next Up and the seasons' counts leave it
+    /// out, as Jellyfin's do (they ask `IsVirtualItem = false`).
+    pub unaired: bool,
+    /// The series' details carry no TMDb id.
+    pub no_tmdb: bool,
 }
 
 /// Where a client's display preferences are read and written.
@@ -1013,10 +1025,24 @@ fn answer(state: &State, seen: &Seen) -> Answer {
             200,
             downloadable(state, episodes(state)["Items"][0].clone()),
         ),
-        ("GET", path) if path == format!("/Items/{SERIES}") => Answer::Json(
-            200,
-            trailers_of(state, favourite_of(state, SERIES, fixture("series_detail"))),
-        ),
+        ("GET", path) if path == format!("/Items/{SERIES}") => {
+            let mut series = fixture("series_detail");
+            if state.no_tmdb {
+                series["ProviderIds"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("Tmdb");
+            }
+            Answer::Json(200, trailers_of(state, favourite_of(state, SERIES, series)))
+        }
+        ("GET", "/Shows/Upcoming") => {
+            let items = match seen.param("ParentId") {
+                Some(SERIES) => state.upcoming.clone(),
+                _ => Vec::new(),
+            };
+            let total = items.len();
+            Answer::Json(200, json!({ "Items": items, "TotalRecordCount": total }))
+        }
         ("GET", path)
             if [FILM, SERIES]
                 .iter()
@@ -1054,6 +1080,16 @@ fn answer(state: &State, seen: &Seen) -> Answer {
                     if state.later_season {
                         episodes["Items"].as_array_mut().unwrap().truncate(1);
                         episodes["TotalRecordCount"] = json!(1);
+                    }
+                    if state.unaired && seen.param("IsMissing") != Some("false") {
+                        let mut unaired = episodes["Items"][1].clone();
+                        unaired["Id"] = json!(UNAIRED);
+                        unaired["Name"] = json!("Spring Tide");
+                        unaired["IndexNumber"] = json!(3);
+                        unaired["LocationType"] = json!("Virtual");
+                        unaired["PremiereDate"] = json!("2099-01-14T00:00:00.0000000Z");
+                        unaired["MediaSources"] = json!([]);
+                        episodes["Items"].as_array_mut().unwrap().push(unaired);
                     }
                     // A list gives what an item can do only when asked.
                     if seen

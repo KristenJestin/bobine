@@ -13,7 +13,7 @@ use bobine_core::seerr::fake::{
     COPPER_COAST, FakeSeerr, HARBOUR_NIGHTS, KEY, LIGHTHOUSE, NORTHERN_LINE, PICTURE, REQUEST,
     REQUEST_4K,
 };
-use bobine_mobile::{Core, MobileError, SeerrKind, TokenVault};
+use bobine_mobile::{Core, MobileError, SeerrKind, TokenVault, UpcomingEpisode};
 use tempfile::TempDir;
 
 /// What the app's vault was handed, by name, and how many times it was read.
@@ -753,4 +753,67 @@ fn a_4k_request_refused_says_the_account_may_not_ask_for_it() {
         why(refused),
         "Seerr does not allow your account to do this."
     );
+}
+
+/// An episode of Northern Line as Seerr lists it.
+fn airing(number: u32, name: &str, date: Option<&str>) -> serde_json::Value {
+    serde_json::json!({
+        "id": 7200 + number,
+        "name": name,
+        "airDate": date,
+        "episodeNumber": number,
+        "seasonNumber": 2,
+    })
+}
+
+#[test]
+fn a_series_lists_its_episodes_to_come_with_their_days_from_seerr_when_jellyfin_knows_none() {
+    let phone = Phone::configured();
+    {
+        let mut seerr = phone.seerr.state.lock().unwrap();
+        seerr.next_to_air = Some(airing(3, "Spring Tide", Some("2099-01-14")));
+        seerr.season_episodes = vec![(
+            2,
+            vec![
+                airing(3, "Spring Tide", Some("2099-01-14")),
+                airing(4, "Neap Tide", None),
+            ],
+        )];
+    }
+    assert_eq!(
+        phone.core.upcoming_episodes(SERIES.into()),
+        [UpcomingEpisode {
+            season: 2,
+            number: 3,
+            title: Some("Spring Tide".into()),
+            day: "14 January 2099".into(),
+        }]
+    );
+}
+
+#[test]
+fn a_series_lists_jellyfin_s_episodes_to_come_without_seerr() {
+    let phone = Phone::signed_in();
+    phone.jellyfin.state.lock().unwrap().upcoming = vec![serde_json::json!({
+        "Id": "e0000000000000000000000000000023",
+        "Name": "Spring Tide",
+        "Type": "Episode",
+        "IndexNumber": 3,
+        "ParentIndexNumber": 2,
+        "SeriesId": SERIES,
+        "LocationType": "Virtual",
+        "PremiereDate": "2099-01-14T00:00:00.0000000Z",
+    })];
+    let to_come = phone.core.upcoming_episodes(SERIES.into());
+    assert_eq!(to_come.len(), 1);
+    assert_eq!(to_come[0].day, "14 January 2099");
+    assert!(phone.seerr.seen().is_empty(), "Seerr was asked something");
+}
+
+#[test]
+fn signed_out_or_with_nothing_known_a_series_has_no_episode_to_come() {
+    let phone = Phone::configured();
+    assert_eq!(phone.core.upcoming_episodes(SERIES.into()), []);
+    phone.core.sign_out().unwrap();
+    assert_eq!(phone.core.upcoming_episodes(SERIES.into()), []);
 }

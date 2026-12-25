@@ -22,6 +22,7 @@ mod marks;
 mod people;
 mod play;
 mod requests;
+mod upcoming;
 mod watchlist;
 
 pub use browse::{
@@ -47,6 +48,7 @@ pub use requests::{
     SeerrCard, SeerrCheck, SeerrKind, SeerrPerson, SeerrRequest, SeerrSeason, SeerrSettings,
     SeerrShelf, SeerrTitle, SeerrUltraHd,
 };
+pub use upcoming::UpcomingEpisode;
 pub use watchlist::{WatchDelay, WatchlistChoices, WatchlistPage};
 
 use std::collections::HashSet;

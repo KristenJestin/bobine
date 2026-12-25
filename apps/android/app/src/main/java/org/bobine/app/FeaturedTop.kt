@@ -101,11 +101,15 @@ internal fun FeaturedTop(
                 )
             }
         }
+        // In landscape the picture's height is short: the swipe is enough.
+        val dots = featuring.titles.size > 1 && !compact
         Crossfade(shown, Modifier.align(Alignment.BottomStart).fillMaxWidth(), animationSpec = tween(CROSS_FADE_MS), label = "featured-text") { title ->
             Column(
                 Modifier.fillMaxWidth().statusBarsPadding()
                     // Below the mark and the menu (the row over the picture), whatever the text's size.
-                    .padding(start = 16.dp, end = 16.dp, top = 64.dp, bottom = if (compact) 8.dp else 12.dp),
+                    // Under the dots the bottom gives back most of their extra room, so that what is
+                    // above them hardly moves away from the picture's bottom.
+                    .padding(start = 16.dp, end = 16.dp, top = 64.dp, bottom = if (compact) 8.dp else if (dots) 6.dp else 12.dp),
                 verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp),
             ) {
                 Headline(title, if (compact) 44.dp else 60.dp)
@@ -122,8 +126,9 @@ internal fun FeaturedTop(
                         contentPadding = PaddingValues(horizontal = 18.dp),
                     ) { Text("More info", fontWeight = FontWeight.SemiBold) }
                 }
-                // In landscape the picture's height is short: the swipe is enough.
-                if (featuring.titles.size > 1 && !compact) Dots(featuring.titles.size, featuring.at)
+                // Twice the room the rest is spaced by (#357): the dots belong to the picture, not to
+                // the buttons above them.
+                if (dots) Dots(featuring.titles.size, featuring.at, Modifier.padding(top = 10.dp))
             }
         }
         over()
@@ -163,8 +168,8 @@ private fun Headline(title: Featured, height: Dp) {
 
 /** Which title shows of how many: the current one longer, in full ink. */
 @Composable
-private fun Dots(count: Int, at: Int) {
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun Dots(count: Int, at: Int, modifier: Modifier = Modifier) {
+    Row(modifier.testTag("featured-dots"), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         repeat(count) { index ->
             val width by animateDpAsState(if (index == at) 18.dp else 6.dp, tween(300), label = "dot")
             Box(

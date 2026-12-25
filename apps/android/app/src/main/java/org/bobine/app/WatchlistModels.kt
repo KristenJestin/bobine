@@ -28,6 +28,12 @@ fun toWatchLine(count: Int): String = if (count == 0) "Nothing to watch" else "$
 /** What the page says when the watchlist holds nothing at all. */
 const val WATCHLIST_EMPTY = "Add a film or a series with Watchlist on its page, or by a long press on its poster."
 
+/** The watchlist's page shows no bookmark on its posters: everything there is in it (#358). */
+const val WATCHLIST_BOOKMARKS = false
+
+/** What a screen reader says with a title whose poster wears the bookmark (#358). */
+const val IN_WATCHLIST_SAID = "In your watchlist"
+
 /** What the page says when no watchlist is chosen any more (chosen elsewhere, or its playlist gone). */
 const val NO_WATCHLIST = "No watchlist is chosen. Choose one of your playlists in Settings."
 
@@ -66,6 +72,8 @@ class WatchlistModel(
     private val scope: CoroutineScope,
     private val io: CoroutineContext = Dispatchers.IO,
     private val undoFor: Long = PlaylistModel.UNDO_MS,
+    /** The marks the posters show: the bookmarks follow each read of the page (#358). */
+    private val marks: Marks? = null,
 ) {
     var state by mutableStateOf<Load<WatchlistPage?>>(Load.Loading)
         private set
@@ -112,12 +120,16 @@ class WatchlistModel(
     /** The server's watchlist; with none to answer, the one kept at the last start, read on the phone. */
     private suspend fun read(): Load<WatchlistPage?> {
         val number = ++reads
+        val at = marks?.stamp() ?: 0L
         val read = loaded(io) { core.watchlist() }
         if (read is Load.Failed && !read.signedOut) {
             val kept = runCatching { withContext(io) { core.keptHome()?.watchlist } }.getOrNull()
             if (kept != null) return Load.Ready(kept)
         }
-        if (read is Load.Ready) settle(number)
+        if (read is Load.Ready) {
+            settle(number)
+            marks?.heardWatchlist(at, read.value)
+        }
         return read
     }
 
@@ -172,7 +184,10 @@ class WatchlistModel(
             if (taken == card) taken = null
             val asked = loaded(io) { core.setInWatchlist(card.id, on = false, watched = false) }
             waiting.remove(card.id)
-            if (asked is Load.Ready) answered[card.id] = reads
+            if (asked is Load.Ready) {
+                answered[card.id] = reads
+                marks?.leftWatchlist(card.id)
+            }
             if (asked is Load.Failed) {
                 out -= card.id
                 if (asked.signedOut) state = asked else said = Said(asked.why, (said?.count ?: 0) + 1)

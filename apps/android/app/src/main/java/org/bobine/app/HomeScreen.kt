@@ -447,7 +447,7 @@ private fun WideCard(card: Card, modifier: Modifier, onPlay: () -> Unit, onOpen:
             contentAlignment = Alignment.Center,
         ) { Icon(Icons.Play, contentDescription = null, tint = Cream, modifier = Modifier.size(22.dp)) }
         progress?.let { Progress(it, Modifier.align(Alignment.BottomCenter).padding(6.dp)) }
-        if (marks.favourite(card)) FavoriteHeart(Modifier.align(Alignment.TopEnd))
+        PictureMarks(heart = marks.favourite(card), bookmark = marks.inWatchlist(card), Modifier.align(Alignment.TopEnd))
     }
 }
 
