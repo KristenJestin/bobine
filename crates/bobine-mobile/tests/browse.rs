@@ -353,6 +353,28 @@ fn a_series_page_holds_its_seasons_and_the_episode_to_watch_next() {
 }
 
 #[test]
+fn a_film_and_a_series_page_hold_the_titles_the_server_suggests() {
+    let phone = signed_in();
+    let film = phone.core.film(FILM.into()).unwrap();
+    assert_eq!(
+        titles(&film.similar),
+        ["Copper Sky", "Lanterns"],
+        "the film's page holds not the server's similar films"
+    );
+    assert!(film.similar.iter().all(|card| card.opens == Opens::Film));
+    assert_eq!(film.similar[0].caption.as_deref(), Some("1987"));
+    assert_eq!(film.similar[0].favourite, Some(false));
+
+    let series = phone.core.series(SERIES.into()).unwrap();
+    assert_eq!(
+        titles(&series.similar),
+        ["Bramble Line"],
+        "the series' page holds not the server's similar series"
+    );
+    assert_eq!(series.similar[0].opens, Opens::Series);
+}
+
+#[test]
 fn an_episodes_card_and_row_say_the_episodes_own_mark() {
     let phone = signed_in();
     let marks = |phone: &Phone| {

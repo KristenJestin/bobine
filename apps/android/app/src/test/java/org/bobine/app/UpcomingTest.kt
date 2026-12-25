@@ -136,6 +136,7 @@ class UpcomingTest {
     fun the_answer_waits_while_what_is_under_it_is_on_the_screen() {
         assertTrue("the cast on the screen under the episodes would move", holdsUpcoming(listOf("header", "seasons", "e1", "e2", UNDER_UPCOMING), scrolled = true))
         assertTrue("the cast under the part itself would move", holdsUpcoming(listOf("e2", "upcoming", UNDER_UPCOMING), scrolled = true))
+        assertTrue("the similar titles of a series with no cast would move", holdsUpcoming(listOf("e1", "e2", SIMILAR), scrolled = true))
         assertFalse("nothing under the part on the screen, yet it waits", holdsUpcoming(listOf("header", "seasons", "e1"), scrolled = true))
         assertFalse("the list keeps the cast in place when it is first, yet it waits", holdsUpcoming(listOf(UNDER_UPCOMING), scrolled = true))
     }

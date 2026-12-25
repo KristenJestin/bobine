@@ -231,6 +231,8 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
             if (lines.isNotEmpty()) item(key = "upcoming") { Upcoming(lines) }
         }
         if (series.cast.isNotEmpty()) item(key = UNDER_UPCOMING) { Section("Cast") { Cast(series.cast, open) } }
+        // An item of its own, the last: composed only once it nears the screen, after a long season.
+        if (series.similar.isNotEmpty()) item(key = SIMILAR) { SimilarTitles(series.similar, open) }
     }
 }
 

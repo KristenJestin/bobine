@@ -98,7 +98,10 @@ class SeriesModel(
     private suspend fun page(): Load<SeriesPage> {
         val at = marks?.stamp() ?: 0L
         scope.askInWatchlist(core, id, io, inWatchlist) { inWatchlist = it }
-        return loaded(io) { core.series(id) }.also { if (it is Load.Ready) marks?.heard(at, listOf(id)) }
+        return loaded(io) { core.series(id) }.also {
+            // Its similar titles' posters too, as a row of the Home's.
+            if (it is Load.Ready) marks?.heard(at, listOf(id) + it.value.similar.map { card -> card.key })
+        }
     }
 
     private suspend fun episodesOf(season: String): Load<List<EpisodeRow>> {
@@ -159,7 +162,10 @@ internal fun upcomingLines(upcoming: List<UpcomingEpisode>, seasons: List<Season
  * page has just opened: a short season shows its cast at once, and waiting would never end.
  */
 internal fun holdsUpcoming(visible: List<Any>, scrolled: Boolean): Boolean =
-    scrolled && UNDER_UPCOMING in visible && visible.firstOrNull() != UNDER_UPCOMING
+    scrolled && visible.indexOfFirst { it == UNDER_UPCOMING || it == SIMILAR } > 0
 
 /** The key of the part under the episodes to come: the cast. */
 internal const val UNDER_UPCOMING = "cast"
+
+/** The key of the similar titles (#374), the page's last item. */
+internal const val SIMILAR = "similar"

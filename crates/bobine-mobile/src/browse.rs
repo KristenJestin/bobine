@@ -227,6 +227,8 @@ pub struct FilmPage {
     /// The server lets the user download it: its page shows Download (#149).
     pub downloadable: bool,
     pub trailer: Option<Trailer>,
+    /// The titles the server suggests beside it, its page's last row (#374).
+    pub similar: Vec<Card>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -285,6 +287,8 @@ pub struct SeriesPage {
     /// main button plays it, `Play again` when it is watched.
     pub again: Option<EpisodeRow>,
     pub trailer: Option<Trailer>,
+    /// The series the server suggests beside it, its page's last row (#374).
+    pub similar: Vec<Card>,
 }
 
 impl Core {
@@ -503,6 +507,7 @@ impl Core {
             cast: detail.cast.iter().map(person).collect(),
             downloadable: detail.downloadable,
             trailer: trailer(&detail.trailers),
+            similar: detail.similar.iter().map(card_of_film).collect(),
         })
     }
 
@@ -548,6 +553,7 @@ impl Core {
             next: next.as_ref().map(episode_row),
             again: again.as_ref().map(episode_row),
             trailer: trailer(&detail.trailers),
+            similar: detail.similar.iter().map(card_of_series).collect(),
         })
     }
 
