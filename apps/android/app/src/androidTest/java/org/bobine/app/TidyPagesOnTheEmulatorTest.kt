@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
@@ -89,15 +90,19 @@ class TidyPagesOnTheEmulatorTest : EmulatorTest() {
 
     /** The app again, on a phone [NARROW] wide, with Android's largest font or the phone's own. */
     private fun narrow(largestFont: Boolean) {
+        // A start of its own each time: a second one would keep the page the first left open.
+        val start = Any()
         rule.runOnUiThread {
             rule.activity.setContent {
                 val density = LocalDensity.current
-                BobineTheme {
-                    Box(Modifier.fillMaxSize().background(Ink)) {
-                        Box(Modifier.width(NARROW.dp).fillMaxHeight()) {
-                            CompositionLocalProvider(LocalDensity provides Density(density.density, if (largestFont) LARGEST_FONT else density.fontScale)) {
-                                // With the phone's downloads, as the real start: Download shows.
-                                App(rule.activity.core, Phone.downloads(rule.activity))
+                key(start) {
+                    BobineTheme {
+                        Box(Modifier.fillMaxSize().background(Ink)) {
+                            Box(Modifier.width(NARROW.dp).fillMaxHeight()) {
+                                CompositionLocalProvider(LocalDensity provides Density(density.density, if (largestFont) LARGEST_FONT else density.fontScale)) {
+                                    // With the phone's downloads, as the real start: Download shows.
+                                    App(rule.activity.core, Phone.downloads(rule.activity))
+                                }
                             }
                         }
                     }
