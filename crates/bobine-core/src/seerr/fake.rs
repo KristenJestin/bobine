@@ -96,6 +96,11 @@ pub struct State {
     pub viewer_permissions: u64,
     /// The titles asked for in 4K so far, by TMDb id: their 4K version pending from then on.
     pub requested_4k: Vec<u64>,
+    /// Northern Line's `nextEpisodeToAir`, as its details give it; none: nothing is to air.
+    pub next_to_air: Option<Value>,
+    /// Northern Line's episodes, season by season, as `/tv/{id}/season/{n}` lists them: a season
+    /// not here lists none.
+    pub season_episodes: Vec<(u64, Vec<Value>)>,
 }
 
 pub struct FakeSeerr {
@@ -330,6 +335,11 @@ fn tv_details(state: &State, id: u64) -> Option<Value> {
         { "id": 3, "seasonNumber": 2, "name": "Season 2", "episodeCount": 8 },
         { "id": 4, "seasonNumber": 3, "name": "Season 3", "episodeCount": 10 },
     ]);
+    if id == NORTHERN_LINE
+        && let Some(next) = &state.next_to_air
+    {
+        details["nextEpisodeToAir"] = next.clone();
+    }
     if id == NORTHERN_LINE {
         details["mediaInfo"] = json!({
             "tmdbId": id,
@@ -491,6 +501,16 @@ fn answer(state: &mut State, seen: &Seen) -> Answer {
             // A person matches too: Bobine leaves people out.
             hits.push(json!({ "id": 31, "mediaType": "person", "name": "Ines Varga" }));
             Answer::Json(200, page(hits))
+        }
+        ("GET", ["tv", _, "season", _]) if number(1) == Some(NORTHERN_LINE) => {
+            let season = number(3).unwrap_or_default();
+            let episodes = (state.season_episodes.iter())
+                .find(|(number, _)| *number == season)
+                .map_or_else(Vec::new, |(_, episodes)| episodes.clone());
+            Answer::Json(
+                200,
+                json!({ "id": 100 + season, "seasonNumber": season, "episodes": episodes }),
+            )
         }
         ("GET", ["discover", ..]) if state.discover_forbidden => refused(),
         ("GET", ["discover", "trending"]) => Answer::Json(200, page(catalogue(state))),
@@ -655,6 +675,8 @@ impl FakeSeerr {
             series_4k: false,
             viewer_permissions: REQUEST,
             requested_4k: Vec::new(),
+            next_to_air: None,
+            season_episodes: Vec::new(),
         }));
         let thread = {
             let server = Arc::clone(&server);

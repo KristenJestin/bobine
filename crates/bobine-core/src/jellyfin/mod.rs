@@ -20,6 +20,7 @@ use crate::provider::{
     StreamUrl, Title, TmdbIndex, Token, TokenStore, TranscodeRequest, Trickplay, UserData,
     WatchHistory, Watched, WatchedKind,
 };
+use crate::upcoming::Dated;
 use account::{AccountFile, Login};
 use dto::{
     AuthenticationResult, Item, MediaSourceInfo, PlaybackInfoResponse, PublicSystemInfo,
@@ -991,6 +992,10 @@ impl MediaServer for Jellyfin {
             ],
         )?;
         Ok(found.items.into_iter().map(Item::episode).collect())
+    }
+
+    fn upcoming(&self, _series: &ItemId) -> Result<Vec<Dated>, ProviderError> {
+        Ok(Vec::new())
     }
 
     /// Not an item list: Jellyfin answers this one with a bare array. The episodes of a series

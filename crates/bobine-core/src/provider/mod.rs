@@ -26,6 +26,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
+use crate::upcoming::Dated;
+
 /// How often the player tells the server where the viewer is, besides each pause and seek.
 pub const PROGRESS_EVERY: Duration = Duration::from_secs(10);
 
@@ -110,6 +112,10 @@ pub trait MediaServer: Send + Sync {
     /// started, else the one after the last watched. Episodes started count here too, so the
     /// caller leaves out those it already lists as started.
     fn next_episodes(&self, limit: u32) -> Result<Vec<Episode>, ProviderError>;
+    /// The episodes of a series the server dates from the day before on, those it holds and
+    /// those it knows only as entries without a file (episodes not aired yet, which a metadata
+    /// plugin makes): what the episodes to come start from (`crate::upcoming`).
+    fn upcoming(&self, series: &ItemId) -> Result<Vec<Dated>, ProviderError>;
     /// What was added to a library lately, the newest first, at most `limit` titles.
     fn latest(&self, library: &ItemId, limit: u32) -> Result<Vec<Title>, ProviderError>;
     /// The episodes of every library the user has not played, each on its own, the newest added

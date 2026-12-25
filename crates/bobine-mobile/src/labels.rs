@@ -4,6 +4,14 @@
 //! A track is named among the others of its list: two that would read the same carry a number.
 
 use bobine_core::provider::{AudioTrack, MediaSource, SubtitleTrack, VideoRange, definition};
+use bobine_core::upcoming::Day;
+
+/// When an episode to come airs, from the viewer's `today`: `Today`, `Tomorrow`, the weekday
+/// within the next six days (`Monday`), `14 January` further on, `14 January 2028` in another
+/// year.
+pub fn day_said(_day: Day, _today: Day) -> String {
+    String::new()
+}
 
 /// `4K HDR10`, `1080p`: what tells two versions apart; the file's name when the picture's size
 /// is unknown.
@@ -202,6 +210,34 @@ fn layout(channels: u32) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const fn day(year: i32, month: u32, day: u32) -> Day {
+        Day { year, month, day }
+    }
+
+    /// Thursday 14 January 2027.
+    const TODAY: Day = day(2027, 1, 14);
+
+    #[test]
+    fn a_day_to_come_is_today_tomorrow_a_weekday_then_a_date() {
+        let said = |d: Day| day_said(d, TODAY);
+        assert_eq!(said(TODAY), "Today");
+        assert_eq!(said(day(2027, 1, 15)), "Tomorrow");
+        assert_eq!(said(day(2027, 1, 16)), "Saturday");
+        assert_eq!(said(day(2027, 1, 18)), "Monday");
+        assert_eq!(said(day(2027, 1, 20)), "Wednesday", "the sixth day on");
+        assert_eq!(said(day(2027, 1, 21)), "21 January", "a week on");
+        assert_eq!(said(day(2027, 12, 31)), "31 December");
+        assert_eq!(said(day(2028, 1, 14)), "14 January 2028");
+    }
+
+    #[test]
+    fn the_last_days_of_a_year_say_the_next_one_s_by_weekday() {
+        let today = day(2027, 12, 30);
+        assert_eq!(day_said(day(2027, 12, 31), today), "Tomorrow");
+        assert_eq!(day_said(day(2028, 1, 1), today), "Saturday");
+        assert_eq!(day_said(day(2028, 1, 6), today), "6 January 2028");
+    }
 
     fn pgs(index: i32) -> SubtitleTrack {
         SubtitleTrack {
