@@ -230,6 +230,35 @@ class TitlePagesOnTheEmulatorTest : EmulatorTest() {
         }
     }
 
+    /**
+     * Resume and the film's progress are in the brand's red (#376), read on the screen: Resume a
+     * little inside its rounded left end, away from its play mark, the progress at its start.
+     */
+    @Test
+    fun play_and_the_progress_are_in_the_brands_red() {
+        FakeServer(FOUR_ACTIONS, token = TOKEN).use { server ->
+            signIn(server)
+            narrow(Held())
+            openFilm()
+            assertTrue("the film's progress never showed", waitForTag("progress"))
+            SystemClock.sleep(800)
+            val shot = screenshot("film-red").copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+            val play = rule.onAllNodesWithTag("play").onFirst().fetchSemanticsNode().boundsInWindow
+            val progress = rule.onAllNodesWithTag("progress").onFirst().fetchSemanticsNode().boundsInWindow
+            assertRed("Resume", shot.getPixel((play.left + px(6)).toInt(), play.center.y.toInt()))
+            assertRed("the film's progress", shot.getPixel((progress.left + px(2)).toInt(), progress.center.y.toInt()))
+        }
+    }
+
+    /** [pixel] is the brand's red, #F45246, near enough for a screenshot's rounding. */
+    private fun assertRed(what: String, pixel: Int) {
+        val near = { a: Int, b: Int -> abs(a - b) <= 12 }
+        assertTrue(
+            "$what is not the brand's red #f45246: #${Integer.toHexString(pixel)}",
+            near(android.graphics.Color.red(pixel), 0xF4) && near(android.graphics.Color.green(pixel), 0x52) && near(android.graphics.Color.blue(pixel), 0x46),
+        )
+    }
+
     @Test
     fun a_film_not_started_shows_no_progress() {
         val fresh = FOUR_ACTIONS + mapOf("/Items/$HARBOUR" to FOUR_ACTIONS.getValue("/Items/$HARBOUR").toString().replace("\"PlaybackPositionTicks\":12000000000", "\"PlaybackPositionTicks\":0"))
