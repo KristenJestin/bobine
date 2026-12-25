@@ -71,8 +71,38 @@ impl Day {
 /// When an episode to come airs, from the viewer's `today`: `Today`, `Tomorrow`, the weekday
 /// within the next six days (`Monday`), `14 January` further on, `14 January 2028` in another
 /// year. The words of both programs.
-pub fn day_said(_day: Day, _today: Day) -> String {
-    String::new()
+pub fn day_said(day: Day, today: Day) -> String {
+    const WEEKDAYS: [&str; 7] = [
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+        "Sunday",
+    ];
+    const MONTHS: [&str; 12] = [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ];
+    let month = MONTHS[day.month as usize - 1];
+    match day.number() - today.number() {
+        0 => "Today".into(),
+        1 => "Tomorrow".into(),
+        2..=6 => WEEKDAYS[day.weekday()].into(),
+        _ if day.year == today.year => format!("{} {month}", day.day),
+        _ => format!("{} {month} {}", day.day, day.year),
+    }
 }
 
 /// An episode a source dates, as it gives it.

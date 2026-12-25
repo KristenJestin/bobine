@@ -6,11 +6,11 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use bobine::provider::{
-    Episode, ItemId, MediaServer, Playback, PlaylistEntry, ProviderError, Season, Series,
-    SeriesDetail,
+    Episode, ItemId, LocalTime, MediaServer, Playback, PlaylistEntry, ProviderError, Season,
+    Series, SeriesDetail,
 };
 
-use bobine_core::upcoming::{Day, Upcoming};
+use bobine_core::upcoming::{self, Day, Upcoming};
 
 use crate::fallback;
 use crate::film_page::{self, Carried, Choices, Fact};
@@ -385,7 +385,6 @@ impl<T> UpNext<T> {
 }
 
 /// A line of the page's "Upcoming": what airs, and when.
-#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToCome {
     /// `5. Slack Water`, `Episode 5` while its title is not known, `Season 4` for a season not
@@ -397,15 +396,49 @@ pub struct ToCome {
     pub said: String,
 }
 
-// The page draws none yet.
-#[allow(dead_code)]
-pub fn to_come(
-    _upcoming: &[Upcoming],
-    _seasons: &[Season],
-    _shown: usize,
-    _today: Day,
-) -> Vec<ToCome> {
-    Vec::new()
+/// The lines under the season `shown`: its own episodes to come; then, when it is the last
+/// season on the server, the next season's first day, the server not having that season yet
+/// (no tab is made up for it).
+pub fn to_come(upcoming: &[Upcoming], seasons: &[Season], shown: usize, today: Day) -> Vec<ToCome> {
+    let Some(number) = seasons.get(shown).and_then(|season| season.number) else {
+        return Vec::new();
+    };
+    let last = shown + 1 == seasons.len();
+    let on_server = |season: u32| seasons.iter().any(|s| s.number == Some(season));
+    upcoming
+        .iter()
+        .filter_map(|episode| {
+            let when = upcoming::day_said(episode.day, today);
+            if episode.season == number {
+                let (what, said) = match &episode.title {
+                    Some(title) => (
+                        format!("{}. {title}", episode.number),
+                        format!("Episode {}, {title}, {when}", episode.number),
+                    ),
+                    None => (
+                        format!("Episode {}", episode.number),
+                        format!("Episode {}, {when}", episode.number),
+                    ),
+                };
+                return Some(ToCome { what, when, said });
+            }
+            let next = last && episode.season > number && !on_server(episode.season);
+            next.then(|| ToCome {
+                what: format!("Season {}", episode.season),
+                said: format!("Season {}, {when}", episode.season),
+                when,
+            })
+        })
+        .collect()
+}
+
+/// The viewer's day on the page's clock.
+pub fn today(now: LocalTime) -> Day {
+    Day {
+        year: now.year,
+        month: now.month,
+        day: now.day,
+    }
 }
 
 #[cfg(test)]

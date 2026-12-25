@@ -3,12 +3,13 @@
 //! or how far); below, the cast and similar series. The page scrolls; over it, after an episode
 //! ended, the "Next episode" card counts down.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Instant;
 
 use bobine::provider::{Episode, ItemId, Season, SeriesDetail};
 use bobine::requests::MediaKind;
+use bobine_core::upcoming::Day;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     Animation, AnimationExt, AnyElement, Bounds, Context, Div, FontWeight, IntoElement, Pixels,
@@ -29,7 +30,7 @@ use crate::images;
 use crate::motion;
 use crate::navigation::NavEntry;
 use crate::playlists;
-use crate::series_page::{self, Next};
+use crate::series_page::{self, Next, ToCome};
 use crate::shell::{Loadable, SeriesPage, Shell};
 use crate::theme;
 use crate::trailer;
@@ -40,8 +41,12 @@ const IN_VIEW_TOP: f32 = 96.;
 pub(super) const STILL_WIDTH: f32 = 190.;
 const STILL_HEIGHT: f32 = 107.;
 const CARD_WIDTH: f32 = 360.;
+/// The width of an episode to come's number and title: the days make a column beside it, near
+/// the text rather than at the far right of a wide window.
+const TO_COME_WIDTH: f32 = 320.;
 
 pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> impl IntoElement {
+    let today = series_page::today((shell.clock)());
     let Some(page) = shell.series_pages.last_mut() else {
         return centered().into_any_element();
     };
@@ -59,7 +64,8 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     if page.menu_fade.moving(now) {
         window.request_animation_frame();
     }
-    let shown = Shown::of(page);
+    let shown = Shown::of(page, today);
+    let drawn = page.upcoming_drawn.clone();
     let scroll = page.scroll.clone();
     let [cast_scroll, similar_scroll, missing_scroll] = page.rows.clone();
     shell
@@ -68,7 +74,8 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     let height = f32::from(window.viewport_size().height);
 
     let hero = hero(shell, &detail, &shown, menu, height, window, cx);
-    let seasons = seasons(shell, &shown, window, cx);
+    let upcoming = upcoming_part(&shown.to_come, drawn, scroll.clone(), window);
+    let seasons = seasons(shell, &shown, upcoming, window, cx);
     let mut rows: Vec<AnyElement> = Vec::new();
     if !detail.cast.is_empty() {
         rows.push(cast_row(shell, &detail.cast, &cast_scroll, window, cx).into_any_element());
@@ -185,10 +192,11 @@ struct Shown {
     error: Option<&'static str>,
     busy: bool,
     favourite: bool,
+    to_come: Vec<ToCome>,
 }
 
 impl Shown {
-    fn of(page: &SeriesPage) -> Self {
+    fn of(page: &SeriesPage, today: Day) -> Self {
         Self {
             seasons: page.seasons.clone(),
             season: page.season,
@@ -203,6 +211,7 @@ impl Shown {
             error: page.error,
             busy: page.waiting(),
             favourite: page.favourite.on(),
+            to_come: series_page::to_come(&page.upcoming, &page.seasons, page.season, today),
         }
     }
 }
@@ -318,8 +327,14 @@ fn hero(
     )
 }
 
-/// The tabs of the seasons, the season's check, and its episodes.
-fn seasons(shell: &mut Shell, shown: &Shown, window: &mut Window, cx: &mut Context<Shell>) -> Div {
+/// The tabs of the seasons, the season's check, its episodes, and those to come.
+fn seasons(
+    shell: &mut Shell,
+    shown: &Shown,
+    upcoming: Div,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> Div {
     let tabs = shown
         .seasons
         .iter()
@@ -482,7 +497,108 @@ fn seasons(shell: &mut Shell, shown: &Shown, window: &mut Window, cx: &mut Conte
                 ),
         )
         .children(refused)
-        .child(list)
+        // Under the episodes, with no gap of its own while it is empty: nothing above it moves
+        // when it comes.
+        .child(div().flex().flex_col().child(list).child(upcoming))
+}
+
+/// "Upcoming", under the season's episodes: one line each, what airs in the dim ink and its day
+/// in the text's, quieter than the episodes that play. Nothing to press and no card: the ring of
+/// the keyboard passes over it. Drawn empty while nothing is known, so that what is under it
+/// keeps its place when it comes.
+fn upcoming_part(
+    lines: &[ToCome],
+    drawn: Rc<Cell<Option<Bounds<Pixels>>>>,
+    scroll: ScrollHandle,
+    window: &Window,
+) -> Div {
+    let a11y = window.is_a11y_active();
+    let rows: Vec<Stateful<Div>> = lines
+        .iter()
+        .enumerate()
+        .map(|(index, line)| {
+            div()
+                .id(("upcoming-line", index))
+                .role(Role::ListItem)
+                .when(a11y, |row| row.aria_label(line.said.clone()))
+                .debug_selector(move || format!("upcoming {index}"))
+                .flex()
+                .items_baseline()
+                .gap(px(16.))
+                .text_size(px(13.))
+                .child(
+                    div()
+                        .flex_none()
+                        .w(px(TO_COME_WIDTH))
+                        .truncate()
+                        .text_color(theme::dim())
+                        .child(line.what.clone()),
+                )
+                .child(
+                    div()
+                        .debug_selector(move || format!("upcoming-day {index}"))
+                        .text_color(theme::text())
+                        .child(line.when.clone()),
+                )
+        })
+        .collect();
+    div()
+        .relative()
+        .child(
+            canvas(
+                move |at, window, _| keep_place(at, &scroll, &drawn, window),
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .inset_0(),
+        )
+        .when(!rows.is_empty(), |part| {
+            part.debug_selector(|| "upcoming".into())
+                .flex()
+                .flex_col()
+                .gap(px(10.))
+                .pt(px(28.))
+                .px(px(10.))
+                .child(
+                    div()
+                        .text_size(px(14.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme::muted())
+                        .child("Upcoming"),
+                )
+                .child(
+                    div()
+                        .id("upcoming")
+                        .role(Role::List)
+                        .aria_label("Upcoming")
+                        .flex()
+                        .flex_col()
+                        .gap(px(6.))
+                        .children(rows),
+                )
+        })
+}
+
+/// When the part "Upcoming" changes height above the view (its answer comes after the page, and
+/// the viewer may have scrolled past it), the page moves by as much: what is under it stays
+/// where the viewer was reading it.
+fn keep_place(
+    at: Bounds<Pixels>,
+    scroll: &ScrollHandle,
+    drawn: &Cell<Option<Bounds<Pixels>>>,
+    window: &mut Window,
+) {
+    let Some(before) = drawn.replace(Some(at)) else {
+        return;
+    };
+    let grown = at.size.height - before.size.height;
+    if grown == px(0.) || at.top() >= scroll.bounds().top() {
+        return;
+    }
+    let (offset, max) = (scroll.offset(), scroll.max_offset());
+    scroll.set_offset(point(offset.x, (offset.y - grown).clamp(-max.y, px(0.))));
+    // This frame is laid out already: the next one shows the page in place.
+    window.request_animation_frame();
 }
 
 /// An episode: its still (a check when watched, a bar when started), its number, title,

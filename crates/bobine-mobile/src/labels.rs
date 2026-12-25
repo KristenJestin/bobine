@@ -4,44 +4,6 @@
 //! A track is named among the others of its list: two that would read the same carry a number.
 
 use bobine_core::provider::{AudioTrack, MediaSource, SubtitleTrack, VideoRange, definition};
-use bobine_core::upcoming::Day;
-
-/// When an episode to come airs, from the viewer's `today`: `Today`, `Tomorrow`, the weekday
-/// within the next six days (`Monday`), `14 January` further on, `14 January 2028` in another
-/// year.
-pub fn day_said(day: Day, today: Day) -> String {
-    const WEEKDAYS: [&str; 7] = [
-        "Monday",
-        "Tuesday",
-        "Wednesday",
-        "Thursday",
-        "Friday",
-        "Saturday",
-        "Sunday",
-    ];
-    const MONTHS: [&str; 12] = [
-        "January",
-        "February",
-        "March",
-        "April",
-        "May",
-        "June",
-        "July",
-        "August",
-        "September",
-        "October",
-        "November",
-        "December",
-    ];
-    let month = MONTHS[day.month as usize - 1];
-    match day.number() - today.number() {
-        0 => "Today".into(),
-        1 => "Tomorrow".into(),
-        2..=6 => WEEKDAYS[day.weekday()].into(),
-        _ if day.year == today.year => format!("{} {month}", day.day),
-        _ => format!("{} {month} {}", day.day, day.year),
-    }
-}
 
 /// `4K HDR10`, `1080p`: what tells two versions apart; the file's name when the picture's size
 /// is unknown.
