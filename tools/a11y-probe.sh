@@ -240,7 +240,7 @@ ask list-apps list-apps
 ask list-windows list-windows --app bobine
 snapshot home
 check the_home_exposes_its_rows_and_cards home \
-  "$(lacks '"Search", "Home", "Movies"') + (if any(.[]; .role == \"list\" and .name != null) then [] else [\"a named list\"] end) + (if any(.[]; (.role | test(\"link\")) and .name != null) then [] else [\"a named card\"] end)"
+  "$(lacks '"Search", "Home", "Movies", "Downloads", "Account"') + (if any(.[]; .role == \"list\" and .name != null) then [] else [\"a named list\"] end) + (if any(.[]; (.role | test(\"link\")) and .name != null) then [] else [\"a named card\"] end)"
 wait_until 5
 ask list-apps-5s list-apps
 wait_until 15

@@ -1010,6 +1010,10 @@ mod tests {
                 assert_eq!(shell.navigator.back_label(), None);
             })
             .unwrap();
+        // The page before led back: Back leaves with its move, by the real clock.
+        std::thread::sleep(crate::motion::curtain());
+        visual.update(|window, _| window.refresh());
+        visual.run_until_parked();
         assert!(visual.debug_bounds("back-link").is_none());
     }
 

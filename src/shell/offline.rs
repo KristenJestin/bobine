@@ -782,6 +782,20 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn offline_shows_first_in_the_tools(cx: &mut TestAppContext) {
+        let (_server, window, _dir) = offline_start(cx);
+        let mut visual = drawn(&window, cx);
+        let tools = visual.debug_bounds("tool-bar").expect("the tools' capsule");
+        let pill = visual.debug_bounds("offline-pill").expect("the pill");
+        let search = visual.debug_bounds("nav-search").expect("the magnifier");
+        assert!(
+            tools.contains(&pill.origin) && tools.contains(&pill.bottom_right()),
+            "{pill:?} in {tools:?}"
+        );
+        assert!(pill.right() <= search.left(), "{pill:?} before {search:?}");
+    }
+
+    #[gpui_kit::test]
     fn a_start_with_no_server_asks_nothing_before_the_switch(cx: &mut TestAppContext) {
         let server = FakeServer::new(6, true);
         let dir = tempfile::tempdir().unwrap();

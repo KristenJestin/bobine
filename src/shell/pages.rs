@@ -3364,7 +3364,7 @@ mod tests {
         let mark = visual.debug_bounds("brand-mark").expect("the mark");
         assert!(bar.contains(&mark.origin), "{mark:?} in {bar:?}");
         assert!(bar.contains(&mark.bottom_right()), "{mark:?} in {bar:?}");
-        assert_eq!((mark.size.width, mark.size.height), (px(32.), px(32.)));
+        assert_eq!((mark.size.width, mark.size.height), (px(30.), px(30.)));
     }
 
     #[gpui_kit::test]
