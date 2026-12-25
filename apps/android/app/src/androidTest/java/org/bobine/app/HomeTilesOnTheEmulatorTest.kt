@@ -123,9 +123,10 @@ class HomeTilesOnTheEmulatorTest : EmulatorTest() {
             val needs = laid.multiParagraph.maxIntrinsicWidth
             val has = words.fetchSemanticsNode().size.width
             assertTrue("$step: $name is cut in its tile: ${laid.lineCount} lines, $needs px in $has", laid.lineCount == 1 && needs <= has + 1f)
-            node.boundsInRoot.width
+            // Its own width, whatever the edge of the screen leaves of it.
+            node.size.width
         }
-        assertTrue("$step: the tiles are not of one width: $widths", widths.all { abs(it - widths.first()) <= 1f })
+        assertTrue("$step: the tiles are not of one width: $widths", widths.all { abs(it - widths.first()) <= 1 })
     }
 
     /** The row of tiles scrolled to [tag]: it ends inside the screen. */

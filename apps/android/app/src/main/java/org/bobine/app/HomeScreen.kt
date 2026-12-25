@@ -409,7 +409,7 @@ private fun LibraryTileShape(width: Dp, modifier: Modifier, content: @Composable
 /** A tile's name on one line, whole: the tile is as wide as its row's widest name. */
 @Composable
 private fun TileName(name: String, ink: Color) {
-    Text(name, color = ink, fontSize = TILE_NAME_STYLE.fontSize, fontWeight = TILE_NAME_STYLE.fontWeight, maxLines = 1, softWrap = false)
+    Text(name, color = ink, style = TILE_NAME_STYLE, maxLines = 1, softWrap = false)
 }
 
 /** A tile on its way (#323): the shape of [name]'s tile, no words, nothing TalkBack or a test reads. */
@@ -671,6 +671,7 @@ private val TILE_MIN = 64.dp
 /** The most tiles that share the room; more keep their readable width and scroll. */
 private const val SHARED_TILES = 4
 
+/** The style a tile's name is measured and drawn in, whole: the theme's would space its letters. */
 private val TILE_NAME_STYLE = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
 
 /** Cards enough for a row to go past the widest screen's edge. */
