@@ -21,7 +21,7 @@ use super::{centered, note, picture, poster, progress_bar, row_heading, shapes};
 use crate::favourite;
 use crate::film_page::{self, Choices, Fact, From};
 use crate::hero;
-use crate::icons::{IconName, icon, with_stars};
+use crate::icons::{IconName, either, icon, with_stars};
 use crate::images;
 use crate::menu;
 use crate::motion::{self, Fade};
@@ -386,8 +386,8 @@ fn hero(
     )
 }
 
-/// "Favorite": a plus while the item is out of the list, a check once it is in, the green of
-/// the other states of the page; the change eases from one to the other.
+/// "Favorite": the outline of a heart while the item is out of the list, the heart filled once
+/// it is in, the green of the other states of the page; the change eases from one to the other.
 pub(super) fn list_button(
     id: &'static str,
     in_list: bool,
@@ -395,33 +395,14 @@ pub(super) fn list_button(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
-    let fade = window.use_keyed_state(SharedString::from(format!("{id}-fade")), cx, |_, _| {
-        Fade::starting_at(motion::quick(), in_list)
-    });
-    let now = Instant::now();
-    fade.update(cx, |fade, _| fade.set(in_list, now));
-    let fade = *fade.read(cx);
-    let level = fade.level(now);
-    if fade.moving(now) {
-        window.request_animation_frame();
-    }
-    let size = theme::BUTTON_ICON;
-    let icons = div()
-        .relative()
-        .flex_none()
-        .size(px(size))
-        .child(
-            icon(IconName::Plus, size)
-                .absolute()
-                .inset_0()
-                .opacity(1. - level),
-        )
-        .child(
-            icon(IconName::CheckCircle, size)
-                .absolute()
-                .inset_0()
-                .opacity(level),
-        );
+    let level = eased(format!("{id}-fade"), in_list, window, cx);
+    let icons = either(
+        (IconName::HeartOutline, IconName::Heart),
+        in_list,
+        level,
+        theme::BUTTON_ICON,
+        id,
+    );
     let button = theme::ghost_button_with(
         id,
         Some(icons.into_any_element()),
@@ -437,6 +418,20 @@ pub(super) fn list_button(
         unseen,
         cx.listener(|shell, _, _, cx| shell.toggle_favourite(cx)),
     )
+}
+
+/// How far the state keyed `key` has eased toward `on`; first drawn, it is there already.
+pub(super) fn eased(key: String, on: bool, window: &mut Window, cx: &mut Context<Shell>) -> f32 {
+    let fade = window.use_keyed_state(SharedString::from(key), cx, |_, _| {
+        Fade::starting_at(motion::quick(), on)
+    });
+    let now = Instant::now();
+    fade.update(cx, |fade, _| fade.set(on, now));
+    let fade = *fade.read(cx);
+    if fade.moving(now) {
+        window.request_animation_frame();
+    }
+    fade.level(now)
 }
 
 /// Download, beside Play: how much has come while it comes, then Downloaded. It fades in the
@@ -461,24 +456,13 @@ pub(super) fn download_button(
     if shown.moving(now) || check.moving(now) {
         window.request_animation_frame();
     }
-    let level = check.level(now);
-    let size = theme::BUTTON_ICON;
-    let icons = div()
-        .relative()
-        .flex_none()
-        .size(px(size))
-        .child(
-            icon(IconName::Download, size)
-                .absolute()
-                .inset_0()
-                .opacity(1. - level),
-        )
-        .child(
-            icon(IconName::CheckCircle, size)
-                .absolute()
-                .inset_0()
-                .opacity(level),
-        );
+    let icons = either(
+        (IconName::Download, IconName::CheckCircle),
+        done,
+        check.level(now),
+        theme::BUTTON_ICON,
+        id,
+    );
     let named = format!("{id} {label}");
     div()
         .id(SharedString::from(format!("{id}-frame")))

@@ -23,7 +23,7 @@ use gpui_kit::{
 use super::home::Pick;
 use crate::curtain::Picture;
 use crate::home_page::PlayTarget;
-use crate::icons::{IconName, icon};
+use crate::icons::{IconName, either, icon};
 use crate::motion::{self, Fade};
 use crate::poster_actions::{Action, Marks};
 use crate::shell::Shell;
@@ -451,7 +451,7 @@ impl Card {
         let my_list = self.quick_button(
             Action::MyList,
             &quick,
-            (IconName::Plus, IconName::CheckCircle),
+            (IconName::HeartOutline, IconName::Heart),
             unseen,
             window,
             cx,
@@ -555,10 +555,10 @@ impl Card {
         if fade.moving(now) {
             window.request_animation_frame();
         }
+        let selector = format!("card-{label} {}", self.name);
         let dark: Rgba = rgba(0x09090acc);
         let shell = self.shell.clone();
         let item = quick.item.clone();
-        let size = 14.;
         let button = theme::eased(
             label,
             theme::Shades {
@@ -569,7 +569,7 @@ impl Card {
             window,
             cx,
         )
-        .debug_selector(|| format!("card-{label} {}", self.name))
+        .debug_selector(|| selector.clone())
         .role(Role::Button)
         .aria_label(name)
         .aria_toggled(Toggled::from(shown.now))
@@ -580,13 +580,7 @@ impl Card {
         .justify_center()
         .text_color(motion::mix(theme::text(), theme::background(), level))
         .cursor_pointer()
-        .child(
-            div()
-                .relative()
-                .size(px(size))
-                .child(icon(off, size).absolute().inset_0().opacity(1. - level))
-                .child(icon(on, size).absolute().inset_0().opacity(level)),
-        );
+        .child(either((off, on), shown.now, level, 14., &selector));
         // Like the play button, it never opens the page behind it.
         theme::on_press(button, unseen, move |_, _, cx| {
             cx.stop_propagation();

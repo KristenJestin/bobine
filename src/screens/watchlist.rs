@@ -21,7 +21,7 @@ use super::library::GRID_TOP;
 use super::{Corner, Look, Pins, card, card_name, note, picture, row_heading, with_kind};
 use crate::grid::MARGIN;
 use crate::home_page::{self, PlayTarget};
-use crate::icons::{IconName, icon};
+use crate::icons::{IconName, either, icon};
 use crate::images;
 use crate::motion;
 use crate::poster_actions::Marks;
@@ -426,15 +426,24 @@ fn keep_offer(title: &ItemId, a11y: bool) -> Offer {
     }
 }
 
-/// "Watchlist" beside "Favorite" on the page of a film or a series: the bookmark in the accent
-/// while the title is in it. A click, or W, puts it in or takes it out at once.
+/// "Watchlist" beside "Favorite" on the page of a film or a series: the bookmark filled and in
+/// the accent while the title is in it, an outline out of it; the icon eases like the heart's.
+/// A click, or W, puts it in or takes it out at once.
 pub(super) fn page_button(
     id: &'static str,
     on: bool,
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
-    let glyph = icon(IconName::Bookmark, theme::BUTTON_ICON).into_any_element();
+    let level = super::film_detail::eased(format!("{id}-fade"), on, window, cx);
+    let glyph = either(
+        (IconName::BookmarkOutline, IconName::Bookmark),
+        on,
+        level,
+        theme::BUTTON_ICON,
+        id,
+    )
+    .into_any_element();
     theme::ghost_button_with(id, Some(glyph), watchlist::NAME, window, cx)
         .aria_toggled(Toggled::from(on))
         .when(on, |button| {
