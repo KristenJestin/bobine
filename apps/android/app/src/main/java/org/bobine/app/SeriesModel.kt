@@ -9,7 +9,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.bobine.core.BobineCore
 import org.bobine.core.EpisodeRow
+import org.bobine.core.SeasonRow
 import org.bobine.core.SeriesPage
+import org.bobine.core.UpcomingEpisode
 
 /**
  * A series' page: its seasons, the episodes of the one chosen. It opens on the season of the
@@ -30,6 +32,13 @@ class SeriesModel(
     var season by mutableStateOf<String?>(null)
         private set
     var episodes by mutableStateOf<Load<List<EpisodeRow>>>(Load.Loading)
+        private set
+
+    /**
+     * The episodes to come (#355), asked once the page shows, at each opening and refresh, and kept
+     * through a change of season; none while unknown.
+     */
+    var upcoming by mutableStateOf<List<UpcomingEpisode>>(emptyList())
         private set
 
     fun load() {
@@ -111,3 +120,18 @@ internal fun seriesPlayLabel(episode: EpisodeRow): String {
     val place = episode.place()
     return if (place.isEmpty()) play else "$play $place"
 }
+
+/**
+ * A line of a season's episodes to come (#355): its [words] at the left, its [day] at the right
+ * (none on the next season's line, whose words hold it), and the sentence a screen reader says.
+ */
+internal data class UpcomingLine(val words: String, val day: String?, val said: String)
+
+/** The lines of the season [shown]'s episodes to come. */
+internal fun upcomingLines(upcoming: List<UpcomingEpisode>, seasons: List<SeasonRow>, shown: String?): List<UpcomingLine> = emptyList()
+
+/** Whether the episodes to come wait before taking their place, the list's [visible] keys in order. */
+internal fun holdsUpcoming(visible: List<Any>): Boolean = false
+
+/** The key of the part under the episodes to come: the cast. */
+internal const val UNDER_UPCOMING = "cast"
