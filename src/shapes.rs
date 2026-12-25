@@ -1,47 +1,141 @@
-//! A page's shape while it waits for its content.
+//! A page's shape while it waits for its content: nothing for a short moment, so that a page
+//! ready soon flashes nothing; then its shape in grey, fading in and breathing slowly; and when
+//! the content comes, the shape goes and the content fades in, in place. One breath for the
+//! whole window, read from one clock; once the page is here nothing asks for frames.
+//!
+//! The time is given, never read here, so that the tests do not wait.
 
-#[cfg(test)]
-use std::time::Duration;
-use std::time::Instant;
+use std::f32::consts::TAU;
+use std::time::{Duration, Instant};
 
-#[cfg(test)]
 use crate::motion;
 use crate::navigation::Screen;
 
 /// A page and how deep it is: another film page over a film page is another page.
 pub type Page = (Screen, usize);
 
-#[cfg(test)]
+/// How long a page waits before its shape shows: one ready sooner shows none.
+pub const AFTER: Duration = Duration::from_millis(150);
+/// One way of the breath, out or in (the phone's, `Pieces.kt`).
+const BREATH: Duration = Duration::from_millis(800);
+/// How much the shape shows at the bottom and the top of its breath.
 const LOW: f32 = 0.35;
-#[cfg(test)]
 const HIGH: f32 = 0.8;
-#[cfg(test)]
+/// How much it shows when the animations are reduced: still, halfway.
 const STILL: f32 = (LOW + HIGH) / 2.;
 
-pub struct Shapes;
+pub struct Shapes {
+    /// The animations are reduced: the shapes do not breathe.
+    still: bool,
+    /// The page drawn in this frame, and whether it waited.
+    page: Page,
+    asked: bool,
+    /// The page waiting for its content, since when.
+    waiting: Option<(Page, Instant)>,
+    /// The page whose shape gave way to its content, and when: the content fades in from there.
+    arrived: Option<(Page, Instant)>,
+    /// The harness photographs the shapes: every page draws its own, whatever it holds.
+    #[cfg(any(test, feature = "harness"))]
+    held: bool,
+}
 
-#[allow(dead_code, reason = "a stub for the tests")]
 impl Shapes {
-    pub fn new(_still: bool) -> Self {
-        Self
+    pub fn new(still: bool) -> Self {
+        Self {
+            still,
+            page: (Screen::Login, 0),
+            asked: false,
+            waiting: None,
+            arrived: None,
+            #[cfg(any(test, feature = "harness"))]
+            held: false,
+        }
     }
 
-    pub fn begin(&mut self, _page: Page) {}
-
-    pub fn wait(&mut self, _now: Instant) -> Option<f32> {
-        None
+    /// The page `page` is about to be drawn.
+    pub fn begin(&mut self, page: Page) {
+        self.page = page;
+        self.asked = false;
     }
 
-    pub fn end(&mut self, _now: Instant) -> f32 {
-        1.
+    /// The page drawn waits for its content: how much its shape shows at `now`, or `None`
+    /// while it is too early to show one.
+    pub fn wait(&mut self, now: Instant) -> Option<f32> {
+        self.asked = true;
+        let since = match self.waiting {
+            Some((page, since)) if page == self.page => since,
+            _ => {
+                self.waiting = Some((self.page, now));
+                self.arrived = None;
+                now
+            }
+        };
+        let shown = now.saturating_duration_since(since).checked_sub(AFTER)?;
+        let fade = motion::ease_out(shown.as_secs_f32() / motion::quick().as_secs_f32());
+        Some(fade * self.breath(shown))
     }
 
-    pub fn moving(&self, _now: Instant) -> bool {
+    /// How much the shape shows `shown` after it came: from low to high and back.
+    fn breath(&self, shown: Duration) -> f32 {
+        if self.still {
+            return STILL;
+        }
+        let turn = shown.as_secs_f32() / (2. * BREATH.as_secs_f32());
+        LOW + (HIGH - LOW) * (0.5 - 0.5 * (TAU * turn).cos())
+    }
+
+    /// The page drawn: how much of it shows at `now`. Its content fades in when it takes the
+    /// place of a shape that was seen, and shows at once otherwise.
+    pub fn end(&mut self, now: Instant) -> f32 {
+        if self.asked {
+            return 1.;
+        }
+        if let Some((page, since)) = self.waiting.take()
+            && page == self.page
+            && now.saturating_duration_since(since) >= AFTER
+        {
+            self.arrived = Some((page, now));
+        }
+        match self.arrived {
+            Some((page, at)) if page == self.page => {
+                let t =
+                    now.saturating_duration_since(at).as_secs_f32() / motion::page().as_secs_f32();
+                if t >= 1. {
+                    self.arrived = None;
+                }
+                motion::ease_out(t)
+            }
+            _ => {
+                self.arrived = None;
+                1.
+            }
+        }
+    }
+
+    /// The window needs another frame: a shape waits to show, fades in or breathes, or a
+    /// content fades in.
+    pub fn moving(&self, now: Instant) -> bool {
+        let waiting = self.waiting.is_some_and(|(_, since)| {
+            !self.still || now.saturating_duration_since(since) < AFTER + motion::quick()
+        });
+        let arriving = self
+            .arrived
+            .is_some_and(|(_, at)| now.saturating_duration_since(at) < motion::page());
+        waiting || arriving
+    }
+
+    /// Every page draws its shape (the harness's `--shapes`).
+    pub fn held(&self) -> bool {
+        #[cfg(any(test, feature = "harness"))]
+        return self.held;
+        #[cfg(not(any(test, feature = "harness")))]
         false
     }
 
     #[cfg(any(test, feature = "harness"))]
-    pub fn hold(&mut self) {}
+    pub fn hold(&mut self) {
+        self.held = true;
+    }
 }
 
 #[cfg(test)]

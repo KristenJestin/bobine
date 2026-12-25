@@ -13,7 +13,7 @@ use gpui_kit::{
 };
 
 use super::film_detail::{Actions, ChipBounds, MenuState, chip};
-use super::{note, poster, series_poster};
+use super::{CAPTION_TITLE, UNDER_POSTER, caption_height, note, poster, series_poster, shapes};
 use crate::grid::{self, GAP, Listed, MARGIN};
 use crate::icons::{IconName, icon};
 use crate::library_tools::{
@@ -88,6 +88,7 @@ fn grid_screen<T: Listed + 'static>(
         cell,
     } = kind;
     let now = Instant::now();
+    let held = shell.shapes.held();
     let shown = page(shell);
     // The list on screen is the old one while the new one is awaited and the old one fades out.
     shown.follow_list(now);
@@ -117,14 +118,18 @@ fn grid_screen<T: Listed + 'static>(
     shown.unwatched.set(shown.tools.filters.unwatched, now);
     let unwatched = shown.unwatched.level(now);
     let loading = shown.grid.total.is_none();
-    let status = match &shown.library {
+    let failed = match &shown.library {
         Some(Loadable::Failed(why)) => Some(*why),
-        _ if shown.error.is_some() => shown.error,
-        // Not while the old list is still seen leaving: it says enough.
-        _ if loading && (!leaving || opacity <= GONE) => Some("Loading…"),
-        _ if rows == 0 && shown.tools.narrowed() => Some(NO_MATCH),
-        _ if rows == 0 => Some(empty),
-        _ => None,
+        _ => shown.error,
+    };
+    // Not while the old list is still seen leaving: it says enough.
+    let waits = held || (failed.is_none() && loading && (!leaving || opacity <= GONE));
+    let status = match failed {
+        Some(why) => Some(why),
+        None if waits => None,
+        None if rows == 0 && shown.tools.narrowed() => Some(NO_MATCH),
+        None if rows == 0 => Some(empty),
+        None => None,
     };
     // The retries are used up and no list is there: the failure has a way to try again.
     let gave_up = shown.gave_up();
@@ -167,6 +172,13 @@ fn grid_screen<T: Listed + 'static>(
     }
 
     shell.scrolls_list(&scroll);
+    let shape = waits.then(|| {
+        let level = shell.shapes.wait(cx.background_executor().now());
+        let height = f32::from(window.viewport_size().height);
+        shapes::frame(level)
+            .overflow_hidden()
+            .children(grid_shape(columns, poster_width, height))
+    });
     let list = uniform_list(
         title,
         rows,
@@ -189,7 +201,7 @@ fn grid_screen<T: Listed + 'static>(
                         .flex()
                         .gap(px(GAP))
                         .px(px(MARGIN))
-                        .pb(px(28.))
+                        .pb(px(ROW_GAP))
                         .children(items)
                 })
                 .collect()
@@ -231,9 +243,32 @@ fn grid_screen<T: Listed + 'static>(
                     .on_click(cx.listener(|shell, _, _, cx| shell.retry_list(cx)))
                 }))
         }))
-        .child(rows_frame().opacity(opacity).child(list))
+        .child(match shape {
+            Some(shape) => rows_frame().child(shape),
+            None => rows_frame().opacity(opacity).child(list),
+        })
         .children((letters > 0.).then(|| alphabet(highlight, letters, window, cx)))
 }
+
+/// The rows of a grid's posters that a window `height` tall shows, while the grid waits: the
+/// grid's own columns, posters and gaps.
+fn grid_shape(columns: usize, poster_width: f32, height: f32) -> Vec<Div> {
+    let row = poster_width * 1.5 + UNDER_POSTER + caption_height(CAPTION_TITLE) + ROW_GAP;
+    let count = shapes::in_room(height - GRID_TOP, row, 0.);
+    (0..count)
+        .map(|_| {
+            div()
+                .flex()
+                .gap(px(GAP))
+                .px(px(MARGIN))
+                .pb(px(ROW_GAP))
+                .children((0..columns).map(|_| shapes::poster(poster_width)))
+        })
+        .collect()
+}
+
+/// Between two rows of a grid.
+const ROW_GAP: f32 = 28.;
 
 /// Where a grid's heading starts, under the pill bar.
 pub(super) const GRID_TOP: f32 = 96.;
