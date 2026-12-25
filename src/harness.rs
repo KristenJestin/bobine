@@ -10,7 +10,7 @@
 //! [--measure-from S] --quit-at S`
 //!
 //! `bobine --screen login|home|home-rows|home-list-resume|home-list-next|home-list-latest|home-list-empty|library|detail|
-//! detail-rows|detail-cast|playing|series|series-page|series-rows|up-next|collections|collection-page|
+//! detail-rows|detail-cast|playing|series|series-page|series-upcoming|series-rows|up-next|collections|collection-page|
 //! my-list|my-list-empty|lists|playlist|film-list|series-list|discover|request|seasons|seerr-collection|similar|settings-seerr|settings-seerr-long|stats|stats-played|downloads [--films N]
 //! [--media FILE] [--segments SECONDS] [--direct-fails] [--trailer] [--image-delay-ms N] [--photos-fail-once] [--scenario detail-play|menu|scroll|select|panel|blackout|search|search-slow|search-keys|help|ring|ring-wheel|tools|tools-keys|home-rotate|home-hover|home-jump|home-scroll|home-lists|home-play|home-poster-hover|grid-poster-hover|card-corner|playlist-menu|cast-hover|genre-hover|episode-hover|skip|settings|settings-screen|long-tracks|segment-marks|stats-scroll]
 //! [--stats plugin|played] [--no-gpu] [--search-delay-ms N] [--favourite-delay-ms N] [--logout-delay-ms N] [--favourite-fails] [--slower N] [--shapes] --quit-at S`
@@ -324,6 +324,12 @@ impl Harness {
             if let Some(source) = stats {
                 state.history = crate::fake::watch_history(source, crate::fake::NOW);
             }
+            if matches!(
+                args.screen.as_deref(),
+                Some("series-page" | "series-upcoming")
+            ) {
+                state.upcoming = crate::fake::airing();
+            }
             if args.screen.as_deref() == Some("my-list-empty") {
                 state.favourites.clear();
             }
@@ -449,7 +455,7 @@ fn page_of(screen: &str) -> Option<Screen> {
         "detail" | "detail-rows" | "detail-cast" | "film-list" | "similar" => Screen::FilmDetail,
         "playing" | "up-next" => Screen::Player,
         "series" => Screen::Series,
-        "series-page" | "series-rows" | "series-list" => Screen::SeriesDetail,
+        "series-page" | "series-upcoming" | "series-rows" | "series-list" => Screen::SeriesDetail,
         "collections" => Screen::Collections,
         "collection-page" => Screen::CollectionDetail,
         "my-list" | "my-list-empty" | "lists" => Screen::MyList,
@@ -531,14 +537,18 @@ fn show_screen(
     ]);
     let (scroll, play) = (wants(&["detail-rows"]), wants(&["playing"]));
     let to_cast = wants(&["detail-cast"]);
-    let to_series = wants(&[
-        "series",
-        "series-page",
-        "series-rows",
-        "up-next",
-        "series-list",
-    ]);
-    let to_series_page = wants(&["series-page", "series-rows", "up-next", "series-list"]);
+    // The series page on its last season, scrolled to its episodes to come.
+    let to_upcoming = screen == "series-upcoming";
+    let to_series = to_upcoming
+        || wants(&[
+            "series",
+            "series-page",
+            "series-rows",
+            "up-next",
+            "series-list",
+        ]);
+    let to_series_page =
+        to_upcoming || wants(&["series-page", "series-rows", "up-next", "series-list"]);
     let to_collections = wants(&["collections", "collection-page"]);
     let to_collection = wants(&["collection-page"]);
     let to_list = wants(&["my-list", "my-list-empty", "lists", "playlist"]);
@@ -692,7 +702,8 @@ fn show_screen(
                                     shell.open_film(ItemId(FILM.into()), cx);
                                 }
                                 if to_series_page {
-                                    shell.open_series(ItemId(SERIES.into()), cx);
+                                    let last = to_upcoming.then(|| ItemId(format!("{SERIES}-s3")));
+                                    shell.open_series_on(ItemId(SERIES.into()), last, cx);
                                 }
                                 if seerr {
                                     open_seerr_screen(&screen, shell, cx);
@@ -758,6 +769,17 @@ fn show_screen(
                                 if home_rows {
                                     let bottom = shell.home.scroll.max_offset().y;
                                     shell.home.scroll.set_offset(point(px(0.), -bottom));
+                                }
+                                // The part "Upcoming" a little under the top of the view.
+                                if to_upcoming
+                                    && let Some(page) = shell.series_pages.last()
+                                    && let Some(part) = page.upcoming_drawn.get()
+                                {
+                                    let (offset, max) =
+                                        (page.scroll.offset(), page.scroll.max_offset());
+                                    let top = part.top() - page.scroll.bounds().top() - px(200.);
+                                    let y = (offset.y - top).clamp(-max.y, px(0.));
+                                    page.scroll.set_offset(point(offset.x, y));
                                 }
                                 if series_rows && let Some(page) = shell.series_pages.last() {
                                     let bottom = page.scroll.max_offset().y;

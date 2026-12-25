@@ -908,6 +908,29 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn offline_a_series_page_asks_no_episodes_to_come(cx: &mut TestAppContext) {
+        let (server, window, _dir) = offline_start(cx);
+        server.state.lock().unwrap().upcoming = vec![bobine_core::upcoming::Dated {
+            season: Some(2),
+            number: Some(7),
+            title: Some("Slack Water".into()),
+            day: bobine_core::upcoming::Day::parse("2026-10-20"),
+            held: false,
+        }];
+        window
+            .update(cx, |shell, _, cx| shell.open_series(item(SERIES), cx))
+            .unwrap();
+        let mut visual = drawn(&window, cx);
+        assert!(visual.debug_bounds("episode 0").is_some());
+        assert!(visual.debug_bounds("upcoming").is_none());
+        assert!(
+            !server.asked().contains(&"upcoming"),
+            "nothing asked: {:?}",
+            server.asked()
+        );
+    }
+
+    #[gpui_kit::test]
     fn offline_the_end_of_an_episode_offers_the_next_downloaded_one(cx: &mut TestAppContext) {
         const NEXT: &str = "series-0-s3-e1";
         let server = FakeServer::new(6, true);
