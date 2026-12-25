@@ -11,7 +11,7 @@ use gpui_kit::{
 
 use super::home::{Pick, card_picture, suggestion_row, wide_offer};
 use super::library::{GRID_TOP, heading, rows_frame};
-use super::{Known, card, centered, film_offer, note, series_offer};
+use super::{Known, Shows, card, centered, film_offer, note, series_offer};
 use crate::grid::{self, GAP, MARGIN};
 use crate::home_page::ListKind;
 use crate::images;
@@ -144,7 +144,7 @@ fn list_card(
         cx,
     );
     // Asked first, so that the title is borrowed from the shell only to draw.
-    let (known, a11y) = (Known::of(shell, true), shell.a11y);
+    let (known, a11y) = (Known::of(shell, Shows::MIXED), shell.a11y);
     let offer = match listed(shell, index).expect("the card was just found") {
         Title::Film(film) if poster => film_offer(known, film, image, width, &id, false, a11y),
         Title::Series(series) if poster => {

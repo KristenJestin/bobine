@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bobine::provider::{ImageRef, ItemId, Title};
+use bobine::requests::MediaKind;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, Context, Div, ElementId, FontWeight, IntoElement, RenderImage, SharedString,
@@ -17,7 +18,7 @@ use gpui_kit::{
 use super::card::{Offer, Open, Play, Quick};
 use super::film_detail::{EDGE, ROW_POSTER};
 use super::library::GRID_TOP;
-use super::{Corner, Look, Pins, card, card_name, note, picture, row_heading};
+use super::{Corner, Look, Pins, card, card_name, note, picture, row_heading, with_kind};
 use crate::grid::MARGIN;
 use crate::home_page::{self, PlayTarget};
 use crate::icons::{IconName, icon};
@@ -296,14 +297,17 @@ fn poster_offer(
 ) -> Offer {
     let title = watchlist::name(listed);
     let caption = watchlist::caption(listed);
-    let (open, quick) = match &listed.title {
+    // Movies and series side by side: each says its kind, a series by its episode too.
+    let (open, quick, kind) = match &listed.title {
         Title::Film(film) => (
             Open::Film(film.id.clone()),
             Quick::new(marks, &film.id, false, film.favourite, film.watched),
+            MediaKind::Movie,
         ),
         Title::Episode(_) | Title::Series(_) => (
             Open::Series(listed.id.clone(), None),
             Quick::new(marks, &listed.id, true, false, false),
+            MediaKind::Tv,
         ),
     };
     let pins = Pins {
@@ -319,7 +323,7 @@ fn poster_offer(
         outlined: false,
         progress: home_page::progress(&listed.title),
         pins,
-        kind: None,
+        kind: Some(kind),
         title: title.clone(),
         caption: caption.clone(),
     };
@@ -329,7 +333,10 @@ fn poster_offer(
         play: Play::Target(PlayTarget::of(&listed.title)),
         quick: Some(quick),
         draw: Rc::new(move |layer, marks| look.draw(Some(layer), marks)),
-        label: pins.said(card_name(a11y, &title, Some(caption.as_str()))),
+        label: pins.said(with_kind(
+            Some(kind),
+            card_name(a11y, &title, Some(caption.as_str())),
+        )),
     }
 }
 
