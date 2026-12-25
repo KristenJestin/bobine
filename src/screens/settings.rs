@@ -14,11 +14,12 @@ use super::library::GRID_TOP;
 use super::player::switch;
 use crate::chrome::ButtonBounds;
 use crate::config::Quality;
+use crate::home_layout::{self, Row};
 use crate::icons::{IconName, icon};
 use crate::menu;
 use crate::motion;
 use crate::secret_field;
-use crate::shell::{Loadable, SettingsMenu, Shell};
+use crate::shell::{HomeControl, HomeRing, Loadable, SettingsMenu, Shell};
 use crate::theme;
 use crate::watchlist::{self, Delay};
 use bobine::provider::ItemId;
@@ -75,6 +76,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         ),
     ));
     let watchlist = watchlist_section(shell, open, menu_shown, window, cx);
+    let home = home_section(shell, window, cx);
 
     let screens = section("settings-screens", IconName::Monitor, "Screens")
         .child(
@@ -159,6 +161,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .id("settings")
         .size_full()
         .overflow_y_scroll()
+        .track_scroll(&shell.settings_page.scroll)
         .flex()
         .justify_center()
         // GPUI sizes what scrolls from the bounds of its children: stretched to the page's
@@ -186,6 +189,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                 .child(screens)
                 .child(notifications)
                 .child(integrations)
+                .child(home)
                 .child(about),
         )
 }
@@ -381,6 +385,180 @@ fn row(label: &'static str, hint: Option<&'static str>, control: impl IntoElemen
                 })),
         )
         .child(control)
+}
+
+/// Edit Home (#375): the Home's rows in their order, each with two arrows to move it and a
+/// switch to show it, and Reset, which gives today's Home back. The featured picture is the
+/// page's header: it has no arrows. No handle to drag a row: nothing in the window drags yet.
+fn home_section(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> Div {
+    let slots = shell.home_slots();
+    let names = shell.home_library_names();
+    let ring = shell.settings_page.home_ring;
+    let reset = theme::eased("edit-home-reset", theme::Shades::line(), window, cx)
+        .debug_selector(|| "edit-home-reset".into())
+        .role(Role::Button)
+        .aria_label("Reset")
+        .aria_description("Show the Home as it was at first")
+        .relative()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .px(px(12.))
+        .py(px(7.))
+        .rounded(px(theme::RADIUS))
+        .border_1()
+        .border_color(theme::line())
+        .text_size(px(13.))
+        .cursor_pointer()
+        .on_click(cx.listener(|shell, _, _, cx| shell.reset_home(cx)))
+        .child(icon(IconName::RotateCcw, 14.).text_color(theme::muted()))
+        .child("Reset")
+        .children((ring == Some(HomeRing::Reset)).then(|| ring_mark("Reset".into())));
+    let lines: Vec<_> = (0..slots.len())
+        .map(|at| {
+            let label = slots[at].row.label(&names);
+            let ringed = match ring {
+                Some(HomeRing::Row(on, control)) if on == at => Some(control),
+                _ => None,
+            };
+            home_line(&slots, at, label, ringed, window, cx)
+        })
+        .collect();
+    let drawn = shell.settings_page.home_drawn.clone();
+    section("settings-home", IconName::List, "Home")
+        .relative()
+        // Where the section is drawn, for the keyboard to bring it in view.
+        .child(
+            canvas(move |at, _, _| drawn.set(Some(at)), |_, _, _, _| {})
+                .absolute()
+                .inset_0(),
+        )
+        .child(row(
+            "Edit Home",
+            Some("The rows the Home shows, in their order."),
+            reset,
+        ))
+        .child(
+            div()
+                .id("edit-home-list")
+                .role(Role::List)
+                .aria_label("Edit Home")
+                .children(lines),
+        )
+}
+
+/// A row of the Home in Edit Home: its name, its arrows, its switch. The whole line is the
+/// switch, as the other switches of the Settings; an arrow moves the row and nothing else.
+fn home_line(
+    slots: &[home_layout::Slot],
+    at: usize,
+    label: String,
+    ringed: Option<HomeControl>,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> impl IntoElement + use<> {
+    let shown = slots[at].shown;
+    let arrow = |up: bool, window: &mut Window, cx: &mut Context<Shell>| {
+        let (name, glyph, control) = if up {
+            ("Move up", IconName::ChevronUp, HomeControl::Up)
+        } else {
+            ("Move down", IconName::ChevronDown, HomeControl::Down)
+        };
+        let can = home_layout::can_move(slots, at, up);
+        let selector = format!("edit-home-{} {label}", if up { "up" } else { "down" });
+        theme::eased(
+            (if up { "edit-home-up" } else { "edit-home-down" }, at),
+            theme::Shades::line(),
+            window,
+            cx,
+        )
+        .debug_selector(move || selector)
+        .role(Role::Button)
+        .aria_label(name)
+        .aria_description(label.clone())
+        .relative()
+        .size(px(28.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(theme::RADIUS))
+        .border_1()
+        .border_color(theme::line())
+        .when(can, |arrow| arrow.cursor_pointer())
+        .when(!can, |arrow| arrow.opacity(0.35))
+        // Even a dimmed arrow's click is its own: it never reaches the switch.
+        .on_click(cx.listener(move |shell, _, _, cx| {
+            cx.stop_propagation();
+            shell.move_home_row(at, up, cx);
+        }))
+        .child(icon(glyph, 14.).text_color(theme::muted()))
+        .children((ringed == Some(control)).then(|| ring_mark(name.into())))
+    };
+    let arrows = if slots[at].row == Row::Featured {
+        None
+    } else {
+        Some(
+            div()
+                .flex()
+                .gap(px(6.))
+                .child(arrow(true, window, cx))
+                .child(arrow(false, window, cx)),
+        )
+    };
+    let state = if shown { "shown" } else { "hidden" };
+    let switch_selector = format!("edit-home-switch {label}: {state}");
+    let line_selector = format!("edit-home {label}");
+    theme::eased(("edit-home", at), theme::Shades::line(), window, cx)
+        .debug_selector(move || line_selector)
+        .role(Role::Switch)
+        .aria_label(label.clone())
+        .aria_toggled(Toggled::from(shown))
+        .aria_position_in_set(at + 1)
+        .aria_size_of_set(slots.len())
+        .rounded(px(theme::RADIUS))
+        .cursor_pointer()
+        .on_click(cx.listener(move |shell, _, _, cx| shell.toggle_home_row(at, cx)))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(24.))
+                .px(px(12.))
+                .py(px(10.))
+                .child(div().text_size(px(14.)).child(label))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(16.))
+                        .children(arrows)
+                        .child(
+                            div()
+                                .debug_selector(move || switch_selector)
+                                .relative()
+                                .child(switch(if shown { 1. } else { 0. }))
+                                .children(
+                                    (ringed == Some(HomeControl::Switch))
+                                        .then(|| ring_mark("Switch".into())),
+                                ),
+                        ),
+                ),
+        )
+}
+
+/// The keyboard's ring on a control of Edit Home: the cards' coral line, just outside it.
+fn ring_mark(on: String) -> Div {
+    div()
+        .debug_selector(move || format!("edit-home-ring {on}"))
+        .absolute()
+        .top(px(-3.))
+        .bottom(px(-3.))
+        .left(px(-3.))
+        .right(px(-3.))
+        .rounded(px(theme::RADIUS))
+        .border_2()
+        .border_color(theme::brand())
 }
 
 /// The button showing the quality in force, which opens the menu of the others under it.
