@@ -1113,8 +1113,8 @@ private fun SeekBar(
                     drawRect(Color.White.copy(alpha = 0.45f), Offset(from, top), Size(to - from, bar))
                 }
             }
-            drawRoundRect(Cream, Offset(0f, top), Size(played * size.width, bar), radius)
-            drawCircle(Cream, radius = (if (scrubbing) 10 else 7).dp.toPx(), center = Offset(played * size.width, size.height / 2))
+            drawRoundRect(Coral, Offset(0f, top), Size(played * size.width, bar), radius)
+            drawCircle(Coral, radius = (if (scrubbing) 10 else 7).dp.toPx(), center = Offset(played * size.width, size.height / 2))
         }
         if (scrubbing) {
             // Above the bar, centred on the finger and kept inside the screen; it takes no room.

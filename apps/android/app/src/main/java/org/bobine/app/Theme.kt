@@ -16,7 +16,7 @@ val Raised = Color(0xFF221F1A)
 val Muted = Cream.copy(alpha = 0.6f)
 val Line = Cream.copy(alpha = 0.12f)
 /** The brand's red, as on the desktop: what plays (Play, Resume) and how far a title was watched, [Ink] on it. */
-val Coral = Cream
+val Coral = Color(0xFFF45246)
 
 /**
  * The lines' height, from each text's own size: Material's 24 sp, made for its 16 sp, set a

@@ -216,7 +216,7 @@ internal fun Initial(title: String) {
 @Composable
 internal fun Progress(done: Float, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(Cream.copy(alpha = 0.25f))) {
-        Box(Modifier.fillMaxWidth(done.coerceIn(0f, 1f)).height(3.dp).background(Cream))
+        Box(Modifier.fillMaxWidth(done.coerceIn(0f, 1f)).height(3.dp).background(Coral))
     }
 }
 
