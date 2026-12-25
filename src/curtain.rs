@@ -146,14 +146,18 @@ impl<P> Curtain<P> {
         }
     }
 
+    #[allow(dead_code, reason = "a stub for the tests")]
     pub fn still_marks(&mut self) {}
 
+    #[allow(dead_code, reason = "a stub for the tests")]
     pub fn set_failed(&mut self, _failed: bool) {}
 
+    #[allow(dead_code, reason = "a stub for the tests")]
     pub fn marked(&self, _now: Instant) -> bool {
         false
     }
 
+    #[allow(dead_code, reason = "a stub for the tests")]
     pub fn circling(&self) -> bool {
         false
     }

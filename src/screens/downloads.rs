@@ -44,14 +44,17 @@ fn percent(download: &Download) -> u64 {
     }
 }
 
+#[allow(dead_code, reason = "a stub for the tests")]
 fn shows_mark(_state: &State) -> bool {
     false
 }
 
+#[allow(dead_code, reason = "a stub for the tests")]
 fn mark_moves(_state: &State, _offline: bool) -> bool {
     false
 }
 
+#[allow(dead_code, reason = "a stub for the tests")]
 fn download_pose(_share: f32, _seconds: Option<f32>) -> Pose {
     Pose::default()
 }
