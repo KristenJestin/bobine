@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 
 pub use bobine_core::episodes::EpisodesSeen;
 
+use crate::home_layout::HomeLayout;
+
 /// `$XDG_CONFIG_HOME/bobine/account.toml`, else `~/.config/bobine/account.toml`. A relative
 /// `XDG_CONFIG_HOME` is ignored, as the XDG specification says.
 pub fn account_path(xdg_config_home: Option<OsString>, home: Option<OsString>) -> Option<PathBuf> {
@@ -53,6 +55,24 @@ pub struct Settings {
     /// `episodes_seen`, which held a plain number before and would make the whole file unread.
     /// Last: a table goes after the plain values.
     pub new_episodes_seen: BTreeMap<String, EpisodesSeen>,
+    /// For each account (`<server id>/<user id>`), the Home's rows as the viewer chose them
+    /// (#375); an account that never chose has none. A table too.
+    #[serde(deserialize_with = "readable_layouts")]
+    pub home_layouts: BTreeMap<String, HomeLayout>,
+}
+
+/// The Home layouts the file holds, each account's read alone: one that cannot be read is left
+/// out, and the rest of the file still counts.
+fn readable_layouts<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<BTreeMap<String, HomeLayout>, D::Error> {
+    let toml::Value::Table(table) = toml::Value::deserialize(deserializer)? else {
+        return Ok(BTreeMap::new());
+    };
+    Ok(table
+        .into_iter()
+        .filter_map(|(account, layout)| Some((account, HomeLayout::deserialize(layout).ok()?)))
+        .collect())
 }
 
 impl Default for Settings {
@@ -63,6 +83,7 @@ impl Default for Settings {
             seerr_address: None,
             notify_new_episodes: true,
             new_episodes_seen: BTreeMap::new(),
+            home_layouts: BTreeMap::new(),
         }
     }
 }
@@ -270,6 +291,75 @@ mod tests {
     }
 
     #[test]
+    fn two_accounts_each_keep_their_own_home() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bobine/settings.toml");
+        let mut settings = Settings::default();
+        let first = HomeLayout {
+            order: vec![
+                "featured".into(),
+                "next-up".into(),
+                "continue-watching".into(),
+            ],
+            hidden: ["library:films".to_string()].into(),
+        };
+        let second = HomeLayout {
+            order: vec!["featured".into(), "library:films".into()],
+            hidden: ["featured".to_string()].into(),
+        };
+        (settings.home_layouts).insert("server-1/user-1".into(), first.clone());
+        (settings.home_layouts).insert("server-2/user-1".into(), second.clone());
+        settings.save(&path).unwrap();
+        let read = Settings::read(&path);
+        assert_eq!(read.home_layouts.get("server-1/user-1"), Some(&first));
+        assert_eq!(read.home_layouts.get("server-2/user-1"), Some(&second));
+    }
+
+    #[test]
+    fn a_settings_file_of_before_still_reads_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        std::fs::write(
+            &path,
+            "black_out_other_monitors = true\ndefault_quality = \"20mbps\"\nnotify_new_episodes = false\nseerr_address = \"https://seerr.example.org\"\n",
+        )
+        .unwrap();
+        let read = Settings::read(&path);
+        assert!(read.black_out_other_monitors);
+        assert_eq!(read.default_quality, Quality::Cap(20));
+        assert!(!read.notify_new_episodes);
+        assert_eq!(
+            read.seerr_address.as_deref(),
+            Some("https://seerr.example.org")
+        );
+        assert!(read.home_layouts.is_empty(), "no account chose its Home");
+    }
+
+    #[test]
+    fn a_home_layout_that_cannot_be_read_leaves_the_rest_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        std::fs::write(
+            &path,
+            "black_out_other_monitors = true\n\n[home_layouts.\"server-1/user-1\"]\norder = 3\n\n[home_layouts.\"server-2/user-1\"]\norder = [\"featured\", \"next-up\"]\n",
+        )
+        .unwrap();
+        let read = Settings::read(&path);
+        assert!(
+            read.black_out_other_monitors,
+            "the rest of the file still counts"
+        );
+        assert_eq!(read.home_layouts.get("server-1/user-1"), None);
+        assert_eq!(
+            read.home_layouts.get("server-2/user-1"),
+            Some(&HomeLayout {
+                order: vec!["featured".into(), "next-up".into()],
+                hidden: Default::default(),
+            })
+        );
+    }
+
+    #[test]
     fn the_default_quality_is_the_original_file() {
         assert_eq!(Settings::default().default_quality, Quality::Original);
         let dir = tempfile::tempdir().unwrap();
@@ -291,6 +381,14 @@ mod tests {
                 EpisodesSeen {
                     mark: 7,
                     added: [("e1".to_string(), 7)].into(),
+                },
+            )]
+            .into(),
+            home_layouts: [(
+                "server-1/user-1".to_string(),
+                HomeLayout {
+                    order: vec!["featured".into(), "next-up".into()],
+                    hidden: ["featured".to_string()].into(),
                 },
             )]
             .into(),

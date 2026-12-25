@@ -116,6 +116,10 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     episode or a notification, the page opens on that episode's season, at its top (#333).
   - The title pages laid out anew (#283): the large backdrop with the title, the facts ending with
     the rating and the genres (`TitleHeader`, also the Seerr request's and a downloaded title's top);
+    the title's logo in place of its name when the server has one, or a downloaded film kept it
+    (#373): as wide as on the Home and 88 dp high at most (`logoFit`), its room kept from the
+    start so nothing moves when it comes, the name in text until then, without it, or when it
+    fails, and still read by TalkBack as the heading (`TitleName`);
     Play the width of the page, the progress and the time left above it; the actions on one line of
     equal columns (`StackedAction`); the overview on three lines, unfolded by a tap; one line for
     the tracks, opening their sheet (`tracksLine`, the versions first, then each track's language

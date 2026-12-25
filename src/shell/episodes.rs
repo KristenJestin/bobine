@@ -19,7 +19,7 @@ fn account(server: &dyn MediaServer) -> String {
 
 impl Shell {
     /// The account signed in now, if any.
-    fn account(&self) -> Option<String> {
+    pub(crate) fn account(&self) -> Option<String> {
         self.server.as_deref().map(account)
     }
 
