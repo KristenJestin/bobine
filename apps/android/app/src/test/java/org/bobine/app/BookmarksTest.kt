@@ -158,6 +158,20 @@ class BookmarksTest {
     }
 
     @Test
+    fun a_title_taken_out_on_the_watchlists_page_loses_it_everywhere() {
+        core.watchlistChosen = WATCHLIST
+        val marks = Marks(core, scope, io)
+        val page = WatchlistModel(core, scope, io, undoFor = 0, marks = marks).apply { load() }
+        assertTrue("a film to watch wears no bookmark", marks.inWatchlist(amber))
+        page.remove(amber)
+        assertFalse("a title taken out on the page kept its bookmark elsewhere", marks.inWatchlist(amber))
+        // Refused, it stays in the watchlist, and its bookmark with it.
+        core.marksFail = true
+        page.remove(tidewater)
+        assertTrue("a refusal took the bookmark", marks.inWatchlist(tidewater))
+    }
+
+    @Test
     fun not_on_the_watchlists_own_page_nor_its_tile() {
         assertFalse("the watchlist's page shows bookmarks", WATCHLIST_BOOKMARKS)
         core.watchlistChosen = WATCHLIST
