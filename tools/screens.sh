@@ -43,11 +43,14 @@ narrow_screens=(login home library detail detail-rows series-page series-upcomin
 # and narrow: `<screen>-shape.png`.
 shape_screens=(home library detail series-page)
 
-# The mark (#361), each screen at set times after its page showed: <screen> <quit-at> <captures...>
+# The mark (#361, #371), each screen at set times after its page showed: <screen> <quit-at> <captures...>
 marks=(
   "opening-one 4 1.5 3.5"
   "opening-two 6 5.5"
   "home-lost 6 0.6 4.6"
+  "player-waiting 6 5"
+  "player-lost 9.5 3.8 8.5"
+  "up-next-half 5.5 4.7"
 )
 
 scenarios=(

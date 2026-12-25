@@ -11,11 +11,8 @@ use gpui_kit::{
 use super::Shell;
 use crate::curtain::{Curtain, PAGE, Picture, Way, back, between, in_sight};
 use crate::navigation::Screen;
-use crate::reel::{self, HOLE_SHARE, OPENING_STEPS};
+use crate::reel::{self, HOLE_SHARE, OPENING_STEPS, PLAYER_MARK as MARK};
 use crate::{screens, theme};
-
-/// The mark's size over the way in, as in the player on the phone.
-const MARK: f32 = 56.;
 
 /// While the way in waits for the video's first frame, the player is asked this often: the cover
 /// goes the frame after the video's first.

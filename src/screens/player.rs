@@ -6,13 +6,13 @@
 use bobine::provider::ItemId;
 use gpui_kit::prelude::*;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::Instant;
 
 use gpui_kit::{
     AccessibleAction, Animation, AnimationExt, App, ClickEvent, Context, Div, FontWeight,
     IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, RenderImage,
-    Rgba, Role, ScrollHandle, Stateful, Toggled, Transformation, Window, div, img,
-    linear_color_stop, linear_gradient, percentage, px, rgb, rgba, svg,
+    Rgba, Role, ScrollHandle, Stateful, Toggled, Window, div, img, linear_color_stop,
+    linear_gradient, px, rgb, rgba,
 };
 
 use super::empty_screen;
@@ -26,6 +26,7 @@ use crate::player::session::{Choice, Session};
 use crate::player::settings::{self, Page, Quality, SPEEDS};
 use crate::player::thumbnails::Crop;
 use crate::player::time;
+use crate::reel::{self, PLAYER_MARK, Pose};
 use crate::shell::Shell;
 use crate::theme;
 
@@ -48,11 +49,6 @@ const MENU_GAP: f32 = 8.;
 /// The room the track panel leaves free under it.
 const PANEL_TOP: f32 = 96.;
 
-/// How long the loading mark takes to turn once.
-const SPINNER_TURN: Duration = Duration::from_millis(900);
-/// The loading mark's size.
-const SPINNER_SIZE: f32 = 48.;
-
 /// The player screen with no film to play.
 pub fn empty(_cx: &mut Context<Shell>) -> impl IntoElement {
     empty_screen("Player")
@@ -60,8 +56,8 @@ pub fn empty(_cx: &mut Context<Shell>) -> impl IntoElement {
 
 /// How much of the controls and of the panel shows, from 0 to 1: they fade in and out.
 pub struct Shown {
-    /// The way in covers the video, and carries the opening's mark: no spinner of its own.
-    pub opening: bool,
+    /// The mark over the player, if one shows, as it is drawn now.
+    pub mark: Option<(PlayerMark, Pose)>,
     pub controls: f32,
     pub panel: f32,
     /// The skip button and how much of it shows.
@@ -181,10 +177,15 @@ pub fn render(
             .children(shown.skip.map(|(button, level)| {
                 super::skip::button(button, level, shown.controls, window, cx)
             }));
+    let (mut waiting, lost) = match shown.mark {
+        Some((PlayerMark::Waiting(_), pose)) => (Some(pose), None),
+        Some((PlayerMark::Lost, pose)) => (None, Some(pose)),
+        None => (None, None),
+    };
     let (mut outside, mut panel, mut menu) = (outside, panel, menu);
-    for overlay in overlays(session.loading() && !shown.opening) {
+    for overlay in overlays(waiting.is_some()) {
         root = match overlay {
-            Overlay::Spinner => root.child(spinner()),
+            Overlay::Mark => root.children(waiting.take().map(|pose| waiting_mark(&pose))),
             Overlay::Outside => root.children(outside.take()),
             Overlay::Panel => root.children(panel.take()),
             Overlay::Menu => root.children(menu.take()),
@@ -229,6 +230,7 @@ pub fn render(
                             .gap(px(12.))
                             .rounded(px(theme::RADIUS_LARGE))
                             .bg(theme::panel())
+                            .children(lost.map(|pose| reel::mark(&pose, PLAYER_MARK)))
                             .child(words)
                             .children(remove),
                     )
@@ -245,43 +247,81 @@ pub fn render(
 /// What floats over the picture and its controls.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Overlay {
-    Spinner,
+    Mark,
     Outside,
     Panel,
     Menu,
 }
 
 /// The overlays from the bottom to the top.
-fn overlays(loading: bool) -> Vec<Overlay> {
+fn overlays(waiting: bool) -> Vec<Overlay> {
     // The panel and the menu are opaque, and a mark of waiting is no reason to hide them.
     let mut stack = Vec::new();
-    if loading {
-        stack.push(Overlay::Spinner);
+    if waiting {
+        stack.push(Overlay::Mark);
     }
     stack.extend([Overlay::Outside, Overlay::Panel, Overlay::Menu]);
     stack
 }
 
+/// What the mark over the player says.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PlayerMark {
+    /// The movie waits for the network: how far the cache filled, when the player says it.
+    Waiting(Option<f32>),
+    /// The server was lost during the movie.
+    Lost,
+}
+
+/// The mark over the player at `now`, if one shows. None while the way in covers the window
+/// (`opening`), which carries its own. A movie that stops on an error after its picture showed
+/// lost its server when it came from it (`streamed`); a file that cannot be read has no mark. A
+/// wait shows it once it lasted `reel::MARK_AFTER`, and loses it as soon as the movie goes on.
+pub fn player_mark(
+    session: &Session,
+    opening: bool,
+    streamed: bool,
+    now: Instant,
+) -> Option<PlayerMark> {
+    if opening {
+        return None;
+    }
+    if session.cut_off() {
+        return streamed.then_some(PlayerMark::Lost);
+    }
+    session
+        .marked(now)
+        .then(|| PlayerMark::Waiting(session.filling(now)))
+}
+
+/// `mark` at `seconds` of its movement (none: still): a wait turns, its arc the filling when it
+/// is known; the server lost, the arc empties and the ball falls and swings, then hangs still.
+pub fn mark_pose(mark: PlayerMark, seconds: Option<f32>) -> Pose {
+    match (mark, seconds) {
+        (PlayerMark::Lost, seconds) => reel::unreachable_pose(false, seconds),
+        (PlayerMark::Waiting(Some(filling)), Some(seconds)) => reel::filling_pose(seconds, filling),
+        (PlayerMark::Waiting(Some(filling)), None) => reel::filled_pose(filling),
+        (PlayerMark::Waiting(None), Some(seconds)) => reel::waiting_pose(seconds),
+        (PlayerMark::Waiting(None), None) => Pose::default(),
+    }
+}
+
+/// Whether `mark` asks for another frame at `seconds`: a wait always, the server lost until the
+/// ball hangs still.
+pub fn mark_moves(mark: PlayerMark, seconds: f32) -> bool {
+    matches!(mark, PlayerMark::Waiting(_)) || !reel::settled(seconds)
+}
+
 /// Centred over the picture while the player waits for it: it catches no click, so a double
 /// click on it still goes fullscreen.
-fn spinner() -> Div {
+fn waiting_mark(pose: &Pose) -> Div {
     div()
         .absolute()
         .inset_0()
         .flex()
         .items_center()
         .justify_center()
-        .child(
-            svg()
-                .path(IconName::SpinnerGap.path())
-                .size(px(SPINNER_SIZE))
-                .text_color(rgb(0xffffff))
-                .with_animation(
-                    "player-loading",
-                    Animation::new(SPINNER_TURN).repeat(),
-                    |mark, t| mark.with_transformation(Transformation::rotate(percentage(t))),
-                ),
-        )
+        .child(reel::mark(pose, PLAYER_MARK))
 }
 
 /// A double click on `element` is not one on the picture: fullscreen stays as it is.
@@ -1397,7 +1437,214 @@ fn choices(
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use std::time::{Duration, Instant};
+
     use super::*;
+    use crate::player::fake::FakePlayer;
+    use crate::player::{PlayerError, PlayerEvent};
+    use crate::video::fake::FakeDisplay;
+
+    /// A movie in the player, with the fake player: the events queued for it, and the clock its
+    /// updates are given.
+    struct Playing {
+        session: Session,
+        queued: Rc<RefCell<Vec<PlayerEvent>>>,
+        now: Instant,
+    }
+
+    impl Playing {
+        /// Given to the player, nothing heard of it yet.
+        fn opened() -> Self {
+            let player = FakePlayer::default();
+            let queued = player.queued.clone();
+            let session = Session::new(
+                Box::new(player),
+                Box::new(FakeDisplay::default()),
+                "Le Dernier Hiver".into(),
+                None,
+            );
+            let mut playing = Self {
+                session,
+                queued,
+                now: Instant::now(),
+            };
+            playing.after(0, Vec::new());
+            playing
+        }
+
+        /// Its picture shows, and it plays.
+        fn new() -> Self {
+            let mut playing = Self::opened();
+            playing.after(0, vec![PlayerEvent::Loaded, PlayerEvent::FirstFrame]);
+            playing
+        }
+
+        /// The player says `events`, `ms` later.
+        fn after(&mut self, ms: u64, events: Vec<PlayerEvent>) {
+            self.now += Duration::from_millis(ms);
+            self.queued.borrow_mut().extend(events);
+            self.session.update(self.now);
+        }
+
+        /// The mark over a movie from the server, the way in gone.
+        fn mark(&self) -> Option<PlayerMark> {
+            player_mark(&self.session, false, true, self.now)
+        }
+    }
+
+    fn filling_of(mark: Option<PlayerMark>) -> f32 {
+        match mark {
+            Some(PlayerMark::Waiting(Some(filling))) => filling,
+            other => panic!("no mark with the cache's filling: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_wait_shorter_than_400_ms_shows_nothing() {
+        let mut f = Playing::new();
+        assert_eq!(f.mark(), None, "a mark while it plays");
+        f.after(60_000, vec![PlayerEvent::Buffering(true)]);
+        f.after(399, Vec::new());
+        assert_eq!(f.mark(), None, "a mark after 399 ms");
+        let mut f = Playing::new();
+        f.after(60_000, vec![PlayerEvent::Buffering(true)]);
+        f.after(300, vec![PlayerEvent::Buffering(false)]);
+        f.after(1_000, Vec::new());
+        assert_eq!(f.mark(), None, "a wait over in 300 ms left a mark");
+    }
+
+    #[test]
+    fn a_longer_wait_shows_the_mark_its_arc_the_filling_and_it_goes_as_the_movie_goes_on() {
+        let mut f = Playing::new();
+        f.after(
+            60_000,
+            vec![PlayerEvent::Buffering(true), PlayerEvent::Filling(0.2)],
+        );
+        f.after(400, vec![PlayerEvent::Filling(0.5)]);
+        let eased = filling_of(f.mark());
+        assert!(
+            (0.2..0.5).contains(&eased),
+            "the filling jumped instead of easing: {eased}"
+        );
+        // It never goes back during one wait.
+        f.after(500, vec![PlayerEvent::Filling(0.3)]);
+        let filling = filling_of(f.mark());
+        assert!(
+            (filling - 0.5).abs() < 0.001,
+            "the filling went back: {filling}"
+        );
+        let pose = mark_pose(PlayerMark::Waiting(Some(filling)), Some(1.));
+        assert!(
+            (pose.sweep - 180.).abs() < 0.1,
+            "the arc is not the filling: {pose:?}"
+        );
+        assert_eq!(
+            pose.holes_alpha,
+            crate::reel::lit(filling),
+            "the holes are not lit by the filling"
+        );
+        assert!(
+            mark_moves(PlayerMark::Waiting(Some(filling)), 600.),
+            "a wait stopped asking for frames"
+        );
+        f.after(100, vec![PlayerEvent::Buffering(false)]);
+        assert_eq!(f.mark(), None, "the mark stayed once it plays again");
+    }
+
+    #[test]
+    fn a_wait_whose_filling_is_not_known_shows_the_mark_without_it() {
+        let mut f = Playing::new();
+        f.after(60_000, vec![PlayerEvent::Buffering(true)]);
+        f.after(500, Vec::new());
+        assert_eq!(f.mark(), Some(PlayerMark::Waiting(None)));
+        assert_eq!(
+            mark_pose(PlayerMark::Waiting(None), Some(0.7)),
+            crate::reel::waiting_pose(0.7),
+            "the mark does not wait"
+        );
+        // A later wait does not keep the filling of the one before.
+        f.after(0, vec![PlayerEvent::Filling(0.9)]);
+        f.after(100, vec![PlayerEvent::Buffering(false)]);
+        f.after(60_000, vec![PlayerEvent::Buffering(true)]);
+        f.after(500, Vec::new());
+        assert_eq!(f.mark(), Some(PlayerMark::Waiting(None)));
+    }
+
+    #[test]
+    fn the_server_lost_during_a_movie_empties_the_arc_the_ball_falls_swings_and_is_still() {
+        let mut f = Playing::new();
+        f.after(
+            60_000,
+            vec![PlayerEvent::Error(PlayerError("loading failed".into()))],
+        );
+        assert_eq!(
+            f.mark(),
+            Some(PlayerMark::Lost),
+            "no mark for the server lost"
+        );
+        let at = |seconds: f32| mark_pose(PlayerMark::Lost, Some(seconds));
+        assert_eq!(
+            at(0.).sweep,
+            crate::reel::MARK_ARC,
+            "the arc is whole at first"
+        );
+        assert_eq!(at(0.45).sweep, 0., "the arc did not empty");
+        let swings: Vec<f32> = (25..350)
+            .map(|at_cs| at(at_cs as f32 / 100.).ball.unwrap_or(0.))
+            .collect();
+        assert!(
+            swings.iter().any(|ball| *ball < 90.) && swings.iter().any(|ball| *ball > 90.),
+            "the ball does not swing: {swings:?}"
+        );
+        assert_eq!(
+            at(crate::reel::LOST_STILL_S).ball,
+            Some(90.),
+            "the ball is not down"
+        );
+        assert!(mark_moves(
+            PlayerMark::Lost,
+            crate::reel::LOST_STILL_S - 0.01
+        ));
+        assert!(
+            !mark_moves(PlayerMark::Lost, crate::reel::LOST_STILL_S),
+            "a still mark asks for frames"
+        );
+        assert_eq!(
+            at(crate::reel::LOST_STILL_S),
+            at(600.),
+            "a still mark changed"
+        );
+        assert_eq!(
+            mark_pose(PlayerMark::Lost, None),
+            at(crate::reel::LOST_STILL_S),
+            "drawn still, it is not the ball hanging"
+        );
+        // A downloaded movie, or a file that cannot be read, lost no server.
+        assert_eq!(player_mark(&f.session, false, false, f.now), None);
+        let mut unread = Playing::opened();
+        unread.after(
+            100,
+            vec![PlayerEvent::Error(PlayerError(
+                "unrecognized file format".into(),
+            ))],
+        );
+        assert_eq!(unread.mark(), None, "a file that cannot be read");
+    }
+
+    #[test]
+    fn the_movie_opening_keeps_its_own_mark_never_two() {
+        let mut f = Playing::opened();
+        f.after(1_000, vec![PlayerEvent::Loaded]);
+        assert_eq!(
+            player_mark(&f.session, true, true, f.now),
+            None,
+            "a second mark over the way in"
+        );
+        // The way in gone before the picture (the next episode, another quality): the same wait.
+        assert_eq!(f.mark(), Some(PlayerMark::Waiting(None)));
+    }
 
     fn contrast(a: Rgba, b: Rgba) -> f32 {
         let (a, b) = (luminance(a), luminance(b));
@@ -1428,13 +1675,13 @@ mod tests {
     }
 
     #[test]
-    fn the_spinner_is_drawn_under_an_open_panel() {
+    fn the_mark_is_drawn_under_an_open_panel() {
         let stack = overlays(true);
         let at = |overlay| stack.iter().position(|o| *o == overlay).unwrap();
-        assert!(at(Overlay::Spinner) < at(Overlay::Outside));
-        assert!(at(Overlay::Spinner) < at(Overlay::Panel));
-        assert!(at(Overlay::Spinner) < at(Overlay::Menu));
-        assert!(!overlays(false).contains(&Overlay::Spinner));
+        assert!(at(Overlay::Mark) < at(Overlay::Outside));
+        assert!(at(Overlay::Mark) < at(Overlay::Panel));
+        assert!(at(Overlay::Mark) < at(Overlay::Menu));
+        assert!(!overlays(false).contains(&Overlay::Mark));
     }
 
     #[test]

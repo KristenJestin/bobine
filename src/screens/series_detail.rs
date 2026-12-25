@@ -30,6 +30,7 @@ use crate::images;
 use crate::motion;
 use crate::navigation::NavEntry;
 use crate::playlists;
+use crate::reel::{self, Pose};
 use crate::series_page::{self, Next, ToCome};
 use crate::shell::{Loadable, SeriesPage, Shell};
 use crate::theme;
@@ -889,8 +890,20 @@ fn bring_into_view(
     window.refresh();
 }
 
+/// The card's mark, as small as a download's.
+const COUNTDOWN_MARK: f32 = 28.;
+
+/// The card's mark at `seconds` of its movement (none: still): its arc the share of the
+/// countdown `left`, a hole lit for each third of it.
+fn countdown_pose(left: f32, seconds: Option<f32>) -> Pose {
+    match seconds {
+        Some(seconds) => reel::filling_pose(seconds, left),
+        None => reel::filled_pose(left),
+    }
+}
+
 /// "Next episode", bottom right over the series page: the still, the episode, the seconds
-/// left with a bar that empties, "Play" and "Cancel". Fades in and out.
+/// left beside a mark that empties, "Play" and "Cancel". Fades in and out.
 pub fn up_next_card(
     shell: &mut Shell,
     window: &mut Window,
@@ -902,7 +915,13 @@ pub fn up_next_card(
     let (next, shown) = shell.up_next_fade.follow(pending, now)?;
     let left = shell.up_next.seconds_left(now);
     let fraction = shell.up_next.fraction_left(now);
-    // The bar empties smoothly; nothing asks for frames once the card is gone.
+    // The window's clock gives the seconds to one mark: a card going is drawn still.
+    let seconds = if counting {
+        shell.reel.seconds("up next", now)
+    } else {
+        None
+    };
+    // The mark empties smoothly and the card fades; nothing asks for frames once it is gone.
     window.request_animation_frame();
     let (picture_of, heading, subtitle) = match &next {
         Next::Episode(episode) => (
@@ -946,15 +965,7 @@ pub fn up_next_card(
                     .h(px(CARD_WIDTH * 9. / 16.))
                     .rounded_t(px(theme::RADIUS_LARGE))
                     .bg(theme::line())
-                    .children(picture(still, theme::RADIUS_LARGE))
-                    .child(
-                        super::progress_fill()
-                            .absolute()
-                            .left_0()
-                            .bottom_0()
-                            .h(px(3.))
-                            .w(px(CARD_WIDTH * fraction)),
-                    ),
+                    .children(picture(still, theme::RADIUS_LARGE)),
             )
             .child(
                 div()
@@ -978,9 +989,19 @@ pub fn up_next_card(
                     )
                     .child(
                         div()
-                            .text_size(px(13.))
-                            .text_color(theme::muted())
-                            .child(format!("In {left}s")),
+                            .flex()
+                            .items_center()
+                            .gap(px(10.))
+                            .child(reel::mark(
+                                &countdown_pose(fraction, seconds),
+                                COUNTDOWN_MARK,
+                            ))
+                            .child(
+                                div()
+                                    .text_size(px(13.))
+                                    .text_color(theme::muted())
+                                    .child(format!("In {left}s")),
+                            ),
                     )
                     .child(
                         div()
@@ -1018,6 +1039,51 @@ mod tests {
             )
             .size_full()
         }
+    }
+
+    #[test]
+    fn the_countdown_mark_is_full_at_ten_seconds_empty_at_zero_and_goes_with_the_card() {
+        use std::time::Duration;
+
+        let start = Instant::now();
+        let mut card = series_page::UpNext::default();
+        card.start("episode 5", (1, ItemId("series-1".into())), start);
+        let at =
+            |gone: u64| countdown_pose(card.fraction_left(start + Duration::from_secs(gone)), None);
+        assert_eq!(at(0).sweep, 360., "not full at ten seconds");
+        assert!(
+            (at(5).sweep - 180.).abs() < 0.01,
+            "not half at five: {:?}",
+            at(5)
+        );
+        assert_eq!(
+            at(5).holes_alpha,
+            crate::reel::lit(0.5),
+            "the holes not lit by it"
+        );
+        assert_eq!(at(10).sweep, 0., "not empty at zero");
+        assert_eq!(
+            at(10).holes_alpha,
+            crate::reel::lit(0.),
+            "a hole lit at zero"
+        );
+        assert_eq!(
+            countdown_pose(0.5, Some(1.2)),
+            crate::reel::filling_pose(1.2, 0.5),
+            "the counting mark does not move as a download's"
+        );
+        // Cancelled, the card fades out with its mark, then nothing is drawn.
+        let mut shown = crate::motion::Presence::new(crate::motion::quick());
+        assert!(shown.follow(card.episode().copied(), start).is_some());
+        card.cancel();
+        let cancelled = start + Duration::from_secs(1);
+        assert!(
+            shown.follow(card.episode().copied(), cancelled).is_some(),
+            "the card went without fading"
+        );
+        let later = cancelled + Duration::from_secs(1);
+        assert!(shown.follow(card.episode().copied(), later).is_none());
+        assert!(!shown.moving(later), "a card gone asks for frames");
     }
 
     #[gpui_kit::test]

@@ -81,7 +81,6 @@ icons! {
     PlayCircle => "play-circle",
     ChartBar => "chart-bar",
     Bell => "bell",
-    SpinnerGap => "spinner-gap",
     Download => "download-simple",
     Trash => "trash",
     Bookmark => "bookmark-simple",

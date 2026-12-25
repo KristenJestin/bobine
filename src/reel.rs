@@ -210,6 +210,10 @@ pub fn unreachable_moves(asking: bool, seconds: f32) -> bool {
     asking || !settled(seconds)
 }
 
+/// The mark's size over the player, as in the player on the phone: the way in, a wait, the
+/// server lost.
+pub const PLAYER_MARK: f32 = 56.;
+
 /// How long a film opens before the mark shows: one ready sooner shows none.
 pub const MARK_AFTER: Duration = Duration::from_millis(400);
 /// The opening's three steps: the server gave the playback, the file is loaded, the first

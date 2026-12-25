@@ -24,7 +24,9 @@
 //!
 //! The mark (#361): `--screen opening-one` and `opening-two` play the film from its page, the way
 //! in held on its first step or its second; `--screen home-lost` is the Home with no server and
-//! nothing downloaded.
+//! nothing downloaded. (#371) `--screen player-waiting` holds the movie playing in a wait that
+//! half filled the cache, `player-lost` loses its server once it plays, and `up-next-half` counts
+//! the next episode's card down over the series page.
 //!
 //! `--shapes` holds every page on its shape, as while it waits for its content.
 
@@ -471,6 +473,8 @@ fn page_of(screen: &str) -> Option<Screen> {
         "settings-watchlist" | "settings-home" => Screen::Settings,
         "opening-one" | "opening-two" => Screen::Player,
         "home-lost" => Screen::Home,
+        "player-waiting" | "player-lost" => Screen::Player,
+        "up-next-half" => Screen::SeriesDetail,
         _ => return None,
     })
 }
@@ -546,9 +550,16 @@ fn show_screen(
             "series-rows",
             "up-next",
             "series-list",
+            "up-next-half",
         ]);
-    let to_series_page =
-        to_upcoming || wants(&["series-page", "series-rows", "up-next", "series-list"]);
+    let to_series_page = to_upcoming
+        || wants(&[
+            "series-page",
+            "series-rows",
+            "up-next",
+            "series-list",
+            "up-next-half",
+        ]);
     let to_collections = wants(&["collections", "collection-page"]);
     let to_collection = wants(&["collection-page"]);
     let to_list = wants(&["my-list", "my-list-empty", "lists", "playlist"]);
@@ -598,9 +609,12 @@ fn show_screen(
         "opening-two" => Some(2),
         _ => None,
     };
+    // The player's marks (#371): a wait, then the server lost, once the movie plays; the card's.
+    let (waits, loses) = (screen == "player-waiting", screen == "player-lost");
+    let counts_down = screen == "up-next-half";
     let (to_library, to_film) = (
-        to_library || opening.is_some(),
-        to_film || opening.is_some(),
+        to_library || opening.is_some() || waits || loses,
+        to_film || opening.is_some() || waits || loses,
     );
     let lost = wants(&["home-lost"]);
     // The request server's screens, with the fake one configured as a user would.
@@ -772,7 +786,7 @@ fn show_screen(
                                     let bottom = page.scroll.max_offset().y;
                                     page.scroll.set_offset(point(px(0.), -bottom));
                                 }
-                                if play {
+                                if play || waits || loses {
                                     // The local file is shorter than the fake film's resume point.
                                     shell.play_film(From::Beginning, window, cx);
                                 }
@@ -823,8 +837,31 @@ fn show_screen(
                                         _ => None,
                                     }
                                 });
-                                if up_next && let Some(episode) = fifth {
+                                if up_next && let Some(episode) = fifth.clone() {
                                     shell.play_episode(episode, window, cx);
+                                }
+                                if counts_down && let Some(episode) = fifth {
+                                    shell.harness_up_next(episode, window, cx);
+                                }
+                                true
+                            }
+                            // Once the way in is over and the movie plays.
+                            3 if (waits || loses)
+                                && shell.playback.as_ref().is_some_and(|playback| {
+                                    playback
+                                        .session
+                                        .first_frame_at()
+                                        .is_some_and(|at| at.elapsed() >= Duration::from_secs(1))
+                                }) =>
+                            {
+                                if let Some(playback) = &mut shell.playback {
+                                    if waits {
+                                        playback.session.harness_wait(0.5, Instant::now());
+                                    } else {
+                                        playback.session.fail(crate::player::PlayerError(
+                                            "loading failed".into(),
+                                        ));
+                                    }
                                 }
                                 true
                             }

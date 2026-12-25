@@ -577,6 +577,18 @@ impl Shell {
         cx.notify();
     }
 
+    /// The headless checks show the card over the series page, as after `episode` was asked
+    /// to follow: it counts down from now.
+    #[cfg(feature = "harness")]
+    pub fn harness_up_next(
+        &mut self,
+        episode: Episode,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.start_up_next(Next::Episode(episode), window, cx);
+    }
+
     /// The end of an episode: the card counts down over the series page, then plays the next;
     /// the end of a playlist's title: over the playlist's page, the title after.
     pub(super) fn start_up_next(
