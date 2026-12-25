@@ -685,7 +685,7 @@ private fun Player(source: PlayerSource, onClose: () -> Unit) {
                 val counted = left
                 // Full, it empties over the count, still while another mark moves or the phone's animations are off.
                 val still = waiting != null || !StartLogo.animations()
-                val clock = reelClock(counted != null && !still)
+                val clock = reelSeconds(counted != null && !still)
                 Offer(
                     if (counted == null) "Next: ${episode.label}" else "Next: ${episode.label} in $counted",
                     offers,
