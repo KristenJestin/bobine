@@ -97,6 +97,8 @@ data class DownloadedTitle(
     val poster: String?,
     val backdrop: String?,
     val watched: Boolean,
+    /** A film's logo kept with it, shown in place of its title (#373); an episode's page names the episode. */
+    val logo: String? = null,
 )
 
 /** Where a download is. */

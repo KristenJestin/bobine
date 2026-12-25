@@ -5,6 +5,7 @@ mod curtain;
 mod desktop;
 mod discover;
 mod downloads;
+mod edit_home;
 mod episodes;
 mod home;
 mod keys;
@@ -30,7 +31,8 @@ mod watchlist;
 
 pub use discover::{OpenSeerr, Seerr};
 pub use downloads::{DownloadsState, offers_downloads};
-pub use home::{HomePage, ListPage};
+pub use edit_home::{HomeControl, HomeRing};
+pub use home::{HomePage, LatestRow, ListPage};
 pub use lists::{CollectionPage, CollectionsPage, ListCard, ListsPage, MyListPage, PlayerList};
 pub use offline::OfflineHome;
 pub use pages::{Chip, DetailPage, GONE, LibraryPage, Loadable, LoginForm, OpenConnector, Tool};
