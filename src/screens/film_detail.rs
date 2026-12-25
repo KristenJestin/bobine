@@ -255,7 +255,7 @@ fn hero(
     // The play found no server: the lost mark beside the words, its ball climbing back while
     // Try again asks again.
     let lost = (error == Some(start::UNREACHABLE)).then(|| {
-        let key = format!("film {}", film.id.0);
+        let key = format!("movie {}", film.id.0);
         div()
             .flex()
             .items_center()
