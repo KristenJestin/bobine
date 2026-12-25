@@ -18,7 +18,7 @@ use crate::grid::MARGIN;
 use crate::icons::{IconName, icon};
 use crate::images;
 use crate::motion::{self, Glide};
-use crate::reel::Pose;
+use crate::reel::{self, Pose};
 use crate::shell::Shell;
 use crate::theme;
 
@@ -26,6 +26,8 @@ use crate::theme;
 const LINE: f32 = 96.;
 const POSTER_WIDTH: f32 = 54.;
 const BAR_WIDTH: f32 = 220.;
+/// The mark a line carries while its download comes.
+const MARK: f32 = 28.;
 
 /// What the film page's and an episode's button says: Download, how much has come, Downloaded.
 pub fn button_label(download: Option<&Download>) -> String {
@@ -44,19 +46,22 @@ fn percent(download: &Download) -> u64 {
     }
 }
 
-#[allow(dead_code, reason = "a stub for the tests")]
-fn shows_mark(_state: &State) -> bool {
-    false
+/// Whether a line carries the mark: its download is queued or coming.
+fn shows_mark(state: &State) -> bool {
+    matches!(state, State::Queued | State::Downloading)
 }
 
-#[allow(dead_code, reason = "a stub for the tests")]
-fn mark_moves(_state: &State, _offline: bool) -> bool {
-    false
+/// Whether its mark moves: only while its download comes, never with no server (nothing comes).
+fn mark_moves(state: &State, offline: bool) -> bool {
+    !offline && matches!(state, State::Downloading)
 }
 
-#[allow(dead_code, reason = "a stub for the tests")]
-fn download_pose(_share: f32, _seconds: Option<f32>) -> Pose {
-    Pose::default()
+/// A line's mark, its arc the `share` that came, at `seconds` (none: still).
+fn download_pose(share: f32, seconds: Option<f32>) -> Pose {
+    match seconds {
+        Some(seconds) => reel::filling_pose(seconds, share),
+        None => reel::filled_pose(share),
+    }
 }
 
 /// `1.4 GB`, `350 MB`.
@@ -350,6 +355,19 @@ fn line(
         window.request_animation_frame();
     }
     let shown = bar.value(now);
+    let mark = shows_mark(state).then(|| {
+        // The window's clock gives the seconds to one mark: a second line coming waits still.
+        let moves = mark_moves(state, shell.is_offline()) && gone.is_none();
+        let seconds = if moves {
+            shell.reel.seconds(&format!("download {id}"), now)
+        } else {
+            None
+        };
+        if seconds.is_some() {
+            window.request_animation_frame();
+        }
+        reel::mark(&download_pose(shown, seconds), MARK)
+    });
     // The line's name and state for assistive technology, built only while it listens.
     let named = window.is_a11y_active().then(|| {
         let name = match &year {
@@ -529,6 +547,7 @@ fn line(
                     }
                 })),
         )
+        .children(mark)
         .child(div().flex_none().flex().gap(px(8.)).children(buttons));
 
     match gone {

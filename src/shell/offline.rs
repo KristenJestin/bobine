@@ -289,6 +289,17 @@ impl Shell {
         self.offline.is_some()
     }
 
+    /// The server is being tried again: the page's mark climbs back while it is asked.
+    pub fn asking_server(&self) -> bool {
+        self.offline.as_ref().is_some_and(|offline| offline.trying)
+    }
+
+    /// Try again: the server is tried now, not at the next retry.
+    pub fn try_server_again(&mut self, cx: &mut Context<Self>) {
+        self.retry(cx);
+        cx.notify();
+    }
+
     /// The session's server, unless it cannot be reached: nothing is asked of it then.
     pub(super) fn reachable(&self) -> Option<Arc<dyn MediaServer>> {
         self.server.clone().filter(|_| self.offline.is_none())

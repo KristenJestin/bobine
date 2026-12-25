@@ -5,6 +5,10 @@
 //! fades out onto the video once its first frame is there, never before, never later. Closing,
 //! the video is gone at once: the picture shrinks back from the whole window to its place on the
 //! page, which is already there; when the page no longer shows it, it fades out instead.
+//!
+//! A film slow to open shows the mark over the cover once it waited `reel::MARK_AFTER` (#361), a
+//! hole lit at each step, and its first frame then opens a circle on the video through the mark
+//! instead of the fade.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -19,8 +23,7 @@ use gpui_kit::{
 };
 
 use crate::motion;
-#[allow(unused_imports, reason = "a stub for the tests")]
-use crate::reel::OPENING_END;
+use crate::reel::{MARK_AFTER, OPENING_END};
 
 /// A title's picture where a page drew it: the way into the player grows from it.
 #[derive(Clone)]
@@ -120,6 +123,10 @@ pub struct Curtain<P> {
     /// Closing: the page has shown the picture's place, then no longer shows it.
     placed: bool,
     lost: bool,
+    /// The mark moves, and its end opens a circle: the animations are not reduced.
+    moves: bool,
+    /// The film cannot play: the mark, which would wait for nothing, goes.
+    failed: bool,
     pub picture: Option<P>,
 }
 
@@ -142,24 +149,56 @@ impl<P> Curtain<P> {
             first_frame: None,
             placed: false,
             lost: false,
+            moves: true,
+            failed: false,
             picture,
         }
     }
 
-    #[allow(dead_code, reason = "a stub for the tests")]
-    pub fn still_marks(&mut self) {}
-
-    #[allow(dead_code, reason = "a stub for the tests")]
-    pub fn set_failed(&mut self, _failed: bool) {}
-
-    #[allow(dead_code, reason = "a stub for the tests")]
-    pub fn marked(&self, _now: Instant) -> bool {
-        false
+    /// The animations are reduced: the mark shows still, and the video fades in.
+    pub fn still_marks(&mut self) {
+        self.moves = false;
     }
 
-    #[allow(dead_code, reason = "a stub for the tests")]
+    /// Whether the film playing under the way in has failed: its mark goes meanwhile.
+    pub fn set_failed(&mut self, failed: bool) {
+        self.failed = failed;
+    }
+
+    /// The seconds from the start of the move to `at`.
+    pub fn seconds(&self, at: Instant) -> f32 {
+        at.saturating_duration_since(self.since).as_secs_f32()
+    }
+
+    /// When the video's first frame came.
+    pub fn shown_at(&self) -> Option<Instant> {
+        self.first_frame
+    }
+
+    /// Opening, the mark shows at `now`: the video was waited for longer than `MARK_AFTER`, and
+    /// still is, or its circle opens on it. A film ready sooner shows none.
+    pub fn marked(&self, now: Instant) -> bool {
+        let waited = self
+            .first_frame
+            .unwrap_or(now)
+            .saturating_duration_since(self.since);
+        self.way == Way::Opening && !self.failed && waited > MARK_AFTER
+    }
+
+    /// The mark showed when the first frame came, and moves: a circle opens on the video
+    /// through it, instead of the fade.
     pub fn circling(&self) -> bool {
-        false
+        let late = |shown: Instant| shown.saturating_duration_since(self.since) > MARK_AFTER;
+        self.moves && self.way == Way::Opening && !self.failed && self.first_frame.is_some_and(late)
+    }
+
+    /// How long the cover takes to give way to the video once its first frame is there.
+    fn reveal(&self) -> Duration {
+        if self.circling() {
+            OPENING_END
+        } else {
+            self.reveal
+        }
     }
 
     pub fn way(&self) -> Way {
@@ -231,11 +270,15 @@ impl<P> Curtain<P> {
                 page: 1. - done,
                 player: done,
                 // From the first frame on, whether the picture is still growing or not: the
-                // video is never kept waiting under the cover.
-                cover: self.first_frame.map_or(1., |shown| {
-                    let t = now.saturating_duration_since(shown).as_secs_f32();
-                    1. - motion::ease_out(t / self.reveal.as_secs_f32())
-                }),
+                // video is never kept waiting under the cover. A circle through the mark opens
+                // on it instead, when the mark showed.
+                cover: self
+                    .first_frame
+                    .filter(|_| !self.circling())
+                    .map_or(1., |shown| {
+                        let t = now.saturating_duration_since(shown).as_secs_f32();
+                        1. - motion::ease_out(t / self.reveal.as_secs_f32())
+                    }),
             },
             Way::Closing => Frame {
                 grown: 1. - done,
@@ -249,14 +292,21 @@ impl<P> Curtain<P> {
 
     /// The window needs another frame for it.
     pub fn moving(&self, now: Instant) -> bool {
-        // Grown, the cover waits for the video without drawing anything.
+        // Grown, the cover waits for the video with its mark: it moves, or shows once, still.
+        let mark = self.waiting() && !self.failed && (self.moves || now <= self.since + MARK_AFTER);
+        self.on_its_way(now) || (!self.over(now) && mark)
+    }
+
+    /// The picture grows, or the cover gives way to the video.
+    fn on_its_way(&self, now: Instant) -> bool {
         !self.over(now) && (now < self.since + self.length || self.first_frame.is_some())
     }
 
     /// Drawn and on its way: the window must not be held meanwhile (mpv answers slowly while
-    /// it opens a file, and asking it then would cost frames).
+    /// it opens a file, and asking it then would cost frames). The mark waiting with the cover
+    /// does not hold it: the player must be asked to light its steps.
     pub fn animating(&self, now: Instant) -> bool {
-        self.drawn && self.moving(now)
+        self.drawn && self.on_its_way(now)
     }
 
     /// Nothing of it is left to draw.
@@ -267,7 +317,7 @@ impl<P> Curtain<P> {
                 moved
                     && self
                         .first_frame
-                        .is_some_and(|shown| now >= shown + self.reveal)
+                        .is_some_and(|shown| now >= shown + self.reveal())
             }
             Way::Closing => moved,
         }

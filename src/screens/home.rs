@@ -349,6 +349,24 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         _ => None,
     };
 
+    // With no server and nothing downloaded, the mark says the server is lost, and Try again
+    // asks it at once.
+    let lost = (empty && offline).then(|| {
+        let asking = shell.asking_server();
+        div()
+            .px(px(EDGE))
+            .flex()
+            .flex_col()
+            .items_start()
+            .gap(px(16.))
+            .child(super::lost_mark(shell, "home", asking, 56., window))
+            .child(
+                theme::ghost_button("home-try-again", None, "Try again", window, cx)
+                    .debug_selector(|| "home-try-again".into())
+                    .on_click(cx.listener(|shell, _, _, cx| shell.try_server_again(cx))),
+            )
+    });
+
     let header = if features > 0 {
         Some(shell.hero_view.clone().into_any_element())
     } else if hero_wanted {
@@ -378,6 +396,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                 .pt(px(if hero_wanted { 12. } else { 104. }))
                 .pb(px(64.))
                 .children(status.map(|status| div().px(px(EDGE)).child(note(status))))
+                .children(lost)
                 .children(shown),
         )
 }

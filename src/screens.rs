@@ -37,6 +37,7 @@ pub use series_detail::up_next_card;
 
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Instant;
 
 use bobine::provider::{Film, Series};
 use gpui_kit::prelude::*;
@@ -557,6 +558,19 @@ fn bar_fill(fraction: f32, width: f32) -> Div {
         .h_full()
         .w(px(width * fraction.clamp(0., 1.)))
         .rounded_full()
+}
+
+/// The mark of a page whose server cannot be reached (#361), `side` wide, `key` naming its page:
+/// lost, the arc empties and the ball swings, then hangs still; while the server is `asking`ed
+/// again, the ball climbs back and waits.
+fn lost_mark(shell: &mut Shell, key: &str, asking: bool, side: f32, window: &mut Window) -> Div {
+    let seconds = shell
+        .reel
+        .seconds(&format!("{key} lost {asking}"), Instant::now());
+    if seconds.is_some_and(|seconds| crate::reel::unreachable_moves(asking, seconds)) {
+        window.request_animation_frame();
+    }
+    crate::reel::mark(&crate::reel::unreachable_pose(asking, seconds), side)
 }
 
 #[cfg(test)]

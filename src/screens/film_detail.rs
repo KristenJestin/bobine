@@ -27,6 +27,7 @@ use crate::menu;
 use crate::motion::{self, Fade};
 use crate::navigation::NavEntry;
 use crate::shell::{Chip, Loadable, Shell};
+use crate::start;
 use crate::theme;
 use crate::trailer;
 
@@ -235,6 +236,30 @@ fn hero(
         })
         .on_click(cx.listener(|shell, _, _, cx| shell.toggle_watched(cx)));
     let in_list = list_button("film-list", favourite, false, window, cx);
+    // The play found no server: the lost mark beside the words, its ball climbing back while
+    // Try again asks again.
+    let lost = (error == Some(start::UNREACHABLE)).then(|| {
+        let key = format!("film {}", film.id.0);
+        div()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .child(super::lost_mark(shell, &key, busy, 24., window))
+            .child(
+                div()
+                    .text_size(px(13.))
+                    .text_color(theme::danger())
+                    .child(start::UNREACHABLE),
+            )
+            .child(
+                theme::ghost_button("film-try-again", None, "Try again", window, cx)
+                    .debug_selector(|| "film-try-again".into())
+                    .on_click(cx.listener(|shell, _, window, cx| {
+                        shell.clicked_on(crate::curtain::PAGE);
+                        shell.play_again(window, cx)
+                    })),
+            )
+    });
     // Only while a watchlist is chosen.
     let watchlist = (shell.details.last().and_then(|page| page.watchlist))
         .map(|toggle| super::watchlist::page_button("film-watchlist", toggle.on(), window, cx));
@@ -333,7 +358,8 @@ fn hero(
                             .child(left)
                     }))
             }))
-            .children(error.map(|why| {
+            .children(lost)
+            .children(error.filter(|why| *why != start::UNREACHABLE).map(|why| {
                 div()
                     .text_size(px(13.))
                     .text_color(theme::danger())
