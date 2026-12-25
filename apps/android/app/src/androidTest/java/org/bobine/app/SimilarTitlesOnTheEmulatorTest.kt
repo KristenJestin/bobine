@@ -101,7 +101,8 @@ class SimilarTitlesOnTheEmulatorTest : EmulatorTest() {
             assertTrue("the sheet does not offer a poster's actions", tagged("action-open") && tagged("action-my-list") && tagged("action-watched"))
             tap("Add to Favorites")
             until("the similar title shows no heart") {
-                rule.onAllNodes(hasTestTag("heart") and hasAnyAncestor(hasTestTag("similar"))).fetchSemanticsNodes().isNotEmpty()
+                // Unmerged: the mark is part of its poster's button.
+                rule.onAllNodes(hasTestTag("heart") and hasAnyAncestor(hasTestTag("similar")), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
             }
             until("the server was not told") { server.requests.toList().any { it.startsWith("POST /UserFavoriteItems/$COPPER") } }
             SystemClock.sleep(600)
