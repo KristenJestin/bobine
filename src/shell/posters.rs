@@ -1348,4 +1348,169 @@ mod tests {
             "the bookmark did not come back once the server refused"
         );
     }
+
+    #[gpui_kit::test]
+    fn a_movie_and_a_series_in_the_same_row_each_wear_their_kind(cx: &mut TestAppContext) {
+        let (_, window, cx) = home(cx);
+        // The Home's rows.
+        let film = card_of(&window, cx, "home-poster", "film-2");
+        let series = card_of(&window, cx, "home-poster", "series-1");
+        assert!(
+            drawn(cx, "movie-mark", &film),
+            "a movie of the Home wears no movie mark"
+        );
+        assert!(
+            !drawn(cx, "series-mark", &film),
+            "a movie of the Home wears a series mark"
+        );
+        assert!(
+            drawn(cx, "series-mark", &series),
+            "a series of the Home wears no series mark"
+        );
+        assert!(
+            !drawn(cx, "movie-mark", &series),
+            "a series of the Home wears a movie mark"
+        );
+
+        // The row of favorites on the Lists holds both.
+        window
+            .update(cx, |shell, _, cx| shell.select(NavEntry::MyList, cx))
+            .unwrap();
+        cx.run_until_parked();
+        let film = card_of(&window, cx, "lists-film", "film-2");
+        let series = card_of(&window, cx, "lists-series", "series-1");
+        assert!(
+            drawn(cx, "movie-mark", &film) && !drawn(cx, "series-mark", &film),
+            "the movie of the favorites' row does not wear the movie mark alone"
+        );
+        assert!(
+            drawn(cx, "series-mark", &series) && !drawn(cx, "movie-mark", &series),
+            "the series of the favorites' row does not wear the series mark alone"
+        );
+        // Bottom left, clear of the rating top left.
+        let picture = bounds(cx, "card-hover", &series);
+        let mark = bounds(cx, "series-mark", &series);
+        assert!(
+            mark.left() >= picture.left()
+                && mark.right() < picture.center().x
+                && mark.top() > picture.center().y
+                && mark.bottom() <= picture.bottom(),
+            "the series mark is not in the bottom left corner: {mark:?} in {picture:?}"
+        );
+        assert!(mark.size.width < px(30.), "the series mark is not small");
+    }
+
+    #[gpui_kit::test]
+    fn no_kind_on_a_library_nor_on_similar_titles(cx: &mut TestAppContext) {
+        let (server, window, cx) = home(cx);
+        let shell = window.root(cx).unwrap();
+        let built = |cx: &mut VisualTestContext, id: &ElementId| {
+            cx.read(|cx| shell.read(cx).cards.offer(id).is_some())
+        };
+
+        window
+            .update(cx, |shell, _, cx| shell.select(NavEntry::Films, cx))
+            .unwrap();
+        cx.run_until_parked();
+        let film = ElementId::from(("film", 0_usize));
+        assert!(built(cx, &film), "the movies' grid was not drawn");
+        assert!(
+            !drawn(cx, "movie-mark", &film),
+            "a movie of its library wears the movie mark"
+        );
+
+        window
+            .update(cx, |shell, _, cx| shell.select(NavEntry::Series, cx))
+            .unwrap();
+        cx.run_until_parked();
+        let series = ElementId::from(("series", 0_usize));
+        assert!(built(cx, &series), "the series' grid was not drawn");
+        assert!(
+            !drawn(cx, "series-mark", &series),
+            "a series of its library wears the series mark"
+        );
+
+        let (film, series) = {
+            let state = server.state.lock().unwrap();
+            (state.films[0].id.clone(), state.series[0].id.clone())
+        };
+        window
+            .update(cx, |shell, _, cx| shell.open_film(film, cx))
+            .unwrap();
+        cx.run_until_parked();
+        let similar = ElementId::from((SharedString::from("Similar titles-film"), 0_usize));
+        assert!(built(cx, &similar), "the similar titles were not drawn");
+        assert!(
+            !drawn(cx, "movie-mark", &similar),
+            "a similar title wears the movie mark"
+        );
+
+        window
+            .update(cx, |shell, _, cx| shell.open_series(series, cx))
+            .unwrap();
+        cx.run_until_parked();
+        let similar = ElementId::from(("similar-series", 0_usize));
+        assert!(built(cx, &similar), "the similar series were not drawn");
+        assert!(
+            !drawn(cx, "series-mark", &similar),
+            "a similar series wears the series mark"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn a_title_being_watched_wears_its_kind_above_its_progress_line(cx: &mut TestAppContext) {
+        // film-0 is started; series-1 is in the watchlist too.
+        let (_, window, cx) = home_with(cx, choose_watchlist);
+        window
+            .update(cx, |shell, _, cx| shell.open_watchlist(cx))
+            .unwrap();
+        cx.run_until_parked();
+        let id = card_of(&window, cx, "watchlist-poster", "film-0");
+        let picture = bounds(cx, "card-hover", &id);
+        let progress = bounds(cx, "progress-mark", &id);
+        let mark = bounds(cx, "movie-mark", &id);
+        assert!(
+            mark.bottom() <= progress.top(),
+            "the movie mark is over the progress line: {mark:?}, {progress:?}"
+        );
+        assert!(
+            mark.right() < picture.center().x && mark.top() > picture.center().y,
+            "the movie mark is not in the bottom left corner: {mark:?} in {picture:?}"
+        );
+        // A series of the watchlist, by its episode or by itself, is a series.
+        let series = card_of(&window, cx, "watchlist-poster", "series-1");
+        assert!(
+            drawn(cx, "series-mark", &series) && !drawn(cx, "movie-mark", &series),
+            "a series of the watchlist does not wear the series mark"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn under_the_pointer_the_kind_goes_and_comes_back(cx: &mut TestAppContext) {
+        let (_, window, cx) = home(cx);
+        let id = card_of(&window, cx, "home-poster", "series-1");
+        let before = bounds_of(cx, "series-mark", &id);
+        assert!(
+            before.is_some(),
+            "a series of the Home wears no series mark"
+        );
+
+        hover(cx, &id);
+        faded(cx);
+        assert!(
+            drawn(cx, "card-my-list", &id),
+            "the buttons did not come with the pointer"
+        );
+        assert!(
+            !drawn(cx, "series-mark", &id),
+            "the series mark is still drawn under the pointer"
+        );
+
+        leave(cx);
+        assert_eq!(
+            bounds_of(cx, "series-mark", &id),
+            before,
+            "the series mark is not back where it was"
+        );
+    }
 }

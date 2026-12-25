@@ -8,10 +8,12 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
@@ -41,6 +43,9 @@ import org.bobine.app.BrowseOnTheEmulatorTest.Companion.USER
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.episode
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.film
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.items
+import java.time.LocalDate
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -50,7 +55,8 @@ import org.junit.Test
  * The film's and the series' pages, tidier (#258), in the real app over the real Rust core and a
  * fake server inside the test (the browsing test's invented titles): the series' main button,
  * started and all watched; the rating and the season's actions on a narrow phone with the largest
- * font; a long season opened for its next episode stays at its top (#333). A screenshot of each.
+ * font; a long season opened for its next episode stays at its top (#333); the episodes to come
+ * under the season, late without moving it, whole with the largest font (#355). A screenshot of each.
  * A film's versions and tracks are [TitlePagesOnTheEmulatorTest]'s (#283).
  */
 class TidyPagesOnTheEmulatorTest : EmulatorTest() {
@@ -80,16 +86,23 @@ class TidyPagesOnTheEmulatorTest : EmulatorTest() {
     }
 
     /** The app again, on a phone [NARROW] wide with Android's largest font. */
-    private fun narrowWithTheLargestFont() {
+    private fun narrowWithTheLargestFont() = narrow(largestFont = true)
+
+    /** The app again, on a phone [NARROW] wide, with Android's largest font or the phone's own. */
+    private fun narrow(largestFont: Boolean) {
+        // A start of its own each time: a second one would keep the page the first left open.
+        val start = Any()
         rule.runOnUiThread {
             rule.activity.setContent {
                 val density = LocalDensity.current
-                BobineTheme {
-                    Box(Modifier.fillMaxSize().background(Ink)) {
-                        Box(Modifier.width(NARROW.dp).fillMaxHeight()) {
-                            CompositionLocalProvider(LocalDensity provides Density(density.density, LARGEST_FONT)) {
-                                // With the phone's downloads, as the real start: Download shows.
-                                App(rule.activity.core, Phone.downloads(rule.activity))
+                key(start) {
+                    BobineTheme {
+                        Box(Modifier.fillMaxSize().background(Ink)) {
+                            Box(Modifier.width(NARROW.dp).fillMaxHeight()) {
+                                CompositionLocalProvider(LocalDensity provides Density(density.density, if (largestFont) LARGEST_FONT else density.fontScale)) {
+                                    // With the phone's downloads, as the real start: Download shows.
+                                    App(rule.activity.core, Phone.downloads(rule.activity))
+                                }
                             }
                         }
                     }
@@ -240,6 +253,67 @@ class TidyPagesOnTheEmulatorTest : EmulatorTest() {
         }
     }
 
+    @Test
+    fun the_episodes_to_come_show_under_the_season_late_without_moving_it_and_whole_with_the_largest_font() {
+        val today = LocalDate.now()
+        // Two episodes to come of the season shown, the last on the server, and the next season's first.
+        val upcoming = items(
+            toCome("e0000000000000000000000000000023", "Neap", 2, 3, today.plusDays(1)),
+            toCome("e0000000000000000000000000000024", "Spring Tide", 2, 4, today.plusDays(3)),
+            toCome("e0000000000000000000000000000031", "High Water", 3, 1, today.plusDays(40)),
+        )
+        // The answer comes once the page has shown its episodes.
+        val late = CountDownLatch(1)
+        val routes = ROUTES + mapOf("/Shows/Upcoming?ParentId=$TIDEWATER" to { late.await(30, TimeUnit.SECONDS); upcoming })
+        // The days are the core's words, tested apart: here only what each line names.
+        val said = listOf("Episode 3, Neap, ", "Episode 4, Spring Tide, ", "Season 3, ")
+        val heard = said.map { hasContentDescription(it, substring = true) }.reduce { one, other -> one or other }
+        val lines = { rule.onAllNodes(hasAnyAncestor(hasTestTag("upcoming")) and heard).fetchSemanticsNodes() }
+        FakeServer(routes, token = TOKEN).use { server ->
+            try {
+                signIn(server)
+                narrow(largestFont = false)
+                openTidewaterFromItsLibrary()
+                assertTrue("the season's episodes never came", waitFor("2. Bell Tower"))
+                runCatching { rule.onNodeWithTag("series").performScrollToNode(hasText("2. Bell Tower", substring = true)) }
+                idle()
+                val pill = bounds("season-pill")
+                val last = rule.onAllNodes(hasTestTag("episode")).fetchSemanticsNodes().last().boundsInRoot
+                assertFalse("the episodes to come showed before their answer", rule.onAllNodes(hasTestTag("upcoming")).fetchSemanticsNodes().isNotEmpty())
+                late.countDown()
+                assertTrue("the episodes to come never showed", waitForTag("upcoming"))
+                idle()
+                assertEquals("the season moved as the episodes to come came", pill, bounds("season-pill"))
+                assertEquals("the last episode moved as the episodes to come came", last, rule.onAllNodes(hasTestTag("episode")).fetchSemanticsNodes().last().boundsInRoot)
+                runCatching { rule.onNodeWithTag("series").performScrollToNode(hasTestTag("upcoming")) }
+                assertTrue("the season does not list its two episodes to come and the next season's date: ${lines().size}", waitUntil { lines().size == 3 })
+                assertTrue("the part has no heading", shown("Upcoming"))
+                SystemClock.sleep(800)
+                screenshot("upcoming")
+
+                narrowWithTheLargestFont()
+                openTidewaterFromItsLibrary()
+                // Under the fold with this font: the page draws them only once it is scrolled to them.
+                assertTrue(
+                    "the episodes to come never showed with the largest font",
+                    waitUntil { runCatching { rule.onNodeWithTag("series").performScrollToNode(hasTestTag("upcoming")) }.isSuccess },
+                )
+                assertTrue("a line is missing with the largest font: ${lines().size}", waitUntil { lines().size == 3 })
+                SystemClock.sleep(800)
+                screenshot("upcoming-large")
+                val width = with(rule.density) { NARROW.dp.toPx() }
+                val part = bounds("upcoming")
+                assertTrue("the part is cut: $part in $width", part.left >= 0f && part.right <= width + 0.5f)
+                lines().forEach { line ->
+                    val box = line.boundsInRoot
+                    assertTrue("a line is cut: $box in $width", box.left >= 0f && box.right <= width + 0.5f && box.height > 0f)
+                }
+            } finally {
+                late.countDown()
+            }
+        }
+    }
+
     private companion object {
         const val NARROW = 360
 
@@ -247,6 +321,10 @@ class TidyPagesOnTheEmulatorTest : EmulatorTest() {
         const val LARGEST_FONT = 2f
         const val LOW_WATER_ID = "e0000000000000000000000000000021"
         const val LOW_WATER_SOURCE = "5a000000000000000000000000000211"
+
+        /** An episode to come as `/Shows/Upcoming` lists it: an entry without a file, dated. */
+        fun toCome(id: String, name: String, season: Int, number: Int, day: LocalDate) =
+            """{"Id":"$id","Name":"$name","Type":"Episode","SeriesId":"$TIDEWATER","SeriesName":"Tidewater","ParentIndexNumber":$season,"IndexNumber":$number,"PremiereDate":"${day}T00:00:00.0000000Z","LocationType":"Virtual"}"""
 
         /** A long season's invented titles. */
         val TIDES = listOf(

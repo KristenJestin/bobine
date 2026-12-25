@@ -797,6 +797,34 @@ mod tests {
         assert!(over, "then the video, and nothing over it");
     }
 
+    /// The player opens over a film's page: its three capsules stay with the page while it fades
+    /// out, as the bar and the back link did.
+    #[gpui_kit::test]
+    fn the_capsules_fade_out_with_the_page_under_the_player(cx: &mut TestAppContext) {
+        let (_server, window) = signed_in(cx);
+        open_film_page(&window, cx);
+        let visual = drawn(&window, cx);
+        for capsule in ["back-link", "pill-bar", "tool-bar"] {
+            assert!(
+                visual.debug_bounds(capsule).is_some(),
+                "{capsule} on the page"
+            );
+        }
+        // Its first frame never comes: the way in stays open over the page.
+        let player = FakePlayer::default();
+        player.queued.borrow_mut().push(PlayerEvent::Loaded);
+        press_play(&window, player, cx);
+        redraw(visual);
+        assert_eq!(screen(&window, cx), Screen::Player);
+        assert_eq!(way(&window, cx), Some(Way::Opening));
+        for capsule in ["back-link", "pill-bar", "tool-bar"] {
+            assert!(
+                visual.debug_bounds(capsule).is_some(),
+                "{capsule} fades out with the page"
+            );
+        }
+    }
+
     #[gpui_kit::test]
     fn a_player_slow_to_answer_is_not_asked_while_the_way_in_moves(cx: &mut TestAppContext) {
         let (_server, window) = signed_in(cx);

@@ -114,6 +114,12 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     to watch (`Resume S2 · E1`, `Play S1 · E1`, its title under it), or its first again once each
     is watched (`Play again S1 · E1`, `SeriesPage.again` from the core); opened from a card of an
     episode or a notification, the page opens on that episode's season, at its top (#333).
+  - The episodes to come (#355): under a season's episodes, Upcoming lists the season's own
+    (`Core::upcoming_episodes`, #354: its number and title, the day in the core's words), and on
+    the last season the server holds, the next season's first date (`upcomingLines`). Asked once
+    the page shows, at each opening and refresh, kept through a change of season; nothing known,
+    nothing shows. Once the page is scrolled, it waits while the cast under it is on the
+    screen (`holdsUpcoming`), so that nothing the viewer reads moves.
   - The title pages laid out anew (#283): the large backdrop with the title, the facts ending with
     the rating and the genres (`TitleHeader`, also the Seerr request's and a downloaded title's top);
     the title's logo in place of its name when the server has one, or a downloaded film kept it
@@ -284,7 +290,8 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
   It generates the films the tests play with ffmpeg (invented, in `app/build/emulator-media`, the
   test APK's assets), boots an x86_64 emulator (API 34, `google_apis`, decoding in software), runs
   the instrumentation tests of `app/src/androidTest`, and keeps their screenshots as the run's
-  artifact `android-screens` (`screens/<test>-<step>.png`, with `instrument.txt` and `logcat.txt`).
+  artifacts (`screens/<test>-<step>.png`, with `instrument.txt` and `logcat.txt`). Two emulators
+  run side by side, each with half of the suite (`HALF`): `android-screens-0` and `-1`.
   Up to three failed tests run again, each alone (`again.txt`): one that then passes is a flake, said
   in a warning on the run, and the job stays green.
 

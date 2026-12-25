@@ -1088,12 +1088,17 @@ mod tests {
     }
 
     #[gpui_kit::test]
-    fn the_pages_title_starts_under_the_back_link(cx: &mut TestAppContext) {
+    fn the_pages_title_is_never_under_the_capsules(cx: &mut TestAppContext) {
         let (_server, window) = signed_in(cx, chosen);
         let mut visual = on_page(&window, cx);
-        let back = visual.debug_bounds("back-link").expect("the back link");
         let heading = visual.debug_bounds("watchlist-heading").expect("the title");
-        assert!(heading.top() >= back.bottom(), "{heading:?} under {back:?}");
+        for capsule in ["back-link", "pill-bar", "tool-bar"] {
+            let capsule = visual.debug_bounds(capsule).expect(capsule);
+            assert!(
+                heading.top() >= capsule.bottom(),
+                "{heading:?} under {capsule:?}"
+            );
+        }
     }
 
     #[gpui_kit::test]
