@@ -94,3 +94,21 @@ internal fun pullPose(fraction: Float, phase: PullPhase, seconds: Float?): ReelP
 /** The pull's mark's size, a share of its own: it grows from 0.6 as the finger pulls, whole from then on. */
 internal fun pullScale(fraction: Float, phase: PullPhase): Float =
     if (phase == PullPhase.Pulling) 0.6f + 0.4f * fraction.coerceIn(0f, 1f) else 1f
+
+/** The pull's mark at [seconds] since the let go, the Home [answered] then (none: not yet). */
+internal fun pullPose(fraction: Float, phase: PullPhase, seconds: Float, answered: Float?, animations: Boolean): ReelPose =
+    pullPose(fraction, phase, seconds.takeIf { animations })
+
+/** The pull let go, [seconds] after, the Home [answered] then (none: not yet): it waits, then ends. */
+internal fun releasePose(seconds: Float, answered: Float?, animations: Boolean): ReelPose = when {
+    !animations -> if (answered == null) ReelPose() else ReelPose(sweep = 360f)
+    answered == null || seconds < answered -> waitingPose(seconds)
+    else -> endPose(seconds - answered)
+}
+
+/** Whether the pull's mark ended at [seconds] since the let go, the Home [answered] then. */
+internal fun released(seconds: Float, answered: Float?, animations: Boolean): Boolean =
+    answered != null && (!animations || ended(seconds - answered))
+
+/** How far the page is down: Material's pull [fraction], whatever it [held]. */
+internal fun pullShown(fraction: Float, held: Float): Float = fraction

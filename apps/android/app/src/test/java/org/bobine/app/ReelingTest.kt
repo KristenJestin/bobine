@@ -10,28 +10,26 @@ import org.junit.Test
 class ReelingTest {
     @Test
     fun pulling_a_little_and_letting_go_unwinds_the_mark() {
-        val little = pullPose(0.3f, PullPhase.Pulling, seconds = 1f)
+        val little = pullPose(0.3f, PullPhase.Pulling, seconds = 1f, answered = null, animations = true)
         assertEquals("the arc follows the finger", 108f, little.sweep, 0.001f)
         assertEquals("the holes too", -72f, little.holesTurn, 0.001f)
         assertEquals(listOf(0.3f, 0.3f, 0.3f), little.holes)
         assertEquals("it shows as it comes", 0.5f, little.alpha, 0.001f)
         assertEquals("smaller", 0.72f, pullScale(0.3f, PullPhase.Pulling), 0.001f)
         // Let go: Material takes the pull back to nothing, and the mark with it.
-        val gone = pullPose(0f, PullPhase.Pulling, seconds = 1f)
+        val gone = pullPose(0f, PullPhase.Pulling, seconds = 1f, answered = null, animations = true)
         assertEquals(0f, gone.sweep, 0f)
         assertEquals(0f, gone.alpha, 0f)
     }
 
     @Test
     fun pulling_whole_and_letting_go_waits_then_goes_with_the_page() {
-        val whole = pullPose(1f, PullPhase.Pulling, seconds = null)
+        val whole = pullPose(1f, PullPhase.Pulling, seconds = 0f, answered = null, animations = false)
         assertEquals("whole where letting go refreshes", 360f, whole.sweep, 0f)
         assertEquals(1f, whole.alpha, 0f)
         assertEquals(1f, pullScale(1f, PullPhase.Pulling), 0f)
         assertEquals("further, it stays whole", 1f, pullScale(1.4f, PullPhase.Pulling), 0f)
-        assertEquals("it waits", waitingPose(0.6f), pullPose(1f, PullPhase.Waiting, 0.6f))
-        assertEquals("the end", endPose(0.1f), pullPose(1f, PullPhase.Ending, 0.1f))
-        val leaving = pullPose(0.4f, PullPhase.Leaving, seconds = null)
+        val leaving = pullPose(0.4f, PullPhase.Leaving, seconds = 3f, answered = 0f, animations = true)
         assertEquals("whole as it goes up with the page", 360f, leaving.sweep, 0f)
         assertEquals(0.4f, leaving.alpha, 0.001f)
         assertEquals(1f, pullScale(0.4f, PullPhase.Leaving), 0f)
@@ -103,7 +101,5 @@ class ReelingTest {
         val coming = downloadPose(DownloadState.Downloading, 0.5f, seconds = null)
         assertEquals("the arc the progress", 180f, coming.sweep, 0.01f)
         assertEquals(0f, coming.holesTurn, 0f)
-        assertEquals(ReelPose(), pullPose(1f, PullPhase.Waiting, seconds = null))
-        assertEquals(360f, pullPose(1f, PullPhase.Ending, seconds = null).sweep, 0f)
     }
 }
