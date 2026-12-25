@@ -16,6 +16,7 @@ import org.bobine.core.Card
 import org.bobine.core.EpisodeRow
 import org.bobine.core.FilmPage
 import org.bobine.core.PlaylistLine
+import org.bobine.core.WatchlistPage
 
 /** What a title can be marked: a favourite of the server, watched, or in the watchlist (#338). */
 enum class Mark { MyList, Watched, Watchlist }
@@ -54,6 +55,9 @@ class Marks(
 
     var said by mutableStateOf<Said?>(null)
         private set
+
+    /** A stub for the tests of #358: the watchlist read is not heard yet. */
+    fun heardWatchlist(asked: Long, page: WatchlistPage?) {}
 
     /** Whether [id] shows [mark], [listed] being what its list or page says. */
     fun shown(id: String, mark: Mark, listed: Boolean): Boolean = changed[Key(id, mark)]?.on ?: listed
@@ -187,6 +191,12 @@ fun Marks?.favourite(episode: EpisodeRow): Boolean = favourite(episode.id, episo
 fun Marks?.favourite(line: PlaylistLine): Boolean = line.favourite?.let { favourite(line.id, it) } == true
 
 private fun Marks?.favourite(id: String, listed: Boolean): Boolean = this?.shown(id, Mark.MyList, listed) ?: listed
+
+/** A stub for the tests of #358: no bookmark yet. */
+fun Marks?.inWatchlist(card: Card): Boolean = false
+
+/** A stub for the tests of #358: no bookmark yet. */
+fun Marks?.inWatchlist(line: PlaylistLine): Boolean = false
 
 /** How far [card] shows watched: the bar on its poster, Resume in its sheet. */
 fun Marks?.progress(card: Card): Float? = progress(card.key, card.progress)

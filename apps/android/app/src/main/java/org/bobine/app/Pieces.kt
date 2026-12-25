@@ -188,6 +188,12 @@ internal fun FavoriteHeart(modifier: Modifier = Modifier) {
     }
 }
 
+/** A stub for the tests of #358: the heart alone. */
+@Composable
+internal fun PictureMarks(heart: Boolean, bookmark: Boolean, modifier: Modifier = Modifier) {
+    if (heart) FavoriteHeart(modifier)
+}
+
 /** The title's first letter, where a poster has no picture. */
 @Composable
 internal fun Initial(title: String) {

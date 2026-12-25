@@ -28,6 +28,12 @@ fun toWatchLine(count: Int): String = if (count == 0) "Nothing to watch" else "$
 /** What the page says when the watchlist holds nothing at all. */
 const val WATCHLIST_EMPTY = "Add a film or a series with Watchlist on its page, or by a long press on its poster."
 
+/** A stub for the tests of #358. */
+const val WATCHLIST_BOOKMARKS = true
+
+/** A stub for the tests of #358. */
+const val IN_WATCHLIST_SAID = ""
+
 /** What the page says when no watchlist is chosen any more (chosen elsewhere, or its playlist gone). */
 const val NO_WATCHLIST = "No watchlist is chosen. Choose one of your playlists in Settings."
 
@@ -66,6 +72,8 @@ class WatchlistModel(
     private val scope: CoroutineScope,
     private val io: CoroutineContext = Dispatchers.IO,
     private val undoFor: Long = PlaylistModel.UNDO_MS,
+    /** A stub for the tests of #358. */
+    @Suppress("unused") private val marks: Marks? = null,
 ) {
     var state by mutableStateOf<Load<WatchlistPage?>>(Load.Loading)
         private set
