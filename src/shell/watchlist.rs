@@ -898,6 +898,41 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn a_title_in_the_watchlist_then_out_of_it_shows_a_full_bookmark_then_an_outline(
+        cx: &mut TestAppContext,
+    ) {
+        let (_server, window) = signed_in(cx, chosen);
+        on_film(&window, cx, FILM);
+        let mut visual = drawn(&window, cx);
+        assert!(
+            visual
+                .debug_bounds("BookmarkOutline film-watchlist")
+                .is_some(),
+            "a title out of the watchlist does not show an outlined bookmark"
+        );
+
+        click(&mut visual, "film-watchlist");
+        assert!(
+            visual.debug_bounds("Bookmark film-watchlist").is_some(),
+            "a title in the watchlist does not show a full bookmark"
+        );
+        assert!(
+            visual
+                .debug_bounds("BookmarkOutline film-watchlist")
+                .is_none()
+        );
+
+        click(&mut visual, "film-watchlist");
+        assert!(
+            visual
+                .debug_bounds("BookmarkOutline film-watchlist")
+                .is_some(),
+            "a title taken out of the watchlist does not show an outlined bookmark again"
+        );
+        assert!(visual.debug_bounds("Bookmark film-watchlist").is_none());
+    }
+
+    #[gpui_kit::test]
     fn w_puts_the_title_of_its_page_in_the_watchlist(cx: &mut TestAppContext) {
         let (server, window) = signed_in(cx, chosen);
         on_film(&window, cx, FILM);

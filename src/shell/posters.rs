@@ -520,6 +520,55 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn a_title_no_favorite_shows_an_outlined_heart_on_its_posters_button_filled_once_pressed(
+        cx: &mut TestAppContext,
+    ) {
+        let (server, window, cx) = home(cx);
+        let (id, _) = poster(&window, cx, film_out_of_the_list(&server));
+        hover(cx, &id);
+        assert!(
+            drawn(cx, "HeartOutline card-my-list", &id),
+            "the Favorite of a title no favorite is not an outlined heart"
+        );
+        assert!(
+            !drawn(cx, "Heart card-my-list", &id),
+            "the Favorite of a title no favorite is a filled heart"
+        );
+
+        click(cx, "card-my-list", &id);
+        assert!(
+            drawn(cx, "Heart card-my-list", &id),
+            "pressed, the heart of Favorite is not filled"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn a_refused_favorite_outlines_the_heart_of_the_posters_button_again(cx: &mut TestAppContext) {
+        let (server, window, cx) = home(cx);
+        let (id, _) = poster(&window, cx, film_out_of_the_list(&server));
+        server.state.lock().unwrap().favourite_fails = true;
+
+        click(cx, "card-my-list", &id);
+        assert!(
+            drawn(cx, "HeartOutline card-my-list", &id),
+            "refused, the heart of Favorite is not outlined again"
+        );
+        assert!(!drawn(cx, "Heart card-my-list", &id));
+    }
+
+    #[gpui_kit::test]
+    fn a_favorite_shows_a_filled_heart_on_its_posters_button(cx: &mut TestAppContext) {
+        let (_, window, cx) = home(cx);
+        let id = card_of(&window, cx, "home-poster", "film-2");
+        hover(cx, &id);
+        assert!(
+            drawn(cx, "Heart card-my-list", &id),
+            "the Favorite of a favorite is not a filled heart"
+        );
+        assert!(!drawn(cx, "HeartOutline card-my-list", &id));
+    }
+
+    #[gpui_kit::test]
     fn watched_marks_and_unmarks_and_the_mark_on_the_card_follows(cx: &mut TestAppContext) {
         let (server, window, cx) = home(cx);
         let (id, film) = poster(&window, cx, film_with_resume(&server));

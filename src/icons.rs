@@ -209,7 +209,35 @@ mod tests {
         for name in IconName::ALL {
             let svg = Icons.load(&name.path()).unwrap().unwrap();
             let svg = std::str::from_utf8(&svg).unwrap();
+            // The outlines that say a state (no favorite, out of the watchlist) are fills shaped
+            // as outlines: what is refused is a stroke.
             assert!(!svg.contains("stroke"), "{name:?} is drawn as an outline");
+        }
+    }
+
+    #[test]
+    fn the_outlined_heart_and_bookmark_are_phosphors_regular_ones() {
+        for (path, drawn) in [
+            (
+                "icons/heart-outline.svg",
+                "M178,40c-20.65,0-38.73,8.88-50,23.89C116.73",
+            ),
+            (
+                "icons/bookmark-simple-outline.svg",
+                "Zm0,177.57-51.77-32.35a8,8,0,0,0-8.48,0",
+            ),
+        ] {
+            let svg = Icons.load(path).unwrap();
+            let svg = svg.unwrap_or_else(|| panic!("{path} is not embedded"));
+            let svg = std::str::from_utf8(&svg).unwrap();
+            assert!(
+                svg.contains(drawn),
+                "{path} is not Phosphor's regular weight: {svg}"
+            );
+            assert!(
+                svg.contains(r#"viewBox="0 0 256 256" fill="currentColor""#),
+                "{svg}"
+            );
         }
     }
 
