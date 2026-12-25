@@ -421,13 +421,13 @@ private fun DownloadLine(row: DownloadRow, model: DownloadsModel, offline: Boole
                 }
             }
         }
-        // A whole file plays, also when an extra failed after it: Play at hand, the accent's ground.
+        // A whole file plays, also when an extra failed after it: Play at hand, the brand's red.
         if (row.playable) {
             Box(
                 Modifier.size(48.dp).clip(CircleShape).clickable { onPlay(row.id) }.testTag("play:${row.id}"),
                 contentAlignment = Alignment.Center,
             ) {
-                Box(Modifier.size(40.dp).clip(CircleShape).background(Cream), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(40.dp).clip(CircleShape).background(Coral), contentAlignment = Alignment.Center) {
                     Icon(Icons.Play, contentDescription = "Play", tint = Ink, modifier = Modifier.size(22.dp))
                 }
             }
