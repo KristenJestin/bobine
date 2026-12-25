@@ -1,7 +1,7 @@
 # The Android app on an emulator (`apps/android/emulator.sh`): the real app and libmpv play
 # generated films, the tests check the subtitles stay whole inside the screen, the real Rust core
-# signs in to a fake server, and every step's screenshot is kept as the artefact `android-screens`
-# for whoever reviews the app without a phone.
+# signs in to a fake server, and every step's screenshot is kept as the artefacts `android-screens-0`
+# and `-1` (each emulator runs half of the suite) for whoever reviews the app without a phone.
 name: android-emulator
 
 on:
@@ -33,7 +33,12 @@ permissions:
 jobs:
   emulator:
     runs-on: ubuntu-24.04
-    # 30 to 45 minutes, a few more when the caches are cold, and a slow package mirror up to 13 for
+    # The whole suite takes 45 minutes on one emulator: two run side by side, half of it on each.
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [0, 1]
+    # About 30 minutes, a few more when the caches are cold, and a slow package mirror up to 13 for
     # ffmpeg (tools/install-packages.sh).
     timeout-minutes: 70
     steps:
@@ -44,7 +49,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: android-emulator
-          save-if: ${{ github.ref == 'refs/heads/dev' }}
+          save-if: ${{ github.ref == 'refs/heads/dev' && matrix.half == 0 }}
       # Gradle's downloads, the test libraries included; the `android` job's cache when this one
       # has none yet.
       - uses: actions/cache/restore@v4
@@ -65,20 +70,21 @@ jobs:
       - run: apps/android/emulator.sh
         env:
           OUT: ${{ runner.temp }}/android-screens
+          HALF: ${{ matrix.half }}
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: android-screens
+          name: android-screens-${{ matrix.half }}
           path: ${{ runner.temp }}/android-screens
           retention-days: 14
       - uses: actions/cache/save@v4
-        if: ${{ !cancelled() && github.ref == 'refs/heads/dev' && steps.image.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && github.ref == 'refs/heads/dev' && matrix.half == 0 && steps.image.outputs.cache-hit != 'true' }}
         continue-on-error: true
         with:
           path: /usr/local/lib/android/sdk/system-images/android-34/google_apis/x86_64
           key: android-image-34-google_apis-x86_64
       - uses: actions/cache/save@v4
-        if: ${{ !cancelled() && github.ref == 'refs/heads/dev' }}
+        if: ${{ !cancelled() && github.ref == 'refs/heads/dev' && matrix.half == 0 }}
         continue-on-error: true
         with:
           path: |
