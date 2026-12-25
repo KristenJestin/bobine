@@ -6,6 +6,7 @@ use crate::provider::{
     PersonTitles, Season, Segment, SegmentKind, Series, SeriesHit, ServerInfo, SubtitleTrack,
     Title, Trailers, Trickplay, VideoRange, VideoTrack,
 };
+use crate::upcoming::{Dated, Day};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -292,6 +293,12 @@ pub struct Item {
     /// Whether this user may download it: a list says so only when asked (`fields=CanDownload`).
     #[serde(default)]
     pub can_download: bool,
+    /// When an episode airs, `2027-01-14T00:00:00.0000000Z`: a metadata plugin writes the day it
+    /// knows, the hour is not to be trusted.
+    pub premiere_date: Option<String>,
+    /// `Virtual` for an entry without a file: an episode a metadata plugin knows of, not aired yet
+    /// or missing.
+    pub location_type: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -556,6 +563,18 @@ impl Item {
                 .map(MediaSourceInfo::into_source)
                 .collect(),
             downloadable: self.can_download,
+        }
+    }
+
+    /// An episode as `/Shows/Upcoming` lists it: held unless it is an entry without a file, dated
+    /// by the day its premiere starts with.
+    pub fn dated(self) -> Dated {
+        Dated {
+            held: self.location_type.as_deref() != Some("Virtual"),
+            day: self.premiere_date.as_deref().and_then(Day::parse),
+            season: self.parent_index_number,
+            number: self.index_number,
+            title: Some(self.name).filter(|name| !name.is_empty()),
         }
     }
 

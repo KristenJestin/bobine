@@ -8,6 +8,8 @@
 use std::fmt;
 use std::time::Duration;
 
+use crate::upcoming::Dated;
+
 /// A film or a series on TMDb.
 pub type TmdbId = u64;
 
@@ -267,6 +269,11 @@ pub trait RequestServer: Send + Sync {
     /// Asks for it in 4K, a request apart from the standard one.
     fn request_ultra_hd(&self, _ask: &Ask) -> Result<(), RequestError> {
         Err(RequestError::Forbidden)
+    }
+    /// The episodes of a series from the season of the next one to air: that season's, and the
+    /// next season's, with their days. None when nothing is to air.
+    fn airing(&self, _series: TmdbId) -> Result<Vec<Dated>, RequestError> {
+        Ok(Vec::new())
     }
     /// A picture of TMDb at about the width asked (TMDb has a few sizes).
     fn image(&self, image: &TmdbImage, width: u32) -> Result<Vec<u8>, RequestError>;

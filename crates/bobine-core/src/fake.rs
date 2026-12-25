@@ -19,6 +19,7 @@ use crate::provider::{
     Title, TmdbIndex, Token, TokenStore, Trailers, TranscodeRequest, Trickplay, UserData,
     VideoRange, VideoTrack, WatchHistory, Watched, WatchedKind,
 };
+use crate::upcoming::Dated;
 
 pub const USER: &str = "camille";
 /// The tests' and the harness's now: Saturday 17 October 2026, at noon UTC.
@@ -1641,6 +1642,12 @@ impl MediaServer for FakeServer {
                 .collect(),
             total,
         })
+    }
+
+    /// The library dates no episode: it holds none not aired yet.
+    fn upcoming(&self, _series: &ItemId) -> Result<Vec<Dated>, ProviderError> {
+        self.knock("upcoming")?;
+        Ok(Vec::new())
     }
 
     fn latest(&self, library: &ItemId, limit: u32) -> Result<Vec<Title>, ProviderError> {
