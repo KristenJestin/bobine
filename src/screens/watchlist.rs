@@ -319,6 +319,7 @@ fn poster_offer(
         outlined: false,
         progress: home_page::progress(&listed.title),
         pins,
+        kind: None,
         title: title.clone(),
         caption: caption.clone(),
     };

@@ -41,6 +41,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use bobine::provider::{Favourite, Film, ItemId, Series};
+use bobine::requests::MediaKind;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, Context, Div, ElementId, FontWeight, IntoElement, ObjectFit, RenderImage,
@@ -293,6 +294,8 @@ struct Look {
     /// How far the viewer went, over the foot of the poster.
     progress: Option<f32>,
     pins: Pins,
+    /// Whether it is a movie or a series, bottom left (#386): none on a page of one kind.
+    kind: Option<MediaKind>,
     title: String,
     caption: String,
 }
@@ -324,6 +327,12 @@ impl Look {
                         .bottom(px(8.))
                         .child(progress_bar(fraction, width - 20.))
                 }))
+                .children(kind_mark(
+                    self.kind,
+                    &self.name,
+                    self.progress.is_some(),
+                    marks,
+                ))
                 .children((self.pins).corner(&self.name, self.progress.is_some(), marks))
                 .children(layer),
             )
@@ -360,6 +369,7 @@ fn film_look(
         outlined,
         progress,
         pins: Pins::default(),
+        kind: None,
         title: film.title.clone(),
         caption: caption.join(" · "),
     }
@@ -391,9 +401,19 @@ fn series_look(
         outlined: false,
         progress: None,
         pins: Pins::default(),
+        kind: None,
         title: series.title.clone(),
         caption: series_page::card_detail(series, fresh).unwrap_or_default(),
     }
+}
+
+fn kind_mark(_kind: Option<MediaKind>, _id: &ElementId, _raised: bool, _level: f32) -> Option<Div> {
+    None
+}
+
+#[cfg(test)]
+fn with_kind(_kind: Option<MediaKind>, label: Option<SharedString>) -> Option<SharedString> {
+    label
 }
 
 /// A card's name for assistive technology, "title, year", built only while one listens
@@ -826,6 +846,131 @@ mod tests {
             }
             .said(card_name(false, "Station Nord", None)),
             None
+        );
+    }
+
+    #[test]
+    fn the_kind_is_read_out_once_after_the_title_and_before_the_heart() {
+        let name = || card_name(true, "Station Nord", Some("2023"));
+        assert_eq!(
+            with_kind(Some(MediaKind::Movie), name()).as_deref(),
+            Some("Station Nord, 2023, Movie")
+        );
+        let heart = Pins {
+            heart: true,
+            bookmark: false,
+        };
+        assert_eq!(
+            heart
+                .said(with_kind(Some(MediaKind::Tv), name()))
+                .as_deref(),
+            Some("Station Nord, 2023, Series, Favorite")
+        );
+        // A poster that wears no mark says no kind.
+        assert_eq!(
+            with_kind(None, name()).as_deref(),
+            Some("Station Nord, 2023")
+        );
+        // Nothing is said while no assistive technology listens.
+        assert_eq!(
+            with_kind(
+                Some(MediaKind::Movie),
+                card_name(false, "Station Nord", None)
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn a_poster_whose_kind_is_not_known_wears_no_kind_mark() {
+        let id = ElementId::from(("poster", 0usize));
+        assert!(kind_mark(None, &id, false, 1.).is_none());
+        assert!(
+            kind_mark(Some(MediaKind::Movie), &id, false, 1.).is_some(),
+            "a movie wears no kind mark"
+        );
+        assert!(
+            kind_mark(Some(MediaKind::Tv), &id, true, 1.).is_some(),
+            "a series wears no kind mark"
+        );
+        // Hidden under the pointer, as the other marks are, it is not drawn at all.
+        assert!(kind_mark(Some(MediaKind::Movie), &id, false, 0.).is_none());
+    }
+
+    /// A poster drawn alone in a window, with no layer over it.
+    struct Alone(Look);
+
+    impl gpui_kit::Render for Alone {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(self.0.draw(None, 1.))
+        }
+    }
+
+    #[gpui_kit::test]
+    fn a_favourite_of_the_watchlist_being_watched_shows_its_four_marks_apart_on_the_narrowest_poster(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        let film = crate::fake::films(1).remove(0);
+        let name = ElementId::from(("poster", 0usize));
+        // The rows' posters are the narrowest that wear the mark, as narrow as the grid's.
+        let look = Look {
+            pins: Pins {
+                heart: true,
+                bookmark: true,
+            },
+            kind: Some(MediaKind::Movie),
+            ..film_look(
+                &film,
+                None,
+                film_detail::ROW_POSTER,
+                &name,
+                false,
+                Some(0.4),
+                false,
+            )
+        };
+        let window = cx.add_window(move |_, _| Alone(look));
+        let mut visual = gpui_kit::VisualTestContext::from_window(window.into(), cx);
+        visual.run_until_parked();
+        let mut at = |selector: &'static str| {
+            visual
+                .debug_bounds(selector)
+                .unwrap_or_else(|| panic!("{selector} was not drawn"))
+        };
+        let kind = at("movie-mark poster-0");
+        let progress = at("progress-mark poster-0");
+        let heart = at("heart-mark poster-0");
+        let bookmark = at("bookmark-mark poster-0");
+        let apart = |a: &gpui_kit::Bounds<gpui_kit::Pixels>,
+                     b: &gpui_kit::Bounds<gpui_kit::Pixels>| {
+            a.right() <= b.left()
+                || b.right() <= a.left()
+                || a.bottom() <= b.top()
+                || b.bottom() <= a.top()
+        };
+        let marks = [
+            ("the kind", kind),
+            ("the progress line", progress),
+            ("the heart", heart),
+            ("the bookmark", bookmark),
+        ];
+        for (index, (one, a)) in marks.iter().enumerate() {
+            for (other, b) in &marks[index + 1..] {
+                assert!(apart(a, b), "{one} is over {other}: {a:?}, {b:?}");
+            }
+        }
+        assert!(
+            kind.bottom() <= progress.top(),
+            "the kind is not above the progress line: {kind:?}, {progress:?}"
+        );
+        assert!(
+            kind.right() <= bookmark.left() && kind.left() <= progress.left(),
+            "the kind is not bottom left: {kind:?}, {bookmark:?}"
+        );
+        assert_eq!(
+            kind.bottom(),
+            heart.bottom(),
+            "the kind does not stand on the pins' line"
         );
     }
 
