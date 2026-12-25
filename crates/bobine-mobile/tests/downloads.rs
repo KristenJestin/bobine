@@ -745,6 +745,24 @@ fn a_downloaded_title_opens_its_page_with_no_network() {
 }
 
 #[test]
+fn a_downloaded_film_keeps_its_logo_for_its_page() {
+    let Phone {
+        fake,
+        downloader,
+        downloads: _downloads,
+        files: _files,
+        ..
+    } = downloaded_film();
+    drop(fake);
+    let page = downloader
+        .title(FILM.into())
+        .unwrap()
+        .expect("no page for the download");
+    let logo = page.logo.expect("the logo was not kept with the film");
+    assert!(Path::new(&logo).is_file(), "{logo}");
+}
+
+#[test]
 fn a_download_plays_with_its_line_thumbnails_and_segments_from_the_phone() {
     let phone = downloaded_film();
     let before = phone.fake.seen().len();

@@ -290,6 +290,9 @@ class DownloadsLookOnTheEmulatorTest : EmulatorTest() {
             rule.onNodeWithTag("download:$FILM").performClick()
             waitFor("downloaded-title")
             waitFor("downloaded-play")
+            // Its logo kept with it, in place of its name.
+            val logo = runCatching { rule.waitUntil(10_000) { rule.onAllNodes(hasTestTag("title-logo")).fetchSemanticsNodes().isNotEmpty() } }.isSuccess
+            assertTrue("the downloaded film's page shows no logo", logo)
             SystemClock.sleep(800)
             screenshot("page")
             // One wide Play, as on a film's page (#309), then its actions under it: Downloaded.
@@ -474,6 +477,8 @@ class DownloadsLookOnTheEmulatorTest : EmulatorTest() {
                 it.poster,
                 image("look-backdrop.png", 1280, 720, Color.rgb(52, 70, 86)),
                 it.watched,
+                // The film's logo was kept with it (#373): its page shows it, the server or not.
+                logo = if (it.id == FILM) image("look-logo.png", 600, 160, Color.rgb(0xEC, 0xE5, 0xD8)) else null,
             )
         }
     }

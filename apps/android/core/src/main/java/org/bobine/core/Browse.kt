@@ -181,6 +181,8 @@ data class FilmPage(
     val trailer: Trailer? = null,
     /** The titles the server suggests beside it, the page's last row (#374). */
     val similar: List<Card> = emptyList(),
+    /** The title drawn as an image, when the server has one: shown in place of the title (#373). */
+    val logo: Picture? = null,
 )
 
 data class SeasonRow(
@@ -231,4 +233,6 @@ data class SeriesPage(
     val again: EpisodeRow? = null,
     /** The series the server suggests beside it, the page's last row (#374). */
     val similar: List<Card> = emptyList(),
+    /** The title drawn as an image, when the server has one: shown in place of the title (#373). */
+    val logo: Picture? = null,
 )

@@ -130,7 +130,7 @@ private fun SeriesBody(series: SeriesPage, model: SeriesModel, list: LazyListSta
         item(key = "header") {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 val seasons = series.seasons.size.takeIf { it > 0 }?.let { if (it == 1) "1 season" else "$it seasons" }
-                Header(series.backdrop, series.poster, series.title, listOfNotNull(years(series), seasons, series.ageRating).joinToString(" · "), series.rating, back) {
+                Header(series.backdrop, series.poster, series.title, listOfNotNull(years(series), seasons, series.ageRating).joinToString(" · "), series.rating, back, logo = series.logo) {
                     if (series.genres.isNotEmpty()) Genres(series.genres, LibraryKind.Series, open)
                 }
                 // The episode to watch, else the first again once every one is watched: the page's
