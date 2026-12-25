@@ -109,9 +109,9 @@ abstract class EmulatorTest {
 
     /**
      * The app is closed with no small window to slip into. The rule closes it by opening an empty
-     * activity of its own over it: a film still playing then went into the small window as its
-     * activity finished, Android kept that finished task as the small window's, and a later film
-     * left with Home never got one (#349).
+     * activity of its own over it: a film still playing could go into the small window as its
+     * activity finished, and leave the next test a system that still had a small window in hand
+     * (#349; seen in the logs of a failed run, not proven to be its cause).
      */
     @After
     fun noSmallWindowAsTheRuleCloses() {

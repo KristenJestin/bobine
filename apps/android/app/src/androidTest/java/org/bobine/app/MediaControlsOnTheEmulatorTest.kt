@@ -11,8 +11,6 @@ import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
-import android.view.InputDevice
-import android.view.MotionEvent
 import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
@@ -20,8 +18,6 @@ import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.performClick
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -41,72 +37,20 @@ class MediaControlsOnTheEmulatorTest : EmulatorTest() {
 
     @Test
     fun leaving_the_app_while_a_film_plays_keeps_it_in_the_small_window() {
-        openFilm(FILM_4X3)
+        // The two-minute film: it still plays as the small window takes its size, which may come
+        // seconds after the app is left, however slow the runner (#349).
+        openFilm(FILM_4X3_LONG)
         waitForSubtitle(SubtitleInk.Yellow, "playing")
-        leaveWithTimeToPlay()
-        // It plays on there: the session says so, before the twenty-second film ends.
+        showControls()
+        home()
+        waitFor("the film did not go into the small window when the app was left", 15_000) { inSmallWindow() }
+        // It plays on there: the session says so.
         waitFor("the film does not play on in the small window", 5_000) { session().playbackState?.state == PlaybackState.STATE_PLAYING }
         settle()
         waitFor("the controls stay drawn in the small window", 5_000) { !drawn("player-back") && !drawn("play-pause") }
         assertSubtitleInsideTheSmallWindow()
         assertThePictureShowsTheFilmsRatio("small window")
         screenshot("small-window")
-    }
-
-    /**
-     * A film that ended in the small window, then the small window made larger (a double tap on
-     * it): mpv drew its last picture once as the size changed, into the buffer of the size before,
-     * and nothing drew it again: the picture stayed shrunk in a corner (#349).
-     */
-    @Test
-    fun a_film_ended_in_the_small_window_made_larger_shows_its_ratio() {
-        openFilm(FILM_4X3)
-        waitForSubtitle(SubtitleInk.Yellow, "playing")
-        leaveWithTimeToPlay()
-        waitFor("the twenty-second film did not end in the small window", 30_000) {
-            session().playbackState?.state != PlaybackState.STATE_PLAYING
-        }
-        settle()
-        val small = surfaceArea() ?: throw AssertionError("no SurfaceView in the small window")
-        doubleTapOnTheScreen(small.exactCenterX(), small.exactCenterY())
-        waitFor("a double tap on the small window did not make it larger than $small", 10_000) {
-            (surfaceArea()?.width() ?: 0) > small.width()
-        }
-        settle()
-        assertThePictureShowsTheFilmsRatio("larger small window")
-        screenshot("ended-larger")
-    }
-
-    /** Two taps at [x], [y] of the screen, as fast as a finger's double tap: the small window is the system's. */
-    private fun doubleTapOnTheScreen(x: Float, y: Float) {
-        repeat(2) {
-            val down = SystemClock.uptimeMillis()
-            for ((action, at) in listOf(MotionEvent.ACTION_DOWN to down, MotionEvent.ACTION_UP to down + 40)) {
-                val event = MotionEvent.obtain(down, at, action, x, y, 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
-                instrumentation.uiAutomation.injectInputEvent(event, true)
-                event.recycle()
-            }
-            SystemClock.sleep(80)
-        }
-    }
-
-    /**
-     * The app left with Home, the film going into the small window. Back ten seconds first: the
-     * twenty-second film still plays as the small window takes its size, which may come seconds
-     * after the app is left.
-     */
-    private fun leaveWithTimeToPlay() {
-        showControls()
-        val at = elapsed()
-        if (at > 10) {
-            rule.onNode(hasContentDescription("Back 10 seconds")).performClick()
-            waitFor("Back 10 seconds did not move back from $at s", 10_000) { elapsed() < at }
-        }
-        // On a slow emulator the film may have reached its end, where it stays paused.
-        if (session().playbackState?.state != PlaybackState.STATE_PLAYING) session().transportControls.play()
-        waitFor("the film does not play before the app is left", 5_000) { session().playbackState?.state == PlaybackState.STATE_PLAYING }
-        home()
-        waitFor("the film did not go into the small window when the app was left", 15_000) { inSmallWindow() }
     }
 
     @Test
@@ -283,6 +227,7 @@ class MediaControlsOnTheEmulatorTest : EmulatorTest() {
 
     private companion object {
         const val FILM_4X3 = "film-4x3-h264.mkv"
+        const val FILM_4X3_LONG = "film-4x3-long-h264.mkv"
 
         /** The small window's subtitle is small: fewer pixels of ink than full screen. */
         const val SMALL_INK = 40

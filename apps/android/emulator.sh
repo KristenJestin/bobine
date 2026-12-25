@@ -71,17 +71,24 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 Dialogue: 0,0:00:00.00,0:00:20.00,Dialogue,,0,0,0,,A styled line, bold and italic,\Nwith its outline and its shadow
 Dialogue: 0,0:00:00.00,0:00:20.00,Sign,,0,0,0,,{\pos(40,40)}THE INVENTED CINEMA
 EOF
-film() { # <size> <x264|x265 args…> -- <subtitle inputs and their tags…> <output>
-  local size=$1
+film() { # <size> <x264|x265 args…> -- <subtitle inputs and their tags…> <output>; $seconds long, 20 by default
+  local size=$1 length=${seconds:-20}
   shift
-  ffmpeg -v error -y -f lavfi -i "color=c=0x1f3b5c:s=$size:r=24:d=20" -f lavfi -i "color=c=0x40c0c0:s=80x80:r=24:d=20" \
-    -f lavfi -i "sine=frequency=440:duration=20" "$@"
+  ffmpeg -v error -y -f lavfi -i "color=c=0x1f3b5c:s=$size:r=24:d=$length" -f lavfi -i "color=c=0x40c0c0:s=80x80:r=24:d=$length" \
+    -f lavfi -i "sine=frequency=440:duration=$length" "$@"
 }
 film 640x480 -i "$log/plain.srt" -i "$log/styled.ass" \
   -filter_complex "[0][1]overlay=x='mod(t*100,560)':y=200,drawbox=x=0:y=0:w=iw:h=ih:color=white:t=4[v]" \
   -map "[v]" -map 2:a -map 3 -map 4 -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a aac -c:s copy \
   -metadata:s:s:0 language=eng -metadata:s:s:0 title=Plain -metadata:s:s:1 language=fre -metadata:s:s:1 title=Styled \
   -disposition:s:0 default -disposition:s:1 0 "$media/film-4x3-h264.mkv"
+# The 4:3 film, two minutes long with its subtitle all along: a test that leaves the app while it
+# plays (the small window) does not depend on the runner being fast enough to beat its end.
+sed 's/00:00:20,000/00:02:00,000/' "$log/plain.srt" >"$log/long.srt"
+seconds=120 film 640x480 -i "$log/long.srt" \
+  -filter_complex "[0][1]overlay=x='mod(t*100,560)':y=200,drawbox=x=0:y=0:w=iw:h=ih:color=white:t=4[v]" \
+  -map "[v]" -map 2:a -map 3 -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a aac -c:s copy \
+  -metadata:s:s:0 language=eng -metadata:s:s:0 title=Plain -disposition:s:0 default "$media/film-4x3-long-h264.mkv"
 film 960x400 -i "$log/plain.srt" \
   -filter_complex "[0][1]overlay=x='mod(t*100,880)':y=160,drawbox=x=0:y=0:w=iw:h=ih:color=white:t=4[v]" \
   -map "[v]" -map 2:a -map 3 -c:v libx265 -preset ultrafast -x265-params log-level=error -pix_fmt yuv420p \
