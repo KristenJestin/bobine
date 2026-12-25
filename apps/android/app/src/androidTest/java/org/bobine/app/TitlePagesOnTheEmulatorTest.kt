@@ -41,8 +41,12 @@ import androidx.compose.ui.unit.sp
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
+import org.bobine.app.BottomBarOnTheEmulatorTest.Companion.logo
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.BELL_TOWER
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.FIRST_LIGHT
 import org.bobine.app.BrowseOnTheEmulatorTest.Companion.HARBOUR
@@ -595,6 +599,108 @@ class TitlePagesOnTheEmulatorTest : EmulatorTest() {
             listOf("season-pill", "season-watched").forEach { thumbWide(it, width) }
             SystemClock.sleep(800)
             screenshot("series-largest-font")
+        }
+    }
+
+    /** The page's name in text, in its picture: what TalkBack reads, as a heading. */
+    private fun name(title: String) =
+        rule.onAllNodes(hasText(title) and hasAnyAncestor(hasTestTag("title-header")), useUnmergedTree = true).fetchSemanticsNodes()
+
+    /** The logo lies within the page's margins and 88 dp high at most, aligned with the facts under it. */
+    private fun fitted() {
+        val logo = bounds("title-logo")
+        val facts = bounds("facts")
+        assertTrue("the logo is wider than the page: $logo", logo.left >= px(16) - 0.5f && logo.right <= px(NARROW) - px(16) + 0.5f)
+        assertTrue("the logo is higher than 88 dp: $logo", logo.height <= px(88) + 0.5f && logo.height > 1f)
+        assertTrue("the logo is not aligned with the facts: $logo, $facts", abs(logo.left - facts.left) < 1f && logo.bottom <= facts.top + 0.5f)
+    }
+
+    @Test
+    fun a_film_with_a_logo_shows_it_in_place_of_its_name_nothing_moving_and_talkback_reads_the_name() {
+        // The logo is held until the page is measured without it.
+        val gate = CountDownLatch(1)
+        val routes = ROUTES + mapOf(
+            "/Items/$HARBOUR" to HARBOUR_DETAIL.replaceFirst("\"ImageTags\":{\"Primary\":\"p-$HARBOUR\"}", "\"ImageTags\":{\"Primary\":\"p-$HARBOUR\",\"Logo\":\"l-$HARBOUR\"}"),
+            "/Items/$HARBOUR/Images/Logo" to { gate.await(15, TimeUnit.SECONDS); logo() },
+        )
+        FakeServer(routes, token = TOKEN).use { server ->
+            signIn(server)
+            narrow(Held())
+            openFilm()
+            assertTrue("the logo was never asked", waitUntil { server.requests.toList().any { it.contains("/Items/$HARBOUR/Images/Logo") } })
+            assertTrue("the name is not in text until the logo comes", waitForTag("facts") && name("The Quiet Harbour").isNotEmpty())
+            assertFalse("a logo shows before it came", tagged("title-logo"))
+            SystemClock.sleep(600)
+            val facts = bounds("facts")
+            val play = bounds("play")
+            screenshot("film-logo-coming")
+
+            gate.countDown()
+            assertTrue("the film's logo never took the place of its name", waitUntil { tagged("title-logo") })
+            SystemClock.sleep(600)
+            screenshot("film-logo-360")
+            fitted()
+            assertEquals("the facts moved when the logo came", facts.top, bounds("facts").top, 0.5f)
+            assertEquals("Play moved when the logo came", play.top, bounds("play").top, 0.5f)
+            val named = name("The Quiet Harbour")
+            assertTrue("TalkBack reads no name on a page with a logo", named.isNotEmpty())
+            assertTrue("TalkBack does not read the name as a heading", named.first().config.contains(SemanticsProperties.Heading))
+
+            narrow(Held(), LARGEST_FONT)
+            openFilm()
+            assertTrue("the logo does not show with the largest font", waitUntil { tagged("title-logo") })
+            SystemClock.sleep(800)
+            screenshot("film-logo-largest-font")
+            fitted()
+        }
+    }
+
+    @Test
+    fun a_series_with_a_logo_shows_it_and_a_title_without_one_or_whose_logo_fails_shows_its_name() {
+        val withLogo = AtomicBoolean(true)
+        val harbour = HARBOUR_DETAIL.replaceFirst("\"ImageTags\":{\"Primary\":\"p-$HARBOUR\"}", "\"ImageTags\":{\"Primary\":\"p-$HARBOUR\",\"Logo\":\"l-$HARBOUR\"}")
+        val routes = ROUTES + mapOf(
+            "/Items/$TIDEWATER" to TIDEWATER_DETAIL.replaceFirst("\"ImageTags\":{\"Primary\":\"p-$TIDEWATER\"}", "\"ImageTags\":{\"Primary\":\"p-$TIDEWATER\",\"Logo\":\"l-$TIDEWATER\"}"),
+            "/Items/$TIDEWATER/Images/Logo" to logo(),
+            // The film names a logo the server then fails to give, until it names none.
+            "/Items/$HARBOUR" to { if (withLogo.get()) harbour else HARBOUR_DETAIL },
+            "/Items/$HARBOUR/Images/Logo" to Status(500),
+        )
+        FakeServer(routes, token = TOKEN).use { server ->
+            signIn(server)
+            narrow(Held())
+            openSeries()
+            assertTrue("the series' logo never took the place of its name", waitUntil { tagged("title-logo") })
+            SystemClock.sleep(800)
+            screenshot("series-logo-360")
+            fitted()
+            assertTrue("TalkBack does not read the series' name as a heading", name("Tidewater").firstOrNull()?.config?.contains(SemanticsProperties.Heading) == true)
+
+            narrow(Held(), LARGEST_FONT)
+            openSeries()
+            assertTrue("the series' logo does not show with the largest font", waitUntil { tagged("title-logo") })
+            SystemClock.sleep(800)
+            screenshot("series-logo-largest-font")
+            fitted()
+
+            // A logo that fails to load: the name in text.
+            narrow(Held())
+            openFilm()
+            assertTrue("the failing logo was never asked", waitUntil { server.requests.toList().any { it.contains("/Items/$HARBOUR/Images/Logo") } })
+            SystemClock.sleep(1_500)
+            assertFalse("a logo that failed shows", tagged("title-logo"))
+            assertTrue("a logo that failed leaves no name", name("The Quiet Harbour").isNotEmpty())
+            screenshot("film-logo-failed")
+
+            // A title without a logo: its name in text, as before.
+            withLogo.set(false)
+            rule.onNodeWithTag("back").performClick()
+            rule.onAllNodes(hasText("The Quiet Harbour") and hasAnyAncestor(hasTestTag("grid"))).onFirst().performClick()
+            assertTrue("the film's page never showed again", waitForTag("film") && waitForTag("facts"))
+            SystemClock.sleep(800)
+            assertFalse("a title without a logo shows one", tagged("title-logo"))
+            assertTrue("a title without a logo shows no name", name("The Quiet Harbour").isNotEmpty())
+            screenshot("film-no-logo")
         }
     }
 

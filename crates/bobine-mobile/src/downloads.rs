@@ -104,6 +104,9 @@ pub struct DownloadedTitle {
     /// The images kept with the download, as paths in its folder, once they are there.
     pub poster: Option<String>,
     pub backdrop: Option<String>,
+    /// A film's logo, kept with it (#373): its page shows it in place of the title. An episode's
+    /// page names the episode, never with its series' logo.
+    pub logo: Option<String>,
     pub watched: bool,
 }
 
@@ -322,6 +325,7 @@ fn title(download: &Download, folder: &Path, play: Option<&OfflinePlay>) -> Down
                 overview: detail.overview.clone(),
                 poster: kept(&film.poster, images::POSTER),
                 backdrop: kept(&film.backdrop, images::BACKDROP),
+                logo: None,
                 watched: watched(film, play),
             }
         }
@@ -336,6 +340,7 @@ fn title(download: &Download, folder: &Path, play: Option<&OfflinePlay>) -> Down
                 overview: episode.overview.clone(),
                 poster: kept(&series.series.poster, images::POSTER),
                 backdrop: kept(&series.series.backdrop, images::BACKDROP),
+                logo: None,
                 watched: watched(&episode.item, play),
             }
         }

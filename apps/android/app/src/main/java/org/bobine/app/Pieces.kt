@@ -485,6 +485,14 @@ internal fun titleHeaderHeight(): Dp {
     return minOf(screen.screenWidthDp * 310f / 360f, screen.screenHeightDp * 0.55f, 420f).dp
 }
 
+/**
+ * The size a logo of [width] by [height] pixels is drawn at in [room] (its widest and its tallest,
+ * in pixels): as large as fits, never larger than it is (a small picture blown up turns blurry),
+ * never distorted (#373).
+ */
+internal fun logoFit(width: Int, height: Int, room: Size): Size =
+    Size(minOf(width.toFloat(), room.width), minOf(height.toFloat(), room.height))
+
 @Composable
 internal fun Paragraph(text: String, modifier: Modifier = Modifier) {
     Text(text, color = Cream.copy(alpha = 0.85f), fontSize = 14.sp, lineHeight = 21.sp, modifier = modifier.padding(horizontal = 16.dp))
