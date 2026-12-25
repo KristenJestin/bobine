@@ -456,7 +456,7 @@ fn home_line(
     ringed: Option<HomeControl>,
     window: &mut Window,
     cx: &mut Context<Shell>,
-) -> impl IntoElement {
+) -> impl IntoElement + use<> {
     let shown = slots[at].shown;
     let arrow = |up: bool, window: &mut Window, cx: &mut Context<Shell>| {
         let (name, glyph, control) = if up {
