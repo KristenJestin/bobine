@@ -132,6 +132,37 @@ class BottomBarOnTheEmulatorTest : EmulatorTest() {
     /** The bounds of [tag] in the window. */
     private fun bounds(tag: String) = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInWindow
 
+    /**
+     * The featured picture's dots apart from its buttons (#357): clearly further than the buttons
+     * are from the facts, so that they belong to the picture; whole inside it; and, given the row
+     * under the picture by its tag [below], no closer to that row than to the buttons.
+     */
+    private fun assertDotsApart(below: String? = null) {
+        assertTrue("the featured picture shows no dots (tag featured-dots) for its titles", waitForTag("featured-dots"))
+        // The facts' line, whichever title shows: its facts are joined by " · ".
+        val line = rule.onAllNodes(hasText(" · ", substring = true) and hasAnyAncestor(hasTestTag("featured")))
+            .onFirst().fetchSemanticsNode().boundsInWindow
+        val play = bounds("featured-play")
+        val more = bounds("featured-more")
+        val dots = bounds("featured-dots")
+        // The buttons may wrap on two lines: the facts meet the first, the dots follow the last.
+        val factsGap = minOf(play.top, more.top) - line.bottom
+        val dotsGap = dots.top - maxOf(play.bottom, more.bottom)
+        assertTrue(
+            "the dots are not clearly further from the buttons ($dotsGap px) than the buttons from the facts ($factsGap px)",
+            dotsGap >= factsGap * 1.5f,
+        )
+        val picture = bounds("featured")
+        assertTrue(
+            "the dots are cut: $dots in $picture",
+            dots.left >= picture.left && dots.right <= picture.right && dots.bottom <= picture.bottom + 0.5f && dots.height > 1f,
+        )
+        if (below != null) {
+            val rowGap = bounds(below).top - dots.bottom
+            assertTrue("the dots are closer to the row under the picture ($rowGap px) than to the buttons ($dotsGap px)", rowGap >= dotsGap)
+        }
+    }
+
     @Test
     fun each_place_shows_under_the_bar_in_portrait_and_landscape() {
         FakeServer(ROUTES + TOP + LISTS, token = TOKEN).use { server ->
@@ -147,6 +178,7 @@ class BottomBarOnTheEmulatorTest : EmulatorTest() {
             val root = rule.onRoot().fetchSemanticsNode().boundsInWindow
             assertTrue("the bar is not at the bottom", bounds("places").bottom >= root.bottom - 1f)
             assertTrue("the featured title is not under the status bar", bounds("featured").top <= root.top + 1f)
+            assertDotsApart(below = "library-Films")
 
             // More info opens the title's page, the bar under it.
             rule.onNodeWithTag("featured-more").performClick()
@@ -214,6 +246,7 @@ class BottomBarOnTheEmulatorTest : EmulatorTest() {
             assertTrue("the Home is gone in landscape", waitForTag("featured"))
             SystemClock.sleep(1_000)
             screenshot("home-landscape")
+            assertFalse("the dots show in landscape", tagged("featured-dots"))
             val window = rule.onRoot().fetchSemanticsNode().boundsInWindow
             val picture = bounds("featured")
             assertTrue("the picture takes more than 60 % of the height: $picture in $window", picture.height <= window.height * 0.6f + 1f)
@@ -261,13 +294,13 @@ class BottomBarOnTheEmulatorTest : EmulatorTest() {
             turn(UiAutomation.ROTATION_FREEZE_0, portrait = true)
             signIn(server)
             assertTrue("the Home never came", waitForTag("featured"))
-            rule.runOnUiThread {
+            fun narrow(fontScale: Float) = rule.runOnUiThread {
                 rule.activity.setContent {
                     val density = LocalDensity.current
                     BobineTheme {
                         Box(Modifier.fillMaxSize().background(Ink)) {
                             Box(Modifier.width(NARROW.dp).fillMaxHeight()) {
-                                CompositionLocalProvider(LocalDensity provides Density(density.density, LARGEST_FONT)) {
+                                CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
                                     App(rule.activity.core, Phone.downloads(rule.activity))
                                 }
                             }
@@ -275,9 +308,18 @@ class BottomBarOnTheEmulatorTest : EmulatorTest() {
                     }
                 }
             }
+            // The dots at 360 dp with the phone's own font first (#357).
+            narrow(rule.density.fontScale)
+            assertTrue("the Home never came", waitForTag("featured-play"))
+            SystemClock.sleep(1_000)
+            screenshot("narrow-dots")
+            assertDotsApart()
+            narrow(LARGEST_FONT)
             assertTrue("the Home never came", waitForTag("featured-play"))
             SystemClock.sleep(1_000)
             screenshot("narrow")
+            // The buttons on two lines: the dots as far from the last, nothing cut.
+            assertDotsApart()
             val width = with(rule.density) { NARROW.dp.toPx() }
             listOf("featured-play", "featured-more", "place-home", "place-search", "place-lists").forEach { tag ->
                 val node = bounds(tag)
@@ -352,6 +394,22 @@ class BottomBarOnTheEmulatorTest : EmulatorTest() {
             assertEquals("the bar is not on the Home", 1, rule.onAllNodes(hasTestTag("places")).fetchSemanticsNodes().size)
             SystemClock.sleep(800)
             screenshot("back-online")
+        }
+    }
+
+    @Test
+    fun one_featured_title_shows_no_dots_and_leaves_no_room_for_them() {
+        FakeServer(ROUTES + LONG_TOP + LISTS, token = TOKEN).use { server ->
+            turn(UiAutomation.ROTATION_FREEZE_0, portrait = true)
+            signIn(server)
+            assertTrue("the Home never came", waitForTag("featured-play"))
+            SystemClock.sleep(1_000)
+            screenshot("one-title")
+            assertFalse("one title shows dots", tagged("featured-dots"))
+            // Only the text's own bottom margin under the buttons, none kept for dots.
+            val room = bounds("featured").bottom - maxOf(bounds("featured-play").bottom, bounds("featured-more").bottom)
+            val margin = with(rule.density) { 12.dp.toPx() }
+            assertTrue("one title leaves room for dots under its buttons: $room px for a margin of $margin px", room <= margin + 1f)
         }
     }
 
