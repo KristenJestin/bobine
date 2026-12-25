@@ -103,6 +103,9 @@ pub struct Session {
     /// highest share heard, and the share shown easing to it.
     waiting_since: Option<Instant>,
     filling: Option<(f32, Glide)>,
+    /// The headless checks hold the wait: what the player says of its cache is not heard.
+    #[cfg(feature = "harness")]
+    harness_waits: bool,
     /// How many seeks the viewer asked for, so a seek can be told to the server.
     seeks: u64,
     /// What the server marked as skippable, by start, and whether an episode follows this one.
@@ -185,6 +188,8 @@ impl Session {
             buffering: false,
             waiting_since: None,
             filling: None,
+            #[cfg(feature = "harness")]
+            harness_waits: false,
             seeks: 0,
             segments: Vec::new(),
             has_next: false,
@@ -611,9 +616,10 @@ impl Session {
     }
 
     /// The headless checks hold the movie in a wait that filled `filling` of the cache, shown
-    /// at once: a local file never waits.
+    /// at once: a local file never waits, and mpv keeps saying so.
     #[cfg(feature = "harness")]
     pub fn harness_wait(&mut self, filling: f32, now: Instant) {
+        self.harness_waits = true;
         self.buffering = true;
         self.waiting_since = Some(now - MARK_AFTER);
         self.filling = Some((filling, Glide::new(filling, motion::quick())));
@@ -646,6 +652,12 @@ impl Session {
     pub fn update(&mut self, now: Instant) -> bool {
         self.opened_at.get_or_insert(now);
         for event in self.player.events() {
+            #[cfg(feature = "harness")]
+            if self.harness_waits
+                && matches!(event, PlayerEvent::Buffering(_) | PlayerEvent::Filling(_))
+            {
+                continue;
+            }
             match event {
                 PlayerEvent::Position(seconds) if !self.skipped_to_end => {
                     self.position = seconds;
