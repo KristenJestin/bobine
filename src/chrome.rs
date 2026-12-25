@@ -8,7 +8,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{
     Bounds, Context, Div, FontWeight, IntoElement, MouseButton, MouseDownEvent, Pixels, Point,
     Rgba, Role, SharedString, Stateful, Window, anchored, canvas, deferred, div, linear_color_stop,
-    linear_gradient, point, px, rgb, rgba,
+    linear_gradient, point, px, rgb, rgba, size,
 };
 
 use crate::brand;
@@ -65,15 +65,22 @@ const BACK_SLIDE: f32 = 14.;
 /// How far left the arrow moves under the pointer.
 const BACK_NUDGE: f32 = 3.;
 
-/// Where the account menu goes and how tall it is: under the button, its right edge on the
-/// button's (the button is at the bar's end), and above it when there is no room below.
+/// Where the account menu goes and how tall it is: under the capsule its button is in, its right
+/// edge on the button's (the button is at the bar's end), and above it when there is no room
+/// below.
 pub fn account_menu_place(
     button: Bounds<Pixels>,
     lines: usize,
     window_height: f32,
 ) -> (Point<Pixels>, f32) {
     let wanted = menu::height(lines) + MENU_HEADER + MENU_RULE;
-    let (at, height) = menu::place(button, wanted, window_height);
+    // From the capsule's edges, not the smaller button's: the menu never covers the bar.
+    let inset = px((CAPSULE - AVATAR) / 2.);
+    let capsule = Bounds::new(
+        point(button.left(), button.top() - inset),
+        size(button.size.width, px(CAPSULE)),
+    );
+    let (at, height) = menu::place(capsule, wanted, window_height);
     (point(button.right() - px(MENU_WIDTH), at.y), height)
 }
 
@@ -570,7 +577,6 @@ const BAR_FADE: f32 = 140.;
 mod tests {
     use super::*;
     use crate::menu::Menus;
-    use gpui_kit::size;
 
     #[test]
     fn the_active_pill_is_coral_with_text_that_reads_on_it() {
@@ -633,13 +639,14 @@ mod tests {
     }
 
     fn button_at(top: f32) -> Bounds<Pixels> {
-        Bounds::new(point(px(900.), px(top)), size(px(32.), px(32.)))
+        Bounds::new(point(px(900.), px(top)), size(px(AVATAR), px(AVATAR)))
     }
 
     #[test]
-    fn the_account_menu_opens_under_its_button_with_the_same_right_edge() {
-        let (at, height) = account_menu_place(button_at(16.), 2, 810.);
-        assert_eq!(at, point(px(932. - MENU_WIDTH), px(54.)));
+    fn the_account_menu_opens_under_the_capsule_with_its_buttons_right_edge() {
+        let button = CAPSULE_TOP + (CAPSULE - AVATAR) / 2.;
+        let (at, height) = account_menu_place(button_at(button), 2, 810.);
+        assert_eq!(at, point(px(930. - MENU_WIDTH), px(76.)));
         assert_eq!(height, menu::height(2) + MENU_HEADER + MENU_RULE);
     }
 
