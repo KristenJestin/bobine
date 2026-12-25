@@ -1,10 +1,12 @@
 package org.bobine.app
 
+import android.app.PictureInPictureParams
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
 import android.net.Uri
+import android.os.Build
 import android.os.SystemClock
 import android.view.SurfaceView
 import android.view.View
@@ -103,6 +105,19 @@ abstract class EmulatorTest {
     fun allowNotifications() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.uiAutomation.grantRuntimePermission(instrumentation.targetContext.packageName, android.Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    /**
+     * The app is closed with no small window to slip into. The rule closes it by opening an empty
+     * activity of its own over it: a film still playing could go into the small window as its
+     * activity finished, and leave the next test a system that still had a small window in hand
+     * (#349; seen in the logs of a failed run, not proven to be its cause).
+     */
+    @After
+    fun noSmallWindowAsTheRuleCloses() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        val off = PictureInPictureParams.Builder().setAutoEnterEnabled(false).build()
+        rule.runOnUiThread { runCatching { rule.activity.setPictureInPictureParams(off) } }
     }
 
     /**

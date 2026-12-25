@@ -185,6 +185,13 @@ class Playback(
     /** The pause the viewer asked for last: a film going on with another mpv keeps it, mpv's own may never have come. */
     private var pauseAsked = false
 
+    /**
+     * The surface changed size and mpv has not drawn there yet. A still picture (paused, ended) is
+     * drawn once at the new size, and that once may go into a buffer of the old size, which
+     * nothing draws again: the picture stayed shrunk in a corner (#349).
+     */
+    private var stillToRedraw = false
+
     /** The film plays from its descriptor, which mpv closes when it is done with it; from [start] seconds. */
     fun open(uri: Uri, start: Double = 0.0) {
         applyKept()
@@ -325,6 +332,19 @@ class Playback(
     fun resize(width: Int, height: Int) {
         mpv.setProperty("android-surface-size", "${width}x$height")
         current.update { it.copy(surfaceWidth = width.toLong(), surfaceHeight = height.toLong()) }
+        stillToRedraw = !current.value.drawnAtSurfaceSize
+    }
+
+    /**
+     * mpv drew at the surface's size: a film that does not play is drawn once more, now into a
+     * buffer of that size. An empty overlay makes mpv redraw its still picture: no seek, no sound,
+     * nothing drawn over it. A playing film draws itself with its next frame.
+     */
+    private fun redrawStill() {
+        val state = current.value
+        if (!stillToRedraw || !state.drawnAtSurfaceSize) return
+        stillToRedraw = false
+        if (state.paused || state.ended) mpv.command("osd-overlay", REDRAW_OVERLAY, "ass-events", "")
     }
 
     /**
@@ -488,8 +508,14 @@ class Playback(
             "video-params/h" -> current.update { it.copy(height = value as? Long ?: 0) }
             "frame-drop-count" -> current.update { it.copy(droppedFrames = value as? Long ?: 0) }
             "decoder-frame-drop-count" -> current.update { it.copy(decoderDroppedFrames = value as? Long ?: 0) }
-            "osd-width" -> current.update { it.copy(drawnWidth = value as? Long ?: 0) }
-            "osd-height" -> current.update { it.copy(drawnHeight = value as? Long ?: 0) }
+            "osd-width" -> {
+                current.update { it.copy(drawnWidth = value as? Long ?: 0) }
+                redrawStill()
+            }
+            "osd-height" -> {
+                current.update { it.copy(drawnHeight = value as? Long ?: 0) }
+                redrawStill()
+            }
         }
     }
 
@@ -511,6 +537,9 @@ fun descriptorUrl(fd: Int) = "fdclose://$fd"
 
 /** The subtitles' size [steps] tenths away from [scale], from half to two and a half times mpv's. */
 fun subtitleScaleBy(scale: Double, steps: Int): Double = ((scale * 10).roundToInt() + steps).coerceIn(5, 25) / 10.0
+
+/** The OSD overlay [Playback] sets, empty, to have mpv draw its still picture again (#349). */
+private const val REDRAW_OVERLAY = "1"
 
 /** How long a playing film may go without a picture or a word of mpv before [Playback.watch] asks mpv. */
 const val STALL_MS = 10_000L

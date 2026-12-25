@@ -23,6 +23,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.After
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import kotlin.math.abs
 
@@ -36,17 +37,19 @@ class MediaControlsOnTheEmulatorTest : EmulatorTest() {
 
     @Test
     fun leaving_the_app_while_a_film_plays_keeps_it_in_the_small_window() {
-        openFilm(FILM_4X3)
+        // The two-minute film: it still plays as the small window takes its size, which may come
+        // seconds after the app is left, however slow the runner (#349).
+        openFilm(FILM_4X3_LONG)
         waitForSubtitle(SubtitleInk.Yellow, "playing")
         showControls()
         home()
         waitFor("the film did not go into the small window when the app was left", 15_000) { inSmallWindow() }
-        // It plays on there: the session says so, before the twenty-second film ends.
+        // It plays on there: the session says so.
         waitFor("the film does not play on in the small window", 5_000) { session().playbackState?.state == PlaybackState.STATE_PLAYING }
         settle()
         waitFor("the controls stay drawn in the small window", 5_000) { !drawn("player-back") && !drawn("play-pause") }
         assertSubtitleInsideTheSmallWindow()
-        assertTheSmallWindowShowsTheFilmsRatio()
+        assertThePictureShowsTheFilmsRatio("small window")
         screenshot("small-window")
     }
 
@@ -159,15 +162,16 @@ class MediaControlsOnTheEmulatorTest : EmulatorTest() {
     }
 
     /**
-     * The small window's picture is the film's, 4:3: not one drawn for the full screen, stretched
-     * by the system into the small window (#253). The window's place and the screenshot are read
-     * one after the other while Android may still move the window: a shot is judged only when the
-     * place is the same before and after it, and the picture has 10 s to show its ratio. One
-     * stretched for good still fails.
+     * The picture in the [where] is the film's, 4:3: not one drawn for another size and stretched
+     * by the system (#253), nor a still picture drawn once into a buffer of the size before (#349).
+     * The window's place and the screenshot are read one after the other while Android may still
+     * move the window: a shot is judged only when the place is the same before and after it, and
+     * the picture has 10 s to show its ratio. A wrong one still fails, with the whole screen kept,
+     * and says whether the film was playing.
      */
-    private fun assertTheSmallWindowShowsTheFilmsRatio() {
+    private fun assertThePictureShowsTheFilmsRatio(where: String) {
         val until = SystemClock.uptimeMillis() + 10_000
-        var says = "no screenshot of the small window"
+        var says = "no screenshot of the $where"
         while (true) {
             val before = surfaceArea()
             val shot = instrumentation.uiAutomation.takeScreenshot()
@@ -179,11 +183,17 @@ class MediaControlsOnTheEmulatorTest : EmulatorTest() {
                 val ground = filmGround(picture)
                 val ratio = ground?.let { it.width().toDouble() / it.height() }
                 if (ratio != null && abs(ratio - 4.0 / 3) <= 4.0 / 3 * 0.08) return
-                says = "${filmGroundSays(picture)} in ${area.width()}×${area.height()}"
+                says = "${filmGroundSays(picture)} in the picture at $area"
             } else if (area == null) {
-                says = "no SurfaceView in the small window"
+                says = "no SurfaceView in the $where"
             }
-            assertTrue("the small window shows $says, not the film's 1.33: stretched", SystemClock.uptimeMillis() < until)
+            if (SystemClock.uptimeMillis() >= until) {
+                instrumentation.uiAutomation.takeScreenshot()?.let { save(it, "${where.replace(' ', '-')}-failed") }
+                if (session().playbackState?.state != PlaybackState.STATE_PLAYING) {
+                    fail("the film does not play and the $where shows $says, not the film's 1.33: its still picture was not drawn again at the new size")
+                }
+                fail("the $where shows $says, not the film's 1.33: stretched")
+            }
             SystemClock.sleep(500)
         }
     }
@@ -217,6 +227,7 @@ class MediaControlsOnTheEmulatorTest : EmulatorTest() {
 
     private companion object {
         const val FILM_4X3 = "film-4x3-h264.mkv"
+        const val FILM_4X3_LONG = "film-4x3-long-h264.mkv"
 
         /** The small window's subtitle is small: fewer pixels of ink than full screen. */
         const val SMALL_INK = 40

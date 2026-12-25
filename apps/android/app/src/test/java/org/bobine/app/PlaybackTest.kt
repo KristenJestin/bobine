@@ -169,6 +169,57 @@ class PlaybackTest {
         assertEquals(Cover.None, shown(revealed = true))
     }
 
+    /** The commands that draw mpv's still picture again (#349). */
+    private fun redraws() = mpv.commands.count { it.firstOrNull() == "osd-overlay" }
+
+    @Test
+    fun a_paused_film_is_drawn_again_once_mpv_took_the_new_size() {
+        playback.resize(2272, 1080)
+        plays()
+        drawnAt(2272, 1080)
+        playback.onProperty("pause", true)
+        // The small window: mpv draws the still picture once, before the buffer has the new size.
+        playback.resize(533, 400)
+        assertEquals(0, redraws())
+        drawnAt(533, 400)
+        assertEquals(1, redraws())
+        // Once only: the size said again draws nothing more.
+        drawnAt(533, 400)
+        assertEquals(1, redraws())
+    }
+
+    @Test
+    fun an_ended_film_is_drawn_again_once_mpv_took_the_new_size() {
+        playback.resize(533, 400)
+        plays()
+        drawnAt(533, 400)
+        playback.onProperty("eof-reached", true)
+        playback.resize(2272, 1080)
+        drawnAt(2272, 1080)
+        assertEquals(1, redraws())
+    }
+
+    @Test
+    fun a_playing_film_is_not_drawn_again_after_a_change_of_size() {
+        playback.resize(2272, 1080)
+        plays()
+        drawnAt(2272, 1080)
+        playback.resize(533, 400)
+        drawnAt(533, 400)
+        assertEquals(0, redraws())
+    }
+
+    @Test
+    fun the_same_size_said_again_draws_nothing_more() {
+        playback.resize(533, 400)
+        plays()
+        drawnAt(533, 400)
+        playback.onProperty("pause", true)
+        playback.resize(533, 400)
+        drawnAt(533, 400)
+        assertEquals(0, redraws())
+    }
+
     @Test
     fun a_new_quality_as_wide_as_the_one_before_shows_its_picture() {
         playback.openStream(Stream("http://server.test/8", null), 0.0, emptyList())
