@@ -299,6 +299,7 @@ pub struct Shell {
     page: (Screen, usize),
     page_turns: u64,
     /// The shape of the page while it waits for its content.
+    #[allow(dead_code, reason = "a stub for the tests")]
     pub shapes: Shapes,
     turned_forward: bool,
     /// The window's size at the last draw: a chip menu does not follow its chip when it changes.
