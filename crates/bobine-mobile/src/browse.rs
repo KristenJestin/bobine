@@ -216,6 +216,8 @@ pub struct FilmPage {
     pub overview: Option<String>,
     pub poster: Option<Picture>,
     pub backdrop: Option<Picture>,
+    /// The title drawn as an image, when the server has one: shown in place of the title (#373).
+    pub logo: Option<Picture>,
     pub progress: Option<f32>,
     pub watched: bool,
     /// In the user's list.
@@ -269,6 +271,8 @@ pub struct SeriesPage {
     pub overview: Option<String>,
     pub poster: Option<Picture>,
     pub backdrop: Option<Picture>,
+    /// The title drawn as an image, when the server has one: shown in place of the title (#373).
+    pub logo: Option<Picture>,
     pub cast: Vec<Person>,
     /// In the user's list.
     pub favourite: bool,
@@ -489,6 +493,7 @@ impl Core {
             overview: detail.overview.clone(),
             poster: picture(film.poster.as_ref()),
             backdrop: picture(film.backdrop.as_ref()),
+            logo: picture(detail.logo.as_ref()),
             progress: progress(film),
             watched: film.watched,
             favourite: detail.favourite,
@@ -525,6 +530,7 @@ impl Core {
             overview: detail.overview.clone(),
             poster: picture(series.poster.as_ref()),
             backdrop: picture(series.backdrop.as_ref()),
+            logo: picture(detail.logo.as_ref()),
             cast: detail.cast.iter().map(person).collect(),
             favourite: detail.favourite,
             seasons: seasons

@@ -169,3 +169,17 @@ fun ServerImage(
         bitmap?.let { Image(it, contentDescription = null, modifier = Modifier.fillMaxSize().alpha(shown), contentScale = scale) }
     }
 }
+
+/**
+ * A title's logo from the server, once it is here: null until then, where there is none, and when
+ * it cannot be had. The Home's featured title and a title's page (#373) draw it in place of the name.
+ */
+@Composable
+internal fun serverLogo(logo: Picture?): ImageBitmap? {
+    val images = LocalImages.current
+    val bitmap by produceState(logo?.let { images?.cached(it, Images.LOGO) }, logo) {
+        value = logo?.let { images?.cached(it, Images.LOGO) }
+        if (value == null && logo != null && images != null) value = images.load(logo, Images.LOGO)
+    }
+    return bitmap
+}

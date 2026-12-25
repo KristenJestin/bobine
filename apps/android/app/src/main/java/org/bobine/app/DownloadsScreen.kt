@@ -50,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -465,6 +466,8 @@ private fun DownloadedPage(title: DownloadedTitle, onPlay: () -> Unit, onBack: (
             rating = null,
             back = onBack,
             backdrop = { Kept(title.backdrop ?: title.poster, it) },
+            logo = kept(title.logo),
+            withLogo = title.logo != null,
         )
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (title.watched) Watched()
@@ -482,15 +485,22 @@ private fun DownloadedPage(title: DownloadedTitle, onPlay: () -> Unit, onBack: (
 /** An image kept with a download, read from its file: no server needed. It fades in once read. */
 @Composable
 private fun Kept(path: String?, modifier: Modifier) {
-    var bitmap by remember(path) { mutableStateOf<android.graphics.Bitmap?>(null) }
-    LaunchedEffect(path) {
-        bitmap = path?.let { withContext(Dispatchers.IO) { runCatching { BitmapFactory.decodeFile(it) }.getOrNull() } }
-    }
+    val bitmap = kept(path)
     Box(modifier.background(Raised)) {
         Crossfade(bitmap, label = "kept") { now ->
             if (now != null) {
-                Image(now.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                Image(now, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             }
         }
     }
+}
+
+/** An image kept with a download, once read from its file: null until then, and when it cannot be read. */
+@Composable
+private fun kept(path: String?): ImageBitmap? {
+    var bitmap by remember(path) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(path) {
+        bitmap = path?.let { withContext(Dispatchers.IO) { runCatching { BitmapFactory.decodeFile(it)?.asImageBitmap() }.getOrNull() } }
+    }
+    return bitmap
 }

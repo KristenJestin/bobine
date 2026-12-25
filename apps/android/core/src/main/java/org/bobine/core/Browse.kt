@@ -179,6 +179,8 @@ data class FilmPage(
     /** The server lets the user download it: the page shows Download (#149). */
     val downloadable: Boolean = false,
     val trailer: Trailer? = null,
+    /** The title drawn as an image, when the server has one: shown in place of the title (#373). */
+    val logo: Picture? = null,
 )
 
 data class SeasonRow(
@@ -227,4 +229,6 @@ data class SeriesPage(
     val trailer: Trailer? = null,
     /** When every episode is watched, the one Play again starts: the series' first. */
     val again: EpisodeRow? = null,
+    /** The title drawn as an image, when the server has one: shown in place of the title (#373). */
+    val logo: Picture? = null,
 )

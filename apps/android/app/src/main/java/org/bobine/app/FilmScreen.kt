@@ -99,7 +99,7 @@ private fun FilmBody(film: FilmPage, model: FilmModel, scroll: ScrollState, open
             .padding(bottom = 24.dp).testTag("film"),
         verticalArrangement = Arrangement.spacedBy(22.dp),
     ) {
-        Header(film.backdrop, film.poster, film.title, filmFacts(film.year, film.minutes, film.ageRating, film.versions), film.rating, back) {
+        Header(film.backdrop, film.poster, film.title, filmFacts(film.year, film.minutes, film.ageRating, film.versions), film.rating, back, logo = film.logo) {
             if (film.genres.isNotEmpty()) Genres(film.genres, LibraryKind.Films, open)
         }
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
