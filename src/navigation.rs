@@ -45,9 +45,10 @@ impl Screen {
         !matches!(self, Screen::Login | Screen::Player)
     }
 
-    /// Detail pages also say where Escape leads, under the bar. A full list does not: it is laid
-    /// out like the library grids, and the bar's Home leads back. The Downloads page does, but
-    /// only when pushed over a film or a series (`back_label`): from the bar it is a root.
+    /// Detail pages also say where Escape leads, with Back left of the pages. A full list does
+    /// not: it is laid out like the library grids, and the bar's Home leads back. The Downloads
+    /// page does, but only when pushed over a film or a series (`back_label`): from the bar it
+    /// is a root.
     pub fn shows_back_link(self) -> bool {
         matches!(
             self,
@@ -134,14 +135,13 @@ impl NavEntry {
         NavEntry::Downloads,
     ];
 
-    /// In the order of the pill bar: Downloads beside Lists.
-    pub const BAR: [NavEntry; 7] = [
+    /// In the order of the pages' capsule: Downloads is one of the tools, beside it.
+    pub const PAGES: [NavEntry; 6] = [
         NavEntry::Home,
         NavEntry::Films,
         NavEntry::Series,
         NavEntry::Collections,
         NavEntry::MyList,
-        NavEntry::Downloads,
         NavEntry::Discover,
     ];
 

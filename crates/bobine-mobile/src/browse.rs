@@ -239,6 +239,8 @@ pub struct SeasonRow {
     pub unwatched: u32,
     /// How many episodes it holds, when the server said: the Download sheet says it (#283).
     pub episodes: Option<u32>,
+    /// Its number, when the server said: its episodes to come are found by it (#355).
+    pub number: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -545,6 +547,7 @@ impl Core {
                     name: season.name,
                     unwatched: season.unwatched,
                     episodes: season.episodes,
+                    number: season.number,
                 })
                 .collect(),
             next: next.as_ref().map(episode_row),
