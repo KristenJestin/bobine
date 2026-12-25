@@ -1131,7 +1131,7 @@ pub(super) fn wide_offer(
     let left = home_page::time_left(title);
     let progress = home_page::progress(title);
     let shown = image.clone();
-    let draw = move |layer: Stateful<Div>| {
+    let draw = move |layer: Stateful<Div>, _: f32| {
         let picture_box = div()
             .relative()
             .w(px(width))
@@ -1323,7 +1323,7 @@ mod tests {
             move || {
                 let name = ElementId::from(("poster", 0usize));
                 super::super::film_look(&poster, None, ROW_POSTER, &name, false, None, false)
-                    .draw(None)
+                    .draw(None, 1.)
                     .into_any_element()
             },
             cx,
@@ -1340,7 +1340,7 @@ mod tests {
             move || {
                 let pick = Pick::Row(Rc::from(vec![wide.clone()]), 0);
                 let offer = wide_offer(&wide, None, pick, WIDE, false);
-                (offer.draw)(div().id("layer")).into_any_element()
+                (offer.draw)(div().id("layer"), 1.).into_any_element()
             },
             cx,
         );
