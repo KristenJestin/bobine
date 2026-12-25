@@ -75,6 +75,7 @@ use crate::reports::{self, Reporting};
 use crate::ring::Ring;
 use crate::screens;
 use crate::series_page::{self, Next, UpNext};
+use crate::shapes::Shapes;
 use crate::theme;
 use crate::video::Rect;
 use crate::video::blackout::{self, layer::Screens};
@@ -297,6 +298,8 @@ pub struct Shell {
     /// new page in, forwards (deeper) or backwards.
     page: (Screen, usize),
     page_turns: u64,
+    /// The shape of the page while it waits for its content.
+    pub shapes: Shapes,
     turned_forward: bool,
     /// The window's size at the last draw: a chip menu does not follow its chip when it changes.
     viewport: Size<Pixels>,
@@ -539,6 +542,7 @@ impl Shell {
             image_wake: None,
             page: (Screen::Login, 0),
             page_turns: 0,
+            shapes: Shapes::new(false),
             turned_forward: true,
             viewport: Size::default(),
             curtain: None,

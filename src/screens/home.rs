@@ -283,7 +283,7 @@ fn leaving_rows(
 }
 
 /// How tall the header is in a window of this height.
-fn hero_height(window_height: f32) -> f32 {
+pub(super) fn hero_height(window_height: f32) -> f32 {
     (window_height * 0.72).clamp(460., 760.)
 }
 

@@ -37,7 +37,7 @@ use crate::trailer;
 /// How far under the top of the window an episode a notification opened lands: clear of the bar.
 const IN_VIEW_TOP: f32 = 96.;
 
-const STILL_WIDTH: f32 = 190.;
+pub(super) const STILL_WIDTH: f32 = 190.;
 const STILL_HEIGHT: f32 = 107.;
 const CARD_WIDTH: f32 = 360.;
 
@@ -115,6 +115,11 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .into_any_element()
 }
 
+/// How tall a series' header is in a window of this height.
+pub(super) fn hero_height(window_height: f32) -> f32 {
+    (window_height * 0.62).clamp(440., 680.)
+}
+
 /// What the page shows, read once per frame.
 struct Shown {
     seasons: Vec<Season>,
@@ -159,7 +164,7 @@ fn hero(
 ) -> Div {
     let series = &detail.series;
     let backdrop = shell.image(series.backdrop.as_ref(), images::BACKDROP, cx);
-    let height = (window_height * 0.62).clamp(440., 680.);
+    let height = hero_height(window_height);
     let play = shown.next.clone().map(|next| {
         let label = series_page::play_label(&next);
         theme::primary_button("series-play", Some(IconName::Play), label, window, cx)

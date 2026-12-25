@@ -198,7 +198,7 @@ fn hero(
 ) -> Div {
     let film = &detail.film;
     let backdrop = shell.image(film.backdrop.as_ref(), images::BACKDROP, cx);
-    let height = (window_height * 0.86).clamp(560., 900.);
+    let height = hero_height(window_height);
 
     let play = theme::primary_button(
         "film-play",
@@ -483,6 +483,11 @@ pub(super) fn trailer_button(
     theme::ghost_button(id, Some(IconName::PlayCircle), "Trailer", window, cx)
         .opacity(fade.level(now))
         .on_click(cx.listener(|shell, _, window, cx| shell.play_trailer(window, cx)))
+}
+
+/// How tall a film's header is in a window of this height.
+pub(super) fn hero_height(window_height: f32) -> f32 {
+    (window_height * 0.86).clamp(560., 900.)
 }
 
 /// The backdrop over the whole width, darkened towards the text and the page below.
