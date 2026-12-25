@@ -115,10 +115,14 @@ class HomeTilesOnTheEmulatorTest : EmulatorTest() {
             assertEquals("$step: $tag is not one button", Role.Button, node.config.getOrNull(SemanticsProperties.Role))
             assertEquals("$step: $tag says more than its name", null, node.config.getOrNull(SemanticsProperties.ContentDescription))
             val layout = mutableListOf<TextLayoutResult>()
-            rule.onAllNodes(hasText(name) and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true).onFirst()
-                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
+            val words = rule.onAllNodes(hasText(name) and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true).onFirst()
+            words.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
+            // The width the name needs in the width it has: a text that never wraps says it
+            // overflows even when it is whole.
             val laid = layout.first()
-            assertFalse("$step: $name is cut in its tile: ${laid.lineCount} lines", laid.hasVisualOverflow || laid.lineCount > 1)
+            val needs = laid.multiParagraph.maxIntrinsicWidth
+            val has = words.fetchSemanticsNode().size.width
+            assertTrue("$step: $name is cut in its tile: ${laid.lineCount} lines, $needs px in $has", laid.lineCount == 1 && needs <= has + 1f)
             node.boundsInRoot.width
         }
         assertTrue("$step: the tiles are not of one width: $widths", widths.all { abs(it - widths.first()) <= 1f })
