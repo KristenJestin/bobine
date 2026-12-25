@@ -187,8 +187,8 @@ struct Look {
 }
 
 impl Look {
-    /// The poster, with `layer` over its picture.
-    fn draw(&self, layer: Option<Stateful<Div>>) -> Div {
+    /// The poster, with `layer` over its picture and its marks showing `marks` of the way.
+    fn draw(&self, layer: Option<Stateful<Div>>, marks: f32) -> Div {
         let width = self.width;
         div()
             .w(px(width))
@@ -203,6 +203,7 @@ impl Look {
                     self.corner.clone(),
                     width,
                     self.outlined,
+                    marks,
                 )
                 .children(self.progress.map(|fraction| {
                     div()
@@ -316,7 +317,7 @@ fn film_offer(
         image,
         play: Play::Target(PlayTarget::Film(film.id.clone())),
         quick: Some(quick),
-        draw: Rc::new(move |layer| look.draw(Some(layer))),
+        draw: Rc::new(move |layer, marks| look.draw(Some(layer), marks)),
         label: card_name(
             a11y,
             &film.title,
@@ -352,7 +353,7 @@ fn series_offer(
         ),
         play: Play::Target(PlayTarget::Series(series.id.clone())),
         quick,
-        draw: Rc::new(move |layer| look.draw(Some(layer))),
+        draw: Rc::new(move |layer, marks| look.draw(Some(layer), marks)),
         label: card_name(a11y, &series.title, series_page::years(series).as_deref()),
     }
 }
@@ -412,7 +413,7 @@ fn film_card(
         // It opens nothing and plays nothing.
         let progress = with_progress.then(|| shell.marks.progress(film)).flatten();
         let look = film_look(film, image, width, &id, true, progress, film.watched);
-        return div().id(id).flex_none().child(look.draw(None));
+        return div().id(id).flex_none().child(look.draw(None, 1.));
     }
     let a11y = shell.a11y;
     let offer = film_offer(&shell.marks, film, image, width, &id, with_progress, a11y);
@@ -444,7 +445,7 @@ fn series_card(
     card(shell, id, offer, cx)
 }
 
-/// The picture of the poster `id`, with its marks.
+/// The picture of the poster `id`, with its marks showing `marks` of the way.
 fn poster_image(
     id: &ElementId,
     image: Option<Arc<RenderImage>>,
@@ -452,6 +453,7 @@ fn poster_image(
     corner: Corner,
     width: f32,
     outlined: bool,
+    marks: f32,
 ) -> Div {
     let round = |child: Div| {
         child
@@ -466,6 +468,13 @@ fn poster_image(
             .justify_center()
             .bg(theme::accent())
             .text_color(theme::background())
+            .opacity(marks)
+    };
+    // Hidden, the marks are not drawn at all.
+    let (rating, corner) = if marks > 0. {
+        (rating, corner)
+    } else {
+        (None, Corner::Nothing)
     };
     div()
         .relative()
@@ -481,7 +490,14 @@ fn poster_image(
             rgba(0x00000000)
         })
         .children(picture(image, theme::RADIUS))
-        .children(rating.map(|rating| badge(rating).absolute().top(px(8.)).left(px(8.))))
+        .children(rating.map(|rating| {
+            badge(rating)
+                .debug_selector(|| format!("rating-mark {id}"))
+                .absolute()
+                .top(px(8.))
+                .left(px(8.))
+                .opacity(marks)
+        }))
         .children(match corner {
             Corner::Nothing => None,
             Corner::Watched => Some(
@@ -491,6 +507,7 @@ fn poster_image(
             ),
             Corner::Count(count) => Some(
                 round(div())
+                    .debug_selector(|| format!("count-mark {id}"))
                     .px(px(7.))
                     .text_size(px(12.))
                     .font_weight(FontWeight::BOLD)
