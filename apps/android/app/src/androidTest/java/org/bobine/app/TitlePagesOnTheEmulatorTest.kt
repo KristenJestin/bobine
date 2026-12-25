@@ -658,7 +658,8 @@ class TitlePagesOnTheEmulatorTest : EmulatorTest() {
     @Test
     fun a_series_with_a_logo_shows_it_and_a_title_without_one_or_whose_logo_fails_shows_its_name() {
         val withLogo = AtomicBoolean(true)
-        val harbour = HARBOUR_DETAIL.replaceFirst("\"ImageTags\":{\"Primary\":\"p-$HARBOUR\"}", "\"ImageTags\":{\"Primary\":\"p-$HARBOUR\",\"Logo\":\"l-$HARBOUR\"}")
+        // A tag of its own: the phone keeps the logo another test loaded, and would not ask for it again.
+        val harbour = HARBOUR_DETAIL.replaceFirst("\"ImageTags\":{\"Primary\":\"p-$HARBOUR\"}", "\"ImageTags\":{\"Primary\":\"p-$HARBOUR\",\"Logo\":\"broken-$HARBOUR\"}")
         val routes = ROUTES + mapOf(
             "/Items/$TIDEWATER" to TIDEWATER_DETAIL.replaceFirst("\"ImageTags\":{\"Primary\":\"p-$TIDEWATER\"}", "\"ImageTags\":{\"Primary\":\"p-$TIDEWATER\",\"Logo\":\"l-$TIDEWATER\"}"),
             "/Items/$TIDEWATER/Images/Logo" to logo(),
