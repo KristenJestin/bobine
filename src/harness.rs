@@ -21,6 +21,11 @@
 //! (`DRAWS`). `--segments N` gives the fake server's films the segments of a media N seconds long:
 //! a recap 0 to 4 s, an intro 5 to 15 s, the credits for the last 15 s.
 //! `--slower N` makes every move N times slower, to photograph it.
+//!
+//! The mark (#361): `--screen opening-one` and `opening-two` play the film from its page, the way
+//! in held on its first step or its second; `--screen home-lost` is the Home with no server and
+//! nothing downloaded.
+//!
 //! `--shapes` holds every page on its shape, as while it waits for its content.
 
 use std::sync::Arc;
@@ -458,6 +463,8 @@ fn page_of(screen: &str) -> Option<Screen> {
         "watchlist-home" => Screen::Home,
         "watchlist" => Screen::Watchlist,
         "settings-watchlist" => Screen::Settings,
+        "opening-one" | "opening-two" => Screen::Player,
+        "home-lost" => Screen::Home,
         _ => return None,
     })
 }
@@ -564,6 +571,18 @@ fn show_screen(
     let to_downloads = wants(&["downloads"]);
     // The Home with no server: what is downloaded, the Offline pill, the bar's entries dimmed.
     let offline = wants(&["home-offline"]);
+    // The mark (#361): the way into the player held at a step, the server lost with nothing
+    // downloaded.
+    let opening = match screen.as_str() {
+        "opening-one" => Some(1),
+        "opening-two" => Some(2),
+        _ => None,
+    };
+    let (to_library, to_film) = (
+        to_library || opening.is_some(),
+        to_film || opening.is_some(),
+    );
+    let lost = wants(&["home-lost"]);
     // The request server's screens, with the fake one configured as a user would.
     let seerr = wants(&[
         "discover",
@@ -722,6 +741,15 @@ fn show_screen(
                                 if play {
                                     // The local file is shorter than the fake film's resume point.
                                     shell.play_film(From::Beginning, window, cx);
+                                }
+                                if opening.is_some() {
+                                    shell.harness_steps = opening;
+                                    shell.play_film(From::Beginning, window, cx);
+                                }
+                                // Late, so that the photographs see the ball swing.
+                                if lost {
+                                    fake.state.lock().unwrap().down = true;
+                                    shell.harness_offline(cx);
                                 }
                                 // The watchlist's tile, under Continue watching, in view.
                                 if screen == "watchlist-home" {
