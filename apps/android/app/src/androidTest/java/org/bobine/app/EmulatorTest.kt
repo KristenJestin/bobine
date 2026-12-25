@@ -91,6 +91,17 @@ abstract class EmulatorTest {
             .getSharedPreferences(SharedHomeLayouts.NAME, Context.MODE_PRIVATE).edit().clear().commit()
     }
 
+    /**
+     * Each library opens by title, with no filter (#397): its sort is kept on the phone, from one
+     * test to the next, before the app gives [LibraryAsks] its preferences.
+     */
+    @Before
+    fun forgetTheLibraries() {
+        LibraryAsks.forget()
+        InstrumentationRegistry.getInstrumentation().targetContext
+            .getSharedPreferences(LibraryAsks.NAME, Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
     /** A crash of a test before stays out of this one's Settings (#334). */
     @Before
     fun forgetTheLastCrash() {

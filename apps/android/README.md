@@ -79,7 +79,9 @@ picked on the phone with libmpv, full screen, its subtitles whole and readable i
     over the whole library (`Core::library` takes one record), and
     the alphabet beside a grid by title, which jumps to a letter's first title, loaded or not: the
     grid keeps each poster at its place in the library. The choices are kept per library while the
-    app lives, and in the saved state (`LibraryTest`).
+    app lives, and in the saved state; each library's sort alone is kept on the phone too, in the
+    preferences `library-sorts` (#397: the filters go when the app closes, and See all's and a
+    genre's own orders are never written as the library's) (`LibraryTest`).
   - Marks (#236): Favorite (a heart, #294) and Watched under Play on a film's page, Favorite under a series' main
     button and Mark all watched beside its season's pill, and a long press on a poster or an episode opens its sheet of actions
     (`Actions`). `Marks` shows a press at once and asks the core (`setWatched`, `setFavourite`,
