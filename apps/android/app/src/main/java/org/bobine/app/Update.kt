@@ -157,12 +157,19 @@ data class AppVersion(val major: Int, val minor: Int, val patch: Int, val pre: L
 }
 
 /**
- * Whether a build of [installed] follows [candidate]: a beta follows the betas and the releases, a
- * release the releases only. An alpha is never offered, and an alpha's or a local build follows
- * nothing.
+ * Whether a build of [installed] follows [candidate]: the releases, and the betas too when it gets
+ * them ([betas], the Settings' Get the betas, #387). An alpha is never offered, and an alpha's or a
+ * local build follows nothing.
  */
-fun follows(installed: AppVersion, candidate: AppVersion): Boolean =
-    installed.looks && candidate.looks && (candidate.stable || !installed.stable)
+fun follows(installed: AppVersion, candidate: AppVersion, betas: Boolean): Boolean =
+    installed.looks && candidate.looks && (candidate.stable || betas)
+
+/**
+ * Whether [candidate] is offered to a build of [installed]: followed, and newer than it, never a
+ * version below the one installed. The one rule of a look and of an offer kept.
+ */
+fun offers(installed: AppVersion, candidate: AppVersion, betas: Boolean): Boolean =
+    candidate > installed && follows(installed, candidate, betas)
 
 /** The APK a release carries: where GitHub serves it, and its size in bytes. */
 data class Asset(val url: String, val size: Long)
@@ -170,11 +177,12 @@ data class Asset(val url: String, val size: Long)
 data class Release(val version: AppVersion, val apk: Asset)
 
 /**
- * The newest release of [listing] (GitHub's list of releases, as JSON) that a build of [installed]
- * follows and that is newer than it, with its APK (`bobine-<version>.apk`); none when there is no
- * such release. A release without its APK, a draft and a tag that is no version are passed over.
+ * The newest release of [listing] (GitHub's list of releases, as JSON) [offers] to a build of
+ * [installed], the betas too or not ([betas]), with its APK (`bobine-<version>.apk`); none when
+ * there is no such release. A release without its APK, a draft and a tag that is no version are
+ * passed over.
  */
-fun newestOf(installed: AppVersion, listing: String): Release? {
+fun newestOf(installed: AppVersion, listing: String, betas: Boolean): Release? {
     val releases = JSONArray(listing)
     var best: Release? = null
     for (i in 0 until releases.length()) {
@@ -183,7 +191,7 @@ fun newestOf(installed: AppVersion, listing: String): Release? {
         val tag = release.optString("tag_name")
         if (!tag.startsWith("v")) continue
         val version = AppVersion.parse(tag.substring(1)) ?: continue
-        if (!follows(installed, version) || version <= installed) continue
+        if (!offers(installed, version, betas)) continue
         val apk = apkOf(release, version) ?: continue
         if (best == null || version > best.version) best = Release(version, apk)
     }
@@ -298,7 +306,7 @@ class Gone : IOException("the release's APK is no longer there")
 
 /** The releases of the repository, as anyone reads them: the request says `Bobine/<version>`. */
 class GitHub(private val web: Web, private val userAgent: String) {
-    fun newest(installed: AppVersion): Release? = newestOf(installed, listing())
+    fun newest(installed: AppVersion, betas: Boolean): Release? = newestOf(installed, listing(), betas)
 
     private fun listing(): String = follow(web, RELEASES, userAgent, "application/vnd.github+json").use { reply ->
         if (reply.status != 200) throw IOException("GitHub answered ${reply.status}")
@@ -514,7 +522,10 @@ class InstallStatus : BroadcastReceiver() {
 
 // What the app keeps.
 
-/** When the app last looked, the version whose card was hidden, and the last release found. */
+/**
+ * When the app last looked, the version whose card was hidden, the last release found, and whether
+ * the phone gets the betas.
+ */
 class UpdateMemory(private val preferences: SharedPreferences) {
     var lastCheck: Long?
         get() = if (preferences.contains(LAST_CHECK)) preferences.getLong(LAST_CHECK, 0) else null
@@ -552,6 +563,13 @@ class UpdateMemory(private val preferences: SharedPreferences) {
             preferences.edit().apply { if (value == null) remove(REPLACING) else putString(REPLACING, value.toString()) }.commit()
         }
 
+    /** The Settings' Get the betas (#387); none until a beta's start or the viewer's answer. */
+    var betas: Boolean?
+        get() = if (preferences.contains(BETAS)) preferences.getBoolean(BETAS, false) else null
+        set(value) {
+            preferences.edit().apply { if (value == null) remove(BETAS) else putBoolean(BETAS, value) }.apply()
+        }
+
     companion object {
         const val NAME = "update"
         private const val REPLACING = "replacing"
@@ -560,6 +578,7 @@ class UpdateMemory(private val preferences: SharedPreferences) {
         private const val OFFER = "offer"
         private const val OFFER_URL = "offer-url"
         private const val OFFER_SIZE = "offer-size"
+        private const val BETAS = "betas"
     }
 }
 
@@ -644,7 +663,20 @@ class UpdateModel(
     var progress by mutableFloatStateOf(0f)
         private set
 
+    /**
+     * Whether the betas are offered as well as the releases (#387): never answered, a beta gets
+     * them and a release does not.
+     */
+    var betas by mutableStateOf(memory.betas ?: !installed.stable)
+        private set
+
     private var job: Job? = null
+
+    /** Each look its number: one that a later look, or the switch, replaced shows nothing. */
+    private var looks = 0
+
+    /** The look under way: whether it was asked; none when none is. */
+    private var looking: Boolean? = null
 
     /** The installer's session of the APK, its page, and the APK. */
     private var session: Int? = null
@@ -665,6 +697,8 @@ class UpdateModel(
 
     /** A start: the APK and the installer's sessions of the last one go, and the app looks when it is due. */
     fun start() {
+        // A beta keeps its answer on the phone: the release that replaces it still gets the betas.
+        if (memory.betas == null && !installed.stable) memory.betas = true
         job = scope.launch {
             withContext(io) {
                 forget()
@@ -681,7 +715,7 @@ class UpdateModel(
     }
 
     /** The release found by the last look, when it is still to be offered. */
-    private fun remembered(): Release? = memory.offer?.takeIf { it.version > installed && !hidden(it) }
+    private fun remembered(): Release? = memory.offer?.takeIf { offers(installed, it.version, betas) && !hidden(it) }
 
     /** "Check now": a look whatever the time, the card saying what it found. */
     fun check() {
@@ -693,26 +727,60 @@ class UpdateModel(
     }
 
     private suspend fun look(asked: Boolean) {
-        memory.lastCheck = now()
-        val found = try {
-            withContext(io) { github.newest(installed) }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (asked) {
-                state = UpdateState.CheckFailed(GITHUB_UNREACHABLE)
-            } else {
-                // No network at a start: what was found before is still offered.
-                remembered()?.let { state = UpdateState.Offered(it) }
+        val mine = ++looks
+        val wanted = betas
+        looking = asked
+        try {
+            memory.lastCheck = now()
+            val found = try {
+                withContext(io) { github.newest(installed, wanted) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (mine != looks || wanted != betas) return
+                if (asked) {
+                    state = UpdateState.CheckFailed(GITHUB_UNREACHABLE)
+                } else {
+                    // No network at a start: what was found before is still offered.
+                    remembered()?.let { state = UpdateState.Offered(it) }
+                }
+                return
             }
+            // The switch moved while it looked: the look that move started decides.
+            if (mine != looks || wanted != betas) return
+            memory.offer = found
+            state = when {
+                found != null && (asked || !hidden(found)) -> UpdateState.Offered(found)
+                asked -> UpdateState.UpToDate(installed)
+                else -> UpdateState.Hidden
+            }
+        } finally {
+            if (mine == looks) looking = null
+        }
+    }
+
+    /**
+     * Get the betas turned [on] or off, kept at once. On, it looks now and the card says what it
+     * found, as Check for updates. Off, a beta shown goes, and the release out, if any, is offered.
+     * An update on its way (downloading, ready, installing) goes on: the answer applies from the
+     * next look.
+     */
+    fun changeBetas(on: Boolean) {
+        if (on == betas) return
+        memory.betas = on
+        betas = on
+        if (state is UpdateState.Downloading || state is UpdateState.Waiting || state is UpdateState.Installing) return
+        if (on) {
+            check()
             return
         }
-        memory.offer = found
-        state = when {
-            found != null && (asked || !hidden(found)) -> UpdateState.Offered(found)
-            asked -> UpdateState.UpToDate(installed)
-            else -> UpdateState.Hidden
-        }
+        val under = looking
+        val refused = state.release?.let { !offers(installed, it.version, on) } ?: false
+        if (under == null && !refused) return
+        if (refused) state = UpdateState.Hidden
+        // A look under way is made again with this answer, asked as it was.
+        job?.cancel()
+        job = scope.launch { look(asked = under ?: false) }
     }
 
     private fun hidden(release: Release): Boolean = memory.dismissed?.let { release.version <= it } ?: false

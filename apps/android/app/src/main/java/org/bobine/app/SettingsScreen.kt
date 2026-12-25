@@ -460,8 +460,15 @@ internal fun SettingsScreen(core: BobineCore, account: Account, scroll: ScrollSt
                 val server = model.server
                 SettingLine("Server", listOfNotNull(server?.name ?: account.serverName, server?.version?.let { "Jellyfin $it" }).joinToString(" · "))
                 // A build that looks for its next version (#242): it looks now, its card under it.
+                // Get the betas (#387) above it: turned on, it looks too, and the card says so.
                 val updates = remember { Updates.model(context) }
                 if (updates != null) {
+                    SwitchLine(
+                        "Get the betas",
+                        "New versions before they are finished. They can have defects.",
+                        updates.betas,
+                        "get-betas",
+                    ) { updates.changeBetas(it) }
                     SettingLine(
                         "Check for updates",
                         "Bobine looks for its next version by itself. This looks now.",
