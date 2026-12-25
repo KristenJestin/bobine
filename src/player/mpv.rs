@@ -9,8 +9,8 @@ use super::{
 
 /// The properties the player follows; mpv says when one changes.
 /// `vo-configured` turns on with the first picture the video output gets, `paused-for-cache`
-/// while the stream waits for data.
-pub const OBSERVED: [&str; 8] = [
+/// while the stream waits for data, `cache-buffering-state` how far that wait has filled the cache.
+pub const OBSERVED: [&str; 9] = [
     "time-pos",
     "duration",
     "pause",
@@ -19,6 +19,7 @@ pub const OBSERVED: [&str; 8] = [
     "sid",
     "vo-configured",
     "paused-for-cache",
+    "cache-buffering-state",
 ];
 
 /// The system's certificate authorities in one file: Arch and Debian, then Fedora.

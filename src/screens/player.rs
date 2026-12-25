@@ -6,13 +6,13 @@
 use bobine::provider::ItemId;
 use gpui_kit::prelude::*;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::Instant;
 
 use gpui_kit::{
     AccessibleAction, Animation, AnimationExt, App, ClickEvent, Context, Div, FontWeight,
     IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, RenderImage,
-    Rgba, Role, ScrollHandle, Stateful, Toggled, Transformation, Window, div, img,
-    linear_color_stop, linear_gradient, percentage, px, rgb, rgba, svg,
+    Rgba, Role, ScrollHandle, Stateful, Toggled, Window, div, img, linear_color_stop,
+    linear_gradient, px, rgb, rgba,
 };
 
 use super::empty_screen;
@@ -26,6 +26,7 @@ use crate::player::session::{Choice, Session};
 use crate::player::settings::{self, Page, Quality, SPEEDS};
 use crate::player::thumbnails::Crop;
 use crate::player::time;
+use crate::reel::{self, PLAYER_MARK, Pose};
 use crate::shell::Shell;
 use crate::theme;
 
@@ -48,11 +49,6 @@ const MENU_GAP: f32 = 8.;
 /// The room the track panel leaves free under it.
 const PANEL_TOP: f32 = 96.;
 
-/// How long the loading mark takes to turn once.
-const SPINNER_TURN: Duration = Duration::from_millis(900);
-/// The loading mark's size.
-const SPINNER_SIZE: f32 = 48.;
-
 /// The player screen with no film to play.
 pub fn empty(_cx: &mut Context<Shell>) -> impl IntoElement {
     empty_screen("Player")
@@ -60,8 +56,8 @@ pub fn empty(_cx: &mut Context<Shell>) -> impl IntoElement {
 
 /// How much of the controls and of the panel shows, from 0 to 1: they fade in and out.
 pub struct Shown {
-    /// The way in covers the video, and carries the opening's mark: no spinner of its own.
-    pub opening: bool,
+    /// The mark over the player, if one shows, as it is drawn now.
+    pub mark: Option<(PlayerMark, Pose)>,
     pub controls: f32,
     pub panel: f32,
     /// The skip button and how much of it shows.
@@ -181,10 +177,15 @@ pub fn render(
             .children(shown.skip.map(|(button, level)| {
                 super::skip::button(button, level, shown.controls, window, cx)
             }));
+    let (mut waiting, lost) = match shown.mark {
+        Some((PlayerMark::Waiting(_), pose)) => (Some(pose), None),
+        Some((PlayerMark::Lost, pose)) => (None, Some(pose)),
+        None => (None, None),
+    };
     let (mut outside, mut panel, mut menu) = (outside, panel, menu);
-    for overlay in overlays(session.loading() && !shown.opening) {
+    for overlay in overlays(waiting.is_some()) {
         root = match overlay {
-            Overlay::Spinner => root.child(spinner()),
+            Overlay::Mark => root.children(waiting.take().map(|pose| waiting_mark(&pose))),
             Overlay::Outside => root.children(outside.take()),
             Overlay::Panel => root.children(panel.take()),
             Overlay::Menu => root.children(menu.take()),
@@ -229,6 +230,7 @@ pub fn render(
                             .gap(px(12.))
                             .rounded(px(theme::RADIUS_LARGE))
                             .bg(theme::panel())
+                            .children(lost.map(|pose| reel::mark(&pose, PLAYER_MARK)))
                             .child(words)
                             .children(remove),
                     )
@@ -245,43 +247,81 @@ pub fn render(
 /// What floats over the picture and its controls.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Overlay {
-    Spinner,
+    Mark,
     Outside,
     Panel,
     Menu,
 }
 
 /// The overlays from the bottom to the top.
-fn overlays(loading: bool) -> Vec<Overlay> {
+fn overlays(waiting: bool) -> Vec<Overlay> {
     // The panel and the menu are opaque, and a mark of waiting is no reason to hide them.
     let mut stack = Vec::new();
-    if loading {
-        stack.push(Overlay::Spinner);
+    if waiting {
+        stack.push(Overlay::Mark);
     }
     stack.extend([Overlay::Outside, Overlay::Panel, Overlay::Menu]);
     stack
 }
 
+/// What the mark over the player says.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PlayerMark {
+    /// The movie waits for the network: how far the cache filled, when the player says it.
+    Waiting(Option<f32>),
+    /// The server was lost during the movie.
+    Lost,
+}
+
+/// The mark over the player at `now`, if one shows. None while the way in covers the window
+/// (`opening`), which carries its own. A movie that stops on an error after its picture showed
+/// lost its server when it came from it (`streamed`); a file that cannot be read has no mark. A
+/// wait shows it once it lasted `reel::MARK_AFTER`, and loses it as soon as the movie goes on.
+pub fn player_mark(
+    session: &Session,
+    opening: bool,
+    streamed: bool,
+    now: Instant,
+) -> Option<PlayerMark> {
+    if opening {
+        return None;
+    }
+    if session.cut_off() {
+        return streamed.then_some(PlayerMark::Lost);
+    }
+    session
+        .marked(now)
+        .then(|| PlayerMark::Waiting(session.filling(now)))
+}
+
+/// `mark` at `seconds` of its movement (none: still): a wait turns, its arc the filling when it
+/// is known; the server lost, the arc empties and the ball falls and swings, then hangs still.
+pub fn mark_pose(mark: PlayerMark, seconds: Option<f32>) -> Pose {
+    match (mark, seconds) {
+        (PlayerMark::Lost, seconds) => reel::unreachable_pose(false, seconds),
+        (PlayerMark::Waiting(Some(filling)), Some(seconds)) => reel::filling_pose(seconds, filling),
+        (PlayerMark::Waiting(Some(filling)), None) => reel::filled_pose(filling),
+        (PlayerMark::Waiting(None), Some(seconds)) => reel::waiting_pose(seconds),
+        (PlayerMark::Waiting(None), None) => Pose::default(),
+    }
+}
+
+/// Whether `mark` asks for another frame at `seconds`: a wait always, the server lost until the
+/// ball hangs still.
+pub fn mark_moves(mark: PlayerMark, seconds: f32) -> bool {
+    matches!(mark, PlayerMark::Waiting(_)) || !reel::settled(seconds)
+}
+
 /// Centred over the picture while the player waits for it: it catches no click, so a double
 /// click on it still goes fullscreen.
-fn spinner() -> Div {
+fn waiting_mark(pose: &Pose) -> Div {
     div()
         .absolute()
         .inset_0()
         .flex()
         .items_center()
         .justify_center()
-        .child(
-            svg()
-                .path(IconName::SpinnerGap.path())
-                .size(px(SPINNER_SIZE))
-                .text_color(rgb(0xffffff))
-                .with_animation(
-                    "player-loading",
-                    Animation::new(SPINNER_TURN).repeat(),
-                    |mark, t| mark.with_transformation(Transformation::rotate(percentage(t))),
-                ),
-        )
+        .child(reel::mark(pose, PLAYER_MARK))
 }
 
 /// A double click on `element` is not one on the picture: fullscreen stays as it is.
@@ -1395,34 +1435,6 @@ fn choices(
         .collect()
 }
 
-/// What the mark over the player says.
-#[cfg(test)]
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum PlayerMark {
-    Waiting(Option<f32>),
-    Lost,
-}
-
-#[cfg(test)]
-pub fn player_mark(
-    _session: &Session,
-    _opening: bool,
-    _streamed: bool,
-    _now: std::time::Instant,
-) -> Option<PlayerMark> {
-    None
-}
-
-#[cfg(test)]
-pub fn mark_pose(_mark: PlayerMark, _seconds: Option<f32>) -> crate::reel::Pose {
-    crate::reel::Pose::default()
-}
-
-#[cfg(test)]
-pub fn mark_moves(_mark: PlayerMark, _seconds: f32) -> bool {
-    false
-}
-
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
@@ -1663,13 +1675,13 @@ mod tests {
     }
 
     #[test]
-    fn the_spinner_is_drawn_under_an_open_panel() {
+    fn the_mark_is_drawn_under_an_open_panel() {
         let stack = overlays(true);
         let at = |overlay| stack.iter().position(|o| *o == overlay).unwrap();
-        assert!(at(Overlay::Spinner) < at(Overlay::Outside));
-        assert!(at(Overlay::Spinner) < at(Overlay::Panel));
-        assert!(at(Overlay::Spinner) < at(Overlay::Menu));
-        assert!(!overlays(false).contains(&Overlay::Spinner));
+        assert!(at(Overlay::Mark) < at(Overlay::Outside));
+        assert!(at(Overlay::Mark) < at(Overlay::Panel));
+        assert!(at(Overlay::Mark) < at(Overlay::Menu));
+        assert!(!overlays(false).contains(&Overlay::Mark));
     }
 
     #[test]

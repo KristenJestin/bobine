@@ -13,6 +13,8 @@ use super::{
     Aspect, Media, PlaybackInfo, Player, PlayerError, PlayerEvent, Seek, Track, TrackKind, time,
     tracks,
 };
+use crate::motion::{self, Glide};
+use crate::reel::MARK_AFTER;
 use crate::video::{Rect, VideoDisplay, placement};
 
 /// What a press of the volume keys changes, in points of 100.
@@ -97,6 +99,10 @@ pub struct Session {
     first_frame_at: Option<Instant>,
     /// The stream waits for data to fill its cache.
     buffering: bool,
+    /// Since when the view shows that it waits, and how far this wait filled the cache: the
+    /// highest share heard, and the share shown easing to it.
+    waiting_since: Option<Instant>,
+    filling: Option<(f32, Glide)>,
     /// How many seeks the viewer asked for, so a seek can be told to the server.
     seeks: u64,
     /// What the server marked as skippable, by start, and whether an episode follows this one.
@@ -177,6 +183,8 @@ impl Session {
             loaded_at: None,
             first_frame_at: None,
             buffering: false,
+            waiting_since: None,
+            filling: None,
             seeks: 0,
             segments: Vec::new(),
             has_next: false,
@@ -196,6 +204,8 @@ impl Session {
         self.loaded_at = None;
         self.first_frame_at = None;
         self.buffering = false;
+        self.waiting_since = None;
+        self.filling = None;
         self.ended = false;
         self.tracks.clear();
         self.player.load(media)
@@ -583,6 +593,38 @@ impl Session {
         self.error.as_ref()
     }
 
+    /// The film stopped on an error after it showed its picture: the file could be read, so
+    /// what failed is what brought it.
+    pub fn cut_off(&self) -> bool {
+        self.error.is_some() && self.first_frame_at.is_some()
+    }
+
+    /// Since when the view shows that it waits (`loading`), as the updates saw it.
+    pub fn waiting_since(&self) -> Option<Instant> {
+        self.waiting_since
+    }
+
+    /// The wait has lasted `MARK_AFTER` at `now`: one shorter shows nothing.
+    pub fn marked(&self, now: Instant) -> bool {
+        self.waiting_since
+            .is_some_and(|since| now.saturating_duration_since(since) >= MARK_AFTER)
+    }
+
+    /// The headless checks hold the movie in a wait that filled `filling` of the cache, shown
+    /// at once: a local file never waits.
+    #[cfg(feature = "harness")]
+    pub fn harness_wait(&mut self, filling: f32, now: Instant) {
+        self.buffering = true;
+        self.waiting_since = Some(now - MARK_AFTER);
+        self.filling = Some((filling, Glide::new(filling, motion::quick())));
+    }
+
+    /// How far this wait filled the cache at `now`, 0 to 1, eased and never going back; none
+    /// while the player has not said it.
+    pub fn filling(&self, now: Instant) -> Option<f32> {
+        self.filling.map(|(_, shown)| shown.value(now))
+    }
+
     /// The view shows that it waits: from the title asked to its first frame, and while the stream
     /// fills its cache.
     pub fn loading(&self) -> bool {
@@ -622,7 +664,24 @@ impl Session {
                 PlayerEvent::FirstFrame => {
                     self.first_frame_at.get_or_insert(now);
                 }
-                PlayerEvent::Buffering(waiting) => self.buffering = waiting,
+                PlayerEvent::Buffering(waiting) => {
+                    // Each wait learns its own filling.
+                    if waiting != self.buffering {
+                        self.filling = None;
+                    }
+                    self.buffering = waiting;
+                }
+                PlayerEvent::Filling(share) if self.buffering => {
+                    let share = share.clamp(0., 1.);
+                    self.filling = Some(match self.filling {
+                        Some((best, mut shown)) => {
+                            let best = best.max(share);
+                            shown.set(best, now);
+                            (best, shown)
+                        }
+                        None => (share, Glide::new(share, motion::quick())),
+                    });
+                }
                 PlayerEvent::Filling(_) => {}
                 // The film plays; a refused subtitle is simply not in the panel.
                 PlayerEvent::SubtitleFailed(_) => {}
@@ -634,6 +693,11 @@ impl Session {
         {
             self.info = self.player.info();
             self.info_read_at = Some(now);
+        }
+        if !self.loading() {
+            self.waiting_since = None;
+        } else if self.waiting_since.is_none() {
+            self.waiting_since = Some(now);
         }
         self.follow_segments(now);
         let shown = self.controls_visible(now);

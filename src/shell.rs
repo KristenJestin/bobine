@@ -379,6 +379,8 @@ pub struct Playback {
     pub tracks_scroll: gpui_kit::ScrollHandle,
     controls_shown: bool,
     had_error: bool,
+    /// The wait showed its mark at the last tick: the window is drawn again when it comes or goes.
+    marked: bool,
     /// What the server is told; `None` for a local file.
     reporting: Option<Reporting>,
     /// The attempt that failed is being told stopped: the conversion's reports wait for it.
@@ -756,6 +758,7 @@ impl Shell {
             tracks_scroll: gpui_kit::ScrollHandle::new(),
             controls_shown: false,
             had_error: false,
+            marked: false,
             reporting,
             stopping: None,
             begun_offline: self.is_offline(),
@@ -987,6 +990,7 @@ impl Shell {
         };
         let shown = playback.session.controls_visible(now);
         let has_error = playback.session.error().is_some();
+        let marked = playback.session.marked(now);
         if preview::bar_is_left(playback.controls_shown, shown) {
             playback.seek.scrub.left_bar();
         }
@@ -1003,12 +1007,14 @@ impl Shell {
         if shown
             || shown != playback.controls_shown
             || has_error != playback.had_error
+            || marked != playback.marked
             || notice != playback.notice_shown
             || refusal != playback.refusal_shown
             || skip_label != playback.skip_label
         {
             playback.controls_shown = shown;
             playback.had_error = has_error;
+            playback.marked = marked;
             playback.notice_shown = notice;
             playback.refusal_shown = refusal;
             playback.skip_label = skip_label;
@@ -1426,9 +1432,30 @@ impl Render for Shell {
                     if switch.moving(now) {
                         window.request_animation_frame();
                     }
+                    let opening = (self.curtain.as_ref())
+                        .is_some_and(|curtain| curtain.way() == crate::curtain::Way::Opening);
+                    let streamed = playback.fallback.as_ref().is_some_and(Fallback::streams);
+                    let mark =
+                        screens::player::player_mark(session, opening, streamed, now).map(|mark| {
+                            // Each wait and each loss is its own movement, from its start.
+                            let key = match mark {
+                                screens::player::PlayerMark::Waiting(_) => {
+                                    format!("player waiting {:?}", session.waiting_since())
+                                }
+                                screens::player::PlayerMark::Lost => {
+                                    format!("player lost {:?}", session.first_frame_at())
+                                }
+                            };
+                            let seconds = self.reel.seconds(&key, now);
+                            if seconds
+                                .is_some_and(|seconds| screens::player::mark_moves(mark, seconds))
+                            {
+                                window.request_animation_frame();
+                            }
+                            (mark, screens::player::mark_pose(mark, seconds))
+                        });
                     let shown = screens::player::Shown {
-                        opening: (self.curtain.as_ref())
-                            .is_some_and(|curtain| curtain.way() == crate::curtain::Way::Opening),
+                        mark,
                         controls: playback.controls_fade.level(now),
                         panel: playback.panel_fade.level(now),
                         preview,

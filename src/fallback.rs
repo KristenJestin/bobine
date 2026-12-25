@@ -198,6 +198,11 @@ impl Fallback {
         self.id
     }
 
+    /// What plays comes from the server, not from a downloaded file.
+    pub fn streams(&self) -> bool {
+        !self.local
+    }
+
     /// How the film plays now.
     pub fn method(&self) -> PlayMethod {
         self.method

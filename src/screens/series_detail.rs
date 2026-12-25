@@ -30,6 +30,7 @@ use crate::images;
 use crate::motion;
 use crate::navigation::NavEntry;
 use crate::playlists;
+use crate::reel::{self, Pose};
 use crate::series_page::{self, Next, ToCome};
 use crate::shell::{Loadable, SeriesPage, Shell};
 use crate::theme;
@@ -889,13 +890,20 @@ fn bring_into_view(
     window.refresh();
 }
 
-#[cfg(test)]
-fn countdown_pose(_left: f32, _seconds: Option<f32>) -> crate::reel::Pose {
-    crate::reel::Pose::default()
+/// The card's mark, as small as a download's.
+const COUNTDOWN_MARK: f32 = 28.;
+
+/// The card's mark at `seconds` of its movement (none: still): its arc the share of the
+/// countdown `left`, a hole lit for each third of it.
+fn countdown_pose(left: f32, seconds: Option<f32>) -> Pose {
+    match seconds {
+        Some(seconds) => reel::filling_pose(seconds, left),
+        None => reel::filled_pose(left),
+    }
 }
 
 /// "Next episode", bottom right over the series page: the still, the episode, the seconds
-/// left with a bar that empties, "Play" and "Cancel". Fades in and out.
+/// left beside a mark that empties, "Play" and "Cancel". Fades in and out.
 pub fn up_next_card(
     shell: &mut Shell,
     window: &mut Window,
@@ -907,7 +915,13 @@ pub fn up_next_card(
     let (next, shown) = shell.up_next_fade.follow(pending, now)?;
     let left = shell.up_next.seconds_left(now);
     let fraction = shell.up_next.fraction_left(now);
-    // The bar empties smoothly; nothing asks for frames once the card is gone.
+    // The window's clock gives the seconds to one mark: a card going is drawn still.
+    let seconds = if counting {
+        shell.reel.seconds("up next", now)
+    } else {
+        None
+    };
+    // The mark empties smoothly and the card fades; nothing asks for frames once it is gone.
     window.request_animation_frame();
     let (picture_of, heading, subtitle) = match &next {
         Next::Episode(episode) => (
@@ -951,15 +965,7 @@ pub fn up_next_card(
                     .h(px(CARD_WIDTH * 9. / 16.))
                     .rounded_t(px(theme::RADIUS_LARGE))
                     .bg(theme::line())
-                    .children(picture(still, theme::RADIUS_LARGE))
-                    .child(
-                        super::progress_fill()
-                            .absolute()
-                            .left_0()
-                            .bottom_0()
-                            .h(px(3.))
-                            .w(px(CARD_WIDTH * fraction)),
-                    ),
+                    .children(picture(still, theme::RADIUS_LARGE)),
             )
             .child(
                 div()
@@ -983,9 +989,19 @@ pub fn up_next_card(
                     )
                     .child(
                         div()
-                            .text_size(px(13.))
-                            .text_color(theme::muted())
-                            .child(format!("In {left}s")),
+                            .flex()
+                            .items_center()
+                            .gap(px(10.))
+                            .child(reel::mark(
+                                &countdown_pose(fraction, seconds),
+                                COUNTDOWN_MARK,
+                            ))
+                            .child(
+                                div()
+                                    .text_size(px(13.))
+                                    .text_color(theme::muted())
+                                    .child(format!("In {left}s")),
+                            ),
                     )
                     .child(
                         div()
