@@ -1,7 +1,9 @@
 //! The icons: filled ones from Phosphor (MIT licence), each an SVG under `assets/icons/` embedded
 //! in the binary. The licence notice is in `THIRD-PARTY-NOTICES.md`.
 //! The names are Lucide's (what the screens already say), the drawings are Phosphor's "fill"
-//! (or "bold" where a fill would be a box with the symbol cut out).
+//! (or "bold" where a fill would be a box with the symbol cut out). An outline, "regular",
+//! only where it says a state: the heart of a title that is no favorite, the bookmark of a title
+//! out of the watchlist.
 //! An icon is a square the size of the text beside it, centred, coloured like that text.
 
 use std::borrow::Cow;
@@ -83,7 +85,9 @@ icons! {
     Download => "download-simple",
     Trash => "trash",
     Bookmark => "bookmark-simple",
+    BookmarkOutline => "bookmark-simple-outline",
     Heart => "heart",
+    HeartOutline => "heart-outline",
     Movie => "film-strip",
     Television => "television-simple",
 }
@@ -129,6 +133,25 @@ pub fn icon(name: IconName, size: f32) -> Div {
         .justify_center()
         .text_size(px(size))
         .child(name)
+}
+
+/// `off` and `on` in one square `size` pixels wide, `on` showing as `level` goes from 0 to 1.
+/// The square is named after the icon `now` asks for and `owner`, for a test to tell which.
+pub fn either(
+    (off, on): (IconName, IconName),
+    now: bool,
+    level: f32,
+    size: f32,
+    owner: &str,
+) -> Div {
+    let named = if now { on } else { off };
+    div()
+        .relative()
+        .flex_none()
+        .size(px(size))
+        .debug_selector(|| format!("{named:?} {owner}"))
+        .child(icon(off, size).absolute().inset_0().opacity(1. - level))
+        .child(icon(on, size).absolute().inset_0().opacity(level))
 }
 
 /// A piece of a line that holds ratings: its text, or the star that begins a rating.
@@ -209,7 +232,35 @@ mod tests {
         for name in IconName::ALL {
             let svg = Icons.load(&name.path()).unwrap().unwrap();
             let svg = std::str::from_utf8(&svg).unwrap();
+            // The outlines that say a state (no favorite, out of the watchlist) are fills shaped
+            // as outlines: what is refused is a stroke.
             assert!(!svg.contains("stroke"), "{name:?} is drawn as an outline");
+        }
+    }
+
+    #[test]
+    fn the_outlined_heart_and_bookmark_are_phosphors_regular_ones() {
+        for (path, drawn) in [
+            (
+                "icons/heart-outline.svg",
+                "M178,40c-20.65,0-38.73,8.88-50,23.89C116.73",
+            ),
+            (
+                "icons/bookmark-simple-outline.svg",
+                "Zm0,177.57-51.77-32.35a8,8,0,0,0-8.48,0",
+            ),
+        ] {
+            let svg = Icons.load(path).unwrap();
+            let svg = svg.unwrap_or_else(|| panic!("{path} is not embedded"));
+            let svg = std::str::from_utf8(&svg).unwrap();
+            assert!(
+                svg.contains(drawn),
+                "{path} is not Phosphor's regular weight: {svg}"
+            );
+            assert!(
+                svg.contains(r#"viewBox="0 0 256 256" fill="currentColor""#),
+                "{svg}"
+            );
         }
     }
 

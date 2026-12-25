@@ -3817,6 +3817,74 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn a_title_no_favorite_shows_an_outlined_heart_on_its_page_filled_once_pressed(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        let (_server, window) = signed_in_window(cx);
+        let mut visual = drawn_page(&window, cx, |shell, cx| {
+            shell.open_film(ItemId(crate::fake::FILM.into()), cx)
+        });
+        assert!(
+            visual.debug_bounds("HeartOutline film-list").is_some(),
+            "the Favorite of a title no favorite is not an outlined heart"
+        );
+        assert!(
+            visual.debug_bounds("Heart film-list").is_none(),
+            "the Favorite of a title no favorite is a filled heart"
+        );
+
+        click_on(&mut visual, "film-list");
+        assert!(
+            visual.debug_bounds("Heart film-list").is_some(),
+            "pressed, the heart of Favorite is not filled"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn a_refused_favorite_outlines_the_heart_of_its_page_again(cx: &mut gpui_kit::TestAppContext) {
+        let (server, window) = signed_in_window(cx);
+        let mut visual = drawn_page(&window, cx, |shell, cx| {
+            shell.open_film(ItemId(crate::fake::FILM.into()), cx)
+        });
+        server.state.lock().unwrap().favourite_fails = true;
+
+        click_on(&mut visual, "film-list");
+        assert!(
+            visual.debug_bounds("HeartOutline film-list").is_some(),
+            "refused, the heart of Favorite is not outlined again"
+        );
+        assert!(visual.debug_bounds("Heart film-list").is_none());
+    }
+
+    #[gpui_kit::test]
+    fn a_favorite_shows_a_filled_heart_on_its_page(cx: &mut gpui_kit::TestAppContext) {
+        type Open = fn(&mut Shell, &mut Context<Shell>);
+        let (_server, window) = signed_in_window(cx);
+        let pages: [(&'static str, Open); 2] = [
+            ("film-list", |shell, cx| {
+                shell.open_film(ItemId("film-2".into()), cx)
+            }),
+            ("series-list", |shell, cx| {
+                shell.open_series(ItemId("series-1".into()), cx)
+            }),
+        ];
+        for (button, open) in pages {
+            window
+                .update(cx, |shell, _, cx| shell.select(NavEntry::Home, cx))
+                .unwrap();
+            let mut visual = drawn_page(&window, cx, open);
+            let filled: &'static str = Box::leak(format!("Heart {button}").into_boxed_str());
+            let outlined: &'static str =
+                Box::leak(format!("HeartOutline {button}").into_boxed_str());
+            assert!(
+                visual.debug_bounds(filled).is_some(),
+                "the {button} of a favorite is not a filled heart"
+            );
+            assert!(visual.debug_bounds(outlined).is_none(), "{button}");
+        }
+    }
+
+    #[gpui_kit::test]
     fn a_click_on_a_cast_member_opens_their_page(cx: &mut gpui_kit::TestAppContext) {
         let pages: [fn(&mut Shell, &mut Context<Shell>); 2] = [
             |shell, cx| shell.open_film(ItemId(crate::fake::FILM.into()), cx),
