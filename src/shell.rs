@@ -1,4 +1,4 @@
-//! The root view: the screen the navigator points at, framed by the pill bar or the back link.
+//! The root view: the screen the navigator points at, framed by the capsules of the top bar.
 
 mod asked;
 mod curtain;
@@ -59,7 +59,7 @@ use bobine::provider::{
     Connector, Film as FilmItem, MediaServer, Playback as Opened, ProviderError, Series, TokenStore,
 };
 
-use crate::chrome::{Account, AccountView, ButtonBounds, back_link, bar_fade, pill_bar};
+use crate::chrome::{Account, AccountView, BackView, ButtonBounds, TopBar, bar_fade, top_bar};
 use crate::config::Settings;
 use crate::fallback::{Fallback, Reopen};
 use crate::images::Images;
@@ -267,6 +267,8 @@ pub struct Shell {
     fake_player: Option<crate::player::fake::FakePlayer>,
     /// The highlight of each entry of the pill bar eases from one section to the next.
     nav_pills: [Fade; NavEntry::ALL.len()],
+    /// Back comes and goes with the pages that lead back; where it leads stays while it leaves.
+    back_button: Presence<&'static str>,
     pub images: Images,
     /// The window's one clock for the marks of its pages (#361).
     pub reel: Reeling,
@@ -529,6 +531,8 @@ impl Shell {
             #[cfg(test)]
             fake_player: None,
             nav_pills: [Fade::new(motion::quick()); NavEntry::ALL.len()],
+            // About 0.3 s: the length of the way into the player is the one that fits.
+            back_button: Presence::new(motion::curtain()),
             images: Images::default(),
             // The desktop does not know yet whether the system asks for less movement: the marks
             // move. `Reeling::new(true)` draws them still.
@@ -1322,12 +1326,6 @@ impl Render for Shell {
             );
             bars.push(fade_out(shade.into_any_element()));
         }
-        // The link goes up with its page: drawn first, it slides under the bar, never over it.
-        if let Some(label) = back_label.filter(|_| chrome.shows_back_link()) {
-            bars.push(fade_out(
-                back_link(label, self.page_scrolled(chrome), window, cx).into_any_element(),
-            ));
-        }
         // The "Offline" pill comes and goes with the server.
         self.offline_pill.set(self.offline.is_some(), now);
         if self.offline_pill.moving(now) {
@@ -1338,10 +1336,27 @@ impl Render for Shell {
             .visible(now)
             .then(|| self.offline_pill.level(now));
         if chrome.shows_pill_bar() {
-            let discover = self.seerr.client.is_some();
-            let down = self.is_offline();
-            let bar = pill_bar(highlight, account, discover, offline, down, window, cx);
-            bars.push(fade_out(bar.into_any_element()));
+            // Followed only where the bar shows: back from the player, Back is still there.
+            let leads_back = back_label.filter(|_| chrome.shows_back_link());
+            let back = self.back_button.follow(leads_back, now);
+            if self.back_button.moving(now) {
+                window.request_animation_frame();
+            }
+            let moves = !self.reel.reduced();
+            let bar = TopBar {
+                highlight,
+                back: back.map(|(label, shown)| BackView {
+                    label,
+                    shown,
+                    live: leads_back.is_some(),
+                    moves,
+                }),
+                account,
+                discover: self.seerr.client.is_some(),
+                offline,
+                server_down: self.is_offline(),
+            };
+            bars.push(fade_out(top_bar(bar, window, cx).into_any_element()));
         }
         // Fading out, they go under the player coming in, and answer nothing.
         let (under_player, over_player) = match fading_out {
@@ -1484,25 +1499,6 @@ impl Render for Shell {
             .children(screens::search::palette(self, window, cx))
             .children(help)
             .children(again)
-    }
-}
-
-impl Shell {
-    /// How far the page of `screen` is scrolled up, in pixels: its back link goes with it. A
-    /// page drawn as a list has its own handle and keeps the link where it is.
-    fn page_scrolled(&self, screen: Screen) -> f32 {
-        let handle = match screen {
-            Screen::FilmDetail => self.details.last().map(|page| &page.scroll),
-            Screen::SeriesDetail => self.series_pages.last().map(|page| &page.scroll),
-            Screen::Person => self.people.last().map(|page| &page.scroll),
-            Screen::CollectionDetail => self.collection_pages.last().map(|page| &page.scroll),
-            Screen::Stats => Some(&self.stats_scrolls[0]),
-            Screen::Watchlist => Some(&self.watchlist_view.scroll),
-            Screen::Request => self.seerr.requests.last().map(|page| &page.scroll),
-            Screen::SeerrCollection => self.seerr.collections.last().map(|page| &page.scroll),
-            _ => None,
-        };
-        handle.map_or(0., |handle| f32::from(handle.offset().y).min(0.))
     }
 }
 
