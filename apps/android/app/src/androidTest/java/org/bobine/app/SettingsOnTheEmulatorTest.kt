@@ -8,8 +8,15 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
@@ -21,6 +28,13 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
+import java.io.ByteArrayInputStream
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -32,6 +46,37 @@ import org.junit.Test
  */
 class SettingsOnTheEmulatorTest : EmulatorTest() {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
+
+    /**
+     * A release's update given to the app (#387): an emulator's build never looks, and its Settings
+     * would show neither Check for updates nor Get the betas. Its GitHub, invented, has nothing newer.
+     */
+    private fun givenUpdates() = UpdateModel(
+        AppVersion.parse("0.3.0")!!,
+        GitHub(Web { _, _, _ -> Reply(200, null, ByteArrayInputStream("[]".toByteArray())) }, "Bobine/0.3.0"),
+        object : Packages {
+            override fun installed(): Identity? = null
+
+            override fun archive(apk: File): Identity? = null
+
+            override fun canInstall() = false
+        },
+        object : Installer {
+            override fun install(apk: File) = 0
+
+            override fun abandon(id: Int) {}
+
+            override fun abandonAll() {}
+        },
+        UpdateMemory(context.getSharedPreferences("update-test", 0).also { it.edit().clear().commit() }),
+        File(context.cacheDir, "update-test"),
+        CoroutineScope(SupervisorJob() + Dispatchers.Main),
+    ).also { Updates.given(it) }
+
+    @After
+    fun noUpdate() {
+        Updates.given(null)
+    }
 
     private fun shown(text: String) = rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
 
@@ -105,21 +150,55 @@ class SettingsOnTheEmulatorTest : EmulatorTest() {
         }
     }
 
+    @Test
+    fun the_betas_switch_is_one_line_with_a_name_and_a_state() {
+        givenUpdates()
+        FakeServer(ROUTES, token = TOKEN).use { server ->
+            signIn(server)
+            openTheSettings("betas")
+            rule.onNodeWithTag("settings-page").performScrollToNode(hasTestTag("get-betas"))
+            val line = rule.onNodeWithTag("get-betas").fetchSemanticsNode().config
+            assertEquals("Get the betas is not a switch", Role.Switch, line.getOrNull(SemanticsProperties.Role))
+            assertEquals("Get the betas is not off on a release", ToggleableState.Off, line.getOrNull(SemanticsProperties.ToggleableState))
+            assertTrue("the line has no name", says("get-betas", "Get the betas"))
+            // The state said once: nothing inside the line is a switch of its own.
+            val inside = rule.onAllNodes(hasAnyAncestor(hasTestTag("get-betas")) and SemanticsMatcher.keyIsDefined(SemanticsProperties.ToggleableState), useUnmergedTree = true)
+            assertTrue("the state is said twice", inside.fetchSemanticsNodes().isEmpty())
+            SystemClock.sleep(800)
+            screenshot("betas-off")
+
+            // The whole line turns it on, and the card under it says what the look found.
+            rule.onNodeWithTag("get-betas").performClick()
+            waitFor("Get the betas did not turn on", 5_000) {
+                rule.onNodeWithTag("get-betas").fetchSemanticsNode().config.getOrNull(SemanticsProperties.ToggleableState) == ToggleableState.On
+            }
+            waitFor("the card does not say what the look found", 10_000) {
+                rule.onAllNodes(hasTestTag("update-title") and hasText("Bobine is up to date")).fetchSemanticsNodes().isNotEmpty()
+            }
+            SystemClock.sleep(800)
+            screenshot("betas-on")
+        }
+    }
+
     /** Whether the line [tag] says [choice]. */
     private fun says(tag: String, choice: String) = rule.onAllNodes(hasTestTag(tag) and hasText(choice, substring = true)).fetchSemanticsNodes().isNotEmpty()
 
     @Test
     fun the_page_fits_a_narrow_phone_with_the_largest_font() {
+        givenUpdates()
         FakeServer(ROUTES, token = TOKEN).use { server ->
             signIn(server)
+            val start = Any()
             rule.runOnUiThread {
                 rule.activity.setContent {
                     val density = LocalDensity.current
-                    BobineTheme {
-                        Box(Modifier.fillMaxSize().background(Ink)) {
-                            Box(Modifier.width(NARROW.dp).fillMaxHeight()) {
-                                CompositionLocalProvider(LocalDensity provides Density(density.density, LARGEST_FONT)) {
-                                    App(rule.activity.core, Phone.downloads(context))
+                    key(start) {
+                        BobineTheme {
+                            Box(Modifier.fillMaxSize().background(Ink)) {
+                                Box(Modifier.width(NARROW.dp).fillMaxHeight()) {
+                                    CompositionLocalProvider(LocalDensity provides Density(density.density, LARGEST_FONT)) {
+                                        App(rule.activity.core, Phone.downloads(context))
+                                    }
                                 }
                             }
                         }
@@ -131,7 +210,10 @@ class SettingsOnTheEmulatorTest : EmulatorTest() {
             rule.onNodeWithTag("settings-page").performScrollToNode(hasTestTag("remove-watched"))
             SystemClock.sleep(800)
             screenshot("narrow-downloads")
-            listOf("quality-wifi", "quality-mobile-data", "skip-intros", "play-next", "wifi-only", "remove-watched", "licences").forEach { tag ->
+            rule.onNodeWithTag("settings-page").performScrollToNode(hasTestTag("get-betas"))
+            SystemClock.sleep(800)
+            screenshot("narrow-betas")
+            listOf("quality-wifi", "quality-mobile-data", "skip-intros", "play-next", "wifi-only", "remove-watched", "get-betas", "check-updates", "licences").forEach { tag ->
                 // Each on the screen when it is measured: one scrolled out has no bounds.
                 rule.onNodeWithTag("settings-page").performScrollToNode(hasTestTag(tag))
                 val bounds = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot

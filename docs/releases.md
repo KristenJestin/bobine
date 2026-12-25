@@ -236,7 +236,11 @@ update on the phone. An alpha carries none.
 
 **The app reads that name** (#242, `apps/android/app/.../Update.kt`): a beta's or a release's build
 finds its next version in the releases' list and installs its `bobine-<version>.apk`, once checked
-as signed by the same key; an asset renamed, or missing, is a version no phone is offered.
+as signed by the same key; an asset renamed, or missing, is a version no phone is offered. A
+release's build is offered the releases, a beta's the betas too, never a version below its own;
+the Settings' **Get the betas** changes it (#387): on for a beta never touched, which keeps that
+answer on the phone, so the release that replaces it still gets the next betas. An alpha's or a
+local build looks for nothing and shows no switch.
 
 **One key, for good.** Android installs an update only when it is signed with the same key as the
 installed app: a new key means uninstalling first, which erases what the app keeps (its
