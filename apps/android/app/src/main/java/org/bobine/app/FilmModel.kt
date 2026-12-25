@@ -85,7 +85,10 @@ class FilmModel(
     private suspend fun asked(): Load<FilmPage> {
         val at = marks?.stamp() ?: 0L
         scope.askInWatchlist(core, id, io, inWatchlist) { inWatchlist = it }
-        return loaded(io) { core.film(id) }.also { if (it is Load.Ready) marks?.heard(at, listOf(id)) }
+        return loaded(io) { core.film(id) }.also {
+            // Its similar titles' posters too, as a row of the Home's.
+            if (it is Load.Ready) marks?.heard(at, listOf(id) + it.value.similar.map { card -> card.key })
+        }
     }
 }
 

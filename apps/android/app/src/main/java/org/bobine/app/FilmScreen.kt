@@ -47,6 +47,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bobine.core.Card
 import org.bobine.core.CollectionRow
 import org.bobine.core.Director
 import org.bobine.core.FilmPage
@@ -161,6 +162,7 @@ private fun FilmBody(film: FilmPage, model: FilmModel, scroll: ScrollState, open
             }
         }
         model.collection?.takeIf { it.films.isNotEmpty() }?.let { row -> InCollection(row, open) }
+        if (film.similar.isNotEmpty()) SimilarTitles(film.similar, open)
     }
 }
 
@@ -281,10 +283,24 @@ private fun InCollection(row: CollectionRow, open: (Page) -> Unit) {
             }
             Icon(Icons.Forward, contentDescription = null, tint = Muted, modifier = Modifier.size(16.dp))
         }
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            itemsOnce(row.films, { it.key }) { card ->
-                PosterCard(card, Modifier.width(118.dp)) { open(card.page()) }
-            }
+        PosterRow(row.films, open)
+    }
+}
+
+/** The titles the server suggests beside a film or a series (#374), the last row of its page. */
+@Composable
+internal fun SimilarTitles(cards: List<Card>, open: (Page) -> Unit) {
+    Box(Modifier.testTag("similar")) {
+        Section("Similar titles") { PosterRow(cards, open) }
+    }
+}
+
+/** A page's row of posters, sideways: a tap opens the title's page, a long press its actions. */
+@Composable
+private fun PosterRow(cards: List<Card>, open: (Page) -> Unit) {
+    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        itemsOnce(cards, { it.key }) { card ->
+            PosterCard(card, Modifier.width(118.dp)) { open(card.page()) }
         }
     }
 }

@@ -80,7 +80,10 @@ class SeriesModel(
     private suspend fun page(): Load<SeriesPage> {
         val at = marks?.stamp() ?: 0L
         scope.askInWatchlist(core, id, io, inWatchlist) { inWatchlist = it }
-        return loaded(io) { core.series(id) }.also { if (it is Load.Ready) marks?.heard(at, listOf(id)) }
+        return loaded(io) { core.series(id) }.also {
+            // Its similar titles' posters too, as a row of the Home's.
+            if (it is Load.Ready) marks?.heard(at, listOf(id) + it.value.similar.map { card -> card.key })
+        }
     }
 
     private suspend fun episodesOf(season: String): Load<List<EpisodeRow>> {
