@@ -881,7 +881,8 @@ pub fn up_next_card(
 
 #[cfg(test)]
 mod tests {
-    use gpui_kit::{TestAppContext, size};
+    use bobine_core::upcoming::{Dated, Day};
+    use gpui_kit::{TestAppContext, WindowHandle, size};
 
     use super::*;
 
@@ -958,5 +959,260 @@ mod tests {
             text.right(),
             download.left()
         );
+    }
+
+    /// The width of the window's wide captures on CI.
+    const WIDE: f32 = 1440.;
+
+    fn dated(season: u32, number: u32, title: Option<&str>, day: u32) -> Dated {
+        Dated {
+            season: Some(season),
+            number: Some(number),
+            title: title.map(Into::into),
+            day: Some(Day {
+                year: 2026,
+                month: 10,
+                day,
+            }),
+            held: false,
+        }
+    }
+
+    /// Two episodes of the season the page opens on (the second) to come, from the tests' now:
+    /// Saturday 17 October 2026.
+    fn two_to_come(server: &crate::fake::FakeServer) {
+        server.state.lock().unwrap().upcoming =
+            vec![dated(2, 7, Some("Slack Water"), 20), dated(2, 8, None, 27)];
+    }
+
+    fn opened(
+        server: &crate::fake::FakeServer,
+        cx: &mut TestAppContext,
+    ) -> (WindowHandle<Shell>, tempfile::TempDir) {
+        let (window, dir) = super::super::film_detail::tests::signed_in(server, cx);
+        window
+            .update(cx, |shell, _, cx| {
+                shell.open_series(ItemId(crate::fake::SERIES.into()), cx)
+            })
+            .unwrap();
+        cx.run_until_parked();
+        (window, dir)
+    }
+
+    /// The page shows anew, as after a mark: the first episode of the season shown marked.
+    fn refreshed(window: &WindowHandle<Shell>, cx: &mut TestAppContext) {
+        window
+            .update(cx, |shell, _, cx| {
+                let page = shell.series_pages.last().expect("the series page");
+                let Some(Loadable::Ready(episodes)) = page.shown_episodes() else {
+                    panic!("the season's episodes are shown");
+                };
+                let first = episodes[0].clone();
+                shell.toggle_episode_watched(first, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+    }
+
+    fn upcoming_asked(server: &crate::fake::FakeServer) -> usize {
+        let asked = server.asked();
+        asked.iter().filter(|call| **call == "upcoming").count()
+    }
+
+    /// The page drawn in a window `width` wide and tall enough to hold all of it: nothing
+    /// measured is out of view.
+    fn whole(
+        window: &WindowHandle<Shell>,
+        width: f32,
+        cx: &mut TestAppContext,
+    ) -> &'static mut gpui_kit::VisualTestContext {
+        let visual = super::super::film_detail::tests::drawn_at(window, width, cx);
+        visual.simulate_resize(size(px(width), px(2400.)));
+        visual.run_until_parked();
+        visual.update(|window, _| window.refresh());
+        visual.run_until_parked();
+        visual
+    }
+
+    #[gpui_kit::test]
+    fn a_season_under_way_with_two_episodes_to_come_shows_both_under_its_episodes(
+        cx: &mut TestAppContext,
+    ) {
+        use super::super::film_detail::tests::bounds;
+
+        let server = crate::fake::FakeServer::new(6, true);
+        two_to_come(&server);
+        let (window, _dir) = opened(&server, cx);
+        let visual = whole(&window, WIDE, cx);
+
+        let last = bounds(visual, "episode 5".into());
+        let first = bounds(visual, "upcoming 0".into());
+        let second = bounds(visual, "upcoming 1".into());
+        assert!(
+            first.top() >= last.bottom(),
+            "the first episode to come at {:?}, above the last episode's foot at {:?}",
+            first.top(),
+            last.bottom()
+        );
+        assert!(second.top() >= first.bottom(), "one line after the other");
+        assert!(visual.debug_bounds("upcoming 2").is_none(), "two lines");
+        let (day, other) = (
+            bounds(visual, "upcoming-day 0".into()),
+            bounds(visual, "upcoming-day 1".into()),
+        );
+        assert_eq!(day.left(), other.left(), "the days make a column");
+        assert!(
+            f32::from(day.left() - first.left()) <= 400.,
+            "the day stands near its episode, not at the far right: {:?} from the line's start",
+            day.left() - first.left()
+        );
+    }
+
+    #[gpui_kit::test]
+    fn nothing_known_shows_nothing(cx: &mut TestAppContext) {
+        let server = crate::fake::FakeServer::new(6, true);
+        let (window, _dir) = opened(&server, cx);
+        let visual = whole(&window, WIDE, cx);
+        assert!(visual.debug_bounds("episode 0").is_some());
+        assert!(
+            visual.debug_bounds("upcoming").is_none(),
+            "not even a heading"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn they_are_asked_after_the_page_once_per_opening_and_at_its_refresh(cx: &mut TestAppContext) {
+        use super::super::film_detail::tests::bounds;
+
+        let server = crate::fake::FakeServer::new(6, true);
+        two_to_come(&server);
+        let (window, _dir) = opened(&server, cx);
+        assert_eq!(upcoming_asked(&server), 1, "asked once the page showed");
+        let asked = server.asked();
+        let at = |call: &str| asked.iter().position(|c| *c == call);
+        assert!(
+            at("series_detail") < at("upcoming"),
+            "asked after the page: {asked:?}"
+        );
+        for season in [2, 1] {
+            window
+                .update(cx, |shell, _, cx| shell.select_season(season, cx))
+                .unwrap();
+            cx.run_until_parked();
+        }
+        assert_eq!(
+            upcoming_asked(&server),
+            1,
+            "kept through a change of season"
+        );
+        let visual = whole(&window, WIDE, cx);
+        bounds(visual, "upcoming 1".into());
+        refreshed(&window, cx);
+        assert_eq!(upcoming_asked(&server), 2, "asked again at its refresh");
+    }
+
+    #[gpui_kit::test]
+    fn the_days_are_the_page_s_own_clock_s(cx: &mut TestAppContext) {
+        use super::super::film_detail::tests::{bounds, signed_in};
+
+        let server = crate::fake::FakeServer::new(6, true);
+        two_to_come(&server);
+        let (window, _dir) = signed_in(&server, cx);
+        window
+            .update(cx, |shell, _, cx| {
+                // Thursday 22 October: the episode of the 20th aired.
+                shell.clock =
+                    || bobine::provider::LocalTime::from_unix(crate::fake::NOW + 5 * 86_400);
+                shell.open_series(ItemId(crate::fake::SERIES.into()), cx)
+            })
+            .unwrap();
+        cx.run_until_parked();
+        let visual = whole(&window, WIDE, cx);
+        bounds(visual, "upcoming 0".into());
+        assert!(
+            visual.debug_bounds("upcoming 1").is_none(),
+            "the episode of the 20th is no longer to come on the 22nd"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn a_late_answer_does_not_move_the_episodes_above(cx: &mut TestAppContext) {
+        use super::super::film_detail::tests::bounds;
+
+        let server = crate::fake::FakeServer::new(6, true);
+        let (window, _dir) = opened(&server, cx);
+        let visual = whole(&window, WIDE, cx);
+        let before = bounds(visual, "episode 5".into());
+        two_to_come(&server);
+        refreshed(&window, cx);
+        let visual = whole(&window, WIDE, cx);
+        bounds(visual, "upcoming 0".into());
+        assert_eq!(
+            bounds(visual, "episode 5".into()),
+            before,
+            "the last episode stays where it was"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn scrolled_past_it_what_is_under_keeps_its_place_when_it_comes(cx: &mut TestAppContext) {
+        use super::super::film_detail::tests::{bounds, drawn_at};
+
+        let server = crate::fake::FakeServer::new(6, true);
+        let (window, _dir) = opened(&server, cx);
+        let visual = drawn_at(&window, WIDE, cx);
+        // A short window: its foot is far under the episodes.
+        visual.simulate_resize(size(px(WIDE), px(480.)));
+        visual.run_until_parked();
+        let draw = |visual: &mut gpui_kit::VisualTestContext| {
+            for _ in 0..2 {
+                visual.update(|window, _| window.refresh());
+                visual.run_until_parked();
+            }
+        };
+        window
+            .update(cx, |shell, _, _| {
+                let page = shell.series_pages.last().expect("the series page");
+                let bottom = page.scroll.max_offset().y;
+                page.scroll.set_offset(point(px(0.), -bottom));
+            })
+            .unwrap();
+        draw(&mut *visual);
+        // Drawn or not out of view, the last episode is above it.
+        if let Some(last) = visual.debug_bounds("episode 5") {
+            assert!(
+                last.bottom() < px(0.),
+                "the episodes are above the view: the last ends at {:?}",
+                last.bottom()
+            );
+        }
+        let cast = bounds(visual, "cast-member 0".into());
+        two_to_come(&server);
+        refreshed(&window, cx);
+        draw(&mut *visual);
+        bounds(visual, "upcoming 0".into());
+        assert_eq!(
+            bounds(visual, "cast-member 0".into()),
+            cast,
+            "the cast stays where the viewer was reading it"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn the_lines_to_come_fit_a_narrow_window(cx: &mut TestAppContext) {
+        use super::super::film_detail::tests::{NARROW, bounds};
+
+        let server = crate::fake::FakeServer::new(6, true);
+        two_to_come(&server);
+        let (window, _dir) = opened(&server, cx);
+        let visual = whole(&window, NARROW, cx);
+        for index in 0..2 {
+            let day = bounds(visual, format!("upcoming-day {index}"));
+            assert!(
+                f32::from(day.right()) <= NARROW - EDGE,
+                "the day of line {index} ends at {:?}, past the margin of a window {NARROW} wide",
+                day.right()
+            );
+        }
     }
 }

@@ -367,6 +367,9 @@ pub struct State {
     /// The audio and subtitle tracks each item last played with (no subtitle: turned off), as
     /// Jellyfin keeps them in the user's data from the progress reports.
     pub last_tracks: Vec<(ItemId, Option<i32>, Option<i32>)>,
+    /// The episodes not aired yet every series' library dates: none, unless a test or the
+    /// harness says otherwise.
+    pub upcoming: Vec<Dated>,
 }
 
 impl State {
@@ -942,6 +945,7 @@ impl FakeServer {
                 clock_offset: None,
                 asking_segments: None,
                 last_tracks: Vec::new(),
+                upcoming: Vec::new(),
             })),
             info: ServerInfo {
                 id: "server-1".into(),
@@ -1644,10 +1648,9 @@ impl MediaServer for FakeServer {
         })
     }
 
-    /// The library dates no episode: it holds none not aired yet.
     fn upcoming(&self, _series: &ItemId) -> Result<Vec<Dated>, ProviderError> {
         self.knock("upcoming")?;
-        Ok(Vec::new())
+        Ok(self.state().upcoming.clone())
     }
 
     fn latest(&self, library: &ItemId, limit: u32) -> Result<Vec<Title>, ProviderError> {

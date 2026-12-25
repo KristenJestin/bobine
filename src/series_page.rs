@@ -10,6 +10,8 @@ use bobine::provider::{
     SeriesDetail,
 };
 
+use bobine_core::upcoming::{Day, Upcoming};
+
 use crate::fallback;
 use crate::film_page::{self, Carried, Choices, Fact};
 use crate::player::settings::Quality;
@@ -380,6 +382,30 @@ impl<T> UpNext<T> {
         self.page = None;
         self.pending.take().map(|(episode, _)| episode)
     }
+}
+
+/// A line of the page's "Upcoming": what airs, and when.
+#[allow(dead_code)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToCome {
+    /// `5. Slack Water`, `Episode 5` while its title is not known, `Season 4` for a season not
+    /// on the server yet.
+    pub what: String,
+    /// `Today`, `Tuesday`, `14 January`: the core's words, the phone's too.
+    pub when: String,
+    /// The one sentence a screen reader says of the line.
+    pub said: String,
+}
+
+// The page draws none yet.
+#[allow(dead_code)]
+pub fn to_come(
+    _upcoming: &[Upcoming],
+    _seasons: &[Season],
+    _shown: usize,
+    _today: Day,
+) -> Vec<ToCome> {
+    Vec::new()
 }
 
 #[cfg(test)]
@@ -1215,5 +1241,157 @@ mod tests {
             server.state.lock().unwrap().record.watched,
             [(season_id.clone(), true), (season_id, false)]
         );
+    }
+
+    /// The tests' today, the fake server's: Saturday 17 October 2026.
+    const TODAY: Day = Day {
+        year: 2026,
+        month: 10,
+        day: 17,
+    };
+
+    fn on(month: u32, day: u32) -> Day {
+        Day {
+            year: 2026,
+            month,
+            day,
+        }
+    }
+
+    fn aired(season: u32, number: u32, title: Option<&str>, day: Day) -> Upcoming {
+        Upcoming {
+            season,
+            number,
+            title: title.map(Into::into),
+            day,
+        }
+    }
+
+    /// The seasons on the server: 1, 2 and 3.
+    fn three_seasons() -> Vec<Season> {
+        (1..=3)
+            .map(|number| Season {
+                id: ItemId(format!("series-0-s{number}")),
+                name: format!("Season {number}"),
+                number: Some(number),
+                unwatched: 0,
+                episodes: Some(6),
+            })
+            .collect()
+    }
+
+    fn lines(upcoming: &[Upcoming], shown: usize) -> Vec<(String, String)> {
+        to_come(upcoming, &three_seasons(), shown, TODAY)
+            .into_iter()
+            .map(|line| (line.what, line.when))
+            .collect()
+    }
+
+    fn line(what: &str, when: &str) -> (String, String) {
+        (what.into(), when.into())
+    }
+
+    #[test]
+    fn a_season_under_way_lists_its_own_episodes_to_come_with_their_days() {
+        let upcoming = [
+            aired(3, 6, Some("Slack Water"), on(10, 20)),
+            aired(3, 7, None, on(10, 27)),
+        ];
+        assert_eq!(
+            lines(&upcoming, 2),
+            [
+                line("6. Slack Water", "Tuesday"),
+                line("Episode 7", "27 October")
+            ]
+        );
+        assert_eq!(lines(&upcoming, 1), [], "another season lists none of them");
+    }
+
+    #[test]
+    fn an_episode_airs_today_tomorrow_within_the_week_or_next_year() {
+        let upcoming = [
+            aired(2, 7, Some("Spring Tide"), TODAY),
+            aired(2, 8, Some("Neap Tide"), on(10, 18)),
+            aired(2, 9, Some("Bell Tower"), on(10, 21)),
+            aired(
+                2,
+                10,
+                Some("Low Water"),
+                Day {
+                    year: 2027,
+                    month: 1,
+                    day: 14,
+                },
+            ),
+        ];
+        let when: Vec<String> = lines(&upcoming, 1)
+            .into_iter()
+            .map(|(_, when)| when)
+            .collect();
+        assert_eq!(when, ["Today", "Tomorrow", "Wednesday", "14 January 2027"]);
+    }
+
+    #[test]
+    fn a_next_season_not_on_the_server_yet_closes_the_last_season_with_its_first_day() {
+        let upcoming = [
+            aired(3, 6, Some("Slack Water"), on(10, 20)),
+            aired(
+                4,
+                1,
+                Some("High Water"),
+                Day {
+                    year: 2027,
+                    month: 1,
+                    day: 14,
+                },
+            ),
+        ];
+        assert_eq!(
+            lines(&upcoming, 2),
+            [
+                line("6. Slack Water", "Tuesday"),
+                line("Season 4", "14 January 2027")
+            ]
+        );
+        assert_eq!(lines(&upcoming[1..], 1), [], "only under the last season");
+        assert_eq!(lines(&upcoming[1..], 0), []);
+    }
+
+    #[test]
+    fn a_next_season_on_the_server_shows_its_first_episode_under_its_own_tab() {
+        let upcoming = [
+            aired(2, 7, Some("Spring Tide"), on(10, 20)),
+            aired(3, 1, Some("Neap Tide"), on(11, 3)),
+        ];
+        assert_eq!(lines(&upcoming, 1), [line("7. Spring Tide", "Tuesday")]);
+        assert_eq!(lines(&upcoming, 2), [line("1. Neap Tide", "3 November")]);
+    }
+
+    #[test]
+    fn each_line_is_one_sentence_for_a_screen_reader() {
+        let upcoming = [
+            aired(3, 6, Some("Slack Water"), on(10, 20)),
+            aired(3, 7, None, on(10, 27)),
+            aired(4, 1, None, on(12, 1)),
+        ];
+        let said: Vec<String> = to_come(&upcoming, &three_seasons(), 2, TODAY)
+            .into_iter()
+            .map(|line| line.said)
+            .collect();
+        assert_eq!(
+            said,
+            [
+                "Episode 6, Slack Water, Tuesday",
+                "Episode 7, 27 October",
+                "Season 4, 1 December"
+            ]
+        );
+    }
+
+    #[test]
+    fn nothing_known_is_no_line() {
+        assert_eq!(lines(&[], 1), []);
+        let upcoming = [aired(2, 7, Some("Spring Tide"), on(10, 20))];
+        assert_eq!(to_come(&upcoming, &[], 0, TODAY), [], "no season shown");
     }
 }

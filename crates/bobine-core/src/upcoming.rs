@@ -68,6 +68,13 @@ impl Day {
     }
 }
 
+/// When an episode to come airs, from the viewer's `today`: `Today`, `Tomorrow`, the weekday
+/// within the next six days (`Monday`), `14 January` further on, `14 January 2028` in another
+/// year. The words of both programs.
+pub fn day_said(_day: Day, _today: Day) -> String {
+    String::new()
+}
+
 /// An episode a source dates, as it gives it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Dated {
@@ -637,5 +644,26 @@ mod tests {
         assert_eq!(day(1970, 1, 1).weekday(), 3);
         assert_eq!(day(2027, 1, 17).weekday(), 6);
         assert_eq!(day(2027, 1, 18).weekday(), 0);
+    }
+
+    #[test]
+    fn a_day_to_come_is_today_tomorrow_a_weekday_then_a_date() {
+        let said = |d: Day| day_said(d, TODAY);
+        assert_eq!(said(TODAY), "Today");
+        assert_eq!(said(day(2027, 1, 15)), "Tomorrow");
+        assert_eq!(said(day(2027, 1, 16)), "Saturday");
+        assert_eq!(said(day(2027, 1, 18)), "Monday");
+        assert_eq!(said(day(2027, 1, 20)), "Wednesday", "the sixth day on");
+        assert_eq!(said(day(2027, 1, 21)), "21 January", "a week on");
+        assert_eq!(said(day(2027, 12, 31)), "31 December");
+        assert_eq!(said(day(2028, 1, 14)), "14 January 2028");
+    }
+
+    #[test]
+    fn the_last_days_of_a_year_say_the_next_one_s_by_weekday() {
+        let today = day(2027, 12, 30);
+        assert_eq!(day_said(day(2027, 12, 31), today), "Tomorrow");
+        assert_eq!(day_said(day(2028, 1, 1), today), "Saturday");
+        assert_eq!(day_said(day(2028, 1, 6), today), "6 January 2028");
     }
 }
