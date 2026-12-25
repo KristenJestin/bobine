@@ -236,6 +236,8 @@ fun Browser(
     val startDownloads = { Downloading.start(context) }
     val listsChoice = remember { SharedListsChoice(context.getSharedPreferences(SharedListsChoice.NAME, Context.MODE_PRIVATE)) }
     val layouts = remember { SharedHomeLayouts(context.getSharedPreferences(SharedHomeLayouts.NAME, Context.MODE_PRIVATE)) }
+    // Each library's sort, kept on the phone (#397): given before any library opens.
+    remember { LibraryAsks.use(context.getSharedPreferences(LibraryAsks.NAME, Context.MODE_PRIVATE)) }
     val make = { page: Page, restored: LibraryAsk? ->
         Entry(page, restored) { model(page, core, scope, marks, downloads, startDownloads, listsChoice, restored, layouts, start) }
     }

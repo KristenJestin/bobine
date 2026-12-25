@@ -1,5 +1,6 @@
 package org.bobine.app
 
+import android.content.SharedPreferences
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -29,26 +30,59 @@ val LibrarySort.line: String get() = when (this) {
     LibrarySort.Rating -> "Best rated first"
 }
 
-/** What each library's grid was left on, its order and filters, for as long as the app lives. */
+/**
+ * What each library's grid was left on, its order and filters, for as long as the app lives; its
+ * sort alone is kept on the phone too (#397), by the library's id: a library opened days later with
+ * titles missing would look broken, one in the order the viewer chose does not.
+ */
 object LibraryAsks {
     private val kept = ConcurrentHashMap<String, LibraryAsk>()
 
-    fun keep(library: Library, ask: LibraryAsk) {
-        kept[library.id] = ask.copy(letter = null)
+    /** The preferences [NAME], given by the app before any library opens; none, nothing outlives the app. */
+    @Volatile
+    private var sorts: SharedPreferences? = null
+
+    fun use(preferences: SharedPreferences) {
+        sorts = preferences
     }
 
-    /** Forgets every library's: a test starts from nothing. */
-    fun forget() = kept.clear()
+    /**
+     * Keeps [ask] while the app lives, and its sort on the phone when the viewer [sorted]: a filter
+     * set on a page of its own order (See all's, a genre's) leaves the library's sort as it was.
+     */
+    fun keep(library: Library, ask: LibraryAsk, sorted: Boolean = false) {
+        kept[library.id] = ask.copy(letter = null)
+        if (sorted) sorts?.edit()?.putString(library.id, ask.sort.name)?.apply()
+    }
+
+    /** The app closed: what it held in memory goes, the sorts on the phone stay (the tests' new start). */
+    fun closed() = kept.clear()
+
+    /** Forgets every library's, the sorts on the phone too: a test starts from nothing. */
+    fun forget() {
+        kept.clear()
+        sorts?.edit()?.clear()?.commit()
+        // A test's preferences stay out of the next one's, which gives its own or none.
+        sorts = null
+    }
 
     /**
      * What [page]'s grid opens on: that genre alone, by title, when it names one (#240); the newest
-     * first from Recently added's See all; else as the library was left, by title at first.
+     * first from Recently added's See all; else as the library was left, else in the sort kept on
+     * the phone, by title at first. A sort this version does not know reads as Title.
      */
     fun opening(page: Page.Shelf): LibraryAsk = when {
         page.genre != null -> LibraryAsk(genre = page.genre)
         page.newest -> LibraryAsk(sort = LibrarySort.Added)
-        else -> kept[page.library.id] ?: LibraryAsk()
+        else -> kept[page.library.id] ?: LibraryAsk(sort = keptSort(page.library))
     }
+
+    private fun keptSort(library: Library): LibrarySort {
+        val name = sorts?.getString(library.id, null)
+        return LibrarySort.entries.firstOrNull { it.name == name } ?: LibrarySort.Title
+    }
+
+    const val NAME = "library-sorts"
 }
 
 /**
@@ -124,8 +158,9 @@ class LibraryModel(
     fun change(to: LibraryAsk) {
         val next = to.copy(letter = null)
         if (next == ask) return
+        val sorted = next.sort != ask.sort
         ask = next
-        LibraryAsks.keep(library, next)
+        LibraryAsks.keep(library, next, sorted)
         generation++
         jobs.forEach { it.cancel() }
         jobs.clear()
