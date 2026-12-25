@@ -19,7 +19,7 @@ use crate::provider::{
     Title, TmdbIndex, Token, TokenStore, Trailers, TranscodeRequest, Trickplay, UserData,
     VideoRange, VideoTrack, WatchHistory, Watched, WatchedKind,
 };
-use crate::upcoming::Dated;
+use crate::upcoming::{Dated, Day};
 
 pub const USER: &str = "camille";
 /// The tests' and the harness's now: Saturday 17 October 2026, at noon UTC.
@@ -367,6 +367,9 @@ pub struct State {
     /// The audio and subtitle tracks each item last played with (no subtitle: turned off), as
     /// Jellyfin keeps them in the user's data from the progress reports.
     pub last_tracks: Vec<(ItemId, Option<i32>, Option<i32>)>,
+    /// The episodes not aired yet every series' library dates: none, unless a test or the
+    /// harness says otherwise.
+    pub upcoming: Vec<Dated>,
 }
 
 impl State {
@@ -807,6 +810,26 @@ pub fn episodes() -> Vec<Episode> {
     all
 }
 
+/// The episodes to come of the first series, dated from `NOW` (Saturday 17 October 2026): the
+/// rest of its third season, the last on the server, then the first day of a fourth.
+pub fn airing() -> Vec<Dated> {
+    fn dated(season: u32, number: u32, title: Option<&str>, day: Day) -> Dated {
+        Dated {
+            season: Some(season),
+            number: Some(number),
+            title: title.map(Into::into),
+            day: Some(day),
+            held: false,
+        }
+    }
+    let on = |year, month, day| Day { year, month, day };
+    vec![
+        dated(3, 6, Some("Slack Water"), on(2026, 10, 20)),
+        dated(3, 7, None, on(2026, 10, 27)),
+        dated(4, 1, None, on(2027, 1, 14)),
+    ]
+}
+
 const FILM_OVERVIEW: &str = "Trois frères traversent un plateau gelé pour rapporter le corps de leur \
      père, avant que la route ne ferme pour l'hiver.";
 const SERIES_OVERVIEW: &str = "Sous la glace de l'Arctique, l'équipage d'une station de recherche perd \
@@ -942,6 +965,7 @@ impl FakeServer {
                 clock_offset: None,
                 asking_segments: None,
                 last_tracks: Vec::new(),
+                upcoming: Vec::new(),
             })),
             info: ServerInfo {
                 id: "server-1".into(),
@@ -1644,10 +1668,9 @@ impl MediaServer for FakeServer {
         })
     }
 
-    /// The library dates no episode: it holds none not aired yet.
     fn upcoming(&self, _series: &ItemId) -> Result<Vec<Dated>, ProviderError> {
         self.knock("upcoming")?;
-        Ok(Vec::new())
+        Ok(self.state().upcoming.clone())
     }
 
     fn latest(&self, library: &ItemId, limit: u32) -> Result<Vec<Title>, ProviderError> {

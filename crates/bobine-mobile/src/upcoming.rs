@@ -4,7 +4,7 @@
 use bobine_core::provider::ItemId;
 use bobine_core::upcoming::{self, Day};
 
-use crate::{Core, labels};
+use crate::Core;
 
 /// An episode to come, as a series' page lists it.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -35,7 +35,7 @@ impl Core {
                 season: episode.season,
                 number: episode.number,
                 title: episode.title,
-                day: labels::day_said(episode.day, today),
+                day: upcoming::day_said(episode.day, today),
             })
             .collect()
     }

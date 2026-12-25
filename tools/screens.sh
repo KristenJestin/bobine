@@ -30,14 +30,15 @@ narrow=960x810
 
 screens=(
   login home home-rows home-list-resume home-list-next home-list-latest home-list-empty
-  library detail detail-rows detail-cast playing series series-page series-rows up-next
+  library detail detail-rows detail-cast playing series series-page series-upcoming series-rows
+  up-next
   collections collection-page my-list my-list-empty lists playlist film-list series-list
   discover request seasons seerr-collection similar settings-seerr settings-seerr-long
   stats stats-played downloads home-offline watchlist-home watchlist settings-watchlist
   settings-home home-edited
 )
 # Also photographed in a narrow window.
-narrow_screens=(login home library detail series-page settings-seerr downloads settings-home)
+narrow_screens=(login home library detail series-page series-upcoming settings-seerr downloads settings-home)
 # Also photographed held on their shape, as while they wait for their content (`--shapes`), wide
 # and narrow: `<screen>-shape.png`.
 shape_screens=(home library detail series-page)
