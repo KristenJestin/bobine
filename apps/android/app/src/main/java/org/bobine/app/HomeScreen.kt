@@ -3,27 +3,35 @@ package org.bobine.app
 import android.content.res.Configuration
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import org.bobine.core.Card
 import org.bobine.core.DownloadRow
+import org.bobine.core.DownloadState
+import org.bobine.core.Downloads
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Column
@@ -48,7 +56,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -85,6 +92,8 @@ import org.bobine.core.Featured
 import org.bobine.core.Library
 import org.bobine.core.LibraryKind
 import org.bobine.core.Opens
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 // The Home.
 
@@ -132,8 +141,8 @@ internal fun HomeScreen(
     LaunchedEffect(featuring) { featuring.turn() }
     val play = LocalPlay.current
     // The Downloads only when the phone can keep some.
-    val downloads = LocalDownloads.current?.let { { open(Page.Downloads) } }
-    val menu: @Composable () -> Unit = { Menu(account, downloads, onOpenFile, { open(Page.Settings) }, onSignOut) }
+    val downloads = LocalDownloads.current
+    val menu: @Composable () -> Unit = { Menu(account, downloads, { open(Page.Downloads) }, onOpenFile, { open(Page.Settings) }, onSignOut) }
     if (model.editing) EditHomeSheet(model) { model.editing = false }
     Column(Modifier.fillMaxSize().background(Ink)) {
         // No featured picture on top: the rows start at the top, under the mark, as before (#238).
@@ -225,46 +234,112 @@ private fun Featured.page(): Page = when (opens) {
     Opens.Series -> Page.Series(id)
 }
 
-/** The menu: the Downloads ([onDownloads], #294), Open a file, Settings, Sign out. */
+/**
+ * The menu (#384), a card: the account, then the Downloads ([downloads], #294) with how many are
+ * still to come, Open a file, Settings, and Sign out under a line.
+ */
 @Composable
-private fun Menu(account: Account, onDownloads: (() -> Unit)?, onOpenFile: () -> Unit, onSettings: () -> Unit, onSignOut: () -> Unit) {
+private fun Menu(
+    account: Account,
+    downloads: Downloads?,
+    onDownloads: () -> Unit,
+    onOpenFile: () -> Unit,
+    onSettings: () -> Unit,
+    onSignOut: () -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
+    // Read from the downloads kept on the phone each time the menu opens, off the main thread:
+    // never at each frame.
+    var coming by remember { mutableIntStateOf(0) }
+    LaunchedEffect(open, downloads) {
+        if (open && downloads != null) coming = withContext(Dispatchers.IO) { runCatching { toCome(downloads.page().rows) }.getOrDefault(0) }
+    }
     Box {
         IconButton(onClick = { open = true }, modifier = Modifier.testTag("menu")) {
             Icon(Icons.More, contentDescription = "More", tint = Cream)
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = Raised) {
-            Text(
-                "${account.userName} on ${account.serverName}",
-                color = Muted,
-                fontSize = 12.sp,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-            if (onDownloads != null) {
-                DropdownMenuItem(
-                    text = { Text("Downloads", color = Cream) },
-                    onClick = { open = false; onDownloads() },
-                    modifier = Modifier.testTag("menu-downloads"),
-                )
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            modifier = Modifier.width(264.dp),
+            shape = RoundedCornerShape(20.dp),
+            containerColor = Raised,
+            border = BorderStroke(1.dp, Line),
+        ) {
+            MenuAccount(account)
+            MenuRule()
+            if (downloads != null) {
+                MenuLine("Downloads", Icons.Download, Modifier.testTag("menu-downloads"), coming = coming) { open = false; onDownloads() }
             }
-            DropdownMenuItem(text = { Text("Open a file", color = Cream) }, onClick = { open = false; onOpenFile() })
-            DropdownMenuItem(
-                text = { Text("Settings", color = Cream) },
-                onClick = { open = false; onSettings() },
-                modifier = Modifier.testTag("settings-menu"),
-            )
-            DropdownMenuItem(
-                text = { Text("Sign out", color = Cream) },
-                onClick = { open = false; onSignOut() },
-                modifier = Modifier.testTag("sign-out"),
-            )
+            MenuLine("Open a file", Icons.Folder) { open = false; onOpenFile() }
+            MenuLine("Settings", Icons.Settings, Modifier.testTag("settings-menu")) { open = false; onSettings() }
+            MenuRule()
+            MenuLine("Sign out", Icons.SignOut, Modifier.testTag("sign-out"), ink = SIGN_OUT_INK) { open = false; onSignOut() }
         }
     }
 }
 
+/** The menu's account: the user's letter in the brand's red, their name, the server under it. */
+@Composable
+private fun MenuAccount(account: Account) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // A mark of 40 dp, its letter at a size of its own: the name beside it follows the font.
+        Box(
+            Modifier.size(40.dp).clip(CircleShape).background(Danger).testTag("menu-initial").clearAndSetSemantics {},
+            contentAlignment = Alignment.Center,
+        ) {
+            val letter = initial(account.userName)
+            if (letter != null) {
+                Text(letter, color = Ink, fontSize = (17 / LocalDensity.current.fontScale).sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            } else {
+                Icon(Icons.Person, contentDescription = null, tint = Ink, modifier = Modifier.size(22.dp))
+            }
+        }
+        Column(Modifier.weight(1f)) {
+            Text(account.userName, color = Cream, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text(account.serverName, color = Muted, fontSize = 13.sp)
+        }
+    }
+}
+
+/** The line between the menu's parts. */
+@Composable
+private fun MenuRule() {
+    Box(Modifier.padding(vertical = 6.dp).fillMaxWidth().height(1.dp).background(Line))
+}
+
+/** A line of the menu: its icon, its [label], and how many downloads are [coming] when some are. */
+@Composable
+private fun MenuLine(label: String, icon: ImageVector, modifier: Modifier = Modifier, ink: Color = Cream, coming: Int = 0, onClick: () -> Unit) {
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 46.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(21.dp))
+        Text(label, color = ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
+        if (coming > 0) {
+            Box(
+                Modifier.clip(CircleShape).background(Cream).testTag("downloads-to-come")
+                    .clearAndSetSemantics { contentDescription = "$coming to come" }
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+            ) {
+                Text("$coming", color = Ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+/** A library's tile, Collections' or Discover's: its [name] under its [icon]; [tag] for the tests. */
+private class Tile(val key: String, val name: String, val icon: ImageVector, val tag: String, val onClick: () -> Unit)
+
 /**
- * The libraries as pills: each opens its page; then Collections, when the server has some, and
- * Discover once Seerr is set up (#246). The Favorites are in the bar (#238).
+ * The libraries as tiles (#384): each opens its page; then Collections, when the server has some,
+ * and Discover once Seerr is set up (#246). The Favorites are in the bar (#238).
  */
 @Composable
 private fun Libraries(
@@ -275,28 +350,75 @@ private fun Libraries(
     onDiscover: () -> Unit,
     onOpen: (Library) -> Unit,
 ) {
-    PillRow {
-        itemsOnce(libraries, { it.id }) { library ->
-            Pill(library.name, selected = false, Modifier.testTag("library-${library.name}")) { onOpen(library) }
+    val tiles = libraries.map { library ->
+        val icon = when (library.kind) {
+            LibraryKind.Films -> Icons.Movie
+            LibraryKind.Series -> Icons.Television
         }
-        if (collections) {
-            item(key = "collections") { Pill("Collections", selected = false, Modifier.testTag("collections"), onClick = onCollections) }
-        }
-        if (discover) {
-            item(key = "discover") { Pill("Discover", selected = false, Modifier.testTag("discover"), onClick = onDiscover) }
+        Tile(library.id, library.name, icon, "library-${library.name}") { onOpen(library) }
+    } + listOfNotNull(
+        Tile("collections", "Collections", Icons.Stack, "collections", onCollections).takeIf { collections },
+        Tile("discover", "Discover", Icons.Compass, "discover", onDiscover).takeIf { discover },
+    )
+    if (tiles.isEmpty()) return
+    TileStrip(tiles.map { it.name }) { width ->
+        itemsOnce(tiles, { it.key }) { tile ->
+            LibraryTileShape(width, Modifier.clickable(role = Role.Button, onClick = tile.onClick).testTag(tile.tag)) {
+                Icon(tile.icon, contentDescription = null, tint = Cream, modifier = Modifier.size(TILE_ICON))
+                TileName(tile.name, Cream)
+            }
         }
     }
 }
 
-/** The libraries' pills sideways, and their placeholders (#323). */
+/**
+ * The tiles named [names] sideways, and their placeholders (#323), each as wide as [tileRow] says
+ * from the room and the widest name at the font shown; the row scrolls only when they pass the room.
+ */
 @Composable
-private fun PillRow(scrolls: Boolean = true, pills: LazyListScope.() -> Unit) {
-    LazyRow(
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        userScrollEnabled = scrolls,
-        content = pills,
+private fun TileStrip(names: List<String>, placeholder: Boolean = false, tiles: LazyListScope.(Dp) -> Unit) {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    // A pixel of room more than the name measured: a width rounded down never cuts it.
+    val widest = remember(names, measurer, density) {
+        with(density) { names.maxOf { measurer.measure(it, TILE_NAME_STYLE, maxLines = 1, softWrap = false).size.width }.toDp() + 1.dp }
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val row = tileRow(maxWidth - 32.dp, names.size, widest)
+        LazyRow(
+            modifier = Modifier.testTag(if (placeholder) "libraries-placeholder" else "libraries"),
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(TILE_GAP),
+            userScrollEnabled = !placeholder && row.scrolls,
+        ) { tiles(row.width) }
+    }
+}
+
+/** A tile's shape, [width] wide: a raised ground with round corners, [content] in a column. */
+@Composable
+private fun LibraryTileShape(width: Dp, modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier.width(width).heightIn(min = 74.dp).clip(TILE_SHAPE).background(Raised).border(1.dp, Line, TILE_SHAPE)
+            .then(modifier).padding(horizontal = TILE_PADDING, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+        content = content,
     )
+}
+
+/** A tile's name on one line, whole: the tile is as wide as its row's widest name. */
+@Composable
+private fun TileName(name: String, ink: Color) {
+    Text(name, color = ink, fontSize = TILE_NAME_STYLE.fontSize, fontWeight = TILE_NAME_STYLE.fontWeight, maxLines = 1, softWrap = false)
+}
+
+/** A tile on its way (#323): the shape of [name]'s tile, no words, nothing TalkBack or a test reads. */
+@Composable
+private fun TilePlaceholder(name: String, width: Dp) {
+    LibraryTileShape(width, Modifier.testTag("library-placeholder").clearAndSetSemantics {}) {
+        Box(Modifier.size(TILE_ICON))
+        TileName(name, Color.Transparent)
+    }
 }
 
 /**
@@ -535,8 +657,21 @@ private val POSTER_WIDTH = 118.dp
 /** A card of Continue watching: 16:9, two of them and a bit on a narrow phone. */
 private val WIDE_WIDTH = 214.dp
 
-/** The pills' placeholders: the widths of a server's usual libraries. */
-private val PILLS = listOf("Films", "Series")
+/** The tiles' placeholders: a server's usual libraries. */
+private val WAITED_TILES = listOf("Films", "Series")
+
+private val TILE_SHAPE = RoundedCornerShape(14.dp)
+private val TILE_ICON = 25.dp
+private val TILE_GAP = 8.dp
+private val TILE_PADDING = 4.dp
+
+/** The narrowest a tile reads at, however short its name. */
+private val TILE_MIN = 64.dp
+
+/** The most tiles that share the room; more keep their readable width and scroll. */
+private const val SHARED_TILES = 4
+
+private val TILE_NAME_STYLE = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
 
 /** Cards enough for a row to go past the widest screen's edge. */
 private const val CARDS = 10
@@ -544,7 +679,7 @@ private const val CARDS = 10
 /**
  * The Home on its way (#323), in the shape of the viewer's own: the featured picture when it is
  * on top ([featuredTop], [top] high, the mark and the menu [over] it, then the new version's card),
- * the pills, then each of [rows] in its order, with the real rows' sizes, gaps and margins, each
+ * the libraries' tiles, then each of [rows] in its order, with the real rows' sizes, gaps and margins, each
  * cut by the screen's edge as they are. Each shows once the Home waited for it ([Placeholders]).
  */
 @Composable
@@ -564,7 +699,7 @@ private fun LoadingRows(rows: List<String>, featuredTop: Boolean, top: Dp, over:
             }
         }
         item(key = "libraries") {
-            Placeholders { PillRow(scrolls = false) { items(PILLS) { PillPlaceholder(it) } } }
+            Placeholders { TileStrip(WAITED_TILES, placeholder = true) { width -> items(WAITED_TILES) { TilePlaceholder(it, width) } } }
         }
         items(if (featuredTop) rows.drop(1) else rows, key = { it }) { key ->
             Placeholders { RowPlaceholder(key) }
@@ -611,12 +746,32 @@ private fun RowPlaceholder(key: String) {
     }
 }
 
+/** How the libraries' tiles lie (#384): each one's [width], and whether their row [scrolls]. */
 internal data class TileRow(val width: Dp, val scrolls: Boolean)
 
-internal fun tileRow(room: Dp, count: Int, widest: Dp): TileRow = TileRow(0.dp, scrolls = false)
+/**
+ * The tiles' width in [room] (the screen less its margins), for [count] tiles whose widest name is
+ * [widest] wide at the font shown: four or fewer share the room while each stays readable; else
+ * each takes the readable width, and the row scrolls when they pass the room.
+ */
+internal fun tileRow(room: Dp, count: Int, widest: Dp): TileRow {
+    val readable = maxOf(TILE_MIN, widest + TILE_PADDING * 2)
+    val shared = (room - TILE_GAP * (count - 1)) / count
+    val width = if (count <= SHARED_TILES && shared >= readable) shared else readable
+    return TileRow(width, scrolls = width > shared)
+}
 
-internal fun initial(name: String): String? = null
+/** The letter of the menu's account: the name's first character in capitals; none for no name. */
+internal fun initial(name: String): String? {
+    val trimmed = name.trim()
+    if (trimmed.isEmpty()) return null
+    return String(Character.toChars(trimmed.codePointAt(0))).uppercase()
+}
 
-internal fun toCome(rows: List<DownloadRow>): Int = 0
+/** The downloads still to come, as the Downloads page shows them unfinished: waiting, downloading or paused. */
+internal fun toCome(rows: List<DownloadRow>): Int = rows.count {
+    it.state == DownloadState.Queued || it.state == DownloadState.Downloading || it.state is DownloadState.Paused
+}
 
-internal val SIGN_OUT_INK = Raised
+/** Sign out's red, the brand's, which reads on the menu's ground (4.8:1 on [Raised]). */
+internal val SIGN_OUT_INK = Danger

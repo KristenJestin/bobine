@@ -136,10 +136,39 @@ object Icons {
     val Edit = icon("edit", "M3 17.3V21h3.7L17.8 9.9l-3.7-3.7z", "M20.7 7.1a1 1 0 0 0 0-1.4l-2.4-2.4a1 1 0 0 0-1.4 0l-1.8 1.8 3.8 3.8z")
     val Grip = icon("grip", "M4 8h16v2H4z", "M4 14h16v2H4z")
 
-    val Movie = icon("movie")
-    val Television = icon("television")
-    val Stack = icon("stack")
-    val Compass = icon("compass")
-    val Folder = icon("folder")
-    val SignOut = icon("sign-out")
+    // The Home's tiles (#384): a library of films, one of series, the collections, Discover.
+    /** A strip of film, its sprocket holes and two frames cut out. */
+    val Movie = icon(
+        "movie",
+        "M4 4h16a1.5 1.5 0 0 1 1.5 1.5v13A1.5 1.5 0 0 1 20 20H4a1.5 1.5 0 0 1-1.5-1.5v-13A1.5 1.5 0 0 1 4 4zm.5 2v2.2h2V6zm0 4.9v2.2h2v-2.2zm0 4.9V18h2v-2.2zM17.5 6v2.2h2V6zm0 4.9v2.2h2v-2.2zm0 4.9V18h2v-2.2zM8.5 6v5h7V6zm0 7v5h7v-5z",
+    )
+
+    /** A television, its antenna up, its screen cut out. */
+    val Television = icon(
+        "television",
+        "M8.3 2.3L12 5.6l3.7-3.3 1.3 1.4L14.5 6H20a1.5 1.5 0 0 1 1.5 1.5v11A1.5 1.5 0 0 1 20 20H4a1.5 1.5 0 0 1-1.5-1.5v-11A1.5 1.5 0 0 1 4 6h5.5L7 3.7zM4.5 8v10h15V8z",
+    )
+
+    /** A stack of cards: the collections. */
+    val Stack = icon(
+        "stack",
+        "M7 3h10v2H7zM5 6.5h14v2H5z",
+        "M4.5 10h15A1.5 1.5 0 0 1 21 11.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 19.5v-8A1.5 1.5 0 0 1 4.5 10z",
+    )
+
+    /** A compass, its needle in a ring: Discover. */
+    val Compass = icon(
+        "compass",
+        "M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20zm0 2a8 8 0 1 1 0 16a8 8 0 1 1 0-16zm4.8 3.2l-2.9 6.7-6.7 2.9 2.9-6.7z",
+    )
+
+    // The Home's menu (#384).
+    /** Open a file: a folder. */
+    val Folder = icon("folder", "M3 5.5A1.5 1.5 0 0 1 4.5 4H9l2.2 2.5h8.3A1.5 1.5 0 0 1 21 8v10.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z")
+
+    /** Sign out: an arrow out of a door. */
+    val SignOut = icon("sign-out", "M4 3h9v2H6v14h7v2H4z", "M15.5 6.8L20.7 12l-5.2 5.2-1.4-1.4 2.8-2.8H9v-2h7.9l-2.8-2.8z")
+
+    /** A user with no name to take a letter from: a head and shoulders. */
+    val Person = icon("person", "M12 3a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9z", "M3.5 21a8.5 7 0 0 1 17 0z")
 }
