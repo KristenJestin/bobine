@@ -77,7 +77,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -216,7 +215,7 @@ internal fun Initial(title: String) {
 @Composable
 internal fun Progress(done: Float, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(Cream.copy(alpha = 0.25f))) {
-        Box(Modifier.fillMaxWidth(done.coerceIn(0f, 1f)).height(3.dp).background(Cream))
+        Box(Modifier.fillMaxWidth(done.coerceIn(0f, 1f)).height(3.dp).background(Coral))
     }
 }
 
@@ -263,12 +262,6 @@ internal fun Pill(label: String, selected: Boolean, modifier: Modifier = Modifie
     val ground by animateColorAsState(if (selected) Cream else Raised, tween(200), label = "pill")
     val ink by animateColorAsState(if (selected) Ink else Cream, tween(200), label = "pill-ink")
     PillShape(label, ink, modifier.clip(CircleShape).background(ground).border(1.dp, Line, CircleShape).clickable(onClick = onClick))
-}
-
-/** A pill on its way (#323): the shape of [label]'s pill, no words, nothing TalkBack or a test reads. */
-@Composable
-internal fun PillPlaceholder(label: String) {
-    PillShape(label, Color.Transparent, Modifier.clearAndSetSemantics {}.clip(CircleShape).background(Raised).border(1.dp, Line, CircleShape))
 }
 
 @Composable

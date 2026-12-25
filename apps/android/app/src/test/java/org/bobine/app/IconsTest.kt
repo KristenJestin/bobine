@@ -74,6 +74,29 @@ class IconsTest {
         assertTrue("out of the watchlist, the bookmark has no rim", filledAt(Icons.BookmarkOutline, 5.5f, 10f))
     }
 
+    @Test
+    fun the_homes_tiles_and_menu_wear_their_icons_holes_cut_out() {
+        // A strip of film: its edge, its sprocket holes and its frames cut out (#384).
+        assertTrue("the film strip has no edge", filledAt(Icons.Movie, 3.5f, 12f))
+        assertFalse("the film strip's sprocket hole is filled", filledAt(Icons.Movie, 5.5f, 12f))
+        assertFalse("the film strip's frame is filled", filledAt(Icons.Movie, 12f, 8f))
+        assertTrue("the film strip has nothing between its frames", filledAt(Icons.Movie, 12f, 12f))
+        // A television: its frame, its screen cut out.
+        assertTrue("the television has no frame", filledAt(Icons.Television, 3.5f, 13f))
+        assertFalse("the television's screen is filled", filledAt(Icons.Television, 12f, 13f))
+        // The compass's needle (the rings are arcs, which this test reads as lines).
+        assertTrue("the compass has no needle", filledAt(Icons.Compass, 12.5f, 12f))
+        assertTrue("the stack has no top card", filledAt(Icons.Stack, 12f, 4f))
+        assertTrue("the stack has no front card", filledAt(Icons.Stack, 12f, 15f))
+        assertTrue("the folder is empty", filledAt(Icons.Folder, 12f, 13f))
+        assertTrue("sign out has no door", filledAt(Icons.SignOut, 5f, 12f))
+        assertTrue("sign out has no arrow", filledAt(Icons.SignOut, 12f, 12.2f))
+        val tiles = listOf(Icons.Movie, Icons.Television, Icons.Stack, Icons.Compass)
+        val menu = listOf(Icons.Download, Icons.Folder, Icons.Settings, Icons.SignOut)
+        assertEquals("two tiles share an icon", tiles.size, tiles.toSet().size)
+        assertEquals("two lines of the menu share an icon", menu.size, menu.toSet().size)
+    }
+
     /**
      * Whether [icon] paints the point ([x], [y]): a path paints it when a ray from it to the right
      * crosses its outlines an odd number of times (each path filled even-odd, as [Icons] draws them;

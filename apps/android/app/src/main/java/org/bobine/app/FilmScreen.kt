@@ -306,7 +306,7 @@ private fun PosterRow(cards: List<Card>, open: (Page) -> Unit) {
 }
 
 /**
- * The page's main action: Play or Resume, the accent's ground, a thumb's height; [detail] under
+ * The page's main action: Play or Resume, the brand's red, a thumb's height; [detail] under
  * its words, a series' episode's title.
  */
 @Composable
@@ -314,7 +314,7 @@ internal fun PlayButton(label: String, modifier: Modifier = Modifier, detail: St
     Button(
         onClick = onClick,
         modifier = modifier.heightIn(min = 48.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = Cream, contentColor = Ink),
+        colors = ButtonDefaults.buttonColors(containerColor = Coral, contentColor = Ink),
         contentPadding = PaddingValues(start = 18.dp, end = 22.dp, top = if (detail != null) 6.dp else 0.dp, bottom = if (detail != null) 6.dp else 0.dp),
     ) {
         Icon(Icons.Play, contentDescription = null, modifier = Modifier.size(20.dp))
