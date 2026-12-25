@@ -64,6 +64,9 @@ pub fn server_line(info: &ServerInfo) -> String {
     format!("Jellyfin {} · “{}”", version.join("."), info.name)
 }
 
+/// What the user is told when the server does not answer: a page shows its lost mark with it.
+pub const UNREACHABLE: &str = "The server is not responding.";
+
 /// What the user is told. The error's own words stay out: they may name what the
 /// user cannot act on.
 pub fn error_message(error: &ProviderError) -> &'static str {
@@ -75,7 +78,7 @@ pub fn error_message(error: &ProviderError) -> &'static str {
         ProviderError::SessionExpired => "The session has expired: sign in again.",
         ProviderError::Forbidden => "The server refuses access to this content.",
         ProviderError::NotFound => "This item was not found on the server.",
-        ProviderError::Unreachable(_) => "The server is not responding.",
+        ProviderError::Unreachable(_) => UNREACHABLE,
         ProviderError::Server(_) | ProviderError::BadAnswer(_) => {
             "The server gave an unexpected response."
         }

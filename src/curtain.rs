@@ -5,6 +5,10 @@
 //! fades out onto the video once its first frame is there, never before, never later. Closing,
 //! the video is gone at once: the picture shrinks back from the whole window to its place on the
 //! page, which is already there; when the page no longer shows it, it fades out instead.
+//!
+//! A film slow to open shows the mark over the cover once it waited `reel::MARK_AFTER` (#361), a
+//! hole lit at each step, and its first frame then opens a circle on the video through the mark
+//! instead of the fade.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -19,6 +23,7 @@ use gpui_kit::{
 };
 
 use crate::motion;
+use crate::reel::{MARK_AFTER, OPENING_END};
 
 /// A title's picture where a page drew it: the way into the player grows from it.
 #[derive(Clone)]
@@ -118,6 +123,10 @@ pub struct Curtain<P> {
     /// Closing: the page has shown the picture's place, then no longer shows it.
     placed: bool,
     lost: bool,
+    /// The mark moves, and its end opens a circle: the animations are not reduced.
+    moves: bool,
+    /// The film cannot play: the mark, which would wait for nothing, goes.
+    failed: bool,
     pub picture: Option<P>,
 }
 
@@ -140,7 +149,55 @@ impl<P> Curtain<P> {
             first_frame: None,
             placed: false,
             lost: false,
+            moves: true,
+            failed: false,
             picture,
+        }
+    }
+
+    /// The animations are reduced: the mark shows still, and the video fades in.
+    pub fn still_marks(&mut self) {
+        self.moves = false;
+    }
+
+    /// Whether the film playing under the way in has failed: its mark goes meanwhile.
+    pub fn set_failed(&mut self, failed: bool) {
+        self.failed = failed;
+    }
+
+    /// The seconds from the start of the move to `at`.
+    pub fn seconds(&self, at: Instant) -> f32 {
+        at.saturating_duration_since(self.since).as_secs_f32()
+    }
+
+    /// When the video's first frame came.
+    pub fn shown_at(&self) -> Option<Instant> {
+        self.first_frame
+    }
+
+    /// Opening, the mark shows at `now`: the video was waited for longer than `MARK_AFTER`, and
+    /// still is, or its circle opens on it. A film ready sooner shows none.
+    pub fn marked(&self, now: Instant) -> bool {
+        let waited = self
+            .first_frame
+            .unwrap_or(now)
+            .saturating_duration_since(self.since);
+        self.way == Way::Opening && !self.failed && waited > MARK_AFTER
+    }
+
+    /// The mark showed when the first frame came, and moves: a circle opens on the video
+    /// through it, instead of the fade.
+    pub fn circling(&self) -> bool {
+        let late = |shown: Instant| shown.saturating_duration_since(self.since) > MARK_AFTER;
+        self.moves && self.way == Way::Opening && !self.failed && self.first_frame.is_some_and(late)
+    }
+
+    /// How long the cover takes to give way to the video once its first frame is there.
+    fn reveal(&self) -> Duration {
+        if self.circling() {
+            OPENING_END
+        } else {
+            self.reveal
         }
     }
 
@@ -213,11 +270,15 @@ impl<P> Curtain<P> {
                 page: 1. - done,
                 player: done,
                 // From the first frame on, whether the picture is still growing or not: the
-                // video is never kept waiting under the cover.
-                cover: self.first_frame.map_or(1., |shown| {
-                    let t = now.saturating_duration_since(shown).as_secs_f32();
-                    1. - motion::ease_out(t / self.reveal.as_secs_f32())
-                }),
+                // video is never kept waiting under the cover. A circle through the mark opens
+                // on it instead, when the mark showed.
+                cover: self
+                    .first_frame
+                    .filter(|_| !self.circling())
+                    .map_or(1., |shown| {
+                        let t = now.saturating_duration_since(shown).as_secs_f32();
+                        1. - motion::ease_out(t / self.reveal.as_secs_f32())
+                    }),
             },
             Way::Closing => Frame {
                 grown: 1. - done,
@@ -231,14 +292,21 @@ impl<P> Curtain<P> {
 
     /// The window needs another frame for it.
     pub fn moving(&self, now: Instant) -> bool {
-        // Grown, the cover waits for the video without drawing anything.
+        // Grown, the cover waits for the video with its mark: it moves, or shows once, still.
+        let mark = self.waiting() && !self.failed && (self.moves || now <= self.since + MARK_AFTER);
+        self.on_its_way(now) || (!self.over(now) && mark)
+    }
+
+    /// The picture grows, or the cover gives way to the video.
+    fn on_its_way(&self, now: Instant) -> bool {
         !self.over(now) && (now < self.since + self.length || self.first_frame.is_some())
     }
 
     /// Drawn and on its way: the window must not be held meanwhile (mpv answers slowly while
-    /// it opens a file, and asking it then would cost frames).
+    /// it opens a file, and asking it then would cost frames). The mark waiting with the cover
+    /// does not hold it: the player must be asked to light its steps.
     pub fn animating(&self, now: Instant) -> bool {
-        self.drawn && self.moving(now)
+        self.drawn && self.on_its_way(now)
     }
 
     /// Nothing of it is left to draw.
@@ -249,7 +317,7 @@ impl<P> Curtain<P> {
                 moved
                     && self
                         .first_frame
-                        .is_some_and(|shown| now >= shown + self.reveal)
+                        .is_some_and(|shown| now >= shown + self.reveal())
             }
             Way::Closing => moved,
         }
@@ -325,9 +393,18 @@ mod tests {
     }
 
     #[test]
-    fn a_first_frame_after_the_end_is_awaited_under_the_cover_then_faded_into() {
+    fn with_animations_reduced_a_late_first_frame_is_awaited_under_a_still_mark_then_faded_into() {
         let start = Instant::now();
         let mut curtain = opening(start);
+        curtain.still_marks();
+        assert!(
+            curtain.moving(start + 390 * MS),
+            "the still mark is not drawn once"
+        );
+        assert!(
+            curtain.marked(start + 500 * MS),
+            "a late film shows no mark"
+        );
         let grown = curtain.at(start + 400 * MS);
         assert_eq!((grown.grown, grown.page, grown.player), (1., 0., 1.));
         assert_eq!(grown.cover, 1., "the cover holds while the video is late");
@@ -340,6 +417,98 @@ mod tests {
         let end = start + 2000 * MS + motion::quick();
         assert_eq!(curtain.at(end).cover, 0.);
         assert!(curtain.over(end));
+    }
+
+    #[test]
+    fn a_film_ready_within_400_ms_shows_no_mark() {
+        let start = Instant::now();
+        let mut curtain = opening(start);
+        assert!(
+            !curtain.marked(start + 400 * MS),
+            "the mark came within 400 ms"
+        );
+        curtain.first_frame(start + 390 * MS);
+        assert!(
+            !curtain.marked(start + 2000 * MS),
+            "a film ready in time showed the mark"
+        );
+        assert!(!curtain.circling(), "a film ready in time opened a circle");
+        // Today's fade.
+        assert_eq!(curtain.at(start + 390 * MS + motion::quick()).cover, 0.);
+        assert!(curtain.over(start + 390 * MS + motion::quick()));
+    }
+
+    #[test]
+    fn a_film_opening_slowly_shows_the_mark_then_a_circle_opens_on_it() {
+        let start = Instant::now();
+        let mut curtain = opening(start);
+        curtain.draw(start);
+        assert!(curtain.marked(start + 401 * MS), "no mark after 400 ms");
+        assert!(
+            curtain.moving(start + 1500 * MS),
+            "the mark waiting does not move"
+        );
+        assert!(
+            !curtain.animating(start + 1500 * MS),
+            "the mark waiting holds the player back from its steps"
+        );
+        let ready = start + 2000 * MS;
+        curtain.first_frame(ready);
+        assert!(curtain.circling(), "no circle after the mark");
+        assert_eq!(
+            curtain.at(ready + 100 * MS).cover,
+            1.,
+            "the cover fades instead of opening a circle"
+        );
+        assert!(!curtain.over(ready + 800 * MS), "the circle was cut short");
+        assert!(curtain.moving(ready + 800 * MS));
+        assert!(
+            curtain.over(ready + OPENING_END),
+            "the circle is not over in 850 ms"
+        );
+    }
+
+    #[test]
+    fn a_film_that_failed_opening_shows_no_mark_and_asks_no_frame() {
+        let start = Instant::now();
+        let mut curtain = opening(start);
+        curtain.set_failed(true);
+        assert!(
+            !curtain.marked(start + 1000 * MS),
+            "a mark waits for a film that failed"
+        );
+        assert!(
+            !curtain.moving(start + 1000 * MS),
+            "a mark waiting for nothing moves"
+        );
+        // The server's conversion is tried: the mark comes back.
+        curtain.set_failed(false);
+        assert!(curtain.marked(start + 1000 * MS));
+    }
+
+    #[test]
+    fn nothing_asks_for_a_frame_once_the_way_in_is_over() {
+        let start = Instant::now();
+        let mut curtain = opening(start);
+        let (mut asked, mut after) = (0, 0);
+        for frame in 0..400 {
+            let now = start + 16 * frame * MS;
+            if now >= start + 2000 * MS && curtain.waiting() {
+                curtain.first_frame(now);
+            }
+            if curtain.moving(now) {
+                asked += 1;
+                if curtain.over(now) {
+                    after += 1;
+                }
+            }
+        }
+        assert!(
+            asked > 150,
+            "the mark asked {asked} frames over its wait and its end"
+        );
+        assert_eq!(after, 0, "frames asked once it was over");
+        assert!(!curtain.moving(start + 7000 * MS));
     }
 
     #[test]

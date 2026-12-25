@@ -359,6 +359,24 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         Some("Nothing to show yet.")
     };
 
+    // With no server and nothing downloaded, the mark says the server is lost, and Try again
+    // asks it at once.
+    let lost = (empty && offline).then(|| {
+        let asking = shell.asking_server();
+        div()
+            .px(px(EDGE))
+            .flex()
+            .flex_col()
+            .items_start()
+            .gap(px(16.))
+            .child(super::lost_mark(shell, "home", asking, 56., window))
+            .child(
+                theme::ghost_button("home-try-again", None, "Try again", window, cx)
+                    .debug_selector(|| "home-try-again".into())
+                    .on_click(cx.listener(|shell, _, _, cx| shell.try_server_again(cx))),
+            )
+    });
+
     let header = if features > 0 {
         Some(shell.hero_view.clone().into_any_element())
     } else if hero_wanted {
@@ -388,6 +406,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                 .pt(px(if hero_wanted { 12. } else { 104. }))
                 .pb(px(64.))
                 .children(status.map(|status| div().px(px(EDGE)).child(note(status))))
+                .children(lost)
                 .children(shown),
         )
         .into_any_element()
@@ -1131,7 +1150,7 @@ pub(super) fn wide_offer(
     let left = home_page::time_left(title);
     let progress = home_page::progress(title);
     let shown = image.clone();
-    let draw = move |layer: Stateful<Div>| {
+    let draw = move |layer: Stateful<Div>, _: f32| {
         let picture_box = div()
             .relative()
             .w(px(width))
@@ -1323,7 +1342,7 @@ mod tests {
             move || {
                 let name = ElementId::from(("poster", 0usize));
                 super::super::film_look(&poster, None, ROW_POSTER, &name, false, None, false)
-                    .draw(None)
+                    .draw(None, 1.)
                     .into_any_element()
             },
             cx,
@@ -1340,7 +1359,7 @@ mod tests {
             move || {
                 let pick = Pick::Row(Rc::from(vec![wide.clone()]), 0);
                 let offer = wide_offer(&wide, None, pick, WIDE, false);
-                (offer.draw)(div().id("layer")).into_any_element()
+                (offer.draw)(div().id("layer"), 1.).into_any_element()
             },
             cx,
         );

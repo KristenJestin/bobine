@@ -66,7 +66,7 @@ pub(super) fn tile(
         .collect();
     let caption = watchlist::to_watch(count);
     let label = card_name(shell.a11y, watchlist::NAME, Some(caption.as_str()));
-    let draw = move |layer: Stateful<Div>| {
+    let draw = move |layer: Stateful<Div>, _: f32| {
         // The first title in front, the next ones behind it to the right.
         let fan = pictures.iter().enumerate().rev().fold(
             div()
@@ -321,7 +321,7 @@ fn poster_offer(
         image,
         play: Play::Target(PlayTarget::of(&listed.title)),
         quick: Some(quick),
-        draw: Rc::new(move |layer| look.draw(Some(layer))),
+        draw: Rc::new(move |layer, marks| look.draw(Some(layer), marks)),
         label: card_name(a11y, &title, Some(caption.as_str())),
     }
 }
@@ -385,7 +385,7 @@ fn watched_line(
 
 /// Keep, a card of its own so that the ring reaches it: Enter on it does what a click does.
 fn keep_offer(title: &ItemId, a11y: bool) -> Offer {
-    let draw = |layer: Stateful<Div>| {
+    let draw = |layer: Stateful<Div>, _: f32| {
         div()
             .relative()
             .flex()

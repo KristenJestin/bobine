@@ -461,6 +461,7 @@ fn collection_poster(
             Corner::Nothing,
             width,
             false,
+            1.,
         ))
         .child(poster_caption(card.name.clone(), lists::card_caption(card)))
 }

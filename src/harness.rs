@@ -10,7 +10,7 @@
 //! [--measure-from S] --quit-at S`
 //!
 //! `bobine --screen login|home|home-rows|home-list-resume|home-list-next|home-list-latest|home-list-empty|library|detail|
-//! detail-rows|detail-cast|playing|series|series-page|series-rows|up-next|collections|collection-page|
+//! detail-rows|detail-cast|playing|series|series-page|series-upcoming|series-rows|up-next|collections|collection-page|
 //! my-list|my-list-empty|lists|playlist|film-list|series-list|discover|request|seasons|seerr-collection|similar|settings-seerr|settings-seerr-long|stats|stats-played|downloads [--films N]
 //! [--media FILE] [--segments SECONDS] [--direct-fails] [--trailer] [--image-delay-ms N] [--photos-fail-once] [--scenario detail-play|menu|scroll|select|panel|blackout|search|search-slow|search-keys|help|ring|ring-wheel|tools|tools-keys|home-rotate|home-hover|home-jump|home-scroll|home-lists|home-play|home-poster-hover|grid-poster-hover|card-corner|playlist-menu|cast-hover|genre-hover|episode-hover|skip|settings|settings-screen|long-tracks|segment-marks|stats-scroll]
 //! [--stats plugin|played] [--no-gpu] [--search-delay-ms N] [--favourite-delay-ms N] [--logout-delay-ms N] [--favourite-fails] [--slower N] [--shapes] --quit-at S`
@@ -21,6 +21,11 @@
 //! (`DRAWS`). `--segments N` gives the fake server's films the segments of a media N seconds long:
 //! a recap 0 to 4 s, an intro 5 to 15 s, the credits for the last 15 s.
 //! `--slower N` makes every move N times slower, to photograph it.
+//!
+//! The mark (#361): `--screen opening-one` and `opening-two` play the film from its page, the way
+//! in held on its first step or its second; `--screen home-lost` is the Home with no server and
+//! nothing downloaded.
+//!
 //! `--shapes` holds every page on its shape, as while it waits for its content.
 
 use std::sync::Arc;
@@ -319,6 +324,12 @@ impl Harness {
             if let Some(source) = stats {
                 state.history = crate::fake::watch_history(source, crate::fake::NOW);
             }
+            if matches!(
+                args.screen.as_deref(),
+                Some("series-page" | "series-upcoming")
+            ) {
+                state.upcoming = crate::fake::airing();
+            }
             if args.screen.as_deref() == Some("my-list-empty") {
                 state.favourites.clear();
             }
@@ -444,7 +455,7 @@ fn page_of(screen: &str) -> Option<Screen> {
         "detail" | "detail-rows" | "detail-cast" | "film-list" | "similar" => Screen::FilmDetail,
         "playing" | "up-next" => Screen::Player,
         "series" => Screen::Series,
-        "series-page" | "series-rows" | "series-list" => Screen::SeriesDetail,
+        "series-page" | "series-upcoming" | "series-rows" | "series-list" => Screen::SeriesDetail,
         "collections" => Screen::Collections,
         "collection-page" => Screen::CollectionDetail,
         "my-list" | "my-list-empty" | "lists" => Screen::MyList,
@@ -458,6 +469,8 @@ fn page_of(screen: &str) -> Option<Screen> {
         "watchlist-home" => Screen::Home,
         "watchlist" => Screen::Watchlist,
         "settings-watchlist" => Screen::Settings,
+        "opening-one" | "opening-two" => Screen::Player,
+        "home-lost" => Screen::Home,
         _ => return None,
     })
 }
@@ -524,14 +537,18 @@ fn show_screen(
     ]);
     let (scroll, play) = (wants(&["detail-rows"]), wants(&["playing"]));
     let to_cast = wants(&["detail-cast"]);
-    let to_series = wants(&[
-        "series",
-        "series-page",
-        "series-rows",
-        "up-next",
-        "series-list",
-    ]);
-    let to_series_page = wants(&["series-page", "series-rows", "up-next", "series-list"]);
+    // The series page on its last season, scrolled to its episodes to come.
+    let to_upcoming = screen == "series-upcoming";
+    let to_series = to_upcoming
+        || wants(&[
+            "series",
+            "series-page",
+            "series-rows",
+            "up-next",
+            "series-list",
+        ]);
+    let to_series_page =
+        to_upcoming || wants(&["series-page", "series-rows", "up-next", "series-list"]);
     let to_collections = wants(&["collections", "collection-page"]);
     let to_collection = wants(&["collection-page"]);
     let to_list = wants(&["my-list", "my-list-empty", "lists", "playlist"]);
@@ -564,6 +581,18 @@ fn show_screen(
     let to_downloads = wants(&["downloads"]);
     // The Home with no server: what is downloaded, the Offline pill, the bar's entries dimmed.
     let offline = wants(&["home-offline"]);
+    // The mark (#361): the way into the player held at a step, the server lost with nothing
+    // downloaded.
+    let opening = match screen.as_str() {
+        "opening-one" => Some(1),
+        "opening-two" => Some(2),
+        _ => None,
+    };
+    let (to_library, to_film) = (
+        to_library || opening.is_some(),
+        to_film || opening.is_some(),
+    );
+    let lost = wants(&["home-lost"]);
     // The request server's screens, with the fake one configured as a user would.
     let seerr = wants(&[
         "discover",
@@ -673,7 +702,8 @@ fn show_screen(
                                     shell.open_film(ItemId(FILM.into()), cx);
                                 }
                                 if to_series_page {
-                                    shell.open_series(ItemId(SERIES.into()), cx);
+                                    let last = to_upcoming.then(|| ItemId(format!("{SERIES}-s3")));
+                                    shell.open_series_on(ItemId(SERIES.into()), last, cx);
                                 }
                                 if seerr {
                                     open_seerr_screen(&screen, shell, cx);
@@ -723,6 +753,15 @@ fn show_screen(
                                     // The local file is shorter than the fake film's resume point.
                                     shell.play_film(From::Beginning, window, cx);
                                 }
+                                if opening.is_some() {
+                                    shell.harness_steps = opening;
+                                    shell.play_film(From::Beginning, window, cx);
+                                }
+                                // Late, so that the photographs see the ball swing.
+                                if lost {
+                                    fake.state.lock().unwrap().down = true;
+                                    shell.harness_offline(cx);
+                                }
                                 // The watchlist's tile, under Continue watching, in view.
                                 if screen == "watchlist-home" {
                                     shell.home.scroll.set_offset(point(px(0.), px(-480.)));
@@ -730,6 +769,17 @@ fn show_screen(
                                 if home_rows {
                                     let bottom = shell.home.scroll.max_offset().y;
                                     shell.home.scroll.set_offset(point(px(0.), -bottom));
+                                }
+                                // The part "Upcoming" a little under the top of the view.
+                                if to_upcoming
+                                    && let Some(page) = shell.series_pages.last()
+                                    && let Some(part) = page.upcoming_drawn.get()
+                                {
+                                    let (offset, max) =
+                                        (page.scroll.offset(), page.scroll.max_offset());
+                                    let top = part.top() - page.scroll.bounds().top() - px(200.);
+                                    let y = (offset.y - top).clamp(-max.y, px(0.));
+                                    page.scroll.set_offset(point(offset.x, y));
                                 }
                                 if series_rows && let Some(page) = shell.series_pages.last() {
                                     let bottom = page.scroll.max_offset().y;
