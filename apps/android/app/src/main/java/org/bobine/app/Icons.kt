@@ -135,4 +135,11 @@ object Icons {
     // Edit Home (#284): the pencil of its line, the handle that moves a row.
     val Edit = icon("edit", "M3 17.3V21h3.7L17.8 9.9l-3.7-3.7z", "M20.7 7.1a1 1 0 0 0 0-1.4l-2.4-2.4a1 1 0 0 0-1.4 0l-1.8 1.8 3.8 3.8z")
     val Grip = icon("grip", "M4 8h16v2H4z", "M4 14h16v2H4z")
+
+    val Movie = icon("movie")
+    val Television = icon("television")
+    val Stack = icon("stack")
+    val Compass = icon("compass")
+    val Folder = icon("folder")
+    val SignOut = icon("sign-out")
 }

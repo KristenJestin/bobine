@@ -17,6 +17,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import org.bobine.core.Card
+import org.bobine.core.DownloadRow
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -609,3 +610,13 @@ private fun RowPlaceholder(key: String) {
         }
     }
 }
+
+internal data class TileRow(val width: Dp, val scrolls: Boolean)
+
+internal fun tileRow(room: Dp, count: Int, widest: Dp): TileRow = TileRow(0.dp, scrolls = false)
+
+internal fun initial(name: String): String? = null
+
+internal fun toCome(rows: List<DownloadRow>): Int = 0
+
+internal val SIGN_OUT_INK = Raised
